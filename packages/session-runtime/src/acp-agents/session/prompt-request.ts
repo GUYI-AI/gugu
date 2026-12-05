@@ -1,5 +1,5 @@
-import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPrompt, TranscriptTurn, TranscriptTurnOutcome } from '@gugu/session-core/acp';
-import { acpErr, TURN_REDELIVERED, turnRevertAnchor } from '@gugu/session-core/acp';
+import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPrompt, TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { acpErr, TURN_RESUMES } from '@gugu/session-core/acp';
 import { ok, type Result } from '@gugu/session-shared';
 import type { SessionPromptResult } from './cell-deps';
 
@@ -11,12 +11,11 @@ export function cancelledPromptResult(sessionId: string, requestId?: string): Pr
     data: { reason: 'session-stop', sessionId, ...(requestId ? { requestId } : {}) } });
 }
 
-/** What a settled turn tells whoever waits on its prompt. A withdrawn turn names the point to step back to. */
-export function settledTurnResult(turn: TranscriptTurn | null, outcome: TranscriptTurnOutcome, cancelled?: () => PromptResult): PromptResult {
+/** What a settled turn tells whoever waits on its prompt; a `resumed` one asks the host to continue it. */
+export function settledTurnResult(outcome: TranscriptTurnOutcome, cancelled?: () => PromptResult): PromptResult {
   if (outcome.kind === 'error') return acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' });
-  if (outcome.kind === 'cancelled' && outcome.reason === 'redelivered') {
-    return acpErr.promptFailed({ name: 'TurnRedelivered', code: TURN_REDELIVERED, message: 'The turn was withdrawn to send its input again on a renewed credential',
-      data: { revertAnchor: turn ? turnRevertAnchor(turn) : null } });
+  if (outcome.kind === 'cancelled' && outcome.reason === 'resumed') {
+    return acpErr.promptFailed({ name: 'TurnResumes', code: TURN_RESUMES, message: 'The sign-in under the turn expired; it continues on the renewed one' });
   }
   return outcome.kind === 'cancelled' && cancelled ? cancelled() : ok({ queued: false });
 }
@@ -47,7 +46,7 @@ export function settleAcceptedRequests(requests: Map<string, PromptRequest>, tra
     if (!request.accepted) continue;
     const owner = transcript.entityOwner({ ...request.submitted, messageId: request.messageId });
     if (!owner?.outcome) continue;
-    request.completion.resolve(settledTurnResult(owner, owner.outcome, cancelled && (() => cancelled(id))));
+    request.completion.resolve(settledTurnResult(owner.outcome, cancelled && (() => cancelled(id))));
     requests.delete(id);
   }
 }

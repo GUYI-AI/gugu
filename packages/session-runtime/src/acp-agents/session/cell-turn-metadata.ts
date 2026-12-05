@@ -16,7 +16,7 @@ export function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOut
 function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
   switch (reason) {
     case 'interrupted_for_message':
-    case 'redelivered':
+    case 'resumed':
       return 'cancelled';
     case 'cancelled':
     case 'end_turn':

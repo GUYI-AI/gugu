@@ -4,7 +4,7 @@ import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { toSerializedError, withAbort, type SerializedError } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
-import { TURN_REDELIVERED, type StartSessionInput } from '@gugu/session-core/acp';
+import { TURN_CONTINUATION_TEXT, TURN_RESUMES, type StartSessionInput } from '@gugu/session-core/acp';
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
@@ -345,6 +345,13 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
   };
   let sent: AcpAdmission;
+  // The row's turn stopped under an expired referenced sign-in (`resumed`): its input is already in the conversation,
+  // so what goes now is Gugu's continuation of that turn, with the row's identity.
+  if (resumesTurn(pending)) {
+    sent = await injectEmdashPromptDetached(attempt.sessionId, TURN_CONTINUATION_TEXT,
+      { clientMessageId: `${pending.message.id}:continue`, origin: 'typed', sentAt: Date.now(), continues: true });
+    return acpDispatchReceipt(attempt, pending, sent);
+  }
   switch (pending.turn.kind) {
     case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments); break;
     case 'chat-page-first-turn': sent = await sendAcpFirstTurn(attempt, have, pending, attachments); break;
@@ -369,7 +376,6 @@ function sendAcpPrompt(
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
     clientMessageId: pending.message.id,
     sentAt: pending.sentAt,
-    ...(pending.failure ? { redelivered: true as const } : {}),
     ...(origin ? { origin } : {}),
     ...(steerIfBusy ? { steerIfBusy: true } : {}),
     ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}),
@@ -389,8 +395,7 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
     if (command.outcome === 'declined' || command.outcome === 'missing') return command;
   }
   const turn = renderFirstTurn(pending.message.text, render);
-  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt,
-    ...(pending.failure ? { redelivered: true as const } : {}), ...attachments });
+  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt, ...attachments });
 }
 
 function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpAdmission): Awaited<ReturnType<LegAdapter['dispatch']>> {
@@ -401,8 +406,8 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
   void sent.completion.then(result => {
     if (result.success || result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;
-    if (result.error.code === TURN_REDELIVERED && !attempt.fork) {
-      void redeliverWithdrawnTurn(sessionId, knownAcpRow(attempt).providerId, pending, result.error);
+    if (result.error.code === TURN_RESUMES && !attempt.fork) {
+      void resumeTurn(sessionId, knownAcpRow(attempt).providerId, pending, result.error);
       return;
     }
     log.error('ACP prompt completion failed', { sessionId, requestId: sent.turnId, error: result.error });
@@ -413,23 +418,23 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   return { result: 'accepted', nativeReceiptId: sent.turnId ?? null };
 }
 
+/** A row whose turn continues on a renewed sign-in (`SessionLife.resumeTurn`). */
+export function resumesTurn(pending: Pick<PendingRow, 'failure'>): boolean {
+  return pending.failure?.code === TURN_RESUMES;
+}
+
 /**
- * The referenced credential refused this row's turn and the turn was withdrawn (`redelivered`): the conversation steps
- * back to before it (Gugu's display history with it, so nothing of that turn stays), and the row goes once more on the
- * renewed credential. Its sources were never told of a failure. Only when the step back fails does this become an
- * ordinary failed turn for them.
+ * The sign-in under this row's turn expired and the turn stopped (`resumed`). The session restarts on the renewed
+ * sign-in, on the same conversation, and the row goes once more as Gugu's continuation: what the turn already did
+ * stays done. Its sources were never told of a failure; only when this cannot even start do they hear of one.
  */
-async function redeliverWithdrawnTurn(sessionId: string, providerId: string, pending: PendingRow, cause: SerializedError): Promise<void> {
+async function resumeTurn(sessionId: string, providerId: string, pending: PendingRow, cause: SerializedError): Promise<void> {
   try {
-    const anchor = (cause.data as { revertAnchor?: unknown } | undefined)?.revertAnchor;
-    if (typeof anchor !== 'string') throw new Error('The withdrawn turn names no point to step back to');
-    const [{ getAcpRuntimeClient }, { sessionLife }, { renewReferencedCredential }] = await Promise.all([
-      import('./runtime-process/host'), import('../sessions/session-life'), import('../agents/harness-connections')]);
-    const reverted = await (await getAcpRuntimeClient()).revertSession({ sessionId, anchor, restoreFiles: true });
-    if (!reverted.success) throw new Error(`The conversation did not step back: ${reverted.error.message ?? reverted.error.type}`);
-    await sessionLife().redeliver(sessionId, pending.seq, cause, () => renewReferencedCredential(providerId));
+    const [{ sessionLife }, { renewReferencedCredential }] = await Promise.all([
+      import('../sessions/session-life'), import('../agents/harness-connections')]);
+    await sessionLife().resumeTurn(sessionId, pending.seq, cause, () => renewReferencedCredential(providerId));
   } catch (error) {
-    log.error('A withdrawn turn could not go again', { sessionId, seq: pending.seq, error: String(error) });
+    log.error('A turn stopped under an expired sign-in could not continue', { sessionId, seq: pending.seq, error: String(error) });
     void sessionLifeSources.reportTurnFailure(pending, toSerializedError(error)).catch(() => {});
   }
 }

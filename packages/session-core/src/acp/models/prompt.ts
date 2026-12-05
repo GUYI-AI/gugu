@@ -32,8 +32,11 @@ export const promptInputSchema = z.object({
   sentAt: z.number().optional(),
   /** Runtime admission intent retained while waiting; absent entries keep next-turn semantics. */
   queueTiming: z.literal('next-tool-call').optional(),
-  /** This input already went back to the queue once (a lost channel, or a renewed referenced credential): it never goes again. */
-  redelivered: z.literal(true).optional(),
+  /**
+   * Gugu's continuation of a turn stopped under an expired referenced sign-in (`TURN_CONTINUATION_TEXT`): not drawn as
+   * the person's words, and never continued again — a second refusal is an ordinary failed turn.
+   */
+  continues: z.literal(true).optional(),
 });
 export type PromptInput = z.infer<typeof promptInputSchema>;
 

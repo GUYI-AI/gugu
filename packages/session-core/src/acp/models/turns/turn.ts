@@ -56,23 +56,29 @@ export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
  * 所以界面上❌ 不给「继续 / 丢弃」。
  */
 /**
- * `redelivered`: the turn was refused by a credential the host references (the person's own sign-in) and its input goes
- * again once, on the renewed credential: the host steps the conversation back to before it, so nothing of this turn stays.
+ * `resumed`: the credential the host references (the person's own sign-in) expired under the turn. The host renews it,
+ * restarts the session on the same conversation and has the agent continue from where it stopped (`TURN_CONTINUATION`):
+ * what the turn already did stays done, nothing is run again from the start.
  */
-export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message', 'redelivered']);
+export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message', 'resumed']);
 export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 
-/** The prompt result of a `redelivered` turn: its `data.revertAnchor` is where the host steps the conversation back to. */
-export const TURN_REDELIVERED = 'TURN_REDELIVERED';
+/** The prompt result of a `resumed` turn: the host renews the credential and continues the turn. */
+export const TURN_RESUMES = 'TURN_RESUMES';
 
-/** The revert point a turn's own user message carries, if its harness gave one. */
-export function turnRevertAnchor(turn: { items: readonly { kind: string; role?: string; revertAnchor?: string }[] }): string | null {
-  return turn.items.find((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor)?.revertAnchor ?? null;
-}
+/**
+ * Gugu's own words that continue a `resumed` turn. The tag keeps them out of what the person said, in the agent's record
+ * (a user line that opens with a tag and is no delivery envelope is not the person's) and live (`GUGU_CONTINUATION`).
+ */
+export const TURN_CONTINUATION_TEXT = '<gugu-continue>The previous turn stopped because the sign-in under it expired; it has been renewed. '
+  + 'Continue from where you stopped. Do not redo anything that was already done.</gugu-continue>';
 
-/** A stop that is not the person's: Gugu stopped the turn to take a new message, or to send its input again. It draws no row. */
+/** `_meta` key of a submitted user message that is Gugu's continuation, not the person's words: it is not drawn. */
+export const GUGU_CONTINUATION = 'guguContinuation';
+
+/** A stop that is not the person's: Gugu stopped the turn to take a new message, or to continue it. It draws no row. */
 export function stoppedByGugu(outcome: { kind: string; reason?: string }): boolean {
-  return outcome.kind === 'cancelled' && (outcome.reason === 'interrupted_for_message' || outcome.reason === 'redelivered');
+  return outcome.kind === 'cancelled' && (outcome.reason === 'interrupted_for_message' || outcome.reason === 'resumed');
 }
 
 /**

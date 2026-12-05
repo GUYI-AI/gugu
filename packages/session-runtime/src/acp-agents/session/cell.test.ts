@@ -3756,34 +3756,33 @@ describe('a turn refused on a referenced sign-in', () => {
     cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: expired });
     return { stopReason: 'end_turn' as const };
   });
-  const pointed = { point: () => ({ before: 'prompt-uuid-2' }), revert: vi.fn(async () => {}) };
 
-  it('is withdrawn without a row, and names the point the host steps back to before sending it again', async () => {
+  it('stops without a row and asks the host to continue it on the renewed sign-in', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { credentialReference: true, revert: pointed });
+    const { cell } = makeCell(agent, { credentialReference: true });
     agent.prompt = refusing(cell);
     const result = await cell.prompt({ text: 'long task', clientMessageId: 'm-1' });
-    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'redelivered' });
-    expect(result).toMatchObject({ success: false, error: { cause: { code: 'TURN_REDELIVERED', data: { revertAnchor: 'prompt-uuid-2' } } } });
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'resumed' });
+    expect(result).toMatchObject({ success: false, error: { cause: { code: 'TURN_RESUMES' } } });
   });
 
-  it('[阴性对照] an input that already went again fails as a sign-in the person renews in their own terminal', async () => {
+  it('the continuation is not drawn as the person\'s words, and its own refusal is a sign-in they renew in their terminal', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { credentialReference: true, revert: pointed });
+    const { cell } = makeCell(agent, { credentialReference: true });
     agent.prompt = refusing(cell);
-    await cell.prompt({ text: 'long task', clientMessageId: 'm-1', redelivered: true });
-    expect(cell.history().committed.at(-1)!.outcome).toMatchObject({ kind: 'error', signInRequired: true, signInReason: 'referenced' });
+    await cell.prompt({ text: '<gugu-continue>go on</gugu-continue>', clientMessageId: 'm-1:continue', continues: true });
+    const turn = cell.history().committed.at(-1)!;
+    expect(turn.outcome).toMatchObject({ kind: 'error', signInRequired: true, signInReason: 'referenced' });
+    expect(turn.items.find(item => item.kind === 'message' && item.role === 'user')).toMatchObject({ _meta: { guguContinuation: true } });
   });
 
-  it('[阴性对照] no reference, or no point to step back to: an ordinary sign-in failure', async () => {
-    for (const extra of [{ revert: pointed }, { credentialReference: true }]) {
-      const agent = new FakeAcpAgent();
-      const { cell } = makeCell(agent, extra);
-      agent.prompt = refusing(cell);
-      await cell.prompt({ text: 'long task' });
-      const outcome = cell.history().committed.at(-1)!.outcome;
-      expect(outcome).toMatchObject({ kind: 'error', signInRequired: true });
-      expect(outcome).not.toHaveProperty('signInReason', 'redelivered');
-    }
+  it('[阴性对照] a session on a sign-in it does not reference: an ordinary sign-in failure', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = refusing(cell);
+    await cell.prompt({ text: 'long task' });
+    const outcome = cell.history().committed.at(-1)!.outcome;
+    expect(outcome).toMatchObject({ kind: 'error', signInRequired: true });
+    expect(outcome).not.toHaveProperty('signInReason');
   });
 });

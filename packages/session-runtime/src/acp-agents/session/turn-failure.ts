@@ -34,11 +34,10 @@ type TurnFailureFact =
       /** 这一轮来要票、咕咕没签出来的原因码(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
       credentialRefusal?: string | null;
       /**
-       * The session runs on a credential the host references (the person's own sign-in), this input has not gone again
-       * yet, and the conversation can step back to before it: a sign-in refusal then withdraws the turn, and the host
-       * renews the credential and sends the same input once more (`redelivered`).
+       * The session runs on a credential the host references (the person's own sign-in) and this turn is not already its
+       * continuation: a sign-in refusal then stops the turn for the host to renew the credential and continue it (`resumed`).
        */
-      redeliverable?: boolean;
+      resumable?: boolean;
       /** The session runs on the person's own sign-in, referenced by the host: a refusal that stands is theirs to renew. */
       credentialReference?: boolean;
     }
@@ -197,7 +196,7 @@ function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>)
   // 这家在这台机器上的登录不能用了(#6264):同一个 reason,多一格让界面说「登录已失效 · 重新登录」,
   // 并让宿主把这家标成「登录已失效」。判据见 `isSignInFailure`。
   const signInRequired = !fact.hostCredentials && isSignInFailure(fact.cause);
-  if (signInRequired && fact.redeliverable) return { outcome: { kind: 'cancelled', reason: 'redelivered' }, provisional: false };
+  if (signInRequired && fact.resumable) return { outcome: { kind: 'cancelled', reason: 'resumed' }, provisional: false };
   // #7103 The failing side's own sentence goes on the row, never just "could not be completed".
   const said = signInRequired || provisional ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
   return {

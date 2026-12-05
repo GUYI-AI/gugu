@@ -7,7 +7,7 @@ import { conversationMessages } from './conversation-messages';
 import { joinContinuedTurns } from './conversation-segments';
 import { withSentReplies, withSettledSentReplies } from './sent-replies';
 import { agentSendOf, replyItems } from '@gugu/session-core/session-record/reply-process';
-import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
+import { GUGU_CONTINUATION, type TranscriptSessionNotice } from '@gugu/session-core/acp';
 import type { SegmentCtx } from '@session-chat/core/units';
 import type { ChatItem, SyntheticItem, ToolRunItem, TranscriptTurn } from '@session-chat/model';
 import { tallyToolRun, toolRunCategory, toolRunLabel, toolRunNow } from '@session-chat/state/tool-run';
@@ -59,12 +59,18 @@ function withoutSentRepliesOfAgentSends(turn: TranscriptTurn): TranscriptTurn {
  * The turn pre-pass of `flattenTier`: sent replies joined in, continued turns merged (agent conversation), sent-reply
  * copies of agent sends dropped (session page), rewound marks taken out of their turns.
  */
+function withoutContinuationPrompt(turn: TranscriptTurn): TranscriptTurn {
+  const items = turn.items.filter(item => !(item.kind === 'message' && item.role === 'user' && item._meta?.[GUGU_CONTINUATION] === true));
+  return items.length === turn.items.length ? turn : { ...turn, items };
+}
+
 export function prepareTierTurns(input: readonly TranscriptTurn[], ctx: SegmentCtx): {
   turns: readonly TranscriptTurn[];
   sentReplyCalls: Set<string>;
   rewoundMarks: Map<string, ChatItem>;
 } {
-  let turns: readonly TranscriptTurn[] = input;
+  // Gugu's continuation of a turn stopped under an expired sign-in is not the person's words: the turn reads as one.
+  let turns: readonly TranscriptTurn[] = input.map(withoutContinuationPrompt);
   const sentReplies = ctx.settled ? withSettledSentReplies : withSentReplies;
   turns = turns.map(turn => sentReplies(turn, { allDestinations: ctx.agentConversation }));
   // A turn the agent opened because one of its own tasks finished continues the turn before it (#2587).

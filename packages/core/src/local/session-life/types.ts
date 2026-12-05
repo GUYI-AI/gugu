@@ -92,7 +92,7 @@ export type Life = Brand<LifeShape, 'Life'>
 export type Receipt =
   /**
    * redelivered: the row went back to the queue once, and never goes back again: its channel was gone before admission
-   * (#552), or the credential the host references refused its turn and was renewed (`SessionLife.redeliver`).
+   * (#552), or the sign-in the host references expired under its turn, which continues (`SessionLife.resumeTurn`).
    */
   | Readonly<{ state: 'queued'; redelivered?: SerializedError }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>

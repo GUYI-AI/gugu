@@ -138,7 +138,7 @@ const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
 };
 
 /** A stop Gugu made has no words: `flatten` draws no row for it (`stoppedByGugu`). */
-const CANCELLED_REASON_KEY: Record<Exclude<CancelledReason, 'interrupted_for_message' | 'redelivered'>, ChatTranslationKey> = {
+const CANCELLED_REASON_KEY: Record<Exclude<CancelledReason, 'interrupted_for_message' | 'resumed'>, ChatTranslationKey> = {
   cancelled: 'transcript.reasonCancelledByUser',
 };
 

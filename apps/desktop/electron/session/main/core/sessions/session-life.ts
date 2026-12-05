@@ -2,6 +2,7 @@ import { hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydr
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
 import { toSerializedError } from '@gugu/session-shared/result';
+import { TURN_RESUMES } from '@gugu/session-core/acp';
 import { randomUUID } from 'node:crypto';
 import type {
   Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
@@ -317,12 +318,12 @@ export class SessionLife {
   }
 
   /**
-   * The credential the host references refused the turn of an accepted row, and the turn was withdrawn (`redelivered`,
-   * its conversation already stepped back to before it): the row goes back to the head of the queue, once, and the
-   * session restarts like a rotation, on what `renew` leaves current. A renewal that fails still sends the row: its
-   * second refusal is an ordinary failed turn, which says what the person has to do.
+   * The sign-in the host references expired under the turn of an accepted row, and the turn stopped (`resumed`): the
+   * row goes back to the head of the queue, once, marked with `cause` (the adapter then sends the turn's continuation,
+   * not the input again), and the session restarts like a rotation, on what `renew` leaves current. A renewal that fails
+   * still continues: a second refusal is an ordinary failed turn, which says what the person has to do.
    */
-  redeliver(sessionId: string, seq: Seq, cause: SerializedError, renew: () => Promise<void>): Promise<void> {
+  resumeTurn(sessionId: string, seq: Seq, cause: SerializedError, renew: () => Promise<void>): Promise<void> {
     return this.rotate([sessionId], async () => {
       const store = this.ports.store(sessionId);
       const row = store.row(sessionId, seq);
@@ -955,7 +956,8 @@ export class SessionLife {
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
     const life = entry.life;
-    const rows = this.ports.store(sessionId).unaccepted(sessionId);
+    // A row going again as its turn's continuation (`resumeTurn`) is no input waiting: the conversation already shows it.
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => !(row.state === 'queued' && row.failure?.code === TURN_RESUMES));
     const hold = life.kind === 'dormant' || life.kind === 'failed' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,
