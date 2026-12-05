@@ -206,6 +206,25 @@ type OneListTailRow =
   | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
   | { readonly kind: 'sample' }
 
+/**
+ * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
+ * agent), is drawn where that conversation will land: above the chat list, after the pinned agents. The rest keep the
+ * tail. ⚠️ The chat list puts its pinned chats first: with pinned chats, the landing row sits below them, so a fresh
+ * task drawn here still moves once (the chat list is the shell's, nothing can be drawn inside it from this side).
+ */
+export function freshBeforeChatList<T extends { readonly time: number }>(
+  sessionsWithoutChat: readonly T[],
+  chats: Iterable<{ readonly activityAt: string | null }>,
+): { fresh: T[]; rest: T[] } {
+  let newest = 0
+  for (const chat of chats) {
+    const at = chat.activityAt ? Date.parse(chat.activityAt) : NaN
+    if (Number.isFinite(at) && at > newest) newest = at
+  }
+  const fresh = sessionsWithoutChat.filter((session) => session.time > newest)
+  return { fresh, rest: sessionsWithoutChat.filter((session) => !fresh.includes(session)) }
+}
+
 export function oneListTail(
   sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],
   sampleShown: boolean,

@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { publishOneListEnds, type OneListEndRow } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
-import { oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
+import { freshBeforeChatList, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
@@ -25,11 +25,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const chats = useChatSummaries();
   const pinned = withoutAgentDm(useSidebarPinnedAgents(), chats.values());
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const tail = oneListTail(withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
+  const withoutChat = withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId));
+  const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
+  const tail = oneListTail(rest, sample.shown && sample.owner !== null);
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
-  const head = pinned.map((pin) => sessionRow(pin.projectId, pin.sessionId));
+  const head = [...pinned.map((pin) => sessionRow(pin.projectId, pin.sessionId)), ...fresh.map((session) => sessionRow(session.projectId, session.sessionId))];
   const end = tail.map((row) => row.kind === 'sample' ? { id: 'sample', lit: sampleProjectInView, open: openSampleProject } : sessionRow(row.projectId, row.sessionId));
   const order = `${head.map((row) => row.id).join(',')}|${end.map((row) => row.id).join(',')}`;
   useEffect(() => {
@@ -42,6 +44,12 @@ export const SidebarOneList = observer(function SidebarOneList() {
       {pinned.length ? (
         <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
           {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
+        </div>
+      ) : null}
+      {fresh.length ? (
+        // A just-created agent, until its conversation reaches the chat list (freshBeforeChatList).
+        <div className="-mb-2 pt-2" data-sidebar-one-list-fresh="">
+          {fresh.map((session) => <OneListSessionRow key={`task:${session.sessionId}`} projectId={session.projectId} sessionId={session.sessionId} />)}
         </div>
       ) : null}
       <SidebarChatsSection />

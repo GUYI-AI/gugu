@@ -342,6 +342,7 @@ export class ProjectSessionsStore {
     const initialHooksKind = await agentHooksKind(ic.provider);
     const workspace = params.workspaceConfig.workspace;
     const firstUtterance = firstUtteranceOf(ic);
+    const now = new Date().toISOString();
     const optimistic: Session = {
       id,
       projectId: this.projectId,
@@ -351,7 +352,9 @@ export class ProjectSessionsStore {
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
       title: ic.title ?? '',
-      lastInteractedAt: new Date().toISOString(),
+      // Born now: its row says it is being named (agentNamingUntil) until the host's name arrives.
+      createdAt: now,
+      lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
       model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,

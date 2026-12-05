@@ -48,9 +48,10 @@ export function agentNamingUntil(name: string, agentType: string | null | undefi
   if (created === null) return null
   const until = created + AGENT_NAMING_WINDOW_MS
   if (!Number.isFinite(until) || now >= until) return null
-  const isDefault = agentType
+  // No name yet (a just-created session before its row is named) is still being named, like a default one.
+  const isDefault = name.trim() === '' || (agentType
     ? isAgentDefaultName(name, agentType)
-    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type))
+    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type)))
   return isDefault ? until : null
 }
 
