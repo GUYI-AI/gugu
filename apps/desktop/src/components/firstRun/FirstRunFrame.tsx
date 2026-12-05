@@ -4,9 +4,9 @@ import { platform } from '../../platform'
 
 // 全屏步骤的顺序(规范 4.1):每页顶上写「n / N」,N 只数这台设备真会走的页。
 // 没有「认识咕咕」那一步(owner 11-12):助理是 App,认识它在 App 里;开通也从 App 自己的介绍页开始。
-export type FirstRunStep = 'profile' | 'harness' | 'terminal' | 'tourChoice'
+type FirstRunStep = 'profile' | 'harness' | 'terminal' | 'tourChoice'
 // 桌面端最后一页问一次要不要看功能栏导览(规范 4.1:由人自己选择开始);导览只有桌面端有。手机只有资料那一页。
-export const FIRST_RUN_STEPS: readonly FirstRunStep[] = platform.kind === 'electron' ? ['profile', 'harness', 'terminal', 'tourChoice'] : ['profile']
+const FIRST_RUN_STEPS: readonly FirstRunStep[] = platform.kind === 'electron' ? ['profile', 'harness', 'terminal', 'tourChoice'] : ['profile']
 
 /**
  * 首次引导每一页共用的外框(owner、俊杰 12-05 认的稿):桌面端一张铺满窗口的卡片(四边各留 8,mac 顶上先让出红绿灯),
