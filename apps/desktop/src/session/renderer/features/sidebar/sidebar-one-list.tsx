@@ -50,7 +50,6 @@ export const SidebarOneList = observer(function SidebarOneList() {
     publishSidebarFreshAgents(freshAgents);
     return () => publishSidebarFreshAgents([]);
     // Everything that decides a row is in its key; `open` reads the stores when it runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [freshOrder]);
   const end = tail.map((row) => row.kind === 'sample' ? { id: 'sample', lit: sampleProjectInView, open: openSampleProject } : sessionRow(row.projectId, row.sessionId));
   const order = `${head.map((row) => row.id).join(',')}|${end.map((row) => row.id).join(',')}`;
