@@ -311,7 +311,6 @@ export default {
     "notSignedIn": "请先登录，再将图片发送到对话",
     "originalUnavailable": "原消息已不可用，无法回复。",
     "canvas": "标注画布",
-    "keyboardHint": "R 框;A 箭头;N 编号;P 画笔;T 文字;M 马赛克;C 裁剪;空格加拖动平移;⌘ +/− 缩放",
     "touchHint": "单指绘制，双指缩放或平移，长按选择标注。"
   },
   "firstRun": {
