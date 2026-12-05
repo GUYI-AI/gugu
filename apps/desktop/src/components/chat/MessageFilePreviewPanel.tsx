@@ -86,6 +86,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const annotationAction = htmlAnnotation ? <span ref={setAnnotationToolbar} className="inline-flex" /> : null
   const [undrawable, setUndrawable] = useState<string | null>(null)
   const [openedAt] = useState(Date.now)
+  const [drawn, setDrawn] = useState<string | null>(null)
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
@@ -157,7 +158,11 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (kind === 'video') return <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
-    if (kind === 'image') return <ImageRenderer file={{ path: file.fileName, content }} onError={() => setUndrawable(content)} />
+    // The spinner stays over the picture until it is drawn whole, then the picture takes its place.
+    if (kind === 'image') return <div className="relative h-full">
+      <ImageRenderer file={{ path: file.fileName, content }} onError={() => setUndrawable(content)} onDrawn={() => setDrawn(content)} />
+      {drawn === content ? null : <PageLoading since={loadingSince ?? openedAt} />}
+    </div>
     if (!isTextKind(kind)) return null
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }

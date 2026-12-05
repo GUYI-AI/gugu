@@ -46,6 +46,8 @@ if (typeof window !== 'undefined') {
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 20)
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   document.elementFromPoint = () => null
+  // jsdom decodes no pictures: a loaded one counts as decoded (the panel's viewer shows a picture once decoded).
+  HTMLImageElement.prototype.decode = () => Promise.resolve()
   // A growing list that scrolls itself mounts the lines that fit (@@@growing-list): give its scroller a window's size.
   layOutScrollers('[data-growing-list]')
 

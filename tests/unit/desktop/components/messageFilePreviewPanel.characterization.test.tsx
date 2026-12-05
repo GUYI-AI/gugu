@@ -74,9 +74,6 @@ it("reads a picture with the panel's one loading look: a spinner in the middle, 
 it('swaps the spinner for the whole picture: it stays until the picture is decoded, ❌ a picture drawn a band at a time', async () => {
   const picture = { fileName: 'plan.png', sizeBytes: 2_431_703, mimeType: 'image/png' }
   const decoded = Promise.withResolvers<void>()
-  // jsdom has no decode(): a stand-in for the case, removed after it.
-  const had = 'decode' in HTMLImageElement.prototype
-  if (!had) Object.defineProperty(HTMLImageElement.prototype, 'decode', { value: () => Promise.resolve(), configurable: true, writable: true })
   const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(() => decoded.promise)
   try {
     await render({ file: picture, kind: 'image', loading: false, content: 'blob:picture', loadingSince: Date.now() })
@@ -91,8 +88,5 @@ it('swaps the spinner for the whole picture: it stays until the picture is decod
     await act(async () => { decoded.resolve(); await decoded.promise })
     expect(spinner()).toBeNull()
     expect(img().style.visibility).not.toBe('hidden')
-  } finally {
-    decode.mockRestore()
-    if (!had) delete (HTMLImageElement.prototype as { decode?: unknown }).decode
-  }
+  } finally { decode.mockRestore() }
 })

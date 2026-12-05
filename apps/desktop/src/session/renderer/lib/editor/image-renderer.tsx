@@ -14,6 +14,8 @@ import {
 interface ImageRendererProps {
   file: { path: string; content: string };
   onError?: () => void;
+  /** The picture is on screen, whole: decoded, then drawn (its viewer's loading look stays until then). */
+  onDrawn?: () => void;
 }
 
 type Size = { width: number; height: number };
@@ -31,7 +33,7 @@ const VIEWPORT_PADDING_PX = 16;
  * 放大之间切换(#6456)。放大后超出窗格的部分用原生滚动看 —— 普通双指滑动照常滚动,不被吞掉。
  * ❌ 缩放整个界面:只缩放这张图(#669)。
  */
-export function ImageRenderer({ file, onError }: ImageRendererProps) {
+export function ImageRenderer({ file, onError, onDrawn }: ImageRendererProps) {
   const fileName = file.path.slice(file.path.lastIndexOf('/') + 1);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
@@ -109,7 +111,7 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
 
   return (
     <div ref={viewportRef} className="h-full overflow-auto" onDoubleClick={onDoubleClick}>
-      {/* 量到原图尺寸之前照旧用 CSS 装进窗格,❌ 先按原大画一帧再缩回来。 */}
+      {/* 解码完、量到原图尺寸之前不显示(按 CSS 装进窗格占位),❌ 先按原大画一帧再缩回来。 */}
       <div
         className={
           natural
@@ -122,14 +124,19 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
           alt={fileName}
           draggable={false}
           onError={onError}
-          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-            setLoaded({ src: file.content, size: { width, height } });
+          onLoad={({ currentTarget: image }) => {
+            const { naturalWidth: width, naturalHeight: height } = image;
+            // Shown whole: decoded first, ❌ a large picture painted a band at a time while it decodes.
+            void image.decode().catch(() => undefined).then(() => {
+              setLoaded({ src: file.content, size: { width, height } });
+              onDrawn?.();
+            });
           }}
           className={natural ? 'max-w-none' : 'max-h-full max-w-full'}
           style={
             natural
               ? { width: natural.width * scale, height: natural.height * scale }
-              : undefined
+              : { visibility: 'hidden' }
           }
         />
       </div>
