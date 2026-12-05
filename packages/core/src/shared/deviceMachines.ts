@@ -32,7 +32,7 @@ export function deviceMachines<T extends MachineEndpoint>(devices: readonly T[])
 }
 
 /**
- * The one order of every machine list (settings, machine pickers, group folders): this machine first, then by name.
+ * The one order of every machine list (settings, machine pickers, creation menus, group folders): this machine first, then by name.
  * State (online, updating, restarting, offline, asleep) shows on the row and never moves it.
  */
 export function orderMachineList<T>(items: readonly T[], keyOf: (item: T) => { local: boolean; label: string; id: string }, locale?: string): T[] {
