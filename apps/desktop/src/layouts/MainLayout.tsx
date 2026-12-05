@@ -101,7 +101,8 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { chatShowingFile, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { privateChatFolderChat } from '../lib/sessionConversation'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
@@ -151,6 +152,36 @@ type BringUpAppChat = (
   ask: (chatId: string, viewportKey?: string) => void,
   resource?: boolean,
 ) => boolean
+/** The folder each of these conversations shows (`folderChatOf`), the unlisted ones read first. */
+type FolderLookup = (chatIds: ReadonlyArray<string | null | undefined>) => Promise<(chatId: string) => string | null>
+
+/**
+ * `folderChatOf` over the shell's chat list. A conversation not in it yet (just opened, just joined) is read first; one
+ * that cannot be read fails, said — ❌ taken for another group's and jumped to.
+ */
+function shellFolderLookup(readChats: ReadChats): FolderLookup {
+  return async (chatIds) => {
+    const wanted = [...new Set(chatIds.filter((id): id is string => !!id))]
+    const listed = new Map(readChats().chats.filter((chat) => wanted.includes(chat.id)).map((chat) => [chat.id, chat] as const))
+    const missing = wanted.filter((id) => !listed.has(id))
+    if (missing.length) for (const row of await readChats().readChatRows(missing)) if (row) listed.set(row.id, row)
+    if (wanted.some((id) => !listed.has(id))) throw new Error('This conversation could not be read here, so where the file shows is not known')
+    return (chatId) => folderChatOf(listed.get(chatId), privateChatFolderChat)
+  }
+}
+
+/**
+ * A chat just brought up the way its row brings it up: its last screen is back (a topic of it, a split). The conversation
+ * that screen is focused on, when it shows the chat's folder; the chat itself otherwise (and when the focused block is
+ * no conversation, an agent's task page).
+ */
+function shownSameFolder(chatId: string, readChats: ReadChats): string {
+  const shown = readSessionpageViewRequestBridge()?.focusedChat?.() ?? null
+  if (!shown || shown === chatId) return chatId
+  const rowOf = (id: string) => readChats().chats.find((chat) => chat.id === id)
+  const folder = folderChatOf(rowOf(chatId), privateChatFolderChat) ?? chatId
+  return folderChatOf(rowOf(shown), privateChatFolderChat) === folder ? shown : chatId
+}
 
 type AppDraftActions = Pick<ShellChatStore, 'writeDraft' | 'setDraftAttachments' | 'setDraftQuote' | 'setDraftWhisper'> & {
   openOwnedAgent: OpenOwnedAgent
@@ -197,7 +228,7 @@ function openAppInChat(
   ownerId: () => string,
   t: TranslateShell,
   toast: ShellToast,
-  folderOf: (id: string) => string | null,
+  folderOf: FolderLookup,
   bringUp: BringUpAppChat,
 ): void {
   const detail = (event as CustomEvent<AppOpenInChatDetail>).detail
@@ -206,8 +237,11 @@ function openAppInChat(
   const token = getRendererAccessToken()
   if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
   void resourceChatIdOf(token, named, ownerId())
-    .then((chatId) => {
-      return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+    .then(async (chatId) => {
+      // The host has already resolved `named`'s folder (`chatId`): when `named` cannot be shown here (a topic not in the
+      // list), its folder's chat opens the App — the same folder, not another group's.
+      const shown = await folderOf([named, chatId]).then((folders) => chatShowingFile(named, chatId, folders), () => chatId)
+      return bringUp(shown, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
     })
     .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
 }
@@ -222,6 +256,7 @@ function bindShellAppEvents({
   toast: ShellToast
   ownerId: () => string
 }): () => void {
+  const folderOf = shellFolderLookup(readChats)
   const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
     // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
     const chat = readChats().chats.find((candidate) => candidate.id === chatId)
@@ -229,23 +264,30 @@ function bindShellAppEvents({
       toast(t('groupFile.notInGroup'), 'error')
       return false
     }
-    try { ask(chat.id, openChatTarget(chat.id, resource ? 'resource' : undefined)) }
+    let asked = chat.id
+    try {
+      const viewportKey = openChatTarget(chat.id, resource ? 'resource' : undefined)
+      // Brought up the way its row brings it up: the screen it last had comes back (a topic of it, a split). What it opens
+      // shows in the conversation on screen when that one shows the same folder (❌ the group pulled back to its timeline).
+      if (resource) asked = shownSameFolder(chat.id, readChats)
+      ask(asked, viewportKey)
+    }
     catch (error) { toast(messageForUser(error), 'error'); return false }
-    window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
+    window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: asked } }))
     return true
   }
   const compose = { openOwnedAgent, focusComposerForUserEntry, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper }
   const onCompose = (event: Event) => composeFromApp(event, compose, bringUp)
-  // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
-  const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
   // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
   // shows where the page asked when that chat shows the file's folder, else the file's chat comes up — the one on screen
   // stays — and its panel opens it as the host resolved it, the way a link to it opens.
   const onOpenWith = (event: Event) => {
     const detail = (event as CustomEvent<AppOpenWithDetail>).detail
     if (!detail) return
-    const { chatId: shownIn, from } = openWithPlace(detail, folderOf)
-    bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
+    void folderOf([detail.askedIn, detail.chatId]).then((folders) => {
+      const { chatId: shownIn, from } = openWithPlace(detail, folders)
+      bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from && chatId === shownIn ? { from } : {}) }), true)
+    }, (error: unknown) => toast(messageForUser(error), 'error'))
   }
   const onOpenInChat = (event: Event) => openAppInChat(event, activeChatIdRef, ownerId, t, toast, folderOf, bringUp)
   window.addEventListener(APP_COMPOSE_EVENT, onCompose)
@@ -296,8 +338,14 @@ function useShellLinkRoutes({
       openSettings('apps')
     },
     openFile: async (chatId, target, source, opener) => {
-      if (!await openOwnedAgentResource(chatId)) openChatTarget(chatId, 'resource')
-      await askChatFile(chatId, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
+      let asked = chatId
+      if (!await openOwnedAgentResource(chatId)) {
+        openChatTarget(chatId, 'resource')
+        // As a row click brings it up; it opens in the conversation on screen when that one shows the same folder.
+        asked = shownSameFolder(chatId, readChats)
+        if (asked !== chatId) opener = { ...opener, chatId: asked }
+      }
+      await askChatFile(asked, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
     },
     openApp: (chatId, appId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: appId, ...(tab ? { tab } : {}) }) },
     openOwnApp: (appId, tab) => {

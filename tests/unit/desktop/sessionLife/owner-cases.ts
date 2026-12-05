@@ -102,7 +102,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
       } satisfies LegAdapter;
     },
-    markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
+    markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, letGo: async () => {}, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
     publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, now: () => 1234,
   };
   const owner = new SessionLife(ports);
@@ -217,9 +217,9 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     r.rows.set(firstTurn, { ...r.rows.get(firstTurn)!, turn: { kind: 'chat-page-first-turn' } });
     r.rows.set(delivered, { ...r.rows.get(delivered)!, kind: 'session-direct' });
     assert.deepEqual(r.owner.read('s').pending.items.map(item => item.discardable), [true, false, false]);
-    assert.throws(() => r.owner.discardRow('s', r.rows.get(firstTurn)!.message.id), /cannot be discarded/);
-    assert.throws(() => r.owner.discardRow('s', r.rows.get(delivered)!.message.id), /cannot be discarded/);
-    r.owner.discardRow('s', r.rows.get(own)!.message.id);
+    await assert.rejects(r.owner.discardRow('s', r.rows.get(firstTurn)!.message.id), /cannot be discarded/);
+    await assert.rejects(r.owner.discardRow('s', r.rows.get(delivered)!.message.id), /cannot be discarded/);
+    await r.owner.discardRow('s', r.rows.get(own)!.message.id);
     await r.owner.signOut();
   } },
   { name: 'one owner completes seven stages and admits the durable queue in order', async run() {

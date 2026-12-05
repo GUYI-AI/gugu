@@ -1,7 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { platform } from '@/platform'
 import { SessionSettingsSection } from '../sessionpage/SessionSettingsSection'
-import { Crown } from '@/lib/icons'
 import { useTheme } from '@/store/theme'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
 import { useState } from 'react'
@@ -60,16 +59,10 @@ function ProvidedModels() {
   const { t } = useTranslation('settings')
   const { translate } = useSessionMessages()
   const [open, setOpen] = useState(false)
-  const catalog = useReplica(platformModels, [])
-  const canUpgrade = catalog.state === 'value' && catalog.value.some(model => model.enabled && model.requiresMembership) && billingLinksAvailable()
   return <>
     <ModelProviderRow icon={<img src={publicAssetPath('/assets/app/gugu-icon-small.png')} alt="" />}
-      name={t('model.providerName')} manageLabel={translate('customModels.manageConnectionModels')}
-      onManage={() => setOpen(true)} manageTestId="settings-model-provided-manage"
-      endAction={canUpgrade ? <Button className="gg-model-icon-button" size="icon" variant="ghost"
-        aria-label={translate('composer.platformModelUpgrade')} data-testid="settings-model-provided-upgrade" onClick={openBillingPage}>
-        <Crown aria-hidden="true" className="size-4" />
-      </Button> : undefined} />
+      name={t('model.providerName')} description={t('model.providedDescription')} manageLabel={translate('customModels.manageConnectionModels')}
+      onManage={() => setOpen(true)} manageTestId="settings-model-provided-manage" />
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="gg-model-dialog gg-provided-model-dialog sm:max-w-[480px]" data-testid="settings-model-provided-dialog">
         <DialogHeader><DialogTitle>{t('model.provided')}</DialogTitle></DialogHeader>
@@ -80,6 +73,7 @@ function ProvidedModels() {
 }
 
 function ProvidedModelCatalog() {
+  const { translate } = useSessionMessages()
   const { t } = useTranslation('settings')
   const catalog = useReplica(platformModels, [])
   const models = catalog.state === 'value' ? catalog.value.filter((model) => model.enabled) : null
@@ -122,7 +116,8 @@ function ProvidedModelCatalog() {
                 control={<Toggle checked={!model.hidden} onChange={shown => toggle(model, shown)} ariaLabel={t('model.toggleAria', { model: model.displayName })} />} />)}
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
-              <SettingsNote>{t('model.membersOnly')}</SettingsNote>
+              <SettingsRow description={t('model.membersOnly')} control={billingLinksAvailable() ? <Button size="sm" variant="secondary"
+                data-testid="settings-model-provided-upgrade" onClick={openBillingPage}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}
           </div>

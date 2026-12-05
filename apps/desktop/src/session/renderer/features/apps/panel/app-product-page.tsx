@@ -30,6 +30,7 @@ import { givesAgentTools } from '@shared/extensions/app-places';
 import {
   declaredPermissions,
   localizedManifestText,
+  localizedReleaseNotes,
   localizedTabText,
   manifestLanguages,
   marketCategoryOf,
@@ -245,7 +246,7 @@ export function AppProductPage({
     // ── 新功能 + 版本历史 ──
     if (cloud.releaseNotes || (history.state === 'value' && history.value.length > 0)) {
       const latest = history.state === 'value' ? history.value[0] : undefined;
-      const notes = cloud.releaseNotes || latest?.releaseNotes || '';
+      const notes = localizedReleaseNotes(cloud, textLocale) || (latest && localizedReleaseNotes(latest, textLocale)) || '';
       const { version, publishedAt } = cloud;
       return (
         <section className="mk-dsec" key="news" data-testid="app-product-news">

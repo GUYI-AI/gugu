@@ -14,6 +14,8 @@ import { displayNameOf, openerAhead, openerChoice } from '../../session/shared/e
 import { installPackageOf, packageKey, type SharedPackage } from '../appBundle/sharedPackages'
 import { sharedAppPackages } from '../appBundle/packageReplicas'
 import { useReplica } from '../../lib/replica'
+import { folderChatOf } from '../../lib/guguLinks'
+import { usePrivateChatFolderChat } from '../../lib/sessionConversation'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from './marketOffers'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../session/shared/extensions/manifest'
@@ -117,7 +119,9 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const folderName = useChatFolderName()
   const { chats } = useChatStore('chats')
   const chat = chats.find((row) => row.id === chatId)
-  const resourceChat = chat?.kind === 'topic' ? chat.source_chat_id ?? undefined : chat?.id
+  // The folder this conversation shows (`folderChatOf`): a topic's source's, an agent's private chat its agent's folder.
+  const agentFolder = usePrivateChatFolderChat(chat?.kind === 'dm' ? chatId : null)
+  const resourceChat = folderChatOf(chat, () => agentFolder) ?? undefined
   const desktop = platform.kind === 'electron'
   const { user } = useAuth()
   const installedReading = useInstalledApps(HERE_HOST)

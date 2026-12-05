@@ -37,7 +37,7 @@ function rig() {
       onExit: () => () => {},
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, channel, published, unsubscribed, report: (step: LegStartStep | null) => report?.(step), subscribed: () => report !== null };
 }
 

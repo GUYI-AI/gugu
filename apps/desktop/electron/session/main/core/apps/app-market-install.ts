@@ -138,7 +138,7 @@ export async function installAppFromMarket(
       variant,
       asks: plan.asks,
       // The sheet's first line: from the market, where this version's code is — and what this version changed.
-      sheet: { installed: plan.approved, revokedPermissions: plan.revokedPermissions, market: { source: prepared.source, releaseNotes: prepared.releaseNotes } },
+      sheet: { installed: plan.approved, revokedPermissions: plan.revokedPermissions, market: { source: prepared.source, releaseNotes: prepared.releaseNotes, releaseNotesLocalized: prepared.releaseNotesLocalized } },
       // D-30: a first install of an App giving tools asks which agents get them, every agent here ticked at first; so does
       // installing it for a chat it is not given at yet (125 10-07), that chat ticked.
       places: { chatId: install.chatId, identity: await (await import('./app-given')).ownInstallIdentity(manifest.id, 'market') },

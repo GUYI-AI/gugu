@@ -10,17 +10,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { platformModel } from './platform-model';
 
 /**
- * A platform session runs the model the user picked, even when that model refuses.
+ * A refused platform turn is sent once: Claude Code does not resend the refused context.
  *
  * Runs the real Claude Code binary (the one the Agent SDK ships for this platform) with exactly what
  * `platformModel.load` hands it, against a Messages stub that answers the picked model with a safeguard
- * refusal and answers any other model normally. Claude Code's default is to resend the turn on another model
- * (devdb 12-05: claude-sonnet-5-5 → claude-sonnet-5, UI still showing 5.5). The control arm proves the stub
- * still triggers that switch; if a Claude Code upgrade changes either arm, this test goes red.
+ * refusal and answers any other model normally. Claude Code's defaults resend a refused turn twice: once on the
+ * same model ("continuing once with that noted") and once on another model (devdb 12-05: claude-sonnet-5-5 →
+ * claude-sonnet-5, UI still showing 5.5). Each resend carries the whole conversation and is billed again. The
+ * control arms prove the stub still triggers each resend; if a Claude Code upgrade changes any arm, this test
+ * goes red.
  */
 const PICKED = 'claude-sonnet-5-5';
 const OTHER = 'claude-sonnet-5';
 const NO_FALLBACK_KEYS = ['CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'];
+const NO_RETRY_KEYS = ['CLAUDE_CODE_DISABLE_REFUSAL_RETRY'];
 
 function bundledClaude(): string {
   const fromPlugins = createRequire(import.meta.url);
@@ -99,7 +102,7 @@ async function runTurn(baseUrl: string, dropKeys: readonly string[]): Promise<{ 
   }
 }
 
-describe('claude platform session: no silent model switch', () => {
+describe('claude platform session: a refused turn is not resent', () => {
   const seen: string[] = [];
   let server: Server;
   let baseUrl: string;
@@ -116,10 +119,16 @@ describe('claude platform session: no silent model switch', () => {
     expect(result.result).toBe(`served-by:${OTHER}`);
   }, 60_000);
 
-  it('platform session: the refused turn stays on the picked model and ends as an error', async () => {
+  it('control: without the platform switch Claude Code resends the refused turn on the same model', async () => {
+    seen.length = 0;
+    await runTurn(baseUrl, NO_RETRY_KEYS);
+    expect(seen).toEqual([PICKED, PICKED]);
+  }, 60_000);
+
+  it('platform session: the refused turn is sent once, on the picked model, and ends as an error', async () => {
     seen.length = 0;
     const result = await runTurn(baseUrl, []);
-    expect(new Set(seen)).toEqual(new Set([PICKED]));
+    expect(seen).toEqual([PICKED]);
     expect(result.is_error).toBe(true);
   }, 60_000);
 });

@@ -47,6 +47,8 @@ export interface SessionLifePorts {
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** A person let a settled row go: its sources are settled first, so no pull hands them over again. */
+  letGo(row: PendingRow): Promise<void>;
   /** A bounded native-source lookup, shared across one reconciliation pass. It never starts an executor. */
   nativeInputs?(sessionId: string): NativeInputLookup;
   publish(view: LifeView): void;
@@ -141,11 +143,16 @@ function discardable(row: PendingRow): boolean {
   return row.kind === 'ordinary' && row.turn.kind === 'prompt';
 }
 /**
- * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may resend
- * it or let it go. Inbox batches stay out (their sources were told it failed); a first turn stays out (the run needs it).
+ * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
+ * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
+ * failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
  */
 function settledByHand(row: PendingRow): boolean {
-  return (row.state === 'failed' || row.state === 'unknown') && row.kind !== 'inbox-batch' && row.turn.kind === 'prompt';
+  return (row.state === 'failed' || row.state === 'unknown') && row.turn.kind === 'prompt';
+}
+/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it failed. */
+function resendableFailure(row: PendingRow): boolean {
+  return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
 }
 
 function claimResendConfirmation(
@@ -169,7 +176,7 @@ function refuseRecovery(resend: boolean, message: string): void {
 }
 
 function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
-  if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return false;
+  if (!row || !(row.state === 'unknown' || (resend && resendableFailure(row)))) return false;
   if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
   return true;
 }
@@ -524,11 +531,13 @@ export class SessionLife {
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
-  discardRow(sessionId: string, messageId: string): void {
+  async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
     if (!row) throw new Error(`Session ${sessionId} holds no pending row for ${messageId}`);
     // Settled rows are outside the reducer's queue, so the owner removes them directly (as recoverUnknownRow settles them).
     if (settledByHand(row)) {
+      // Deleting the row drops the source membership that kept its sources from being handed over again: settle them first.
+      if (row.sources.length) await this.ports.letGo(row);
       this.ports.store(sessionId).commit(sessionId, [{ e: 'delete-row', seq: row.seq }]);
       this.publish(sessionId, this.entry(sessionId));
       return;
@@ -972,7 +981,7 @@ export function beginSessionLifeHostQuit(): void {
 function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
-    resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
+    resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 
 function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {
