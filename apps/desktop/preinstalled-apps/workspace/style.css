@@ -481,6 +481,9 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .page-navigation button { min-height: 28px; padding: 2px 4px; }
 .page-navigation gugu-icon { width: 14px; height: 14px; }
 .doc-actions .status { font-size: var(--em-font-caption); max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+/* 实时同步 / 未应用 is read whole: the name is cut before it (design review 12-05). */
+.doc-actions > .status.sync { flex: none; max-width: none; margin-left: 0; }
+.doc-actions > .status.sync:empty { display: none; }
 .doc-actions .peers { max-width: 64px; padding: 0; }
 .doc-actions .doc-info, body[data-mode='preview'] .doc-actions .doc-info { flex: 0 1 auto; width: auto; max-width: 24em; margin: 0; padding: 0; overflow: hidden; }
 .doc-info > .sources { flex: none; flex-wrap: nowrap; }

@@ -121,6 +121,8 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
+    liveSync: '实时同步',
+    notApplied: '未应用',
     readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
     writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
@@ -383,6 +385,8 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
+    liveSync: 'Live sync',
+    notApplied: 'Not applied',
     readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
     writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
@@ -859,6 +863,7 @@ function renderChrome() {
   $('empty-draft-label').textContent = t.emptyDraft
   $('json-apply').textContent = t.apply
   $('json-discard').textContent = t.discard
+  showSyncWord()
 }
 
 // ─── list ───────────────────────────────────────────────────────────────────
@@ -3044,7 +3049,8 @@ async function openHanded(maxBytes) {
       else showDownloadOnly(entry)
       return
     }
-    const current = { entry: file.entry, file, view: null, unbind: null, offs: [] }
+    // A text file is edited in place, every keystroke shared as it is typed; a JSON object's changes wait for Apply.
+    const current = { entry: file.entry, file, view: null, unbind: null, offs: [], liveText: file.type === 'text' }
     state.current = current
     showDoc(file.entry)
     watchStatus(current)
@@ -3320,6 +3326,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
+  showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
   if (current.saveFailedShown && !source.dirty) {
@@ -4130,6 +4137,7 @@ function mountJson(current) {
           if (!update.docChanged || reloading) return
           dirty = true
           document.body.classList.add('json-dirty')
+          showSyncWord()
         }),
       ],
     })
@@ -4144,6 +4152,7 @@ function mountJson(current) {
       }
       dirty = false
       document.body.classList.remove('json-dirty')
+      showSyncWord()
       hideBanner()
     }
     current.offs.push(file.onChange(({ local, entry }) => {
@@ -4188,6 +4197,7 @@ function watchStatus(current) {
     const badge = $('doc-status')
     badge.dataset.status = status
     badge.textContent = file.readOnly && status === 'online' ? t.readOnly : status === 'offline' ? t.offline : ''
+    showSyncWord()
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
     else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
@@ -4245,6 +4255,7 @@ function watchPresence(current) {
 function showDoc(entry) {
   reveal()
   document.body.classList.remove('gone', 'json-dirty', 'binary')
+  $('doc-sync').textContent = ''
   document.body.dataset.state = 'doc'
   $('doc-title').textContent = entry.name
   $('doc-message').hidden = true
@@ -4300,6 +4311,7 @@ function showDocMessage(message) {
   document.body.classList.remove('json-dirty')
   $('doc-title').textContent = ''
   $('doc-status').textContent = ''
+  $('doc-sync').textContent = ''
   $('doc-message').hidden = false
   $('doc-message').textContent = message
   showEntry(null)
@@ -4424,6 +4436,19 @@ function applyMode() {
   document.body.classList.toggle('read-in-host', readInHost())
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
+  showSyncWord()
+}
+
+/**
+ * What becomes of an edit, said beside 只读 / 离线 (design review 12-05): a live text is shared as it is typed (实时同步,
+ * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded. Nothing otherwise.
+ */
+function showSyncWord() {
+  const current = state.current
+  const t = state.t
+  const said = !!$('doc-status').textContent
+  const live = !!current?.liveText && current.file.status === 'online' && !current.file.readOnly && document.body.dataset.mode !== 'preview'
+  $('doc-sync').textContent = said || !current ? '' : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,
