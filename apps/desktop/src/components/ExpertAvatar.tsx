@@ -6,7 +6,8 @@ import { EXPERT_FACE_COLORS } from '../assets/expert-faces/colors'
 
 // A market expert's face (Notionists by Zoish, CC0) on the agent avatar's base: its colour behind a turned rounded body.
 // Faces load on first use, one file each; an account's own expert (no slug) shows the beam seeded by its id.
-const FACE_FILES = import.meta.glob('../assets/expert-faces/*.svg', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>
+// Not eager (420 KB together), so each entry is a loader; this repo's glob typing describes only eager globs.
+const FACE_FILES = import.meta.glob('../assets/expert-faces/*.svg', { query: '?raw', import: 'default' }) as unknown as Record<string, () => Promise<string>>
 const faces = new Map<string, Promise<string>>()
 function loadFace(slug: string): Promise<string> | null {
   const file = FACE_FILES[`../assets/expert-faces/${slug}.svg`]
