@@ -1,7 +1,7 @@
 /* 两张磁贴靠左,各 200 宽(稿);一列放不下两张时(手机不会到这页,窄窗口)各占一行。 */
 .first-run-harness-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 200px)); gap: var(--spacing-lg); width: 100%; }
-/* 磁贴:图标 + 名字居中,「推荐」与勾各占一角。整张是一个 label,勾是可见的假框,真 checkbox 铺满磁贴收点击(键盘与读屏照常)。 */
-.first-run-harness-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-md); min-height: 148px; padding: 36px var(--spacing-lg) 24px; text-align: center; border: 1px solid var(--border); border-radius: var(--radius-surface); cursor: pointer; transition: background var(--transition-fast), border-color var(--transition-fast); }
+/* 磁贴:图标 + 名字水平居中、靠上(一张的说明折成两行把一排撑高时,两张的图标和名字仍在同一高度,多出的高度留在下面),「推荐」与勾各占一角。整张是一个 label,勾是可见的假框,真 checkbox 铺满磁贴收点击(键盘与读屏照常)。 */
+.first-run-harness-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--spacing-md); min-height: 148px; padding: 36px var(--spacing-lg) 24px; text-align: center; border: 1px solid var(--border); border-radius: var(--radius-surface); cursor: pointer; transition: background var(--transition-fast), border-color var(--transition-fast); }
 .first-run-harness-choice:hover:not(:has(input:disabled)) { background: var(--hover); }
 .first-run-harness-choice[data-selected='true'] { border-color: var(--border-strong); background: var(--muted); }
 .first-run-harness-choice:has(input:disabled) { cursor: not-allowed; opacity: 0.58; }
