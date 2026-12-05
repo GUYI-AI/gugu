@@ -207,6 +207,8 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
             {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
             {groupCategories(group.providers).map(category => {
               const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
+              // A category with nothing behind it here (terminal configuration before its first import) has no row.
+              if (source?.reading?.state === 'value' && source.reading.value === null) return null
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
               const count = sourceCount(source?.reading)
               return (

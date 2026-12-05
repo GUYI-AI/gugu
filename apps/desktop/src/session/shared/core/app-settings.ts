@@ -10,6 +10,7 @@ import {
 } from '@shared/core/terminals/terminal-settings';
 import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
+import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
 import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
@@ -213,16 +214,21 @@ const openInSettingsSchema = z.object({
   hidden: z.array(openInAppIdSchema),
 });
 
+/** Categories a page no longer has (ChatGPT `projects` and `memories`) may still be stored: they are dropped on read. */
+const knownImportCategory = (value: unknown) => (ENVIRONMENT_IMPORT_CATEGORIES as readonly unknown[]).includes(value);
 const dataImportSettingsSchema = z.object({
   owners: z.record(z.string(), z.object({
     automatic: z.boolean(),
     sources: z.array(z.string()),
-    categories: z.array(z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors'])).optional(),
+    categories: z.preprocess((value) => Array.isArray(value) ? value.filter(knownImportCategory) : value,
+      z.array(z.enum(ENVIRONMENT_IMPORT_CATEGORIES))).optional(),
     categoryAttempts: z.record(z.string(), z.record(z.string(), z.string())).optional(),
-    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.array(z.object({
-      id: z.string(), title: z.string(), category: z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors']),
-      status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
-    })).max(10000) })).max(50).optional(),
+    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.preprocess(
+      (value) => Array.isArray(value) ? value.filter((item: unknown) => knownImportCategory((item as { category?: unknown } | null)?.category)) : value,
+      z.array(z.object({
+        id: z.string(), title: z.string(), category: z.enum(ENVIRONMENT_IMPORT_CATEGORIES),
+        status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
+      })).max(10000)) })).max(50).optional(),
   })),
 });
 

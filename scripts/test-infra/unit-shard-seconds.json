@@ -294,8 +294,6 @@
     "session-main:apps/desktop/electron/session/main/core/app/service.test.ts": 1.4,
     "session-main:apps/desktop/electron/session/main/core/automations/actions/sessionCreate.test.ts": 1.5,
     "session-main:apps/desktop/electron/session/main/core/dependencies/mise-installer.test.ts": 1.6,
-    "session-main:apps/desktop/electron/session/main/core/environment-import/projects.test.ts": 3.2,
-    "session-main:apps/desktop/electron/session/main/core/environment-import/skills.test.ts": 1.8,
     "session-main:apps/desktop/electron/session/main/core/extensions/app-file-gates.test.ts": 7.4,
     "session-main:apps/desktop/electron/session/main/core/extensions/app-files-working-copy-stream.test.ts": 1.1,
     "session-main:apps/desktop/electron/session/main/core/extensions/app-forks.test.ts": 8.4,

@@ -895,8 +895,7 @@ export default {
       "outcomeFailed": "导入失败，请重试",
 
       "tasks": "任务",
-      "projects": "空间",
-      "memories": "记忆",
+      "configuration": "终端配置",
       "skills": "技能",
       "connectors": "连接器",
       "environmentAvailable": "检测到 {{count}} 项数据",
@@ -907,7 +906,7 @@ export default {
       "connectorGuideSaved": "重连指南已存进「下载」文件夹：「{{source}} connectors to reconnect.md」。密钥和密码没有带过来。",
       "categoryUnavailable": "暂不支持",
       "selectedScopes": "已选择 {{count}} 个类别",
-      "scopeCategories": "全部 5 个类别",
+      "scopeCategories": "全部 {{count}} 个类别",
       "categoryResults": "导入结果",
       "configurationImported": "已导入 {{count}} 项配置",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",

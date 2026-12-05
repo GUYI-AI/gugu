@@ -913,8 +913,7 @@ export default {
       "outcomeFailed": "Import failed; retry",
 
       "tasks": "Tasks",
-      "projects": "Spaces (projects)",
-      "memories": "Memories",
+      "configuration": "Terminal configuration",
       "skills": "Skills",
       "connectors": "Connectors",
       "environmentAvailable": "{{count}} items available",
@@ -925,7 +924,7 @@ export default {
       "connectorGuideSaved": "A reconnect guide was saved in Downloads as \"{{source}} connectors to reconnect.md\". Keys and passwords were not brought over.",
       "categoryUnavailable": "Not supported",
       "selectedScopes": "{{count}} categories selected",
-      "scopeCategories": "All 5 categories",
+      "scopeCategories": "All {{count}} categories",
       "categoryResults": "Import results",
       "configurationImported": "Imported {{count}} configuration items",
       "configurationOnly": "Connector configuration imported; sign-in must be checked separately",
