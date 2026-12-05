@@ -26,12 +26,12 @@ vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: {
   checkPermissions: native.check,
 } }))
 vi.mock('capacitor-native-settings', () => ({ IOSSettings: { App: 'app' }, NativeSettings: { openIOS: native.open } }))
-// The calendar part of Device control reads the native owner; it is not under test here.
-vi.mock('@/mobile/ios-runtime/startIOSOwnerPublication', () => ({
-  getIOSOwnerPublicationSnapshot: () => ({ status: 'waiting', binding: null, error: null }),
-  subscribeIOSOwnerPublication: () => () => {},
-  retryIOSOwnerPublication: async () => {},
+// Device control's other parts reach the native owner and the account; they have their own tests. Only their place matters here.
+vi.mock('@/mobile/ios-calendar/IOSCalendarPermissionsPage', () => ({
+  IOSCalendarPermissionsPage: () => <section data-testid="ios-calendar-permissions">日历</section>,
 }))
+vi.mock('@/mobile/phone-device/PhonePermissionsList', () => ({ PhonePermissionsList: () => null }))
+vi.mock('@/components/settings/DeviceActionsPage', () => ({ ThisDeviceActions: () => null }))
 vi.mock('@capacitor/app', () => ({ App: {
   getState: async () => ({ isActive: true }),
   addListener: async (event: string, listener: () => void) => {
@@ -126,7 +126,7 @@ it('lists notifications in Device control above the calendar on iOS, where the h
   </div></div></ThemeProvider></LocalizationProvider>)
   const notifications = page.getByTestId('settings-permission-notifications')
   await expect.element(notifications).toHaveAttribute('data-permission-state', 'prompt')
-  const calendar = page.getByText('日历', { exact: true })
+  const calendar = page.getByTestId('ios-calendar-permissions')
   await expect.element(calendar).toBeVisible()
   expect(notifications.element().compareDocumentPosition(calendar.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await notifications.click()
