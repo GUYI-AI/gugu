@@ -132,8 +132,11 @@ export function resolveAgentHome(input: {
     providerId: input.providerId,
     env: Object.fromEntries(Object.entries(spec.env).map(([name, rel]) => [name, join(shadowHome, rel)])),
     ...(spec.signIn ? { signIn: {
-      links: (spec.signIn.link ?? []).map((path) => ({ source: person(path),
-        target: path.startsWith('~/') ? join(shadowHome, path.slice(2)) : join(configRoot, path) })),
+      links: (spec.signIn.link ?? []).map((declared) => {
+        const path = declared.replace(/\/$/, '');
+        return { source: person(path), target: path.startsWith('~/') ? join(shadowHome, path.slice(2)) : join(configRoot, path),
+          directory: declared.endsWith('/') };
+      }),
       env: Object.fromEntries(Object.entries(spec.signIn.env ?? {}).map(([name, path]) => [name, person(path)])),
       keys: spec.signIn.keys ?? [],
     } } : {}),

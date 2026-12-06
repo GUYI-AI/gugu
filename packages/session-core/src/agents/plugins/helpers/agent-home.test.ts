@@ -1,9 +1,10 @@
-import { lstat, mkdir, mkdtemp, readlink, rm, writeFile } from 'node:fs/promises';
+import { promises as fsPromises } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createAgentHomeProvisioner, linkPersonHome, resolveAgentHome } from './agent-home';
-import { importAgentHome } from './agent-home-import';
+import { importAgentHome, referenceSignIn } from './agent-home-import';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
 const roots: string[] = [];
@@ -53,4 +54,29 @@ it('links the person\'s git and ssh into a swapped HOME, and leaves a Windows ho
   await linkPersonHome(join(root, 'shadow'), { HOME: join(root, 'shadow') }, person);
   expect(await readlink(join(root, 'shadow', '.gitconfig'))).toBe(join(person, '.gitconfig'));
   expect(await readlink(join(root, 'shadow', '.ssh'))).toBe(join(person, '.ssh'));
+});
+
+it('links a declared sign-in directory as a directory on Windows too (a junction), making the person\'s one first', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-home-signin-'));
+  roots.push(root);
+  const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
+    configRoot: { ...spec, signIn: { link: ['credentials/', 'auth.json'], evidence: 'Fixture sign-in.' } },
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+  // The mark travels as data, not as a trailing separator a Windows join turns into `\\`.
+  expect(home.signIn!.links.map(({ directory }) => directory)).toEqual([true, false]);
+  expect(home.signIn!.links.every(({ source, target }) => !/[\\/]$/.test(source) && !/[\\/]$/.test(target))).toBe(true);
+  await mkdir(join(root, 'user', '.test'), { recursive: true });
+  await writeFile(join(root, 'user', '.test', 'auth.json'), '{}');
+  const types: (string | null | undefined)[] = [];
+  const symlink = vi.spyOn(fsPromises, 'symlink').mockImplementation(async (_from, _to, type) => { types.push(type); });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    await referenceSignIn(home);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    symlink.mockRestore();
+  }
+  expect(types).toEqual(['junction', 'file']);
+  expect((await stat(join(root, 'user', '.test', 'credentials'))).isDirectory()).toBe(true);
 });

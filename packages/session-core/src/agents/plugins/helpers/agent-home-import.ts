@@ -445,9 +445,7 @@ async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = 
  * declared pointer keys once into Gugu's file of the same name. `signIn.env` is applied at every start, not here.
  */
 export async function referenceSignIn(home: ResolvedAgentHome): Promise<void> {
-  for (const { source, target } of home.signIn?.links ?? []) {
-    const directory = source.endsWith('/');
-    const [from, to] = [source.replace(/\/$/, ''), target.replace(/\/$/, '')];
+  for (const { source: from, target: to, directory } of home.signIn?.links ?? []) {
     const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
     if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) continue;
     if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) {

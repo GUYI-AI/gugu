@@ -43,7 +43,8 @@ export type ResolvedAgentHome = {
   env: Readonly<Record<string, string>>;
   /** `configRoot.signIn` resolved against the person's own root; applied only when they bring their sign-in. */
   signIn?: {
-    links: readonly { source: string; target: string }[];
+    /** `directory`: the declaration ended the path in `/`; a joined path loses that mark on Windows (`\\`). */
+    links: readonly { source: string; target: string; directory: boolean }[];
     env: Readonly<Record<string, string>>;
     keys: readonly { path: string; keys: readonly string[] }[];
   };
