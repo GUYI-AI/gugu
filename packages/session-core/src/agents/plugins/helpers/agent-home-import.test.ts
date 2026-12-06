@@ -370,9 +370,26 @@ it('streams old transcripts above the configuration-file cap and keeps copies al
   await truncate(join(home.userConfigRoot, 'sessions/large.jsonl'), size);
   await importAgentHome(home, { groups: new Set(), historyPaths: ['sessions'] });
   expect((await stat(join(home.configRoot, 'sessions/large.jsonl'))).size).toBe(size);
-  await truncate(join(home.userConfigRoot, 'sessions/large.jsonl'), 2 * 1024 * 1024 * 1024 + 1);
+  // A person's file that no longer starts with Gugu's copy is a different file: both stay as they are.
+  await writeFile(join(home.userConfigRoot, 'sessions/large.jsonl'), 'rewritten');
   expect(await copyAgentHomeHistory(home, ['sessions'])).toEqual([{ path: 'sessions/large.jsonl', reason: 'sourceChanged' }]);
   expect((await stat(join(home.configRoot, 'sessions/large.jsonl'))).size).toBe(size);
+});
+
+it('continues Gugu\'s copy of a chat that grew in the person\'s root and never writes the person\'s file', async () => {
+  const { home, source } = await fixture();
+  await source('sessions/chat.jsonl', '{"turn":1}\n');
+  await copyAgentHomeHistory(home, ['sessions']);
+  await writeFile(join(home.userConfigRoot, 'sessions/chat.jsonl'), '{"turn":1}\n{"turn":2}\n');
+  const person = await readFile(join(home.userConfigRoot, 'sessions/chat.jsonl'), 'utf8');
+  expect(await copyAgentHomeHistory(home, ['sessions'])).toEqual([]);
+  expect(await readFile(join(home.configRoot, 'sessions/chat.jsonl'), 'utf8')).toBe('{"turn":1}\n{"turn":2}\n');
+  expect(await readFile(join(home.userConfigRoot, 'sessions/chat.jsonl'), 'utf8')).toBe(person);
+  // Gugu's copy that went on by itself is not a prefix: neither side changes.
+  await writeFile(join(home.configRoot, 'sessions/chat.jsonl'), '{"turn":1}\n{"turn":2}\n{"turn":"gugu"}\n');
+  await writeFile(join(home.userConfigRoot, 'sessions/chat.jsonl'), '{"turn":1}\n{"turn":2}\n{"turn":"person"}\n{"turn":4}\n');
+  expect(await copyAgentHomeHistory(home, ['sessions'])).toEqual([{ path: 'sessions/chat.jsonl', reason: 'sourceChanged' }]);
+  expect(await readFile(join(home.configRoot, 'sessions/chat.jsonl'), 'utf8')).toBe('{"turn":1}\n{"turn":2}\n{"turn":"gugu"}\n');
 });
 
 

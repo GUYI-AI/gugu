@@ -586,6 +586,12 @@ export const kimiSessionBundleDescriptor = {
     credentialPaths: [{ path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' }],
     env: { [KIMI_HOME_ENV]: '.kimi-code' },
     userPath: '.kimi-code',
+    // sessions/<workspace>/session_<uuid>/… is one chat; Gugu records its id as session_<uuid> (MoonshotAI/kimi-code
+    // agent-core-v2 project/sessionLifecycle/internal/addressing.ts sessionDirOf, sessionLifecycleService.ts createSessionId).
+    historySession: (path: string) => {
+      const match = /^sessions\/[^/]+\/(session_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\//i.exec(path);
+      return match ? { id: match[1]!.toLowerCase(), primary: true } : null;
+    },
     signIn: { link: ['credentials/', 'oauth/'], evidence: 'Kimi Code 1.53: a refresh renames a new file over the token file (a file link is replaced and the person\'s copy goes stale) and takes its lock beside it, so the two directories are linked (measured, GUYI-AI/gugu#4729).' },
     // Kimi reads thinking settings and Gugu hooks from this owned config root.
     evidence:
@@ -595,7 +601,7 @@ export const kimiSessionBundleDescriptor = {
       + '已在 npm @moonshot-ai/kimi-code@0.38.0 的 dist/main.mjs 复核一致;取证 2026-08-28',
     // Exclude regenerated artifacts and session history from explicit configuration import.
     carryExclusions: [
-      { path: 'sessions', evidence: 'Kimi bootstrap stores native conversation history here; it is not configuration.' },
+      { path: 'sessions', upgradeHistory: true, evidence: 'Kimi bootstrap stores native conversation history here; it is not configuration.' },
       {
         path: 'bin',
         evidence:

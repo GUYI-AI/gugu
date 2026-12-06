@@ -6,7 +6,7 @@ import type { AgentHomeImportIssue } from '@gugu/session-core/agents/plugins/hel
 
 const state = vi.hoisted(() => ({
   root: '', oldSessions: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
-  missingProviders: new Set<string>(), planHistory: vi.fn(),
+  missingProviders: new Set<string>(), planHistory: vi.fn(), copyHistory: vi.fn(),
   importHome: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
 vi.mock('@gugu/session-plugins/agents', () => ({
@@ -30,7 +30,7 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
     groups: [{ id: 'settings', count: 1 }], issues: [], mcpSecrets: [], projectMcpCount: 0,
   }),
   importAgentHome: state.importHome, diffAgentHome: state.diff, reimportAgentHome: state.reimport,
-  planAgentHomeHistory: state.planHistory,
+  planAgentHomeHistory: state.planHistory, copyAgentHomeHistory: state.copyHistory,
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
@@ -52,6 +52,8 @@ vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn() }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
 vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
+vi.mock('@gugu/session-plugins/agents/codex-history', () => ({ scanNativeRollouts: async () => [], nativeHistoryClosure: () => ({ members: new Set(), files: [] }) }));
+vi.mock('./managed-codex-history', () => ({ prepareManagedCodexHistory: vi.fn() }));
 vi.mock('./codex-native-history', () => ({
   startNativeCodexHistoryRelocation: vi.fn(),
   nativeCodexHistoryCounts: async () => undefined,
@@ -60,6 +62,8 @@ vi.mock('./codex-native-history', () => ({
 
 beforeEach(async () => {
   vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; vi.clearAllMocks();
+  state.planHistory.mockResolvedValue({ paths: [], sessions: 0, bytes: 0, sessionBytes: 0, skipped: [], issues: [] });
+  state.copyHistory.mockResolvedValue([]);
   state.missingProviders.clear();
   state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
   state.probe.mockResolvedValue(undefined);
@@ -134,6 +138,27 @@ it('brings over once a home that ran in the person\'s root before (no marker, Gu
   api.initializeAgentHomeUpgrade(true);
   await state.prepare!('claude');
   expect(state.importHome).not.toHaveBeenCalled();
+});
+
+it('carries Gugu chats once into a home that already has a marker, and only Gugu\'s own', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.oldSessions = true;
+  state.markers.set('claude', { importedAt: 'fixture' });
+  state.planHistory.mockResolvedValue({ paths: ['old/record.jsonl'], sessions: 1, bytes: 1, sessionBytes: 1, skipped: [], issues: [] });
+  let api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.importHome).not.toHaveBeenCalled();
+  expect(state.planHistory.mock.calls[0]![2]).toMatchObject({ includeShared: false });
+  expect(state.planHistory.mock.calls[0]![2].sessionIds.has('old')).toBe(true);
+  expect(state.planHistory.mock.calls[0]![2].sessionIds.has('someone-else')).toBe(false);
+  expect(state.copyHistory.mock.calls.map(([home, paths]) => [home.providerId, paths])).toEqual([['claude', ['old/record.jsonl']]]);
+  expect(state.kv.get('carried')).toEqual(['claude']);
+  vi.resetModules(); state.copyHistory.mockClear();
+  api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.copyHistory).not.toHaveBeenCalled();
 });
 
 it('does not offer missing directories or homes the person has already imported', async () => {

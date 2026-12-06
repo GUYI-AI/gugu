@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
@@ -820,6 +821,40 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
 
 
 /** Stream resumable transcripts separately from the configuration-file budget. */
+/** Whether the first `length` bytes of `source` equal the whole of `target`. */
+async function isPrefixOf(target: string, source: FileHandle, length: number): Promise<boolean> {
+  const mine = await disk.open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const a = Buffer.alloc(64 * 1024), b = Buffer.alloc(64 * 1024);
+    for (let at = 0; at < length;) {
+      const want = Math.min(a.length, length - at);
+      const [x, y] = await Promise.all([mine.read(a, 0, want, at), source.read(b, 0, want, at)]);
+      if (x.bytesRead !== want || y.bytesRead !== want || !a.subarray(0, want).equals(b.subarray(0, want))) return false;
+      at += want;
+    }
+    return (await mine.stat()).size === length;
+  } finally { await mine.close(); }
+}
+
+/** Append source[from, to) to target; on any failure the target is cut back to `from`. */
+async function appendTail(target: string, source: FileHandle, from: number, to: number, signal?: AbortSignal): Promise<void> {
+  const output = await disk.open(target, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+  try {
+    const buffer = Buffer.alloc(64 * 1024);
+    for (let at = from; at < to;) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, to - at), at);
+      if (!bytesRead) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
+      for (let written = 0; written < bytesRead;) written += (await output.write(buffer, written, bytesRead - written, null)).bytesWritten;
+      at += bytesRead;
+    }
+    if ((await output.stat()).size !== to) throw Object.assign(new Error('Target changed'), { code: 'ESTALE' });
+  } catch (error) {
+    await output.truncate(from).catch(() => undefined);
+    throw error;
+  } finally { await output.close(); }
+}
+
 export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: readonly string[], sourceRoot?: string, signal?: AbortSignal): Promise<AgentHomeImportIssue[]> {
   const root = sourceRoot ?? (await realSource(home.userConfigRoot));
   const issues: AgentHomeImportIssue[] = [];
@@ -860,9 +895,13 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
         try { output = await disk.open(target, 'wx', before.mode & 0o777); created = true; }
         catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-          const sameSize = (await disk.stat(target)).size === before.size;
-          if (!sameSize || (await streamImportFile(target)) !== (await streamImportFile(source)))
-            issues.push({ path, reason: 'sourceChanged' });
+          const existing = (await disk.stat(target)).size;
+          if (existing === before.size && (await streamImportFile(target)) === (await streamImportFile(source))) return;
+          // @@@history-tail - a transcript only grows. Gugu's copy that is an exact prefix of the person's file is the
+          // same conversation, continued there (a session that ran in the person's root, or a copy made to reach it):
+          // append the rest. Anything else is a different file and both stay as they are.
+          if (existing < before.size && await isPrefixOf(target, input, existing)) await appendTail(target, input, existing, before.size, signal);
+          else issues.push({ path, reason: 'sourceChanged' });
           return;
         }
         let read = 0;

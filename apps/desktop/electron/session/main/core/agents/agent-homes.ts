@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
+  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, copyAgentHomeHistory, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -40,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; gateless: boolean }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; gateless: boolean; carried: string[] }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -110,7 +110,7 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
     if (hasOldSessions(id) || (existingProfile && status === 'available')) changed[id] = true;
     else if (!existingProfile || observed && status === 'missing') changed[id] = false;
   }
-  if (!await upgradeState.get('gateless')) Object.assign(changed, await homesRunInPersonRoot(inventory));
+  if (!await upgradeState.get('gateless')) Object.assign(changed, await homesWithGuguChats(inventory));
   if (Object.keys(changed).length) await upgradeState.setOrThrow('inventory', { ...inventory, ...changed });
   await upgradeState.setOrThrow('gateless', true);
   // priorProfile is stable on restart. An all-false first inventory is not an
@@ -121,16 +121,56 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
 }
 
 /**
- * Until managed homes always ran in Gugu's root, a home without an import marker ran in the person's own root. The
- * first start of this version brings such a home over once, like any upgrade, when Gugu has chats of it.
+ * Until managed homes always ran in Gugu's root, which root a home ran in depended on its import marker and on the
+ * version (regressed in #4365): Gugu's chats of one harness can sit in the person's root, in Gugu's, or in both. The
+ * first start of this version plans every home Gugu has chats of, marker or not, so its chats are carried over once.
  */
-async function homesRunInPersonRoot(inventory: Record<string, boolean>): Promise<Record<string, boolean>> {
+async function homesWithGuguChats(inventory: Record<string, boolean>): Promise<Record<string, boolean>> {
   const found: Record<string, boolean> = {};
   for (const [id, installed] of Object.entries(inventory)) {
-    const home = homeFor(id);
-    if (!installed && home && hasOldSessions(id) && !await readAgentHomeMarker(home)) found[id] = true;
+    if (!installed && homeFor(id) && hasOldSessions(id)) found[id] = true;
   }
   return found;
+}
+
+/**
+ * @@@carry-gugu-chats - once per harness, bring Gugu's own chats (the native ids its sessions table holds; for Codex
+ * also the threads they spawned and the rollouts they forked from) from the person's root into Gugu's. Copy only:
+ * a missing file is added, Gugu's copy that is a prefix of the person's gets the rest (copyAgentHomeHistory), any
+ * other difference leaves both files as they are. The person's root is never written.
+ */
+async function carryGuguChats(home: AgentHome): Promise<void> {
+  if (!home.historySession || !hasOldSessions(home.providerId)) return;
+  const carried = await upgradeState.get('carried') ?? [];
+  if (carried.includes(home.providerId)) return;
+  const ids = home.providerId === 'codex' ? await codexChatClosure(home) : guguSessionIds(home.providerId);
+  const plan = await planAgentHomeHistory(home, AGENT_HISTORY_LIMIT, { sessionIds: ids, includeShared: false });
+  const issues = plan.paths.length ? await copyAgentHomeHistory(home, plan.paths, undefined, migrationAbort.signal) : [];
+  if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
+  log.info('Carried Gugu chats into the managed root', {
+    providerId: home.providerId, files: plan.paths.length, leftAsIs: issues.length, overLimit: plan.skipped.length,
+  });
+  await upgradeState.setOrThrow('carried', [...carried, home.providerId]);
+}
+
+/** A Codex thread is resumed with the threads it spawned and the rollouts it was forked from. */
+async function codexChatClosure(home: AgentHome): Promise<{ has(id: string): boolean }> {
+  const own = guguSessionIds('codex');
+  const { scanNativeRollouts, nativeHistoryClosure } = await import('@gugu/session-plugins/agents/codex-history');
+  const inventory = await scanNativeRollouts(home.userConfigRoot, migrationAbort.signal);
+  const extra = new Set<string>();
+  for (const id of new Set(inventory.filter((file) => own.has(file.meta.id)).map((file) => file.meta.id))) {
+    try {
+      const { members, files } = nativeHistoryClosure(id, inventory);
+      for (const member of members) extra.add(member.toLowerCase());
+      for (const file of files) extra.add(file.rolloutId.toLowerCase());
+    } catch (error) {
+      log.warn('Could not read the whole history of a Gugu Codex thread; carrying what is there', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return { has: (id) => own.has(id) || extra.has(id.toLowerCase()) };
 }
 
 function upgradeProviders(): Promise<ReadonlySet<string>> | undefined {
@@ -164,11 +204,14 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     migrationPreparation.set(providerId, { phase: 'preparing', startedAt: Date.now(), attempt: 1 });
     pending = (async () => {
       const home = homeFor(providerId);
-      if (!home || await readAgentHomeMarker(home)) return;
-      migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
-      await admitAutomaticImports(providers);
-      // An upgrade is the import of a person who ticked every group and Sign-in (hooks stay a manual choice).
-      await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true);
+      if (!home) return;
+      if (!await readAgentHomeMarker(home)) {
+        migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
+        await admitAutomaticImports(providers);
+        // An upgrade is the import of a person who ticked every group and Sign-in (hooks stay a manual choice).
+        await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true);
+      }
+      await carryGuguChats(home);
     })().catch(async (error: unknown) => {
       if (migrationAbort.signal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
