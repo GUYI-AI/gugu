@@ -339,7 +339,8 @@ test('task input admission is idempotent across transport retries and checks imm
     assert.equal(menu.mode, null)
     assert.equal(menu.modelMenu.ownCatalog, null)
     f.agent.status = 'working'
-    await assert.rejects(api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'platform:first' }]), { code: 'session_busy' })
+    const changed = (await api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'platform:first' }])).value
+    assert.equal(changed.model.selected, 'platform:first')
   } finally { await f.close() }
 })
 

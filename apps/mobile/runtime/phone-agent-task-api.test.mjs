@@ -159,7 +159,7 @@ test('unsupported steering is rejected before admission instead of becoming an o
   assert.deepEqual(store.state.jobs, {})
 })
 
-test('changes a model only after the session queue is clear and returns the persisted selection', async () => {
+test('changes the model while a job is queued and returns the persisted selection', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), modelId: 'old', status: 'idle' }
   const calls = []
   const store = {
@@ -178,11 +178,6 @@ test('changes a model only after the session queue is clear and returns the pers
     publish: () => { calls.push(['publish', agent.modelId]) },
   })
   const setModel = model => api('sessionTimeline.sessionSetOption', [{ conversationId: agent.sessionId, dimension: 'model', value: model }])
-  await assert.rejects(setModel('next'), { code: 'session_busy' })
-  assert.equal(agent.modelId, 'old')
-  assert.deepEqual(calls, [])
-
-  delete store.state.jobs.queued
   const result = await setModel('next')
   assert.equal(result.value.model.selected, 'platform:next')
   assert.deepEqual(result.value.model.available, [{ id: 'platform:next', name: 'Next model' }])

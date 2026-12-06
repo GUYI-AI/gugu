@@ -80,7 +80,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
         liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
-    if (agent.status === 'working' || Object.values(store.state.jobs).some((job) => job.agentUserId === agent.agentUserId && job.status === 'queued')) throw failure('session_busy', '手机任务正在运行，请结束或取消后再更换模型')
+    // A job takes its model lease when it starts (phone-agent-host `models.issue`): a change made while one runs is the next job's model.
     if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机智能体当前只提供模型选择，权限由手机能力授权控制')
     if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机智能体当前只支持咕咕平台模型')
     const selected = method === 'sessionSetOption' ? input.value : input.model
