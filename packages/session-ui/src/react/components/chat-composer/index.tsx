@@ -988,8 +988,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       openRequest={permissionMenuOpenRequest}
       // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
       contentClassName={styles.composerPanelContent}
-      // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
-      // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
+      // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
       // 与模型面板同一族的行与搜索框 —— 见 @@@composer-panel-row。
       itemClassName={styles.composerPanelItem}
