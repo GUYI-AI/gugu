@@ -17,9 +17,6 @@ patchedDependencies:
   '@steipete/sweet-cookie@0.4.4':
     hash: 2fb494aabf74c6ce3a077816dfab09e09b7ed76dd2bd2fbcd43302d24cac91a1
     path: patches/@steipete__sweet-cookie@0.4.4.patch
-  '@supabase/phoenix@0.4.0':
-    hash: e2a355d17f1dfbf4969dd71b55fb550f870926b3270b5e945900a30e75df9d4c
-    path: patches/@supabase__phoenix@0.4.0.patch
   '@xterm/headless@6.0.0':
     hash: aa1f938b5a7800e5368b491620f8c6505b5d330b61b36a770442c21051b38ded
     path: patches/@xterm__headless@6.0.0.patch
@@ -16656,7 +16653,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@supabase/phoenix@0.4.0(patch_hash=e2a355d17f1dfbf4969dd71b55fb550f870926b3270b5e945900a30e75df9d4c)': {}
+  '@supabase/phoenix@0.4.0': {}
 
   '@supabase/postgrest-js@2.103.0':
     dependencies:
@@ -16664,7 +16661,7 @@ snapshots:
 
   '@supabase/realtime-js@2.103.0':
     dependencies:
-      '@supabase/phoenix': 0.4.0(patch_hash=e2a355d17f1dfbf4969dd71b55fb550f870926b3270b5e945900a30e75df9d4c)
+      '@supabase/phoenix': 0.4.0
       '@types/ws': 8.18.1
       tslib: 2.8.1
       ws: 8.20.0

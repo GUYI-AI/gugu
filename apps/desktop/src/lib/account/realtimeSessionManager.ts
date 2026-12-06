@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { dataClient } from '../supabase'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
+import { rejoinStaleChannelsOnOpen } from './realtimeRejoinOnOpen'
 
 type RealtimeAuthChangeEvent = {
   event: string
@@ -12,12 +13,12 @@ type RealtimeAuthPushedListener = () => void
 
 const authListeners = new Set<RealtimeAuthListener>()
 const authPushedListeners = new Set<RealtimeAuthPushedListener>()
-let listenerInstalled = false
+let realtimeSessionInitialized = false
 let pushed: { token: string | null; expiresAt: number | null } | undefined
 let authQueue: Promise<void> = Promise.resolve()
 
 export function observeRealtimeAuth(listener: RealtimeAuthListener): () => void {
-  installAuthListener()
+  initRealtimeSession()
   authListeners.add(listener)
   return () => authListeners.delete(listener)
 }
@@ -57,13 +58,14 @@ function pushedTokenExpired(): boolean {
 }
 
 export async function ensureRealtimeAuth(): Promise<void> {
-  installAuthListener()
+  initRealtimeSession()
   await pushRealtimeAuth(getRendererSession())
 }
 
-function installAuthListener(): void {
-  if (listenerInstalled) return
-  listenerInstalled = true
+function initRealtimeSession(): void {
+  if (realtimeSessionInitialized) return
+  realtimeSessionInitialized = true
+  rejoinStaleChannelsOnOpen(dataClient.realtime)
   observeRendererSession(({ event, session }) => {
     void pushRealtimeAuth(session).catch((error) => {
       console.error('[Realtime] auth sync error', error)

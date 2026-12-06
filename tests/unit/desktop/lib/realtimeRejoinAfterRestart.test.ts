@@ -1,10 +1,11 @@
-// @@@rejoin-after-restart: a socket restarted while its old connection never reports its close (a page frozen in the
-// background, a laptop asleep: the TCP link is dead and close() never completes) must rejoin its channels on the new
-// connection. Phoenix's teardown waits ~1.5 s for the close, then drops the old connection's onclose, the only place that
-// errors the channels; the channels stayed "joined" and the new socket sent no phx_join, so nothing arrived until a reload.
-// patches/@supabase__phoenix@0.4.0.patch errors them when teardown drops the connection.
+// @@@rejoin-on-open: a socket restarted while its old connection never reports its close (a phone resumed from the
+// background: the link is dead and close() does not complete in time) must rejoin its channels on the new connection.
+// Phoenix's teardown waits ~1.5 s for the close, then drops the old connection's onclose, the only place that errors the
+// channels; they stayed "joined" and the new socket sent no phx_join, so nothing arrived until a reload. Same assembly as
+// the product: the real RealtimeClient with the app's rejoinStaleChannelsOnOpen.
 import { RealtimeClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { rejoinStaleChannelsOnOpen } from '../../../../apps/desktop/src/lib/account/realtimeRejoinOnOpen'
 
 type Frame = [string | null, string | null, string, string, Record<string, unknown>]
 
@@ -53,6 +54,7 @@ it('a socket restarted over a link that never reports its close rejoins its chan
     params: { apikey: 'anon' },
     transport: FrozenLinkSocket as unknown as typeof WebSocket,
   })
+  rejoinStaleChannelsOnOpen(client)
   const statuses: string[] = []
   client.channel('chat:list').subscribe((status) => statuses.push(status))
   await vi.advanceTimersByTimeAsync(100)
