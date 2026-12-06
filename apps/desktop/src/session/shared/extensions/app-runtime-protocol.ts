@@ -668,8 +668,6 @@ export interface AppOpenWithDetail {
    */
   among?: ViewedImage[];
   origin?: ViewBox;
-  /** Window-only: clicked in a message's body (`LinkClickSource`) — a picture shows in the panel, ❌ the image viewer. */
-  via?: 'message-body';
   /**
    * Window-only: the conversation the asking page is drawn in. The file shows there when that conversation shows its
    * folder (`chatShowingFile`); `from` names a tab of it.

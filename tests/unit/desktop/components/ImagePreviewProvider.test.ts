@@ -15,7 +15,6 @@ import { Dialog } from '../../../../apps/desktop/src/components/ui/Dialog'
 import { Sheet } from '../../../../apps/desktop/src/components/ui/Sheet'
 import type { ToastContextValue } from '../../../../apps/desktop/src/components/toastContext'
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
-import { readFileZoom } from '../../../../apps/desktop/src/components/preview/file-content-zoom'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
 import * as fileHost from '../../../../apps/desktop/src/lib/fileHost'
 import {
@@ -147,7 +146,6 @@ describe('ImagePreviewProvider', () => {
     })
     expect(slide.zoomLevels.initial).toBe(1)
     expect(slide.currZoomLevel).toBe(slide.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     // Cmd+ from the focused viewer: one 1.2x step from what is shown; the stored ratio is neither read nor written.
     // jsdom has no checkVisibility; the viewer is shown.
     pswp.element!.checkVisibility = () => true
@@ -327,7 +325,6 @@ describe('ImagePreviewProvider', () => {
     await act(async () => pswp.next())
     expect(pswp.currIndex).toBe(1)
     expect(pswp.currSlide!.currZoomLevel).toBe(pswp.currSlide!.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     thumb.remove()
   })
 

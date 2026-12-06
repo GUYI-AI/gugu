@@ -84,10 +84,9 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       from = { ...from, from: detail.from ?? from.from, intent: detail.intent ?? from.intent, ...(detail.wait ? { wait: detail.wait } : {}) }
       if (from.from && detail.viewState) chatPaneOf(chatId, from.from)?.setPageViewState(from.from, detail.viewState)
       if (detail.choice.kind === 'none') {
-        // An image opens over the chat in the shared viewer — an attachment, a card, an App's page (whose images it pages
-        // through, `among`); the page under it stays as it was. A tab only when one was asked for, or when it was clicked
-        // in a message's body: that one shows in the panel, in the tab already waiting for it (owner 2026-12-05).
-        if (detail.via !== 'message-body' && opensInImageViewer(detail.name, detail.file.contentType, from.intent)) {
+        // An image opens over the chat in the shared viewer, whoever asked and however (a tab asked for too) — a link, a
+        // card, an App's page (whose images it pages through, `among`); the page under it stays as it was.
+        if (opensInImageViewer(detail.name, detail.file.contentType)) {
           const clicked = { itemId: detail.itemId, name: detail.name, contentType: detail.file.contentType }
           const images = detail.among?.length ? detail.among : [clicked]
           await openAttachmentImages(images, Math.max(0, images.findIndex((image) => image.itemId === detail.itemId)), from.message ? { chatId: from.message.chat_id, messageId: from.message.id } : { chatId: detail.chatId }, detail.origin)
