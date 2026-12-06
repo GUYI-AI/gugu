@@ -1,6 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { ChatComposer } from '@gugu/session-ui/react/components'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { withAutoReviewHint } from '@renderer/features/sessions/acp/auto-review-permission-hint'
@@ -119,4 +119,32 @@ it('offers no settings link where no reviewer choice would turn Auto mode on', (
   // The ticket lacks the reviewer: choosing it again in Settings would not turn Auto mode on.
   expect(detail('taskConfig.reviewReviewerNotOnTicket')).toBeUndefined()
   expect(detail('taskConfig.reviewPreferenceUnavailable')).toBeDefined()
+})
+
+// @@@menu-long-list: a search field from the 11th choice up, and the popup stops at 420px.
+it('lists five modes without a search field, still picked by the keyboard; twelve get the field and the 420px cap', async () => {
+  const short = { plan: { name: '规划' }, 'read-only': { name: '只读' }, edit: { name: '编辑' }, auto: { name: '自动' }, 'full-access': { name: '完全访问' } }
+  root.render(<SessionLocalizationProvider><ChatComposer permissionModeOptions={short} selectedPermissionMode="edit"
+    onPermissionModeChange={changed} onSubmit={() => {}} onStop={() => {}} /></SessionLocalizationProvider>)
+  await until('permission trigger', () => container.querySelector('[data-slot="composer-permission-mode"]') != null)
+  container.querySelector<HTMLElement>('.gg-composer-permission-trigger')!.focus()
+  await userEvent.keyboard('{ArrowDown}')
+  await until('permission menu mounted', () => document.querySelector('[data-slot="combobox-content"] [role="option"]') != null)
+  const popup = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
+  expect(popup.querySelector('input')).toBeNull()
+  await userEvent.keyboard('{ArrowDown}')
+  await until('a row highlighted', () => popup.querySelector('[role="option"][data-highlighted]') != null)
+  const highlighted = popup.querySelector('[role="option"][data-highlighted]')!.textContent
+  await userEvent.keyboard('{Enter}')
+  await until('picked', () => changed.mock.calls.length === 1)
+  expect(Object.entries(short).find(([id]) => id === changed.mock.calls[0][0])?.[1].name).toBe(highlighted)
+
+  const long = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`mode-${i}`, { name: `模式 ${i + 1}` }]))
+  root.render(<SessionLocalizationProvider><ChatComposer permissionModeOptions={long} selectedPermissionMode="mode-0"
+    onPermissionModeChange={changed} onSubmit={() => {}} onStop={() => {}} /></SessionLocalizationProvider>)
+  await page.getByText('模式 1', { exact: true }).click()
+  await until('long menu mounted', () => document.querySelectorAll('[data-slot="combobox-content"] [role="option"]').length === 12)
+  const longPopup = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
+  expect(longPopup.querySelector('input')).not.toBeNull()
+  expect(Math.round(longPopup.getBoundingClientRect().height)).toBe(420)
 })

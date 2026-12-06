@@ -158,12 +158,12 @@ export function ComposerAgentSelector({
         style={{ minWidth: options.some((o) => o.badge) ? '17.25rem' : '14.5rem' }}
         positionerStyle={popupZIndex === undefined ? undefined : { zIndex: popupZIndex }}
       >
-        {/* The menu's search field, with its magnifier (@@@one-menu-look). */}
-        <Combobox.Input
+        {/* The menu's search field, with its magnifier (@@@one-menu-look), from the 11th choice up (@@@menu-long-list). */}
+        {options.length >= menu.MENU_SEARCH_FROM && <Combobox.Input
           aria-label={searchPlaceholder}
           data-testid={searchTestId}
           placeholder={searchPlaceholder}
-        />
+        />}
         <Combobox.List>
           {(group: AgentGroup) => (
             <Combobox.Group key={group.label} items={group.items} label={group.label}>

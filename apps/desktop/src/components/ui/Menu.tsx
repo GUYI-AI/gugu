@@ -217,11 +217,8 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
 
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
-/**
- * A long list with a search over it (a nested one, a topic list…) stops at about ten rows even in a tall window: the field
- * finds the rest, and the rows scroll under it. Goes on the menu's popup.
- */
-export const searchableMenuClassName = 'max-h-[min(var(--available-height),420px)]'
+/** The height cap of a long menu (@@@menu-long-list). Goes on the menu's popup. */
+export const searchableMenuClassName = menu.menuLongList
 const searchableSubmenuPopupStyle: CSSProperties = { width: 260 }
 
 /**
@@ -252,9 +249,6 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
   </>)
 }
 
-/** A list of more choices than this gets a MenuSearch over it. */
-const MENU_SEARCH_FROM = 10
-
 /**
  * The rows a MenuSearch leaves, and the search to hand to MenuSubmenu (none while the list is short). Only rows with a label
  * count and match: `labelOf` gives '' for a separator or a heading, and those go while a search is typed.
@@ -264,7 +258,8 @@ export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string
   const words = { placeholder: t('menu.search'), noResults: t('menu.noResults') }
   const [value, onChange] = useState('')
   const needle = value.trim().toLowerCase()
-  const searchable = rows.filter(row => labelOf(row)).length > MENU_SEARCH_FROM
+  // From the 11th choice up (@@@menu-long-list).
+  const searchable = rows.filter(row => labelOf(row)).length >= menu.MENU_SEARCH_FROM
   const shown = searchable && needle ? rows.filter(row => labelOf(row).toLowerCase().includes(needle)) : rows
   return { search: searchable ? { value, onChange, ...words, empty: !shown.length } : undefined, shown }
 }
