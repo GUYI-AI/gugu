@@ -33,11 +33,6 @@ export type PendingPrompt = {
   position?: { turnId?: string; afterItemId?: string; withinTurn?: boolean; turnStartedAt?: number; referenceId?: string };
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
-  /**
-   * The last turn as it stood when the host settled this delivery as taken by the agent (its row left the queue). A turn
-   * ending after that is the agent's run with it, so the delivery leaves then, its echo found or not.
-   */
-  taken?: { turnId?: string; turnStartedAt?: number; ended: boolean };
   hostSequence?: number;
   /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
   senderRejected?: boolean;
