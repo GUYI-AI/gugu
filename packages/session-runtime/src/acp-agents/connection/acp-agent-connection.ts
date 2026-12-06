@@ -122,9 +122,11 @@ export async function createAcpAgentConnection(
       cwd: spawn.cwd,
     });
   } catch (e) {
+    spawn.release?.();
     await connectionScope.dispose();
     return acpErr.spawnFailed(toSerializedError(e));
   }
+  if (spawn.release) handle.onExit(spawn.release);
 
   // 投递进程绑定 —— 宿主**实际从这个 handle 的 stdout 读回复**,所以它就是这条连接的投递进程。
   // 绑定在 spawn 当场构造,❌ 不是事后按存活/时序反推(那只会把"读数时刻挑存活 pid"的偏差换个名字)。
