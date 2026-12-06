@@ -23,6 +23,9 @@ import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { IconButton } from '@/components/ui/IconButton'
 import { RefreshCw } from '@/lib/icons'
+import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal'
+import { useAuth } from '@/store/auth'
+import { useOwnedAgentContact } from '@/store/contactsContext'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, releaseQueuedSessionInput, queuedSessionInputs, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
@@ -179,6 +182,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   const identity = useAvatarIdentity(agentUserId ?? '')
+  const ownedAgent = useOwnedAgentContact(agentUserId, useAuth().user?.id)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
   // only when the device is; while connecting the avatar claims nothing.
@@ -257,7 +262,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         </IconButton>
       ) : null}
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems ? (
+      {canManage || appItems || ownedAgent ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -343,7 +348,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} onAgentSettings={ownedAgent ? () => setSettingsOpen(true) : undefined} />
+      {settingsOpen && ownedAgent ? <AgentSettingsModal agent={ownedAgent} onClose={() => setSettingsOpen(false)} /> : null}
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>

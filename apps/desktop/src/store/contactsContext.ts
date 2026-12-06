@@ -104,6 +104,13 @@ export function useContactList(enabled = true): ContactsContextValue['contacts']
   return useSelect(useContext(ContactsHandleContext), (value) => (enabled ? value.contacts : NO_CONTACTS), Object.is)
 }
 
+/** 我自己的智能体的联系人(它的「设置」只开给主人,条件同联系人页的「设置」);不是我的、或还没进通讯录,是 null。 */
+export function useOwnedAgentContact(agentUserId: string | null | undefined, myUserId: string | null | undefined): ContactUser | null {
+  return useSelect(useContext(ContactsHandleContext), (value) => (agentUserId && myUserId
+    ? value.contacts.find((contact) => contact.id === agentUserId && contact.type === 'agent' && contact.owner_user_id === myUserId) ?? null
+    : null), Object.is)
+}
+
 export function usePendingRequestCount(): number {
   return useSelect(useContext(ContactsHandleContext), (value) => value.pendingRequestCount)
 }
