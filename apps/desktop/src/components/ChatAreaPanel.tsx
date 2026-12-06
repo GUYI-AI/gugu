@@ -43,6 +43,7 @@ import { RightPanel } from './chat/RightPanel'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { ChatMessageComposer, type ChatMessageComposerProps, type ComposerAttachAction } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
+import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
@@ -514,6 +515,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             overflow: 'hidden',
           }}
         >
+          {!mobile && <PinnedWidgetWindow key={activeChat.id} chatId={activeChat.id} />}
           {/* Pinned message banner */}
           {activeChat.pinned_message_id && (
             <div

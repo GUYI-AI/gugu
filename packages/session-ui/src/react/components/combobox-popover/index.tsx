@@ -77,16 +77,6 @@ export interface ComboboxPopoverProps<T> {
    * 底排则靠药丸底色和 hover 已经说清了。所以是**逐处退出**,❌ 不改默认值。
    */
   hideChevron?: boolean;
-  /**
-   * 传给每一行 `Combobox.Item` 的类名。
-   *
-   * ⚠️ 行的内距/圆角挂在 Item **自己**身上(原语给的默认是 6/32/6/8)。`renderItem` 渲染的是
-   * Item **里面**那层,在那儿写内距会与原语的叠成双份 —— 所以要换行的几何,只能从这里传。
-   * composer 的三个面板靠它共用同一族行(见 chat-composer.css.ts 的 @@@composer-panel-row)。
-   */
-  itemClassName?: string;
-  /** 搜索框左侧的前缀(composer 三个面板都放一枚放大镜,对齐 assistant-ui 的 CommandInput)。 */
-  searchLeftAddon?: React.ReactNode;
 }
 
 export function ComboboxPopover<T>({
@@ -112,8 +102,6 @@ export function ComboboxPopover<T>({
   detailAlign = 'start',
   appearance = 'control',
   hideChevron = false,
-  itemClassName,
-  searchLeftAddon,
 }: ComboboxPopoverProps<T>) {
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => {
@@ -182,9 +170,7 @@ export function ComboboxPopover<T>({
         className={cx(styles.contentMinWidth, contentClassName)}
         style={contentStyle}
       >
-        <Combobox.Input showTrigger={false} placeholder={searchPlaceholder}
-          leftAddon={searchLeftAddon}
-        />
+        <Combobox.Input placeholder={searchPlaceholder} />
         <Combobox.List>
           {(item: T) => {
             const key = itemToKey(item);
@@ -194,7 +180,6 @@ export function ComboboxPopover<T>({
                 value={item}
                 disabled={isItemDisabled?.(item)}
                 style={isItemDisabled?.(item) ? { pointerEvents: 'auto' } : undefined}
-                className={itemClassName}
                 {...(renderItemDetail ? hoverCard.getRowHoverProps(key) : {})}
               >
                 {renderItem(item)}

@@ -9,9 +9,8 @@
  * key events to the imperative `onKeyDown` handle. ArrowUp / ArrowDown move the
  * highlight, Enter / Tab confirm, Escape returns false so the caller can dismiss.
  *
- * Visual language mirrors ComboboxContent / ComboboxItem from combobox.tsx:
- * surface-elevated, ring-1, shadow, rounded-md, text-sm items with bg-surface-hover
- * on highlight and text-foreground-muted descriptions.
+ * The surface, rows, section titles and the ↵ hint are the one menu look (@@@one-menu-look,
+ * styles/recipes/menu.css.ts), the same as ComboboxContent / ComboboxItem and the app's menus.
  */
 
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
@@ -20,6 +19,7 @@ import { XIcon } from '../../../icons'
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { GrowingList, type GrowingListWindow } from '../growing-list/growing-list';
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -264,19 +264,19 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
         // 不该去猜「这个节点存在就是开着」。
         data-open="true"
         style={zIndex ? { zIndex, ...style } : style}
-        className={cx('surface-elevated', styles.popupRoot, className)}
+        className={cx('surface-elevated', menu.menuSurface, styles.popupRoot, className)}
       >
-        {header && <div className={styles.popupHeader}>{header}</div>}
+        {header && <div className={cx(menu.menuGroupLabel, styles.popupHeader)}>{header}</div>}
         {items.length === 0 && emptyLabel ? (
           <div role="presentation" className={styles.popupList} style={{ paddingBlock: 4 }}>
-            <div className={cx(styles.popupItem, styles.popupItemDefault)}>{emptyLabel}</div>
+            <div className={menu.menuNote}>{emptyLabel}</div>
           </div>
         ) : (
           <GrowingList
             className={styles.popupList}
             count={items.length}
             getKey={(index) => items[index]!.id}
-            estimateSize={(index) => (stacked || items[index]!.stacked ? 48 : 32) + (items[index]!.section && items[index]!.section !== items[index - 1]?.section ? 24 : 0)}
+            estimateSize={(index) => (stacked || items[index]!.stacked ? 52 : 36) + (items[index]!.section && items[index]!.section !== items[index - 1]?.section ? 24 : 0)}
             overscan={6}
             padding={4}
             windowRef={(lineWindow) => { lineWindowRef.current = lineWindow; }}
@@ -284,15 +284,13 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
               const item = items[index]!;
               const showSection = item.section && item.section !== items[index - 1]?.section;
               const itemStacked = stacked || item.stacked;
-              const descriptionClass = item.descriptionMono
+              const descriptionClass = item.descriptionMono || item.avatarLabel
                 ? styles.popupItemDescriptionMono
-                : item.avatarLabel
-                  ? styles.popupItemRole
-                  : styles.popupItemDescription;
+                : styles.popupItemDescription;
               return (
                 <>
                   {showSection && (
-                    <div className={styles.popupSectionHeader} role="presentation">
+                    <div className={menu.menuGroupLabel} role="presentation">
                       {item.section}
                     </div>
                   )}
@@ -301,6 +299,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                     id={`${listboxId}-opt-${index}`}
                     aria-selected={index === selectedIndex}
                     aria-disabled={item.disabled || undefined}
+                    data-disabled={item.disabled || undefined}
                     data-slot={slot ? `${slot}-item` : undefined}
                     // 上游用 `data-active` 标高亮那一条；`aria-selected` 说给读屏器，
                     // `data-active` 说给样式与判据，两者不互相替代。
@@ -319,11 +318,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                       if (!item.disabled) setSelectedIndex(index);
                     }}
                     className={cx(
-                      styles.popupItem,
+                      menu.menuRow,
                       itemStacked && styles.popupItemStacked,
-                      item.disabled
-                        ? styles.popupItemDefault
-                        : index === selectedIndex ? styles.popupItemHighlighted : styles.popupItemHover
+                      !item.disabled && index !== selectedIndex && styles.popupItemHover
                     )}
                   >
                     {item.avatarLabel ? (
@@ -331,7 +328,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                         {item.avatarLabel}
                       </span>
                     ) : item.icon ? (
-                      <span className={styles.popupItemIcon}>{item.icon}</span>
+                      <span className={menu.menuRowIcon}>{item.icon}</span>
                     ) : null}
                     {itemStacked ? (
                       <span className={styles.popupItemTextStack}>
@@ -363,7 +360,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                     {/* 上游:高亮那一行右侧给一个 ↵ 提示,告诉用户回车就是选它。
                         `aria-hidden` —— 读屏器已经从 `aria-selected` 知道这一条被选中了。 */}
                     {index === selectedIndex && !item.disabled && (
-                      <span aria-hidden className={styles.popupItemEnterHint}>
+                      <span aria-hidden className={menu.menuRowTrailing}>
                         ↵
                       </span>
                     )}

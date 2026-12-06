@@ -12,3 +12,9 @@ import { createContext } from 'react'
 export const SentMessageSurface = createContext(false)
 
 export const widgetTabId = (widgetId: string, inTimeline: boolean) => inTimeline ? `widget:${widgetId}:timeline` : `widget:${widgetId}`
+
+/**
+ * Inside a chat's floating window of a pinned widget: how to bring that window forward. Its widget slot is the window's,
+ * which holds the live page whenever it is shown (widgetPresence), and has no line of its own under the frame.
+ */
+export const PinnedWindowSurface = createContext<(() => void) | null>(null)

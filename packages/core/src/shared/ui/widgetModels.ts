@@ -7,6 +7,8 @@ export interface WidgetMessage {
   height?: number
   data?: Record<string, unknown>
   wid?: string
+  /** Pinned by its sender when it was sent: shown in the chat's floating window (desktop). */
+  pin?: true
 }
 
 export const WIDGET_HEIGHT_MIN = 64
@@ -62,8 +64,8 @@ export function parseWidgetMessage(content: string | null | undefined): WidgetMe
     if (object(raw) && !validHeight(raw.height)) delete raw.height
     if (widgetMessageError(raw)) return null
     if (dataSourceBytes(content) > WIDGET_DATA_MAX_BYTES) return null
-    const { text, app, view, height, data, wid } = raw as WidgetMessage
-    return { v: 2, text, app, view, ...(height === undefined ? {} : { height }), ...(data === undefined ? {} : { data }), ...(typeof wid === 'string' && wid.length > 0 ? { wid } : {}) }
+    const { text, app, view, height, data, wid, pin } = raw as WidgetMessage
+    return { v: 2, text, app, view, ...(height === undefined ? {} : { height }), ...(data === undefined ? {} : { data }), ...(typeof wid === 'string' && wid.length > 0 ? { wid } : {}), ...(pin === true ? { pin } : {}) }
   } catch { return null }
 }
 

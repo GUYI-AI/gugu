@@ -423,6 +423,7 @@ beforeEach(() => {
 afterEach(() => {
   harness.cleanup()
   delete (window as unknown as Record<string, unknown>).__GUGU_SESSIONPAGE_VIEW_REQUESTS__
+  delete (window as unknown as Record<string, unknown>).__guguNativeBackHandled
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -1606,10 +1607,10 @@ describe('MainLayout: agent sender-name entry', () => {
     const peer = { id: 'sender-agent', type: 'agent', display_name: 'Sender agent', owner_user_id: scenario === 'owned' ? 'user-1' : 'other-owner' }
     sessionRoute.contacts = [peer]
     openNativeConversation.mockClear()
-    if (scenario === 'owned') Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+    if (scenario === 'owned') vi.stubGlobal('electronAPI', {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
       eventOn: () => () => {},
-    } })
+    })
     if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
     chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
@@ -1636,10 +1637,10 @@ it('opens an owned agent\'s task in a window of its own when asked for one', asy
   const { auxWindows } = await import('../../../../apps/desktop/src/session/renderer/app/aux-windows')
   sessionRoute.contacts = [{ id: 'window-agent', type: 'agent', owner_user_id: 'user-1' }]
   chatStoreMock.chats = [{ id: 'window-dm', kind: 'dm', peer_user_id: 'window-agent' }] as never
-  Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+  vi.stubGlobal('electronAPI', {
     invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
     eventOn: () => () => {},
-  } })
+  })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
   try {
