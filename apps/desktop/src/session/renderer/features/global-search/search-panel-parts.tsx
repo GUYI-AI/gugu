@@ -66,15 +66,15 @@ export function Highlighted({ text, query }: { text: string; query: string }): R
 }
 
 /** One result in either finder (Go to's names, search's names and hits): its face, its name or found text, an optional
- *  time and second line; a Ctrl/Cmd click opens it beside. */
-export function ResultRow({ id, testId, face, title, meta, subtitle, selected, onSelect, onOpen }: {
-  id: string; testId: string; face: ReactNode; title: ReactNode; meta?: ReactNode; subtitle?: ReactNode
+ *  mark beside the name (a task's other device), time and second line; a Ctrl/Cmd click opens it beside. */
+export function ResultRow({ id, testId, face, title, accessory, meta, subtitle, selected, onSelect, onOpen }: {
+  id: string; testId: string; face: ReactNode; title: ReactNode; accessory?: ReactNode; meta?: ReactNode; subtitle?: ReactNode
   selected: boolean; onSelect: () => void; onOpen: (beside: boolean) => void
 }) {
   return (
     <button type="button" data-testid={testId} data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined}
       onMouseMove={onSelect} onClick={(event) => onOpen(event.metaKey || event.ctrlKey)} className="gg-list-row gg-row max-sm:min-h-11">
-      <ListRowContent leading={face} title={title} meta={meta} subtitle={subtitle} />
+      <ListRowContent leading={face} title={title} accessory={accessory} meta={meta} subtitle={subtitle} />
     </button>
   )
 }
