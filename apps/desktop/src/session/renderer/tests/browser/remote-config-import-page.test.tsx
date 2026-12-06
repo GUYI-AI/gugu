@@ -89,7 +89,8 @@ async function capture(name: string) {
   await page.screenshot({ path: `../../../../../../../test-results/remote-config-import-3515/${name}.png` })
 }
 // The app row of a CLI on the picked machine, and its Terminal configuration category once folded out.
-const appRow = (name: string) => [...document.querySelectorAll<HTMLElement>('.gg-import-source')].find(row => row.textContent?.startsWith(name))
+// By its fold button's name: the row's text starts with the app's mark, whose svg title is the vendor (Codex's is OpenAI).
+const appRow = (name: string) => [...document.querySelectorAll<HTMLElement>('.gg-import-source')].find(row => row.querySelector(`[aria-expanded][aria-label="${name}"]`))
 const configurationRow = () => [...document.querySelectorAll<HTMLElement>('.gg-import-row')].find(row => row.textContent?.startsWith('终端配置'))
 const button = (row: HTMLElement | undefined, name: string) => [...row?.querySelectorAll('button') ?? []].find(element => element.textContent === name)
 async function unfold(name: string) {
