@@ -10,6 +10,7 @@ import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
 import { deviceMachines, orderMachineList } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
@@ -170,6 +171,14 @@ export function remoteHostReachable(device: Pick<RemoteHostDevice, 'isOnline' | 
   if (device.cloudComputer === 'asleep' || device.cloudComputer === 'waking') return false;
   if (device.sshLink === 'disconnected' || device.sshLink === 'hostKeyChanged' || device.sshLink === 'signInRequired' || device.sshLink === 'updating') return false;
   return device.isOnline || device.directTerminal;
+}
+
+/**
+ * Whether a computer can be chosen for new work: `deviceAcceptsWork` over this row (online, or a sleeping cloud computer,
+ * which is woken first). Every picker asks this, ❌ `isOnline` alone.
+ */
+export function hostAcceptsWork(device: Pick<RemoteHostDevice, 'isOnline' | 'cloudComputer'> | null | undefined): boolean {
+  return !!device && deviceAcceptsWork({ is_online: device.isOnline, cloud_computer: device.cloudComputer });
 }
 
 export function findRemoteHostsBridge(): RemoteHostsBridge | null {

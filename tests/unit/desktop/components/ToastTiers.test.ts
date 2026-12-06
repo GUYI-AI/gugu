@@ -210,6 +210,31 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(keys()).toEqual([])
   })
 
+  it('✕ = 看过了:收进铃铛、已读,不回调 onDismiss;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
+    const closed = vi.fn()
+    notify({ key: 'update', title: 'Update failed', ongoing: true, onDismiss: closed })
+    persistentNotices.close('update')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
+    notify({ key: 'update', title: 'Update failed', description: 'retrying', ongoing: true, onDismiss: closed })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
+    notify({ key: 'update', title: 'Update ready', ongoing: true, onDismiss: closed })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: false, read: false }])
+    persistentNotices.defer('update')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: false }])
+    expect(closed).not.toHaveBeenCalled()
+    persistentNotices.clear('update')
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('✕ 关掉的,窗口重载后同一条再发,还在铃铛里、仍是已读', () => {
+    notify({ key: 'seen', title: 'Codex needs sign-in', ongoing: true })
+    persistentNotices.close('seen')
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
+    notify({ key: 'seen', title: 'Codex needs sign-in', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'seen', deferred: true, read: true }])
+    persistentNotices.clear('seen')
+  })
+
   it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {
     notify({ key: 'import', title: 'Import your data', ongoing: true })
     persistentNotices.defer('import')

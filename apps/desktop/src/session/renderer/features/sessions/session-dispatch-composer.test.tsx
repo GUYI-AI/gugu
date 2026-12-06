@@ -48,7 +48,7 @@ vi.mock('./group-agent-folder', () => ({
   rememberGroupFolder: vi.fn(async () => ({})),
   retryGroupFolderMemory: vi.fn(),
 }));
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => () => {} } }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => () => {}, device: () => undefined } }));
 vi.mock('@renderer/features/projects/hooks/use-ensure-mounted', () => ({ useEnsureMounted: () => {} }));
 // Where a task would go (what `machineComposerProps` hands the composer).
 vi.mock('./use-machine-create-target', () => ({

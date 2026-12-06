@@ -11,7 +11,7 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
 import { rpc } from '@renderer/lib/ipc'
 import { homeDirectory } from '@renderer/lib/machine-paths'
-import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
+import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
@@ -158,8 +158,8 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
           {t('group.folders.local')}
         </MenuItem>
         {choices.map(device => (
-          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!device.isOnline}
-            icon={<Monitor size={14} />} shortcut={device.isOnline ? t('group.folders.online') : t('group.folders.offline')}
+          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
+            icon={<Monitor size={14} />} shortcut={hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
             onClick={() => onPick(device.id)}>
             {device.label}
           </MenuItem>

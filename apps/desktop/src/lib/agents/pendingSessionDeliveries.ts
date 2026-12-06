@@ -26,9 +26,14 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   return stopped ? { state: 'accepted' } : prior?.delivery?.state === 'accepted' ? prior.delivery : { state: 'receiving' }
 }
 
+/** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
+function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
+  return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
+}
+
 /** The receiver's host queue and native transcript share one incoming-delivery projection on every surface. */
 export function projectSessionPendingDeliveries(previous: readonly PendingPrompt[], view: LifeView | null,
-  turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting']): PendingPrompt[] {
+  turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
   const rows = view.pending.items.filter(isTranscriptDelivery)
@@ -46,7 +51,7 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
     const nativeEcho = pendingPromptNativeEcho(input, turns)
     if (!stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && nativeEcho) return []
     return [{ ...input, starting, stopped, delivery, nativeEcho }]
-  }).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
+  }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 
 /** Unknown receipts may already belong to an older page. Resolve those pages before publishing a tail bubble. */

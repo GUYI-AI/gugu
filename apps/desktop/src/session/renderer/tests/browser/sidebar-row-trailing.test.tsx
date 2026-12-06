@@ -1,7 +1,7 @@
 /**
- * 侧栏会话行的行尾(owner 11-05:「为啥一个数字和右边的小黄点之间没有任何的东西,平白压缩了 title 的空间」)。
- * 不变量:标题吃掉全部剩余宽度;行尾的子会话计数与状态格各按内容取宽、紧挨着贴右,中间只有固定的小间距;
- * 行内没有空着的预留区。真 Chromium、真 CSS —— 要判的是 flex 最终排出来的几何。
+ * 侧栏会话行的行尾(owner 11-05:「平白压缩了 title 的空间」;design review 12-06 B:行尾只有一枚标记,@@@one-row-mark)。
+ * 不变量:标题吃掉全部剩余宽度;行尾那一枚按内容取宽、贴右,行内没有空着的预留区,也没有子会话计数的胶囊。
+ * 真 Chromium、真 CSS —— 要判的是 flex 最终排出来的几何。
  */
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -49,7 +49,7 @@ async function mount(rows: Row[], extra: (row: Row) => object = () => ({})) {
       {rows.map((row) => (
         <SessionRowShell
           key={row.id}
-          sessionId={row.id} rowVariant="tree" depth={0} hasChildren={row.tree !== undefined} expanded={row.expanded ?? false}
+          sessionId={row.id} depth={0} hasChildren={row.tree !== undefined} expanded={row.expanded ?? false}
           treeSummary={row.tree} title={LONG_TITLE} harness={null}
           presentation={row.presentation ?? presentAgentStatus({ reading: { status: 'idle', detail: null } })}
           lastInteractedAt={new Date(Date.now() - 3 * 3600_000).toISOString()}
@@ -69,19 +69,18 @@ function trailing(id: string) {
   const rect = (el: Element | null) => el!.getBoundingClientRect();
   const rowBox = rect(row);
   const padEnd = Number.parseFloat(getComputedStyle(row).paddingRight);
-  const count = row.querySelector('[data-session-branch-count]');
   const rest = row.querySelector('[data-row-hover-actions] > :last-child')!;
   const restContent = Array.from(rest.children).map((el) => rect(el));
   return {
     title: rect(row.querySelector('button.flex-1 > span:last-child')),
-    count: count ? rect(count) : null,
     rest: rect(rest),
     restContentWidth: restContent.reduce((sum, box) => sum + box.width, 0),
     contentRight: rowBox.right - padEnd,
+    restText: rest.textContent ?? '',
   };
 }
 
-it('keeps the count and the status side by side against the right edge, leaving the rest to the title', async () => {
+it('ends the row with one mark against the right edge, leaving the rest to the title', async () => {
   const cases = [
     { id: 'none-dot', presentation: asking },
     { id: 'zero', tree: tree(0, 0) },
@@ -91,22 +90,17 @@ it('keeps the count and the status side by side against the right edge, leaving 
     { id: 'two-digit-running', tree: tree(38, 12) },
   ];
   await mount(cases);
-  const gaps = new Set<number>();
+  expect(host.querySelector('[data-session-branch-count]'), 'no count pill on the row').toBeNull();
   for (const { id } of cases) {
     const row = trailing(id);
-    // 状态格只占自己内容的宽,而且贴着行的右缘。
+    // 行尾那一枚只占自己内容的宽,而且贴着行的右缘;标题一直延伸到它跟前。
     expect(row.rest.width, id).toBeCloseTo(row.restContentWidth, 0);
     expect(row.rest.right, id).toBeCloseTo(row.contentRight, 0);
-    if (row.count) {
-      // 计数紧挨着状态格:两者之间是一个与计数位数、状态种类都无关的固定间距。
-      gaps.add(Math.round(row.rest.left - row.count.right));
-      // 标题一直延伸到计数跟前。
-      expect(row.count.left - row.title.right, id).toBeLessThanOrEqual(4.5);
-    } else {
-      expect(row.rest.left - row.title.right, id).toBeLessThanOrEqual(12.5);
-    }
+    expect(row.rest.left - row.title.right, id).toBeLessThanOrEqual(12.5);
   }
-  expect([...gaps]).toEqual([12]);
+  // 要你处理的压过在跑的;没有状态的子会话在跑时,那一枚带着在跑的个数。
+  expect(trailing('two-digit-dot-expanded').restText).not.toContain('2');
+  expect(trailing('two-digit-running').restText).toBe('12');
 });
 
 it('a child in error leaves the running parent showing its own running state', async () => {

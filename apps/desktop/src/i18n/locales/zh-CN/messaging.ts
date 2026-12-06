@@ -345,6 +345,7 @@ export default {
     "searchMessagesTitle": "搜索消息",
     "listLabel": "对话列表",
     "pin": "置顶",
+    "pinned": "已置顶",
     "scan": "扫一扫",
     "search": "搜索",
     "unpin": "取消置顶"
