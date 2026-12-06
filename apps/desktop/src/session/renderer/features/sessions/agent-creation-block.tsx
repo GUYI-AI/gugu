@@ -17,7 +17,7 @@ import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { defaultFolder, sameFolder } from './agent-folder-default';
+import { agentFolderPlaces, defaultFolder, sameFolder } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
@@ -55,13 +55,9 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
   const mounts = chatId ? mountsOf(valueOf(mountsReading) ?? [], chatId) : [];
   const ownedIds = composerDeviceIds(localDeviceId, locale);
-  // Outside a group: the folder last used, then my computers' mounted folders (any chat's), this one's first, oldest first, each once.
-  const ownedMounts = [...(valueOf(mountsReading) ?? [])].filter((mount) => ownedIds.includes(mount.deviceId))
-    .sort((a, b) => Number(b.deviceId === localDeviceId) - Number(a.deviceId === localDeviceId) || a.createdAt.localeCompare(b.createdAt));
-  const places: ComposerFolderPlace[] = required ? mounts : [
-    ...(remembered?.path && ownedIds.includes(remembered.deviceId) ? [{ deviceId: remembered.deviceId, path: remembered.path }] : []),
-    ...ownedMounts,
-  ].filter((place, index, all) => all.findIndex((other) => sameFolder(other, place)) === index);
+  const places = agentFolderPlaces({
+    groupMounts: required ? mounts : null, remembered, mounts: valueOf(mountsReading) ?? [], owned: (id) => ownedIds.includes(id), first: localDeviceId,
+  });
   const [unavailable, setUnavailable] = useState<ComposerFolderPlace[]>([]);
   const available = (mount: ComposerFolderPlace) => mount.deviceId === localDeviceId ||
     (ownedIds.includes(mount.deviceId) && remoteHostsStore.device(mount.deviceId)?.isOnline === true);

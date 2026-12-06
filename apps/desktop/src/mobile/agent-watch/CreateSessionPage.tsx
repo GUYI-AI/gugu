@@ -170,33 +170,30 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
-  const [pickedId, pick] = useState<string | null>(null)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
-  // Every Agent is born with a folder (owner 12-04): in a group one of its folders, outside one a folder on that computer.
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, submittedDeviceId ?? pickedId)
+  // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget machines={place.choices} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machine={machine} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} groupFolder={place.control} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} place={{ ...place.control, label: place.label }} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
-    if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
+    // Nothing to start in yet: the same form in a group's sheet and on the full page; only the frame around it differs.
+    const form = <div className={agentCardGroup ? 'gg-aw gg-phone-group-agent-form' : 'gg-aw'}>
       {target(false)}{place.overlay}
       {place.missing && <p className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-missing">{tFlow(place.missing)}</p>}
       <PhoneHostSetupEntry />
     </div>
-    return (
-      <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page">
-        <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
-      </AgentWatchScreen>
-    )
+    if (agentCardGroup) return form
+    return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page">{form}</AgentWatchScreen>
   }
   return (
     <CreateOnMachine
@@ -211,7 +208,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
       agentCardGroup={agentCardGroup}
       onBack={onBack}
       onCreated={(...created) => {
-        place.remember(ownerId, editingMachine.device.device_id)
+        place.remember(ownerId)
         onCreated(editingMachine.device, ...created)
       }}
     />
