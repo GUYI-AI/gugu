@@ -1,7 +1,9 @@
 /**
  * Pictures placed in a person's words. At send time the composer writes each one where it was put, as an image naming
- * its folder file: `![Image 1](gugu-file://<id>)`. The runtime puts the picture at that place in the prompt;
- * the transcript draws it above the words, the way a chat draws a picture with its caption (`withoutFileImages`).
+ * its folder file: `![Image 1](gugu-file://<id>)`. For an engine that takes images, the host attaches the picture read
+ * from that file and the runtime puts it right after the link (`inline-images.ts`); the link stays, so the agent can still
+ * fetch the file. The transcript draws it above the words, the way a chat draws a picture with its caption
+ * (`withoutFileImages`).
  */
 const FILE_IMAGE = /!\[([^\]]*)\]\((gugu-file:\/\/([^?#)\s]+)[^)\s]*)\)/g;
 

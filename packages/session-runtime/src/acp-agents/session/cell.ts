@@ -72,6 +72,7 @@ import type {
 } from './cell-deps';
 import { PermissionBroker, selectAutoApproveOption } from './permission-broker';
 import { RawAcpLog, type RawAcpEvent } from './raw-log';
+import { inlinePromptParts } from './inline-images';
 import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
@@ -2486,9 +2487,17 @@ export class SessionCell {
 
   private promptImageBlocks(prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[]) {
     const sendsImage = (index: number) => prompt.attachments?.[index]?.type !== 'local-file' || this.acceptsImagePrompts;
-    const attachmentBlocks = resolvedAttachments.flatMap((attachment, index) => sendsImage(index)
-      ? [{ type: 'image' as const, data: attachment.data, mimeType: attachment.mimeType }] : []);
-    const textBlocks = prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
+    const imageBlock = (index: number) => ({ type: 'image' as const, data: resolvedAttachments[index]!.data, mimeType: resolvedAttachments[index]!.mimeType });
+    // A picture placed in the words goes right after its link (inline-images.ts); the rest lead.
+    const inline = prompt.text ? inlinePromptParts(prompt.text, (itemId) => {
+      const index = prompt.attachments?.findIndex((attachment) => attachment.type === 'local-file' && attachment.fileItemId === itemId) ?? -1;
+      return index >= 0 && index < resolvedAttachments.length && sendsImage(index) ? index : null;
+    }) : null;
+    const placed = new Set(inline?.flatMap((part) => 'image' in part ? [part.image] : []));
+    const attachmentBlocks = resolvedAttachments.flatMap((_, index) => sendsImage(index) && !placed.has(index) ? [imageBlock(index)] : []);
+    const textBlocks = inline
+      ? inline.map((part) => 'image' in part ? imageBlock(part.image) : { type: 'text' as const, text: part.text })
+      : prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
     return { attachmentBlocks, textBlocks };
   }
 

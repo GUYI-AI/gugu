@@ -1,4 +1,5 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
+import { linkedImageAttachments } from './linked-image-attachments';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
@@ -336,9 +337,15 @@ type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetach
 
 async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
-  // What rides with the words: replayed images and comments (the files sent with the turn are linked in its words).
+  // What rides with the words: replayed images, the pictures its words link to (an engine that takes images sees them
+  // beside their links; the files themselves are linked in the words), and comments.
+  // A message routed from a chat is not the person's own turn: its linked files stay links, as before.
+  const ownWords = pending.turn.kind === 'chat-page-first-turn' || (pending.turn.origin ?? delivery?.origin) !== 'communication';
+  const replayed = delivery?.attachments ?? [];
+  const linked = ownWords ? await linkedImageAttachments(attempt.sessionId, pending.message.text) : [];
+  const images = [...replayed, ...linked.filter(image => !replayed.some(old => old.type === 'local-file' && old.fileItemId === image.fileItemId))];
   const attachments: AcpTurnBeside = {
-    ...(delivery?.attachments?.length ? { attachments: delivery.attachments } : {}),
+    ...(images.length ? { attachments: images } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
   };
   let sent: AcpAdmission;
