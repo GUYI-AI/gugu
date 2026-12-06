@@ -20,8 +20,7 @@
 .gg-me-trigger-rail { flex: none; }
 .gg-me-trigger:hover,
 .gg-me-trigger[data-on] { background: var(--hover); }
-/* Fades with the sidebar's names as it folds (sidebar-one-list-chrome followFoot); 1 where no sidebar sets it. */
-.gg-me-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: var(--sidebar-names-opacity, 1); }
+.gg-me-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-me-trigger-badge { inset-block-start: -1px; inset-inline-end: -1px; }
 
 .gg-me-pop {

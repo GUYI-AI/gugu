@@ -20,6 +20,8 @@ export const REMOTE_WORKSPACE_MAX_FILE_BYTES = 100 * 1024 * 1024;
  */
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHMENT_FOLDER_FILES = 10_000;
+/** The host protocol from which a session's input may carry files and a dropped folder may be copied into its workspace. */
+export const SESSION_ATTACHMENT_PROTOCOL = 16;
 
 export type SessionpageWorkspaceEntryKind = 'dir' | 'file' | 'symlink';
 

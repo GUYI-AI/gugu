@@ -561,6 +561,19 @@ describe('workspace details in App context', () => {
   });
 });
 
+describe('the file a page was opened for', () => {
+  it('is told read-only when it is outside the working copy, and only then', async () => {
+    const workspace = folderWorkspace('this-device', '/workspace/project-files');
+    hooks.isThisDevice.mockResolvedValue(true);
+    hooks.localRootOf.mockResolvedValue({ workspaceRoot: canonicalPath('/workspace/project-files'), projectId: 'p', workspaceId: null });
+    await bind(PAGE, { workspace, filePath: '/workspace/project-files/notes.md' });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { file: { workspace, id: 'notes.md' } } });
+    expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.file.readOnly');
+    await bind(PAGE, { workspace, filePath: '/elsewhere/file-store/report.html' });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { file: { workspace, id: '/elsewhere/file-store/report.html', readOnly: true } } });
+  });
+});
+
 describe('measuring an App surface', () => {
   it('publishes a changed clip once and ignores a repeat of the same measurement', async () => {
     await bind(PAGE);

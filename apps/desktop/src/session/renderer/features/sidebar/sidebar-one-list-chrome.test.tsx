@@ -196,14 +196,15 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     const plus = row.appendChild(document.createElement('button'));
     let reads = 0;
     Object.defineProperty(row, 'clientWidth', { get: () => { reads += 1; return 260; } });
-    Object.defineProperty(plus, 'offsetWidth', { get: () => 32 });
-    // From 260 − 12 − 32 to 68 − 18 − 32: 198 to travel, with the fold from its first frame (@@@onto-rail).
+    Object.defineProperty(plus, 'offsetWidth', { get: () => 34 });
+    // From 260 − 12 − 34 to the rail row's inset, (68 − 34) / 2 = 17 (the 「+」 on the avatars' axis): 197 to travel, with the
+    // fold from its first frame (@@@onto-rail).
     followTopRow(row, 1, false);
     expect(plus.style.transform).toBe('');
     followTopRow(row, 0.9, false);
-    expect(Number(/translate\((-?[\d.]+)px/.exec(plus.style.transform)?.[1])).toBeCloseTo(-19.8);
+    expect(Number(/translate\((-?[\d.]+)px/.exec(plus.style.transform)?.[1])).toBeCloseTo(-19.7);
     for (const progress of [0.6, 0.4, 0.3, 0.2, 0.1, 0]) followTopRow(row, progress, false);
-    expect(plus.style.transform).toBe('translate(-198px, 0px)');
+    expect(plus.style.transform).toBe('translate(-197px, 0px)');
     expect(reads).toBe(1);
     followTopRow(row, 0, true);
     expect(plus.style.transform).toBe('');
@@ -273,7 +274,8 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(button.style.paddingInline).toBe('0px');
     expect(button.hasAttribute('inert')).toBe(false);
     await change(() => { state.open = false; state.progress = 0; });
-    expect(top.style.paddingInline).toBe('18px');
+    // (68 − 34) / 2: the 「+」 centred on the avatars' axis, where its ride ends.
+    expect(top.style.paddingInline).toBe('17px');
     expect(top.style.gap).toBe('0px');
   });
 
