@@ -197,6 +197,7 @@ timeline.read = async () => {
   const page = host.storedPages.length > 1 ? host.storedPages.shift()! : host.storedPages[0];
   return page?.turns ?? [];
 };
+const { creationMessageId } = await import('@shared/core/sessions/session-life');
 const { AcpChatStore } = await import('./acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
@@ -305,6 +306,126 @@ describe('a session this page created, before the host has prepared it', () => {
     life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes', text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
     await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe(id));
     expect(store.chatState.session.state.pendingMessages).toEqual([]);
+    store.dispose();
+  });
+
+  // gd#2304 — the drawn first message goes when the real one lands, by its id. It used to go only when a committed
+  // turn was stamped at or after the drawn one's sentAt, so a turn that carries no startedAt (or an earlier one) left
+  // both on screen: the same message drawn twice, for as long as 7 s on a real build.
+  it('the drawn first message goes when the real one lands under its id, even with nothing to compare times against', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    // The real message, already in history under the id the page drew — and no startedAt on its turn.
+    const landed = { id: 'landed', seq: 0, initiator: 'user', items: [
+      { kind: 'message', id, seq: 0, role: 'user', text: 'Build the release notes' },
+    ] } as unknown as TranscriptTurn;
+    host.storedPages = [page(landed)];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    // The host has nothing pending: its row was accepted and its turn is already the one in history.
+    life.pend(store.sessionId, 'ready', []);
+
+    await vi.waitFor(() => {
+      expect(committedIds(store), 'the real turn is in history').toContain('landed');
+      expect(store.chatState.session.state.pendingPrompt, 'and the drawn one is gone, so it is drawn once').toBeNull();
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — the runtime's own queue carries the first message under its own client id. The page already draws that
+  // message as the creation turn, so unless the two are reconciled the same words are drawn twice: measured on a real
+  // build, 5 creations in 16 showed it, for 14 ms to 7.3 s.
+  it('the first message is drawn once even when the runtime queues it under a client id of its own', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    const live = liveSession();
+    create.mockImplementationOnce(async () => live);
+    host.storedPages = [page()];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+
+    // The runtime reports the same words still queued, under an id it minted itself.
+    live.sessionState.push({ ...readyState, queuedPrompts: [
+      { id: 'runtime-queued', text: 'Build the release notes', queueEdit: null, clientMessageId: 'client-of-its-own' },
+    ] });
+    life.pend(store.sessionId, 'starting', []);
+
+    await vi.waitFor(() => {
+      const session = store.chatState.session.state;
+      const drawn = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
+        .filter(row => row.text === 'Build the release notes');
+      expect(drawn.map(row => row.id), 'the first message is drawn once, not once per source').toHaveLength(1);
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — while the agent starts, the host holds the first message as an accepted row and the page is still
+  // drawing it as the creation turn. On a real build the two were drawn together for as long as the start took:
+  // 14 ms with a warm engine, 7.3 s with a cold one (5 creations in 16).
+  it('the first message is drawn once while the agent starts, with the host holding it as accepted', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    host.storedPages = [page()];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+
+    // The host has taken it and is starting the agent: its row is accepted, and no turn exists yet.
+    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes',
+      text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'),
+      state: 'accepted', failure: null }]);
+
+    await vi.waitFor(() => {
+      const session = store.chatState.session.state;
+      const drawn = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
+        .filter(row => row.text === 'Build the release notes');
+      expect(drawn.map(row => row.id), 'drawn once, not once per source').toHaveLength(1);
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — a session with no record yet is served by the stand-in timeline (#6264), whose transcript carries this
+  // same first message under an id of its own (`stand-in-<sessionId>-user`). The page draws the first message too, as
+  // the creation turn. Unless the two are recognised as one message it is drawn twice — on a real build for as long as
+  // the agent took to start, up to 7.3 s.
+  it('the stand-in timeline\'s copy of the first message is the same message, not a second one', async () => {
+    const store = creating();
+    const text = 'Build the release notes';
+    // The stand-in names this message with the shared helper, as the host's row and the drawn turn do; before that it
+    // minted `stand-in-<sessionId>-user` of its own and the same words were drawn twice.
+    const standInTurn = { id: `stand-in-${store.sessionId}`, seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [
+      { kind: 'message', id: creationMessageId({ id: store.sessionId, initialMessageId: undefined }, 0), seq: 0, role: 'user', text },
+    ] } as unknown as TranscriptTurn;
+    host.storedPages = [page(standInTurn)];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.text, 'drawn from the send').toBe(text);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    // While the agent starts the host holds the first message as its own pending row, so the page keeps drawing the
+    // creation turn — and the stand-in transcript above carries the same words under an id of its own.
+    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: `${store.sessionId}:creation:0`, preview: text,
+      text, kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
+
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const session = store.chatState.session.state;
+    const inTurns = store.chatState.transcript.state.committedTurns
+      .flatMap(turn => turn.items.filter(item => item.kind === 'message' && item.role === 'user' && item.text === text));
+    const pending = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
+      .filter(row => row.text === text);
+    expect(inTurns.length + pending.length, 'the first message is on screen once, not once per id').toBe(1);
     store.dispose();
   });
 
