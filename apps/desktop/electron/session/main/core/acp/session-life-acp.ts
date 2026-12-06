@@ -1,5 +1,5 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { linkedImageAttachments } from './linked-image-attachments';
+import { linkedFileIds, linkedImageAttachments } from './linked-image-attachments';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
@@ -342,8 +342,11 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   // A message routed from a chat is not the person's own turn: its linked files stay links, as before.
   const ownWords = pending.turn.kind === 'chat-page-first-turn' || (pending.turn.origin ?? delivery?.origin) !== 'communication';
   const replayed = delivery?.attachments ?? [];
-  const linked = ownWords ? await linkedImageAttachments(attempt.sessionId, pending.message.text) : [];
-  const images = [...replayed, ...linked.filter(image => !replayed.some(old => old.type === 'local-file' && old.fileItemId === image.fileItemId))];
+  // Read only when the words link files: a plain turn is handed on in the same tick, as before.
+  const linkedIds = ownWords ? linkedFileIds(pending.message.text) : [];
+  const linked = linkedIds.length ? await linkedImageAttachments(attempt.sessionId, linkedIds) : [];
+  const replayedFiles = new Set(replayed.flatMap(image => image.type === 'local-file' && image.fileItemId ? [image.fileItemId] : []));
+  const images = [...replayed, ...linked.filter(image => !(image.type === 'local-file' && image.fileItemId && replayedFiles.has(image.fileItemId)))];
   const attachments: AcpTurnBeside = {
     ...(images.length ? { attachments: images } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
