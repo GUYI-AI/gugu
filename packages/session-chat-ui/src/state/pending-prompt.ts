@@ -160,7 +160,7 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !endedDelivery(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
@@ -242,8 +242,13 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
     return !target;
   });
-  if (!bindings.size && !inserted.size) return { committed, active, waiting };
-  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+  const ended = remaining.filter(endedDelivery);
+  if (!(bindings.size + inserted.size + ended.length)) return { committed, active, waiting };
+  return {
+    committed: atSendTime(committed.map(decorate), ended),
+    active: active ? decorate(active) : null,
+    waiting: remaining.filter(input => !endedDelivery(input)),
+  };
 
   function decorate(turn: TranscriptTurn): TranscriptTurn {
     const added = inserted.get(turn) ?? [];
@@ -260,6 +265,23 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
     return result;
   }
+}
+
+const endedTurns = new WeakMap<PendingPrompt, TranscriptTurn>();
+
+/**
+ * A delivery the host settled as failed or unknown reached no run of the agent: it is a closed turn of its own at the time it
+ * was sent, among the committed turns. ❌ After them: an old failure would sit under today's history with its old date.
+ */
+function atSendTime(turns: TranscriptTurn[], ended: readonly PendingPrompt[]): TranscriptTurn[] {
+  for (const input of ended) {
+    let turn = endedTurns.get(input);
+    if (!turn) endedTurns.set(input, turn = pendingPromptTurn(input));
+    const at = input.sentAt;
+    const index = at === undefined ? -1 : turns.findIndex(other => other.startedAt !== undefined && other.startedAt > at);
+    turns.splice(index < 0 ? turns.length : index, 0, turn);
+  }
+  return turns;
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
