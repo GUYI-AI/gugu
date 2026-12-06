@@ -369,9 +369,10 @@ export interface ExtensionHostContext {
   /**
    * The file this surface was opened for — present only when the person opened that file with this App. It names
    * where it lives (`{ chat, id }` or `{ workspace, id }`), so `gugu.files.open(ctx.file)` opens it, and it is the one
-   * file an App that asked for nothing may open. Absent is a real answer: opened for its own sake.
+   * file an App that asked for nothing may open. Absent is a real answer: opened for its own sake. `readOnly`: a file
+   * outside the working copy, which a page only reads.
    */
-  file?: AppFileRef & { id: string };
+  file?: AppFileRef & { id: string; readOnly?: true };
   /** API26: untrusted, immutable initial data from the sender of a message. */
   widget?: { id?: string; originMessageId?: string; messageId: string; data: Record<string, unknown>; sender: string | null };
   /** Who is working this page (`user:<uuid>` for an agent). Absent on a page nobody draws — the background page, a program. */

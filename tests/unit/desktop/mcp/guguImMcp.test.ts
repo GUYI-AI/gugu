@@ -1190,6 +1190,21 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(pulls).toBe(0)
     await client.close()
   })
+  // An agent answers a group by the number its delivery envelope gives (`chat=`). The receipt links the chat the number
+  // resolved to, so whoever draws the sent message builds message links from a chat id, never from the number.
+  test('message_send by public number links the resolved chat in its receipt', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const rpc = h.deps.restRpc
+    h.deps.restRpc = async (name, body, profile) => name === 'chat_facts' && body.p_chat_id === '101'
+      ? [{ id: '00000000-0000-4000-8000-000000000001', name: 'Group', kind: 'group', source_chat_id: null, group_prompt: null }]
+      : rpc(name, body, profile)
+    const client = await connect(h.deps)
+    const result = await client.callTool({ name: 'message_send', arguments: { chat_id: '101', text: 'hi', to_user_ids: ['user:alice'] } })
+    const sent = h.calls.inserts[0][1] as { id: string; chat_id: string }
+    expect(sent.chat_id).toBe('00000000-0000-4000-8000-000000000001')
+    expect(text(result)).toMatch(new RegExp(`^sent \\(id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id}\\)`))
+    await client.close()
+  })
   test('message_send（成员合法）→ insert messages.text', async () => {
     const h = harness(['agent-1', 'alice'])
     const client = await connect(h.deps)
@@ -1226,7 +1241,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hello',
     } })
     const sent = h.calls.inserts[0][1] as { id: string; content: string }
-    expect(text(result)).toBe(`sent (id=msg:${sent.id})${note ? `. ${note}` : ''}`)
+    expect(text(result)).toBe(`sent (id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id})${note ? `. ${note}` : ''}`)
     expect(reads.filter(name => ['agent_send_receipt', 'message_agent_delivery_blocks', 'get_agent_presence_batch'].includes(name))).toEqual(['agent_send_receipt'])
     expect(actions).not.toContain('devices')
     expect(actions).not.toContain('agent-status')
@@ -1262,7 +1277,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(result.isError).not.toBe(true)
     expect(h.calls.inserts).toHaveLength(1)
     const { id } = h.calls.inserts[0][1] as { id: string }
-    expect(text(result)).toBe(`sent (id=msg:${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
+    expect(text(result)).toBe(`sent (id=msg:${id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
     expect(order).toEqual(['receipt started', 'flood started', 'receipt failed'])
     await client.close()
   })
@@ -1423,8 +1438,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return sourceRestGet(path)
     }
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'chat_facts' && body.p_chat_id === 'c2') return [{ id: 'c2', kind: 'group', source_chat_id: null, group_prompt: null }]
-      if (name === 'list_member_ids' && body.p_chat_id === 'c2') {
+      if (name === 'chat_facts' && body.p_chat_id === 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2') return [{ id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', kind: 'group', source_chat_id: null, group_prompt: null }]
+      if (name === 'list_member_ids' && body.p_chat_id === 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2') {
         return [{ user_id: 'agent-1', role: 'member' }, { user_id: 'alice', role: 'member' }]
       }
       return sourceRestRpc(name, body, profile)
@@ -1432,13 +1447,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(h.deps)
     const result = await client.callTool({
       name: 'message_send',
-      arguments: { chat_id: 'c2', text: 'cross-chat', to_user_ids: ['user:alice'] },
+      arguments: { chat_id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', text: 'cross-chat', to_user_ids: ['user:alice'] },
     })
     expect(text(result)).toMatch(/^sent/)
     expect(writeRpcs(h.calls.rpcs)).toEqual([])
     expect(h.calls.inserts).toHaveLength(1)
     expect(h.calls.inserts[0][0]).toBe('messages')
-    expect((h.calls.inserts[0][1] as Record<string, unknown>)).toMatchObject({ chat_id: 'c2', content: '@Alice cross-chat' })
+    expect((h.calls.inserts[0][1] as Record<string, unknown>)).toMatchObject({ chat_id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', content: '@Alice cross-chat' })
     await client.close()
   })
   test.each([false, true])('contact_friend reuses the exact social group and returns JSON (receipt unavailable: %s)', async (unavailable) => {
