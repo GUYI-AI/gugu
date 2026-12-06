@@ -9,7 +9,6 @@ import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/s
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
-import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 
 const result = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
@@ -52,6 +51,24 @@ async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
     return { file, bytes }
 }
 
+/** What the phone's file send refuses before anything is read: the arguments it does not take. */
+function refuseFileSendArgs(args) {
+  if (args.file !== undefined || args.stamp !== undefined) throw new Error('message_send on the phone sends a file_path only; a chat file is sent from a computer')
+  if (args.whisper === true) throw new Error('message_send: a file goes to the chat\'s folder, which every member sees; send it openly')
+  if (args.folder !== undefined && typeof args.folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
+}
+
+/** The outbox entry's file into the chat's folder (its folder, read-only when asked), kept on the entry once placed. */
+async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
+  const endpoint = await cloud.attachmentEndpoint()
+  const item = await withUploadedAttachment(endpoint, { bytes, name: entry.fileName, contentType }, { chat_id: entry.chatId, as: agent.agentUserId, request_id: entry.id },
+    (stagingKey) => placeAttachment(endpoint, { staging_key: stagingKey, chat_id: entry.chatId, file_name: entry.fileName, folder: entry.folder, as_user_id: agent.agentUserId, content_type: contentType,
+      ...(entry.readOnly ? { read_only: true } : {}) }))
+  if (typeof item?.id !== 'string') throw new Error('The file was not placed in the chat\'s folder')
+  entry.itemId = item.id; entry.status = 'placed'
+  await store.save()
+}
+
 /**
  * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
  * into the chat's folder (附件 unless folder says otherwise), then the message names it by reference. Its outbox entry
@@ -60,9 +77,7 @@ async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
 export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
   return async (args) => {
-    if (args.file !== undefined || args.stamp !== undefined) throw new Error('message_send on the phone sends a file_path only; a chat file is sent from a computer')
-    if (args.whisper === true) throw new Error('message_send: a file goes to the chat\'s folder, which every member sees; send it openly')
-    if (args.folder !== undefined && typeof args.folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
+    refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
     await access.beforeWrite(id, recipients)
@@ -79,15 +94,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     if (entry.status === 'sent') return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id })
     await store.save()
     const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
-    if (!entry.itemId) {
-      const endpoint = await cloud.attachmentEndpoint()
-      const item = await withUploadedAttachment(endpoint, { bytes, name, contentType }, { chat_id: id, as: agent.agentUserId, request_id: messageId },
-        (stagingKey) => placeAttachment(endpoint, { staging_key: stagingKey, chat_id: id, file_name: name, folder: entry.folder, as_user_id: agent.agentUserId, content_type: contentType,
-          ...(entry.readOnly ? { read_only: true } : {}) }))
-      if (typeof item?.id !== 'string') throw new Error('The file was not placed in the chat\'s folder')
-      entry.itemId = item.id; entry.status = 'placed'
-      await store.save()
-    }
+    if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType })
     // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
     await authorize(groups, file); await access.beforeWrite(id, recipients)
     const message = await shareAttachment(await cloud.attachmentEndpoint(), { item_id: entry.itemId, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId,

@@ -177,6 +177,48 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   let staged = 0
   const stagedBytes = new Map<string, Uint8Array>()
   const attachmentRequests: string[] = []
+  // The attachments service's three writes, as the server answers them (one function each: the fake stays readable).
+  const commitFake = async (init?: RequestInit) => {
+    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+    commitBodies.push(args)
+    if (commitError) return new Response(JSON.stringify({ error: 'denied', message: commitError.message }), { status: 403 })
+    const size = typeof args.size_bytes === 'number' ? args.size_bytes : (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length
+    const type = String(args.content_type)
+    const row = {
+      id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
+      content: `[附件] ${String(args.file_name)} (${type})\n[Size] ${size}\n[Kind] ${type.startsWith('image/') ? 'image' : 'file'}`,
+      content_type: 'attachment', file_item_id: `item:${String(args.staging_key)}`, file_blob_id: null,
+    }
+    // 服务端按消息 id 幂等:同一条重放,回同一行,不再多一条。
+    if (!calls.inserts.some(([, existing]) => (existing as Record<string, unknown>).id === row.id)) calls.inserts.push(['messages', row])
+    if (lostAnswers > 0) { lostAnswers -= 1; throw new TypeError('fetch failed') }
+    return new Response(JSON.stringify({ message: row }))
+  }
+  const placeFake = async (init?: RequestInit) => {
+    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+    placeBodies.push(args)
+    if (placeError) return new Response(JSON.stringify({ error: placeError.error, message: placeError.message }), { status: placeError.status })
+    const name = String(args.file_name ?? 'brief.md')
+    placed.set(String(args.item_id ?? W_NEW), { name, type: String(args.content_type), size: (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length, staging: String(args.staging_key) })
+    return new Response(JSON.stringify({ item: {
+      id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
+      kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type, created_by: args.as_user_id,
+      updated_at: PUT_AT,
+    } }))
+  }
+  const shareFake = async (init?: RequestInit) => {
+    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+    shareBodies.push(args)
+    if (shareError) return new Response(JSON.stringify({ error: 'denied', message: shareError.message }), { status: 403 })
+    const item = placed.get(String(args.item_id)) ?? { name: 'deck.pdf', type: 'application/pdf', size: 123 }
+    const row = {
+      id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
+      content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
+      content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
+    }
+    calls.inserts.push(['messages', row])
+    return new Response(JSON.stringify({ message: row }))
+  }
   const attachmentsFetch = (async (url: string, init?: RequestInit) => {
     attachmentRequests.push(url)
     if (url.endsWith('/functions/v1/attachments/pending')) return new Response(JSON.stringify({ uploads: [] }))
@@ -195,47 +237,9 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     }
     // A declared send: the bytes go up after the commit and are finished (checked against the declaration) behind it.
     if (url.endsWith('/functions/v1/attachments/finish')) return new Response(JSON.stringify({ status: 'ready' }))
-    if (url.endsWith('/functions/v1/attachments/commit')) {
-      const args = JSON.parse(String(init?.body)) as Record<string, unknown>
-      commitBodies.push(args)
-      if (commitError) return new Response(JSON.stringify({ error: 'denied', message: commitError.message }), { status: 403 })
-      const size = typeof args.size_bytes === 'number' ? args.size_bytes : (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length
-      const type = String(args.content_type)
-      const row = {
-        id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
-        content: `[附件] ${String(args.file_name)} (${type})\n[Size] ${size}\n[Kind] ${type.startsWith('image/') ? 'image' : 'file'}`,
-        content_type: 'attachment', file_item_id: `item:${String(args.staging_key)}`, file_blob_id: null,
-      }
-      // 服务端按消息 id 幂等:同一条重放,回同一行,不再多一条。
-      if (!calls.inserts.some(([, existing]) => (existing as Record<string, unknown>).id === row.id)) calls.inserts.push(['messages', row])
-      if (lostAnswers > 0) { lostAnswers -= 1; throw new TypeError('fetch failed') }
-      return new Response(JSON.stringify({ message: row }))
-    }
-    if (url.endsWith('/functions/v1/attachments/place')) {
-      const args = JSON.parse(String(init?.body)) as Record<string, unknown>
-      placeBodies.push(args)
-      if (placeError) return new Response(JSON.stringify({ error: placeError.error, message: placeError.message }), { status: placeError.status })
-      const name = String(args.file_name ?? 'brief.md')
-      placed.set(String(args.item_id ?? W_NEW), { name, type: String(args.content_type), size: (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length, staging: String(args.staging_key) })
-      return new Response(JSON.stringify({ item: {
-        id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
-        kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type, created_by: args.as_user_id,
-        updated_at: PUT_AT,
-      } }))
-    }
-    if (url.endsWith('/functions/v1/attachments/share')) {
-      const args = JSON.parse(String(init?.body)) as Record<string, unknown>
-      shareBodies.push(args)
-      if (shareError) return new Response(JSON.stringify({ error: 'denied', message: shareError.message }), { status: 403 })
-      const item = placed.get(String(args.item_id)) ?? { name: 'deck.pdf', type: 'application/pdf', size: 123 }
-      const row = {
-        id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
-        content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
-        content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
-      }
-      calls.inserts.push(['messages', row])
-      return new Response(JSON.stringify({ message: row }))
-    }
+    if (url.endsWith('/functions/v1/attachments/commit')) return commitFake(init)
+    if (url.endsWith('/functions/v1/attachments/place')) return placeFake(init)
+    if (url.endsWith('/functions/v1/attachments/share')) return shareFake(init)
     return new Response(JSON.stringify({ error: 'invalid', message: `no fake for ${url}` }), { status: 404 })
   }) as typeof fetch
 
@@ -257,8 +261,6 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     restPatch: async (path: string, body: Record<string, unknown>) => { calls.patches.push([path, body]) },
     restRpc: async (name: string, body: Record<string, unknown>, _profile?: string): Promise<unknown> => {
       calls.rpcs.push([name, body])
-      // A folder by its path, made when missing (附件, the attachments folder, included): its row.
-      if (name === 'workspace_mkdir_as') return [{ id: `folder:${String(body.p_path)}`, chat_id: body.p_chat_id, kind: 'folder', path: body.p_path }]
       // @@@5856 chat 的基本事实与成员名单改走**按 actor** 的 DEFINER RPC(MCP 用主人的 JWT,
       // 直连 REST 时 agent 在「主人不在的线」上开的话题一行都读不到)。桩照着服务端的形状答。
       if (name === 'chat_facts') {
@@ -325,6 +327,18 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   Object.assign(deps, { attachments })
   return {
     attachments, setGroupPrompt: (v: string | null) => { currentGroupPrompt = v }, failCommit: (error: Error) => { commitError = error }, loseCommitAnswers: (n: number) => { lostAnswers = n }, commitBodies, placeBodies, failPlace: (error: { status: number; error: string; message: string }) => { placeError = error }, shareBodies, failShare: (error: Error) => { shareError = error }, attachmentRequests, deps, calls }
+}
+/**
+ * A device that keeps its files publishes into a folder by its id: workspace_mkdir_as answers the folder at a path, made
+ * when missing (附件, the attachments folder, included). Every other RPC as the harness answers it.
+ */
+function withFolderMaking(deps: { restRpc: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown> }, rpcs: unknown[][]) {
+  const restRpc = deps.restRpc
+  deps.restRpc = async (name, body, profile) => {
+    if (name !== 'workspace_mkdir_as') return restRpc(name, body, profile)
+    rpcs.push([name, body])
+    return [{ id: `folder:${String(body.p_path)}`, chat_id: body.p_chat_id, kind: 'folder', path: body.p_path }]
+  }
 }
 async function connect(deps: Record<string, unknown>): Promise<Client> {
   const server = createGuguImServer(deps)
@@ -3016,6 +3030,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // Now it is file_put's own placement: into 附件 (or the folder asked for), kept on this device, then shared.
   test('message_send keeps a device-published attachment on that device, in the attachments folder or the one it names', async () => {
     const h = harness(['agent-1'])
+    withFolderMaking(h.deps, h.calls.rpcs)
     const chatId = '00000000-0000-4000-8000-000000000001'
     const path = fixtureFile('held.pdf', 'gugu')
     const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_FILE, filename: 'held.pdf', kind: 'file', path: '附件/held.pdf' }))
@@ -3054,6 +3069,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
   test('message_send uploads when the device uploads what it sends (the publisher answers null)', async () => {
     const h = harness(['agent-1'])
+    withFolderMaking(h.deps, h.calls.rpcs)
     const publishFile = vi.fn(async () => null)
     await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
       chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('up.pdf', 'gugu'),
