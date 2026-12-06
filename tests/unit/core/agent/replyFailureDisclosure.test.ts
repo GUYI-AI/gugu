@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deliveryDisclosureMessage, postDeliveryDisclosureRow } from '@gugu/core/local/agent/agentInboxReader'
 import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
+import { turnFailureDetail, turnFailureSummary } from '@gugu/core/shared/replyFailure'
 
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://failure.invalid', getSupabaseAnonKey: () => 'test-anon' }))
 vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeof import('@gugu/core/shared/egress')>(),
@@ -10,6 +11,24 @@ afterEach(() => vi.unstubAllGlobals())
 const source = { agentUserId: 'agent', chatId: 'group', threadRootId: null, key: 'first', reason: 'network' as const, sourceMessageIds: ['source'] }
 
 describe('persisted group failure disclosure', () => {
+  it('an unclassified failure carries its raw error, as written, after the fixed sentence', () => {
+    const raw = 'Missing environment variable: ikun\n  at /home/me/.codex/config.toml'
+    const row = deliveryDisclosureMessage({ ...source, reason: 'generic', detail: raw })
+    expect(row.content.startsWith('This reply could not be completed.')).toBe(true)
+    expect(turnFailureDetail(row.content)).toBe(raw)
+    expect(turnFailureDetail(deliveryDisclosureMessage(source).content)).toBeNull()
+  })
+
+  it.each([
+    ['{"error": {"message": "Unsupported parameter: x", "code": "bad"}}\ncode=-32603, codexErrorInfo=other', 'Unsupported parameter: x'],
+    ['{"message": "top-level message"} trailing', 'top-level message'],
+    ['{"detail": "no message here"}\nsecond line', '{"detail": "no message here"}'],
+    ['{not json\nsecond line', '{not json'],
+    ['Missing environment variable: ikun\n  at config.toml', 'Missing environment variable: ikun'],
+  ])('the card line of %j is %j', (detail, line) => {
+    expect(turnFailureSummary(detail)).toBe(line)
+  })
+
   it('quotes every single source, including an unaddressed one, without exposing a mention', async () => {
     const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)

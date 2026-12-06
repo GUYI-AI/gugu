@@ -18,7 +18,7 @@
 .tfc-dismiss { grid-column: 4; grid-row: 1 / span 2; align-self: center; color: var(--faint-fg); }
 .tfc-recovered { align-self: center; color: var(--faint-fg); font-size: var(--font-caption); }
 .tfc-detail { padding: var(--spacing-lg); color: var(--fg); overflow-wrap: anywhere; }
-.tfc-detail p { margin-top: var(--spacing-md); color: var(--muted-fg); }
+.tfc-detail p { margin-top: var(--spacing-md); color: var(--muted-fg); white-space: pre-wrap; }
 @media (max-width: 719px) {
   .tfc-line { padding: 4px 12px; }
   [data-message-avatars='true'] .tfc-line > .tfc { margin-left: 0; }

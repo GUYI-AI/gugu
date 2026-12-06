@@ -881,8 +881,8 @@ async function settleDeferredDeviceCommand(
 
 /**
  * A failed `agent.deliver`'s result: whether the host said it in the source chat, and why it failed. The reason is classified
- * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code, never the raw
- * error, which stays in the `error` column and the host log.
+ * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code. The raw error
+ * stays in the `error` column, which the owner's composer shows for an unclassified (`generic`) failure.
  */
 type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
 
@@ -907,9 +907,7 @@ async function failClaimedDeviceCommand(
   operationTimeouts?: DeviceOperationTimeoutOverrides,
 ): Promise<ProcessDeviceCommandResult> {
   const error = failure instanceof Error ? failure.message : String(failure)
-  // Keep the user-facing command error sanitized while preserving the original
-  // cause for the host's diagnostic log. Turn failures intentionally throw the
-  // generic disclosure after posting the in-chat notice.
+  // The command's `error` is the failure's own message; its cause goes to the host's diagnostic log.
   const sourceCause = failure instanceof Error ? (failure as Error & { cause?: unknown }).cause : undefined
   const cause = sourceCause instanceof Error
     ? sourceCause.message
