@@ -221,7 +221,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const isRetracted = !!msg.retracted_at
   // A retracted message and one whose row could not be read both say so in place of their body.
-  const placeholder = isRetracted ? t('message.retracted') : msg.unreadable ? t('message.unreadable', { reason: msg.unreadable }) : null
+  const placeholder = isRetracted ? t('message.retracted') : msg.unreadable ? t('message.unreadable') : null
 
   // @@@whisper (#820) — resolve recipient name for whisper label (my side shows name, their side generic)
   const whisperRecipientName = msg.is_whisper && msg.is_mine && msg.to_user_ids?.[0]

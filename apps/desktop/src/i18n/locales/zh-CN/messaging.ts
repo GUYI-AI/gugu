@@ -1028,7 +1028,7 @@ export default {
       "title": "已读回执"
     },
     "retracted": "消息已撤回",
-    "unreadable": "这条消息读不出来：{{reason}}",
+    "unreadable": "消息无法显示",
     "deliveredFrom": "来自 {{name}}",
     "sendStatus": {
       "resend": "重发",

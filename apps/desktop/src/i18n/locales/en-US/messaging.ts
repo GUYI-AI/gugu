@@ -1033,7 +1033,7 @@ export default {
       "title": "Read receipt"
     },
     "retracted": "Message retracted",
-    "unreadable": "This message can't be read: {{reason}}",
+    "unreadable": "Message can't be shown",
     "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",

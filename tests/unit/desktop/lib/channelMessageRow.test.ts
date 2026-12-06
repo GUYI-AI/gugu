@@ -30,7 +30,7 @@ describe('a message as its conversation\'s channel carries it', () => {
     expect(messageFromChannelRow(row({ ev: 7, deleted_at: '2026-11-29T07:00:00Z', content: '' }), B)).toEqual({ id: 'm-1', chat_id: 'chat-1', seq: 1, ev: 7, message: null })
   })
 
-  it('a row with a field the client cannot read keeps its place and says why', () => {
+  it('a row with a field the client cannot read keeps its place and records why', () => {
     const bad = row({ id: 'm-bad', content_type: 'attachment', file_metadata: { status: 'ready', source: 'managed-object', sha256: null } })
     for (let read = 0; read < 2; read++) {
       const { id, message } = messageFromChannelRow(bad, B)
