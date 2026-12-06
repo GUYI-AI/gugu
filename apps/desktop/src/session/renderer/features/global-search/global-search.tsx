@@ -17,7 +17,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils'
 import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
-import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
+import { firstMessageOn, inFacet, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
 import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
@@ -94,10 +94,11 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     ...(view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') ? [] : [{ kind: 'scope' as const, group }]),
     ...group.hits.map(hit => ({ kind: 'hit' as const, hit })),
   ])
-  const namesEnabled = () => !!view.query && !view.unresolved && facet === 'all'
+  const namesEnabled = () => !!view.query && !view.unresolved
     && (!view.scopes.length || (view.scopes.length === 1 && view.scopes[0].kind === 'in' && view.scopes[0].contentOnly === true))
   const named = useNameMatches(view.query, NAMED_LIMIT, namesEnabled())
-  const names = nameRows(named)
+  const allNames = nameRows(named)
+  const names = allNames.filter(row => inFacet(facet, row.kind, false))
   const resultIds = [...names.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = resultIds.find(id => id === selectedId) ?? resultIds[0]
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null
@@ -296,7 +297,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist">
           {facets.map((value) => {
             const on = facet === value
-            const count = view.counts ? view.counts[value] + (value === 'all' ? names.length : 0) : null
+            const count = view.counts ? view.counts[value] + allNames.filter(row => inFacet(value, row.kind, false)).length : null
             return (
               <button type="button" role="tab" aria-selected={on} key={value} tabIndex={-1}
                 onClick={() => updateSearchSession({ facet: value, selectedId: null })}

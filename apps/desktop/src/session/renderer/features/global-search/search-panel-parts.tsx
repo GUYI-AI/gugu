@@ -82,8 +82,9 @@ export function ResultRow({ id, testId, face, title, accessory, meta, subtitle, 
   )
 }
 
-/** What a name row is in either finder: the props of its ResultRow, and its section. */
-export type NameRow = { id: string; section: 'groups' | 'topics' | 'contacts'; name: string; face: ReactNode; accessory: ReactNode; open: (beside: boolean) => void }
+/** What a name row is in either finder: the props of its ResultRow, its section, and the kind of hit it filters as
+ *  (search's tabs filter names and hits by one rule, inFacet: an agent with the agents, the rest with the chats). */
+export type NameRow = { id: string; section: 'groups' | 'topics' | 'contacts'; kind: 'message' | 'task'; name: string; face: ReactNode; accessory: ReactNode; open: (beside: boolean) => void }
 
 /** The conversations and people `useNameMatches` found, as rows: one function for both finders, ❌ each its own. */
 export function nameRows(named: ReturnType<typeof useNameMatches>): NameRow[] {
@@ -91,10 +92,10 @@ export function nameRows(named: ReturnType<typeof useNameMatches>): NameRow[] {
     ...named.chats.map(([id, chat]): NameRow => {
       const name = chat.alias || chat.name || ''
       const topic = chat.kind === 'topic'
-      return { id, section: topic ? 'topics' : 'groups', name, face: <ChatFace chatId={id} name={name} topic={topic} />, accessory: null, open: (beside) => openConversation(id, beside) }
+      return { id, section: topic ? 'topics' : 'groups', kind: 'message', name, face: <ChatFace chatId={id} name={name} topic={topic} />, accessory: null, open: (beside) => openConversation(id, beside) }
     }),
     ...named.people.map((person): NameRow => ({
-      id: person.id, section: 'contacts', name: person.name, face: <PersonFace userId={person.id} name={person.name} />,
+      id: person.id, section: 'contacts', kind: person.agent ? 'task' : 'message', name: person.name, face: <PersonFace userId={person.id} name={person.name} />,
       accessory: <OtherDevice agentId={person.id} />, open: (beside) => openIdentity(person.id, beside),
     })),
   ]
