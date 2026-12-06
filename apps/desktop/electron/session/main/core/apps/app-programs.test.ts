@@ -23,6 +23,9 @@ import {
 const service = vi.hoisted(() => ({ installed: true, enabled: true, agentTools: true }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { error: () => {}, warn: () => {}, info: () => {} } }));
+// The backend this build connects to (vite define in a build; production when absent, as in unit tests).
+const serverChannel = vi.hoisted(() => ({ value: 'stable' as 'stable' | 'beta' }));
+vi.mock('../../../../foundation/server-channel', () => ({ desktopServerChannel: () => serverChannel.value }));
 /** The agent's session as main knows it: its working copy and the model gugu runs it on (`agentSessionContext`). */
 const agentSession = vi.hoisted(() => ({ sessionId: 'task-f', projectId: 'p', workspaceRoot: '/work/f', model: 'gpt-6.1-sol' }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: async (id: string) => (id === 'task-f' ? agentSession : null) }));
@@ -680,6 +683,23 @@ describe("an extension's own pages call its programs (#6635)", () => {
     expect(named).toEqual({ 'gugu/agent': agent, 'gugu/agentFace': 'http://supabase.test.local/functions/v1/face/0a000000-0000-4000-8000-0000000000f2.png', 'gugu/sessionId': 'task-g', 'gugu/model': 'platform:glm-5.3-flash', 'gugu/modelLabel': 'GLM 5.3 Flash' });
     const own = await callerMeta({ agentId: 'task-g', agentUserId: agent }, async () => ({ sessionId: 'task-g', workspaceRoot: null, model: 'gpt-6.1-sol', modelLabel: null }));
     expect(own).not.toHaveProperty('gugu/modelLabel');
+  });
+
+  // API 69: an App publishes the face address (the GitHub App's PR stamp), so only a client on the production backend gives
+  // one; on staging or a local stack the agent goes without, and the App shows its name alone.
+  it('gives the agent face only when the client is on the production backend', async () => {
+    const agent = 'user:0a000000-0000-4000-8000-0000000000f2';
+    const context = async () => ({ sessionId: 'task-g', workspaceRoot: null, model: null });
+    expect(await callerMeta({ agentId: 'task-g', agentUserId: agent }, context))
+      .toHaveProperty('gugu/agentFace', 'http://supabase.test.local/functions/v1/face/0a000000-0000-4000-8000-0000000000f2.png');
+    serverChannel.value = 'beta';
+    try {
+      const staging = await callerMeta({ agentId: 'task-g', agentUserId: agent }, context);
+      expect(staging).not.toHaveProperty('gugu/agentFace');
+      expect(staging).toHaveProperty('gugu/agent', agent);
+    } finally {
+      serverChannel.value = 'stable';
+    }
   });
 
   // Owner 10-14, review 83fad65916: a page an agent works calls as that agent — stamped exactly as the agent's own tool
