@@ -559,6 +559,7 @@ function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, thr
 const searchFilters = (args) => ({
   p_from: Array.isArray(args.from_user_ids) && args.from_user_ids.length ? args.from_user_ids.map(String) : null,
   p_starred: args.starred === true,
+  p_kinds: Array.isArray(args.kinds) && args.kinds.length ? args.kinds : null,
 })
 
 /**
@@ -3392,6 +3393,7 @@ export const TOOL_DEFS = [
       chat_id: chatIdSchema.optional(),
       from_user_ids: z.array(z.string()).optional().describe('Only messages these members sent.'),
       starred: z.boolean().optional().describe('Only messages your owner starred.'),
+      kinds: z.array(z.enum(['media', 'file', 'link', 'mention'])).optional().describe('Only messages of every kind given: media (pictures, videos), file, link, mention (of you).'),
       // 两格的意思与 message_history 相同,只在那里写一次(P5)。
       limit: z.number().optional(),
       before_seq: z.number().optional(),

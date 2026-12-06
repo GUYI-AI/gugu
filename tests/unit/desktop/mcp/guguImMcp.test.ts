@@ -2087,7 +2087,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(search).toEqual([expect.objectContaining({ seq: 7 })])
     expect(rpcs).toEqual([
       ['message_history_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_thread_root_id: 'thread-1', p_before_seq: 42, p_limit: 12 }],
-      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13, p_from: null, p_starred: false }],
+      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13, p_from: null, p_starred: false, p_kinds: null }],
     ])
     // 主线历史:thread 为 null(= 只看主线),不是「不限 thread」。
     await client.callTool({ name: 'message_history', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
@@ -2113,11 +2113,11 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return restRpc(name, body, profile)
     }
     const client = await connect(h.deps)
-    await client.callTool({ name: 'message_search', arguments: { query: '', from_user_ids: ['user:u-9'], starred: true } })
+    await client.callTool({ name: 'message_search', arguments: { query: '', from_user_ids: ['user:u-9'], starred: true, kinds: ['link'] } })
     await client.callTool({ name: 'message_history', arguments: { chat_id: chat, around: 'msg:target-1', limit: 10 } })
     await client.callTool({ name: 'message_history', arguments: { chat_id: chat, after_seq: 77 } })
     expect(rpcs).toEqual([
-      ['message_search_as', { p_chat_id: null, p_query: '', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 20, p_from: ['u-9'], p_starred: true }],
+      ['message_search_as', { p_chat_id: null, p_query: '', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 20, p_from: ['u-9'], p_starred: true, p_kinds: ['link'] }],
       ['messages_by_id_as', { p_as: 'agent-1', p_id: 'target-1', p_chat_id: chat }],
       ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 10, p_around_seq: 77 }],
       ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 20, p_after_seq: 77 }],
@@ -2139,7 +2139,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
     expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
     // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
-    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false }]])
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false, p_kinds: null }]])
     // before_seq pages one chat's sequence: across chats it is refused before any read.
     const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
     expect(paged.isError).toBe(true)

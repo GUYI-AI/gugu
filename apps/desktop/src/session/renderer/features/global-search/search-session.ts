@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { clearViewState, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable'
 
-/** What a message is, for the quick filters: a picture or video, any other file, a link, one that @-mentions me, or one I starred. */
+/** The quick filters, each asked of the database: a picture or video, any other file, a link, one that @-mentions me, or one I starred. */
 export type SearchKind = 'media' | 'file' | 'link' | 'mention' | 'starred'
 
 /** A scope that narrows the search: one conversation, one local task, one sender, or one kind of message. */
