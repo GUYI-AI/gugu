@@ -270,7 +270,7 @@ describe('#5636 mid-turn permission mode feedback', () => {
     expect(store.permissionMode).toBe('read-only');
     expect(store.permissionModeChangeNotice).toMatchObject({
       variant: 'info',
-      title: 'Permission mode queued',
+      title: translateSessionMessage('acpNotice.permissionQueuedTitle'),
     });
     await Promise.resolve();
     expect(store.permissionMode).toBe('read-only');

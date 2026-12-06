@@ -538,9 +538,8 @@ export class AcpChatStore {
     }
     return {
       variant: 'info',
-      title: 'Permission mode queued',
-      message:
-        'The selected permission mode will apply to the next reply. The reply in progress keeps its existing mode.',
+      title: translateSessionMessage('acpNotice.permissionQueuedTitle'),
+      message: translateSessionMessage('acpNotice.permissionQueued'),
     };
   }
 
