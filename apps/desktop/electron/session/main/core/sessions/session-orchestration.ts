@@ -314,6 +314,8 @@ export async function runRemoteSessionAction(
 ): Promise<unknown> {
   signal?.throwIfAborted();
   if (isActivityAction(action)) return runActivityAction(action);
+  // The caller's own machine answers it from its own index; this one is never asked for it.
+  if (action.action === 'session_search') throw new Error('session_search reads the sessions of the caller\'s own machine');
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
   if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);
   if (action.action === 'locate') return { session_ids: await localSessionIds(action.session_ids) };
