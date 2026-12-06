@@ -2461,3 +2461,11 @@ body.barcode-scanner-active #root {
 .gg-unknown, .gg-loading-line { animation: gg-placeholder-in var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
 @keyframes gg-stale-dim { from { opacity: 1; } to { opacity: 0.6; } }
 .gg-stale { animation: gg-stale-dim var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+
+/* gugu-dev#2304 — the value arriving where `.gg-unknown` stood: it fades in on the spot, ❌ growing or sliding in, so the
+   row around it does not move. A just-created agent's face (its identity is minted while the host prepares it). */
+@keyframes gg-face-in { from { opacity: 0; } to { opacity: 1; } }
+.gg-face-in { animation: gg-face-in var(--dur-fast) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gg-face-in { animation: none; }
+}
