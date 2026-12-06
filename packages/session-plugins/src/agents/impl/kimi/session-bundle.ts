@@ -11,7 +11,7 @@ import {
   materializeAcpSessionBundle,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { agentHomeSegments, platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -841,7 +841,9 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
       // ❌ 别省 max_context_size:它是必填,缺了整条 `[models.*]` 会被拒。
       max_context_size:
         model.contextWindow && model.contextWindow > 0 ? model.contextWindow : 262144,
-      capabilities: ['thinking', 'tool_use'],
+      // 没有 `image_in` 时 kimi 不给模型 `ReadMediaFile` 工具(拿到的图片文件看不了),终端腿还会拒收贴进来的图。
+      // ACP 腿 prompt 里的图片块不受它管,照样发给上游(kimi 2.9.0 实测)。
+      capabilities: ['thinking', 'tool_use', ...(platformModelAcceptsImages(model, id) ? ['image_in'] : [])],
       support_efforts: [...KIMI_SUPPORT_EFFORTS],
       ...(model.reasoningEffort && (KIMI_SUPPORT_EFFORTS as readonly string[]).includes(model.reasoningEffort)
         ? { default_effort: model.reasoningEffort }

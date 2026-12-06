@@ -74,6 +74,16 @@ describe('platform model image input', () => {
     expect(configModels(materialize(providerId, 'acp', 'glm-5.3').env)).toEqual({ 'glm-5.3': null });
   });
 
+  it('kimi: the whole switchable set is registered in config.toml; only the image model lists `image_in`', () => {
+    const overlay = materialize('kimi', 'acp', 'glm-5.3').tomlOverlays!.at(-1)!;
+    const models = (overlay.patch as { models: Record<string, { capabilities: string[] }> }).models;
+    expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.capabilities]))).toEqual({
+      'glm-5.3': ['thinking', 'tool_use'],
+      'glm-5.3-flash': ['thinking', 'tool_use', 'image_in'],
+      'deepseek-v4-pro': ['thinking', 'tool_use'],
+    });
+  });
+
   it('qwen: the selected image model is declared on both legs; the switchable list declares each model', () => {
     const patch = (surface: HarnessSessionSurface, selected: string) =>
       materialize('qwen', surface, selected).jsonOverlays?.[0]?.patch as {
