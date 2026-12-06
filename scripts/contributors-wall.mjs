@@ -1,4 +1,4 @@
-// Builds the README contributors wall: one self-contained SVG of round avatars.
+// Builds the README contributors wall: one self-contained SVG of round avatars (rasterised to PNG by the workflow: release assets are served as octet-stream, which <img> will not render for SVG).
 // Usage: node scripts/contributors-wall.mjs <repo> <out.svg>   (GH_TOKEN optional, avoids rate limits)
 // Excluded: every Bot account, plus the AI co-author accounts GitHub lists as contributors.
 import { writeFileSync } from 'node:fs'
@@ -45,4 +45,5 @@ writeFileSync(
   out,
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><clipPath id="round" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs>${cells.join('')}</svg>\n`,
 )
-console.log(`${shown.length} contributors, ${people.length - shown.length} excluded`)
+console.error(`${shown.length} contributors, ${people.length - shown.length} excluded`)
+console.log(`${width},${height}`) // window size for the rasteriser

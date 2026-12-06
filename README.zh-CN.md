@@ -145,7 +145,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 感谢所有为咕咕做过贡献的人。
 
-<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.svg" width="640" alt="咕咕贡献者的头像"></a></p>
+<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.png" width="640" alt="咕咕贡献者的头像"></a></p>
 
 ## 致谢
 

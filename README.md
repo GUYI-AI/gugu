@@ -145,7 +145,7 @@ Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTIN
 
 Thanks to everyone who has contributed to gugu.
 
-<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.svg" width="640" alt="Avatars of gugu contributors"></a></p>
+<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.png" width="640" alt="Avatars of gugu contributors"></a></p>
 
 ## Credits
 
