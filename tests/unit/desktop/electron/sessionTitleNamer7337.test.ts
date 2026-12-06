@@ -62,7 +62,7 @@ beforeEach(() => {
   awaitAgentIdentity.mockReset().mockResolvedValue(undefined)
   issuePlatformModelAccess.mockReset().mockResolvedValue(ticket())
   revokePlatformModelAccess.mockClear()
-  fetchMock.mockReset().mockImplementation(async () => reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 跳回首页"}' } }] }))
+  fetchMock.mockReset().mockImplementation(async () => reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -104,7 +104,7 @@ describe('起名', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://relay.test/v1/chat/completions')
     expect(JSON.parse(String(init.body)).thinking).toEqual({ type: 'disabled' })
-    expect(applyTitle).toHaveBeenCalledWith('s1', 'verifyLoginOtp 跳回首页')
+    expect(applyTitle).toHaveBeenCalledWith('s1', 'verifyLoginOtp 登录后跳回首页')
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'access-1')
   })
 
@@ -255,12 +255,21 @@ describe('起名', () => {
     expect(applyTitle).not.toHaveBeenCalled()
   })
 
-  it('起出来的名超过 20 字:不收,❌ 截成半句', async () => {
-    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
+  it.each([
+    ['Payment webhook retries', 'named'],
+    ['CSV export quoted commas in fields', 'named'], // 34 wide
+    ['Payment webhook retry double charge flow', 'named'], // 40 wide
+    ['Payment webhook retry double charge fixes', 'unusable'], // 41 wide
+    ['登录跳转', 'named'],
+    ['登录页反复跳回自己的问题排查与修复方案', 'named'], // 19 字 = 38 wide
+    ['登录页反复跳回自己的问题排查与修复方案说明', 'unusable'], // 21 字 = 42 wide
+  ])('起出来的名按显示宽度量(汉字 2、其余 1,上限 40):%j → %s,❌ 截成半句', async (title, outcome) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: JSON.stringify({ title }) } }] }))
     const n = namer()
     n.sessionCreated({ id: 's1' })
-    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('unusable')
-    expect(applyTitle).not.toHaveBeenCalled()
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe(outcome)
+    if (outcome === 'named') expect(applyTitle).toHaveBeenCalledWith('s1', title)
+    else expect(applyTitle).not.toHaveBeenCalled()
   })
 
   it('5 秒预算到了还没回:放弃,票结掉,标题不动', async () => {

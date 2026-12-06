@@ -7,7 +7,7 @@ import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEv
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionContextChoice, SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 
-/** The longest name given from now on (typed, or a harness title); a generated name must also fit MAX_GENERATED_TITLE_LENGTH. */
+/** The longest name given from now on, in characters (typed, or a harness title); a generated name is measured by display width instead (session-title-namer). */
 export const MAX_SESSION_TITLE_LENGTH = 40;
 
 /**
