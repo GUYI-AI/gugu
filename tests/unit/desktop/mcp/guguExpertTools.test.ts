@@ -14,6 +14,12 @@ describe('expertBlock', () => {
     expect(expertBlock(LEAD, TEAM)).toContain('# 技术负责人\n拆任务。\n# 上线护航团\n团里有谁。\n</expert>')
     expect(expertBlock(MEMBER, TEAM)).toContain('You are a member of the expert team "上线护航团"')
   })
+
+  it('names the expert\'s own skills, which the session mounts with its others', () => {
+    const block = expertBlock({ ...MEMBER, skills: [{ name: 'test-plan', description: 'd', body: 'b' }, { name: 'bug-report', description: 'd', body: 'b' }] }, null)
+    expect(block).toContain("This expert's own skills, read before your other skills when a request fits: test-plan, bug-report.\n</expert>")
+    expect(expertBlock({ ...MEMBER, skills: [] }, null)).not.toContain('own skills')
+  })
 })
 
 describe('expert tools', () => {
@@ -26,8 +32,25 @@ describe('expert tools', () => {
     expect(JSON.parse(String(out))).toEqual({ expert_id: 'e-1' })
     expect(calls).toEqual([['save_expert', {
       p_expert_id: null, p_name: 'X', p_profession: 'Y', p_category: 'data_ai', p_description: 'd',
-      p_tags: ['a', 'b', 'c'], p_quick_prompts: ['1', '2', '3'], p_body: 'b',
+      p_tags: ['a', 'b', 'c'], p_quick_prompts: ['1', '2', '3'], p_body: 'b', p_skills: null,
     }]])
+  })
+
+  // Skills are a whole replacement; left out (null) the database keeps the ones the expert has.
+  it('expert_save sends the expert\'s skills; its schema refuses a skill name that is no folder name', async () => {
+    const calls: unknown[] = []
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return 'e-1' }
+    const skills = [{ name: 'brand-voice', description: 'When writing copy', body: '# Brand voice\nshort sentences' }]
+    await callTool(CONTEXT, 'expert_save', {
+      name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b', skills,
+    }, { restRpc })
+    expect((calls[0] as [string, Record<string, unknown>])[1].p_skills).toEqual(skills)
+    const save = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean } } }>)
+      .find((tool) => tool.name === 'expert_save')!
+    expect(save.schema.safeParse({
+      name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+      skills: [{ ...skills[0], name: 'Brand Voice' }],
+    }).success).toBe(false)
   })
 
   // The MCP server checks a call against the tool's schema before its handler runs: two tags never reach the database.

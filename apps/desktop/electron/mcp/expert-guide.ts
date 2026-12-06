@@ -20,6 +20,13 @@ you save with expert_save are your owner's own: only your owner and their agents
 - tags: exactly three, short.
 - quick_prompts: exactly three things a person would ask it first, in the person's words.
 - body: the system prompt, in the language your owner uses.
+- skills (optional, up to eight): what the expert needs to know beyond its body, each a skill of its own: name
+  (kebab-case, e.g. brand-voice), description (one line saying when to read it) and body (the SKILL.md text: steps,
+  checklists, templates). An agent carrying the expert gets them on top of its other skills. Leave skills out of a save
+  to keep the ones it has; [] removes them.
+- avatar_path (optional): a picture of the expert, set when you save it. Draw one in an illustrated style: the expert's
+  role and look taken from its body, a plain background whose colour suits its category; pass the saved file's path
+  and it is scaled to 512×512 px.
 
 ## The body
 Start with a title line and one paragraph saying who the expert is, in the second person. Then four sections:
