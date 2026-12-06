@@ -3,8 +3,10 @@ import { createLogger } from '../lib/logger'
 import { agentStatusFeed } from './agent-status-feed'
 import { claudeSessionDelivery } from './claude-session-delivery'
 import { codexAppServerRegistry } from './codex-app-server-delivery'
+import { droidDaemonSessionDelivery } from './droid-daemon-session-delivery'
 import type { createSessionInboxHost } from './inbox-host'
 import { createLocalSessionDeliveryBridge, withSessionLiveInboxKick } from './local-session-delivery'
+import { opencodeServeAttachSessionDelivery } from './opencode-serve-attach-delivery'
 
 type InboxHost = ReturnType<typeof createSessionInboxHost>
 type DeliveryBridge = Pick<typeof import('./emdash-main-bridge'), 'setLocalSessionDeliveryBridge' | 'markDeliveryLive' | 'failDeliveryLive'>
@@ -25,6 +27,9 @@ export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpa
   // Codex becomes ready at thread ID; Claude becomes ready after gugu MCP tools/list.
   // A new Codex TUI is not deliverable at provisioned. Its registry goes live once that TUI creates and owns a threadId.
   codexAppServerRegistry.setLiveHooks({ onLive })
+  // OpenCode's serve and Droid's daemon are up before their claim is published: registering is their live edge.
+  opencodeServeAttachSessionDelivery.setLiveHooks({ onLive })
+  droidDaemonSessionDelivery.setLiveHooks({ onLive })
   claudeSessionDelivery.setLiveHooks({
     onLive,
     onOverdue: (reg, detail) => {
