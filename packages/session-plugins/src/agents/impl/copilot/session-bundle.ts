@@ -3,7 +3,6 @@ import {
   join,
 } from 'node:path';
 import type {
-  NativeHome,
   Degradation,
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -28,12 +27,44 @@ const unverified = (unit: string): Degradation => ({
   reason: `GitHub Copilot CLI ${COPILOT_ACP_VERSION} ${unit} delivery has not been verified from its published agent bytes.`,
 });
 
+const COPILOT_SOURCE = '@github/copilot 1.0.121';
+
 export const copilotSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: { envVar: 'COPILOT_HOME', userPath: '.copilot', evidence: '@github/copilot:配置根整个由 COPILOT_HOME 挪走,默认 ~/.copilot' } satisfies NativeHome,
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: ['settings.json', 'lsp-config.json', 'permissions-config.json'], evidence: COPILOT_SOURCE },
+      { id: 'mcp', paths: ['mcp-config.json'], evidence: COPILOT_SOURCE },
+      { id: 'rules', paths: ['copilot-instructions.md', 'instructions/'], evidence: COPILOT_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: COPILOT_SOURCE },
+      { id: 'agents', paths: ['agents/'], evidence: COPILOT_SOURCE },
+      { id: 'hooks', paths: ['hooks/'], evidence: COPILOT_SOURCE },
+    ],
+    credentialPaths: [
+      { path: 'config.json', evidence: COPILOT_SOURCE },
+      { path: 'mcp-oauth-config', evidence: COPILOT_SOURCE },
+      { path: 'mcp-secrets', evidence: COPILOT_SOURCE },
+    ],
+    signIn: { keys: [{ path: 'config.json', keys: ['loggedInUsers', 'lastLoggedInUser'] }], evidence: COPILOT_SOURCE },
+    env: { COPILOT_HOME: '.copilot' },
+    userPath: '.copilot',
+    evidence: COPILOT_SOURCE,
+    historySession: (path: string) => {
+      const parts = path.split('/');
+      if (parts[0] === 'session-state' && /^[0-9a-f-]{36}$/i.test(parts[1] ?? '')) {
+        return { id: parts[1]!.toLowerCase(), primary: parts.length === 3 && parts[2] === 'workspace.yaml' };
+      }
+      return null;
+    },
+    carryExclusions: [
+      { path: 'session-state', upgradeHistory: true, evidence: COPILOT_SOURCE },
+      ...['session-store.db', 'command-history-state', 'command-history-state.json', 'installed-plugins'].map((path) => ({ path, evidence: COPILOT_SOURCE })),
+      ...['logs', 'pkg', 'cache'].map((path) => ({ path, evidence: COPILOT_SOURCE })),
+    ],
+  },
   platform: harnessPlatform,
-  shellEnv: { passThrough: ['COPILOT_CLI_TOKEN'] },
+  shellEnv: { passThrough: ['COPILOT_CLI_TOKEN', 'COPILOT_HOME'] },
   // 平台令牌是四个 `COPILOT_PROVIDER_*` 里的 `_API_KEY`,两条腿都只在进程环境(model = process-config,
   // 不落文件、不进 argv)。进程起来后换不了值 ⇒ 到期按原形态重开。
   credentialLifecycle: {

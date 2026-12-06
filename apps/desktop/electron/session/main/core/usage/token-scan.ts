@@ -9,8 +9,8 @@ import {
 import type { TokenEntry, TokenLogReader } from './token-readers/types';
 import { recentTokenRefreshFrom, TOKEN_CACHE_VERSION } from './token-cache-version';
 import { canonicalizeCodexForks } from './token-forks';
-import type { NativeHome } from '@gugu/session-core/agents/plugins';
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
+import type { AgentConfigRoot } from '@gugu/session-core/agents/plugins';
+import { personConfigRoots } from '@gugu/session-core/agents/plugins/helpers';
 
 export type CachedLogFileRow = { path: string; size: number; mtimeMs: number; data: string };
 
@@ -31,19 +31,15 @@ export type TokenScanStats = {
 };
 
 /**
- * 这一家的配置根有哪几处:咕咕给它的影子 home 注入的覆盖,再接上插件 `nativeHome` 的候选
+ * 这一家的配置根有哪几处:咕咕给它的影子 home 注入的覆盖,再接上 `configRoot` 推出的用户根候选
  * (用户自己环境里的覆盖、home 下的默认目录)。**全都扫** —— 改过配置目录的机器上默认目录里往往还留着旧会话。
  */
 export function configRootsFor(
-  nativeHome: NativeHome,
+  configRoot: AgentConfigRoot,
   agentHome: { root: string; env: Record<string, string> }
 ): string[] {
-  const processEnv = process.env;
-  const roots = [
-    agentHome.env[nativeHome.envVar],
-    ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),
-  ].filter((root): root is string => typeof root === 'string' && root.trim().length > 0);
-  return [...new Set(roots)];
+  const home = agentHome.root || homedir();
+  return [...new Set([...personConfigRoots(configRoot, agentHome.env, home), ...personConfigRoots(configRoot, process.env, home)])];
 }
 
 async function mapWithConcurrency<T>(items: readonly T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {

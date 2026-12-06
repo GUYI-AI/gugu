@@ -100,7 +100,7 @@ export interface JsonlTranscriptSourceSpec {
 
 export type TranscriptSourceSpec = JsonlTranscriptSourceSpec
 
-/** 扫描要用到的、core 自己不知道的那一维：每一家原生配置根的候选（宿主按插件的 `nativeHome` 算出）。 */
+/** 扫描要用到的、core 自己不知道的那一维：每一家原生配置根的候选（宿主按插件的 `configRoot` 算出）。 */
 export interface TranscriptScanOptions {
   nativeHomes: Readonly<Record<TranscriptSource, readonly string[]>>
 }

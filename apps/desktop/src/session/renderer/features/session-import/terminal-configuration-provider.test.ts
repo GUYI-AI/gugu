@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { pickGroups, terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
+import { pickGroups, pickSignIn, terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
 
 const calls = vi.hoisted(() => ({ home: vi.fn(), diff: vi.fn(), reimport: vi.fn(), import: vi.fn(), client: vi.fn() }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
@@ -56,6 +56,40 @@ it('offers the first import with the ticked groups, for the person to start and 
     { id: 'first-cli:mcp', title: 'agentHome.groups.mcp', category: 'configuration' },
   ])
   expect(calls.diff).not.toHaveBeenCalled()
+})
+
+it('references the sign-in on the first import of a CLI that declares one, unless the person unticked it', async () => {
+  const provider = terminalConfigurationProvider('sign-cli', source)
+  const home = (offersSignIn: boolean) => ({ state: 'value', value: { sourceReadable: true, needsImport: true, offersSignIn, groups: [{ id: 'settings', count: 1 }] } })
+  calls.import.mockResolvedValue({ success: true, data: { issues: [] } })
+  calls.home.mockReturnValue(home(true))
+  await provider.scan(null)
+  await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenLastCalledWith({ providerId: 'sign-cli', groups: ['settings'], signIn: true })
+  pickSignIn(null, 'sign-cli', false)
+  await provider.scan(null)
+  await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenLastCalledWith({ providerId: 'sign-cli', groups: ['settings'], signIn: false })
+  calls.home.mockReturnValue(home(false))
+  await provider.scan(null)
+  await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenLastCalledWith({ providerId: 'sign-cli', groups: ['settings'] })
+})
+
+it('counts a ticked Sign-in as one item, so Sign-in alone is an import', async () => {
+  const provider = terminalConfigurationProvider('sign-only', source)
+  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, offersSignIn: true, groups: [{ id: 'rules', count: 2 }] } })
+  pickGroups(null, 'sign-only', [])
+  expect(await provider.scan(null)).toEqual({ count: 1, pending: false, manualOnly: true })
+  calls.import.mockResolvedValue({ success: true, data: { issues: [] } })
+  const result = await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenCalledWith({ providerId: 'sign-only', groups: [], signIn: true })
+  expect(result.entities).toEqual([{ id: 'sign-only:sign-in', title: 'agentHome.signIn', category: 'configuration' }])
+  pickSignIn(null, 'sign-only', false)
+  expect(await provider.scan(null)).toEqual({ count: 0, pending: false, manualOnly: true })
+  // A terminal with nothing in its groups still has its row while it can bring the sign-in.
+  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, offersSignIn: true, groups: [] } })
+  expect(await provider.scan(null)).toEqual({ count: 0, pending: false, manualOnly: true })
 })
 
 it('reads and imports on the machine it is asked about; ticks on one machine stay there', async () => {

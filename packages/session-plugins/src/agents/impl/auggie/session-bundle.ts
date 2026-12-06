@@ -27,10 +27,25 @@ const unverifiedAutonomy = unverified('autonomy');
 const unverifiedTuiPrompt = unverified('session-TUI system-prompt');
 const unverifiedExtension = unverified('extension');
 
+const AUGGIE_SOURCE = '@augmentcode/auggie 1.2.3, measured on Linux 2026-12-06';
+
 export const auggieSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH'] },
+  shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH', 'AUGMENT_CACHE_DIR'] },
+  configRoot: {
+    env: { AUGMENT_CACHE_DIR: '.augment' },
+    signIn: { link: ['session.json', 'auth.json'], evidence: AUGGIE_SOURCE },
+    userPath: '.augment',
+    evidence: AUGGIE_SOURCE,
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }], evidence: AUGGIE_SOURCE },
+      { id: 'rules', paths: ['rules/'], evidence: AUGGIE_SOURCE },
+      { id: 'agents', paths: ['commands/', 'agents/'], evidence: AUGGIE_SOURCE },
+    ],
+    credentialPaths: ['session.json', 'auth.json'].map((path) => ({ path, evidence: AUGGIE_SOURCE })),
+    carryExclusions: ['sessions-v2', 'sessions', 'plans', 'subagent-schedules'].map((path) => ({ path, evidence: AUGGIE_SOURCE })),
+  },
   surfaces: ['acp', 'tui'],
   sessionpage: {
     'acp': { identity: 'none', messageTransport: 'none' },

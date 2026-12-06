@@ -3,8 +3,8 @@ import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonlLines } from '@gugu/core/local/jsonl.mjs';
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
-import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { personConfigRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { requireConfigRoot } from '@gugu/session-plugins/agents';
 
 const SESSION_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 
@@ -22,7 +22,7 @@ export function claudeTranscriptDirFor(
   env: NodeJS.ProcessEnv = process.env
 ): string {
   // 写 intent / 认新文件只认 claude **现在**用的那一份配置根 = 候选的第一个。
-  const [configDir] = nativeHomeRoots(requireNativeHome('claude'), env, homedir());
+  const [configDir] = personConfigRoots(requireConfigRoot('claude'), env, homedir());
   return path.join(configDir, 'projects', sessionPath.replace(/[^a-zA-Z0-9]/g, '-'));
 }
 

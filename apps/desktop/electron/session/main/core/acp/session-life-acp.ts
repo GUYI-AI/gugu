@@ -5,7 +5,6 @@ import { KeyedMutex } from '@gugu/session-core/lib';
 import { withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { acpFailureReason, type StartSessionInput } from '@gugu/session-core/acp';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
   ResolvedCli, StageName, StageOut, WorkspaceLease,
@@ -408,16 +407,8 @@ async function runAcpStage<K extends StageName>(attempt: AcpAttempt, stages: Acp
   const pi = attempt.row?.providerId === 'pi' && at !== 'identity' && at !== 'workspace';
   const signal = pi ? anySignal([ctx.signal, attempt.startup.deadline]) : ctx.signal;
   signal.throwIfAborted();
-  try {
-    const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
-    return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code)) {
-      const cause = { name: error.name, message: error.code, code: error.code };
-      throw Object.assign(new Error(error.code), { name: ACP_START_FAILED, data: JSON.stringify({ type: 'spawn_failed', cause }) });
-    }
-    throw error;
-  }
+  const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
+  return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
 }
 
 async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>): Promise<void> {

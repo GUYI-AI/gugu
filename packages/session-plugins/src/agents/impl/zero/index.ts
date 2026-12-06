@@ -18,8 +18,24 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import { icon } from './icon';
 
+const ZERO_SOURCE = '@gitlawb/zero 0.9.0 (Go binary), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'ZERO_OAUTH_TOKENS_PATH'] },
+  configRoot: {
+    env: { XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share', XDG_CACHE_HOME: '.cache' },
+    userPath: '.config/zero',
+    evidence: ZERO_SOURCE,
+    signIn: { env: { ZERO_OAUTH_TOKENS_PATH: 'oauth-tokens.json' }, evidence: ZERO_SOURCE },
+    importGroups: [
+      { id: 'settings', paths: ['config.json'], evidence: ZERO_SOURCE },
+      { id: 'rules', paths: ['ZERO.md'], evidence: ZERO_SOURCE },
+    ],
+    credentialPaths: ['oauth-tokens.json', 'oauth-tokens.json.lockfile'].map((path) => ({ path, evidence: ZERO_SOURCE })),
+    carryExclusions: [],
+  },
+
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

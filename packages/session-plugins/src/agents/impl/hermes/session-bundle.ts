@@ -1,6 +1,5 @@
 import { harnessPlatform } from './platform';
 import type {
-  NativeHome,
   Degradation,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
@@ -20,10 +19,35 @@ const unverifiedExtension: Degradation = {
 
 // 只开 ACP 腿:终端腿(`tui`)不声明,界面上就没有「编程/Code」这一种展示。
 // ACP 腿是咕咕自己的桥(`runtime/hermes-serve-acp.ts`),说 `hermes serve` —— Hermes Desktop 用的那个后端。
+/** Hermes' default home: `%LOCALAPPDATA%\\hermes` on Windows, `~/.hermes` elsewhere (`hermes_constants.get_hermes_home`). */
+const HERMES_USER_PATH = process.platform === 'win32' ? 'AppData/Local/hermes' : '.hermes';
+const HERMES_SOURCE = 'NousResearch/hermes-agent@2e446270 (2026-12-05)';
+
 export const hermesSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: { envVar: 'HERMES_HOME', userPath: '.hermes', evidence: 'hermes_cli:HERMES_HOME,默认 ~/.hermes;serve 继承用户自己的那份(runtime/hermes-serve/serve.ts)' } satisfies NativeHome,
+  shellEnv: { passThrough: ['HERMES_HOME'] },
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: ['config.yaml'], evidence: HERMES_SOURCE },
+      { id: 'rules', paths: ['SOUL.md', 'memories/'], evidence: HERMES_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: HERMES_SOURCE },
+    ],
+    credentialPaths: ['auth.json', '.env', '.op.env', 'vault.key', 'vault.json.enc', 'shared', 'bws_cache.json', 'bws_cache.enc.json',
+      'op_cache.json', 'photon-sidecar.json', 'mcp-tokens', 'vault', 'pairing', 'platforms', 'whatsapp', 'matrix',
+      'backend_migration', 'browser-profile', 'browser_profiles', 'webapp', 'portal-recovery'].map((path) => ({ path, evidence: HERMES_SOURCE })),
+    signIn: { link: ['auth.json', '.env'], evidence: HERMES_SOURCE },
+    env: { HERMES_HOME: HERMES_USER_PATH },
+    userPath: HERMES_USER_PATH,
+    evidence: HERMES_SOURCE,
+    carryExclusions: [
+      ...['state.db', 'sessions', 'checkpoints', 'response_store.db', 'memory_store.db', 'projects.db', 'kanban.db', 'kanban',
+        'verification_evidence.db', 'cron', 'gateway', 'gateway_state.json', 'channel_directory.json', 'channel_aliases.json',
+        'processes.json', 'feishu_comment_pairing.json', 'webhook_subscriptions.json'].map((path) => ({ path, evidence: HERMES_SOURCE })),
+      ...['hermes-agent', 'models', 'runtimes', 'node', 'installs', 'tools', 'cache', 'runtime', 'logs', 'backups',
+        'profiles', 'lost+found'].map((path) => ({ path, evidence: HERMES_SOURCE })),
+    ],
+  },
   platform: harnessPlatform,
   // 令牌在桥进程环境里(`GUGU_HERMES_PLATFORM_KEY`),桥再交给 serve 的进程环境,托管层只写 `${…}` ⇒ 到期按原形态重开。
   // 跨计费路(平台 ↔ 自己的模型)仍按 `replace` 起一条新的:serve 下两种会话已在同一个 HERMES_HOME 的会话库里,
@@ -68,7 +92,7 @@ export const hermesSessionBundleDescriptor = {
     mcp: { kind: 'native', channel: 'acp-session' },
     env: { kind: 'native', channel: 'child-process' },
     // 平台模型(连同整组可切模型与逐模型推理档)以事实交到桥的进程环境(`hermesPlatformEnv`);桥再写进 serve 的
-    // 托管层 config.yaml —— 咕咕自有的那份,❌ 不碰用户的 HERMES_HOME。
+    // 托管层 config.yaml(`HERMES_MANAGED_DIR`)—— 桥自己的那份,叠在咕咕的 HERMES_HOME 之上。
     model: { kind: 'native', channel: 'process-config' },
     autonomy: { kind: 'none', degraded: { code: 'unverified', reason: 'Approvals are a live ACP setting (mode), not a bundle unit.' } },
     // `session/new` 的 `_meta.systemPrompt.append` → 桥写成 `session.create` 的隐藏种子行(Hermes Desktop
@@ -88,7 +112,7 @@ export const hermesSessionBundleDescriptor = {
     todo: { kind: 'native', channel: 'acp-plan' },
     // 记忆文件在磁盘上,读它不需要活着的会话(`AgentPluginHost.readMemoryFiles`,登记见 index.ts)。
     memory: { kind: 'native', channel: 'agents-md' },
-    // introspection 走 `config-scan`:读用户自己的 `~/.hermes/config.yaml` `mcp_servers`(写口由共享适配器钳死)。
+    // introspection 走 `config-scan`:读咕咕这份 HERMES_HOME 的 `config.yaml` `mcp_servers`(写口由共享适配器钳死)。
     introspection: { kind: 'native', channel: 'config-scan' },
   },
 } satisfies SessionBundleDescriptor;

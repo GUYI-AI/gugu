@@ -3,7 +3,6 @@ import { harnessPlatform } from './platform';
 import { platformModel } from './platform-model';
 import type {
   Degradation,
-  NativeHome,
   GeneratedArtifact,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
@@ -43,14 +42,42 @@ const unverifiedExtension: Degradation = {
 const SETTINGS_FILE = 'gugu-session-settings.json';
 const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
+const CODEBUDDY_SOURCE = '@tencent-ai/codebuddy-code 2.189.0';
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export const codebuddySessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: {
-    envVar: 'CODEBUDDY_CONFIG_DIR',
+  shellEnv: { passThrough: ['CODEBUDDY_CONFIG_DIR'] },
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }, 'models.json'], evidence: CODEBUDDY_SOURCE },
+      { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: CODEBUDDY_SOURCE },
+      { id: 'mcp', paths: ['.mcp.json', 'mcp.json'], evidence: CODEBUDDY_SOURCE },
+      { id: 'rules', paths: ['CODEBUDDY.md', 'rules/'], evidence: CODEBUDDY_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: CODEBUDDY_SOURCE },
+      { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: CODEBUDDY_SOURCE },
+    ],
+    credentialPaths: [],
+    env: { CODEBUDDY_CONFIG_DIR: '.codebuddy' },
     userPath: '.codebuddy',
-    evidence: '@tencent-ai/codebuddy-code 2.169.0 dist/codebuddy.js `getUserConfigPath`:CODEBUDDY_CONFIG_DIR 挪走配置根,默认 ~/.codebuddy;官方 env-vars 文档同',
-  } satisfies NativeHome,
+    evidence: CODEBUDDY_SOURCE,
+    historySession: (path: string) => {
+      const parts = path.split('/');
+      if (parts[0] === 'projects') {
+        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true };
+        if (uuid.test(parts[2] ?? '')) return { id: parts[2]!.toLowerCase(), primary: false };
+      }
+      if ((parts[0] === 'file-history' || parts[0] === 'todos') && uuid.test((parts[1] ?? '').slice(0, 36))) {
+        return { id: parts[1]!.slice(0, 36).toLowerCase(), primary: false };
+      }
+      return null;
+    },
+    carryExclusions: [
+      ...['projects', 'file-history', 'todos'].map((path) => ({ path, upgradeHistory: true, evidence: CODEBUDDY_SOURCE })),
+      ...['logs', 'shell-snapshots', 'cache', '.cache', 'statsig', 'telemetry', 'debug', 'plugins/cache', 'plugins/marketplaces', 'history.jsonl'].map((path) => ({ path, evidence: CODEBUDDY_SOURCE })),
+    ],
+  },
   platform: harnessPlatform,
   credentialLifecycle: {
     'acp': {

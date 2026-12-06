@@ -32,10 +32,25 @@ const unverifiedTui = (unit: string): Degradation => ({
   reason: `Cursor Agent ${CURSOR_ACP_VERSION} session-TUI ${unit} has no direct session adapter; this leg remains unavailable.`,
 });
 
+const CURSOR_SOURCE = 'Cursor CLI 2026.12.04-3564be9 (cursor-agent), measured on Linux 2026-12-06';
+
 export const cursorSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['CURSOR_API_KEY'] },
+  shellEnv: { passThrough: ['CURSOR_API_KEY', 'CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR', 'XDG_CONFIG_HOME'] },
+  configRoot: {
+    env: { CURSOR_CONFIG_DIR: '.cursor', CURSOR_DATA_DIR: '.cursor', XDG_CONFIG_HOME: '.config' },
+    signIn: { link: ['~/.config/cursor/'], evidence: CURSOR_SOURCE },
+    userPath: '.cursor',
+    evidence: CURSOR_SOURCE,
+    importGroups: [
+      { id: 'settings', paths: ['cli-config.json'], evidence: CURSOR_SOURCE },
+      { id: 'mcp', paths: ['mcp.json'], evidence: CURSOR_SOURCE },
+      { id: 'rules', paths: ['rules/'], evidence: CURSOR_SOURCE },
+    ],
+    credentialPaths: [],
+    carryExclusions: ['chats', 'projects', 'worktrees', 'statsig-cache.json'].map((path) => ({ path, evidence: CURSOR_SOURCE })),
+  },
   surfaces: ['acp', 'tui'],
   sessionpage: {
     'acp': {

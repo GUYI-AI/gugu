@@ -49,7 +49,7 @@ function codexBundle(guguHome: string, userHome: string) {
 }
 
 describe('Codex 会话不再动用户的 home', () => {
-  it('replaces the old generated trust-only overlay during upgrade and preserves edited managed files', async () => {
+  it('replaces what the managed root held before the first import (the harness\'s own writes) during upgrade', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gugu-codex-home-upgrade-'))
     try {
       const bundle = pluginRegistry.get('codex')!.capabilities.sessionBundle!
@@ -66,12 +66,7 @@ describe('Codex 会话不再动用户的 home', () => {
       ] } })
       const generated = await readFile(target, 'utf8')
       const options = { migratedFrom: 'shared' as const, groups: new Set(['settings'] as const) }
-      const edited = `# kept on purpose\n${generated}`
-      await writeFile(target, edited)
-      await expect(importAgentHome(home, options)).rejects.toThrow('Managed configuration already differs')
-      expect(await readFile(target, 'utf8')).toBe(edited)
-
-      await writeFile(target, generated)
+      await writeFile(target, `# written before the import\n${generated}`)
       await importAgentHome(home, options)
       expect(await readFile(target, 'utf8')).toBe(config)
       expect((await diffAgentHome(home)).entries).toContainEqual(expect.objectContaining({ path: 'config.toml', state: 'unchanged' }))

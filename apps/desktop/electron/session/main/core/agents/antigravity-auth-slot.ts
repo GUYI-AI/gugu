@@ -1,6 +1,7 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { directoryLinkType, linkPersonHome } from '@gugu/session-core/agents/plugins/helpers';
 
 /** A saved account keeps its sign-in as a file in its own vault, never in the shared OS keyring. Apply only to an explicitly
  * saved account; the native CLI account keeps its existing storage and environment.
@@ -23,6 +24,8 @@ export async function ensureAntigravityVault(root: string, managed: string): Pro
     await mkdir(join(root, product), { recursive: true, mode: 0o700 });
     for (const entry of ['conversations', 'brain']) await share(`${product}/${entry}`);
   }
+  // An account's own home runs agy with HOME swapped like the managed one: the same links back to the person's home.
+  await linkPersonHome(dirname(root), { HOME: dirname(root) }, homedir());
   // A new subscription account must not inherit an API-key provider selection.
   await writeFile(join(root, 'antigravity-cli/settings.json'), '{}\n', { flag: 'wx', mode: 0o600 })
     .catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });

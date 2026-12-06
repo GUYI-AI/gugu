@@ -7,6 +7,7 @@ import {
 import {
   commandcodeSessionBundleDescriptor,
   materializeCommandcodeSessionBundle,
+  COMMANDCODE_HOME_ENV,
 } from './session-bundle';
 import {
   MANAGED_NODE_VERSION,
@@ -15,6 +16,7 @@ import {
   BARE_VERSION_LINE,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { buildCommandCodeHookConfig } from './hooks';
+import { homeSwapLaunchScript } from '../../helpers/home-swap';
 import { icon } from './icon';
 
 const sessionBundle = commandcodeSessionBundleDescriptor satisfies SessionBundleDescriptor;
@@ -96,15 +98,19 @@ const plugin = definePlugin(
 export const provider = registerPluginBehavior(plugin, {
   sessionBundle: { materialize: materializeCommandcodeSessionBundle },
   prompt: {
-    buildCommand: (ctx) =>
-      buildStandardCommand(ctx, {
+    buildCommand: (ctx) => {
+      const command = buildStandardCommand(ctx, {
         defaultArgs: ['--trust', '--skip-onboarding'],
         autoApproveFlag: '--yolo',
         initialPromptFlag: '',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',
         cliSessionIdOnResumeOnly: true,
-      }),
+      });
+      // `configRoot.homeSwap`: HOME changes for this one process, innermost (helpers/home-swap.ts).
+      return process.platform === 'win32' ? command
+        : { ...command, command: '/bin/sh', args: ['-c', homeSwapLaunchScript(COMMANDCODE_HOME_ENV), command.command, ...command.args] };
+    },
   },
   hooks: buildCommandCodeHookConfig(),
 });

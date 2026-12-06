@@ -1,6 +1,5 @@
 import type {
   Degradation,
-  NativeHome,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
   SessionMaterialization,
@@ -45,14 +44,30 @@ const noNativePackage: Degradation = {
     + 'session/new and through the <gugu_apps> platform block.',
 };
 
+const KIRO_SOURCE = 'kiro-cli 3.8.2, measured on Linux 2026-12-05';
+
 export const kiroSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: {
-    envVar: 'KIRO_HOME',
+  shellEnv: { passThrough: ['KIRO_HOME'] },
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: ['settings/cli.json', 'themes/'], evidence: KIRO_SOURCE },
+      { id: 'mcp', paths: ['settings/mcp.json'], evidence: KIRO_SOURCE },
+      { id: 'rules', paths: ['steering/'], evidence: KIRO_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: KIRO_SOURCE },
+      { id: 'agents', paths: ['agents/', 'prompts/'], evidence: KIRO_SOURCE },
+    ],
+    credentialPaths: [],
+    env: { KIRO_HOME: '.kiro' },
     userPath: '.kiro',
-    evidence: 'kiro-cli 3.0.0: KIRO_HOME moves settings, agents and sessions; the login store stays in XDG_DATA_HOME/kiro-cli (2026-11-08)',
-  } satisfies NativeHome,
+    evidence: KIRO_SOURCE,
+    carryExclusions: [
+      { path: 'sessions', evidence: KIRO_SOURCE },
+      { path: 'logs', evidence: KIRO_SOURCE },
+      { path: 'settings/cli.json.lock', evidence: KIRO_SOURCE },
+    ],
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp'],
   sessionpage: {

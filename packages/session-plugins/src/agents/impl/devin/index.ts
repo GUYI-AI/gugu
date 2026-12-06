@@ -15,8 +15,23 @@ import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { buildDevinHookConfig } from './hooks';
 import { icon } from './icon';
 
+const DEVIN_SOURCE = 'Devin CLI 3000.16.16 (Cognition), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'WINDSURF_API_KEY'] },
+  configRoot: {
+    env: { XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share', XDG_CACHE_HOME: '.cache' },
+    userPath: '.config/devin',
+    evidence: DEVIN_SOURCE,
+    signIn: { link: ['~/.local/share/devin/credentials.toml'], evidence: DEVIN_SOURCE },
+    importGroups: [
+      { id: 'settings', paths: ['config.json'], evidence: DEVIN_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: DEVIN_SOURCE },
+    ],
+    credentialPaths: [],
+    carryExclusions: [],
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

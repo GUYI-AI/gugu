@@ -20,10 +20,26 @@ import { droidMcpAdapter } from './mcp';
 const DROID_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validateProviderSessionId = (id: string) => DROID_SESSION_ID_PATTERN.test(id);
 
+const DROID_SOURCE = 'Factory droid 1.28.0, measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['FACTORY_API_KEY'] },
+  shellEnv: { passThrough: ['FACTORY_API_KEY', 'FACTORY_HOME_OVERRIDE'] },
+  configRoot: {
+    env: { FACTORY_HOME_OVERRIDE: '' },
+    userPath: '.factory',
+    evidence: DROID_SOURCE,
+    signIn: { link: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring'], evidence: DROID_SOURCE },
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, 'config.json'], evidence: DROID_SOURCE },
+      { id: 'mcp', paths: ['mcp.json'], evidence: DROID_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: DROID_SOURCE },
+      { id: 'agents', paths: ['droids/', 'commands/'], evidence: DROID_SOURCE },
+    ],
+    credentialPaths: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring', 'auth.v2.pending', 'auth.encrypted', 'api-key-identity', 'mcp-oauth.v2.file', 'mcp-oauth.v2.key'].map((path) => ({ path, evidence: DROID_SOURCE })),
+    carryExclusions: ['sessions', 'state', 'history.json', 'logs', 'cache', 'certs', 'telemetry', 'host.json'].map((path) => ({ path, evidence: DROID_SOURCE })),
+  },
   surfaces: ['acp', 'tui'],
   sessionpage: {
     // 加一家 = 本声明行(spec session-injection 加家判据;A/B 见该节点 droid-task-acp-onboarding

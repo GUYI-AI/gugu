@@ -14,8 +14,22 @@ import { buildStandardCommand, recognisedDependency } from '@gugu/session-core/a
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 
+const JUNIE_SOURCE = 'Junie CLI 4231.3 (JetBrains), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['JUNIE_HOME', 'JUNIE_DATA', 'JUNIE_API_KEY'] },
+  configRoot: {
+    env: { JUNIE_HOME: '.junie' },
+    userPath: '.junie',
+    evidence: JUNIE_SOURCE,
+    importGroups: [
+      { id: 'settings', paths: ['settings.json'], evidence: JUNIE_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: JUNIE_SOURCE },
+    ],
+    credentialPaths: [{ path: 'secure_credentials.json', evidence: JUNIE_SOURCE }],
+    carryExclusions: ['sessions', 'history.jsonl', 'processes', 'misc', 'logs', 'versions', 'acp-prompt-attachments', '.secure_storage_available'].map((path) => ({ path, evidence: JUNIE_SOURCE })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

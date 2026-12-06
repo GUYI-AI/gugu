@@ -59,8 +59,34 @@ const autonomyViaAcpModes: Degradation = {
  *    （default=1 次询问且拒后不跑；yolo=0 询问直接执行；plan=0 询问且工具被拦），
  *    运行期经 `session/set_mode` 下发 —— 声明在 `capabilities.autoApprove.modes`（claude 同形）。
  */
+const GEMINI_SOURCE = '@google/gemini-cli 0.72.0, measured on Linux 2026-12-06';
+
 export const geminiSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
+  shellEnv: { passThrough: ['GEMINI_CLI_HOME'] },
+  configRoot: {
+    env: { GEMINI_CLI_HOME: '' },
+    userPath: '.gemini',
+    evidence: GEMINI_SOURCE,
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['security'] }], evidence: GEMINI_SOURCE },
+      { id: 'rules', paths: ['GEMINI.md'], evidence: GEMINI_SOURCE },
+      { id: 'skills', paths: ['commands/', 'extensions/'], evidence: GEMINI_SOURCE },
+    ],
+    credentialPaths: ['oauth_creds.json', 'google_accounts.json', 'gemini-credentials.json'].map((path) => ({ path, evidence: GEMINI_SOURCE })),
+    historySession: (path: string) => {
+      const match = /^tmp\/[^/]+\/chats\/session-[^/]*-([0-9a-f]{8})\.jsonl$/.exec(path);
+      if (match) return { id: match[1]!, primary: true };
+      return path.startsWith('tmp/') && !path.endsWith('/.project_root') ? { id: '', primary: false } : null;
+    },
+    carryExclusions: [
+      ...['tmp', 'projects.json'].map((path) => ({
+        path, upgradeHistory: true,
+        evidence: GEMINI_SOURCE,
+      })),
+      ...['history', 'installation_id', 'trustedFolders.json'].map((path) => ({ path, evidence: GEMINI_SOURCE })),
+    ],
+  },
   platform: harnessPlatform,
   // 平台令牌是适配器进程环境里的 `GEMINI_API_KEY`(三键同进同出),spawn 后换不了值 ⇒ 到期按原形态重开。
   credentialLifecycle: {

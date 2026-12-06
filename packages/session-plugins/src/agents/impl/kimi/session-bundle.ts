@@ -584,8 +584,9 @@ export const kimiSessionBundleDescriptor = {
       { id: 'agents', paths: ['agents/', 'plugins/'], evidence: 'Kimi agents and plugins directories.' },
     ],
     credentialPaths: [{ path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' }],
-    envVar: KIMI_HOME_ENV,
+    env: { [KIMI_HOME_ENV]: '.kimi-code' },
     userPath: '.kimi-code',
+    signIn: { link: ['credentials/', 'oauth/'], evidence: 'Kimi Code 1.53: a refresh renames a new file over the token file (a file link is replaced and the person\'s copy goes stale) and takes its lock beside it, so the two directories are linked (measured, GUYI-AI/gugu#4729).' },
     // Kimi reads thinking settings and Gugu hooks from this owned config root.
     evidence:
       'MoonshotAI/kimi-code@243f348329fc15e857dcaa0ae3cfe514729bd7a6 '

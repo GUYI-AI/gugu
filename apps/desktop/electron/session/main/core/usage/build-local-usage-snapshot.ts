@@ -13,7 +13,7 @@ import { createTokenScanClient, type TokenCachePager, type TokenScanResult } fro
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
 import { configRootsFor } from './token-scan';
-import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { requireConfigRoot } from '@gugu/session-plugins/agents';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
 const dbTokenCachePager: TokenCachePager = {
@@ -84,7 +84,7 @@ async function scanGuguTokens(): Promise<TokenScanResult> {
       resolveAgentHomeRoot(reader.provider),
       resolveAgentHomeEnv(reader.provider),
     ]);
-    rootsByProvider[reader.provider] = configRootsFor(requireNativeHome(reader.provider), { root, env });
+    rootsByProvider[reader.provider] = configRootsFor(requireConfigRoot(reader.provider), { root, env });
   }
   const startedAt = Date.now();
   const sourcesByProviderSession = Object.fromEntries(readSourceSpansByProviderSession());

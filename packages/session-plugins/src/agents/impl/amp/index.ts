@@ -30,10 +30,24 @@ const validateProviderSessionId = (id: string) => id.startsWith('T-');
 import { icon } from './icon';
 import { ampMcpAdapter } from './mcp';
 
+const AMP_SOURCE = '@ampcode/cli (Bun binary), measured on Linux 2026-12-06 and on macOS (XDG roots) the same day';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX'] },
+  shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'] },
+  configRoot: {
+    env: { XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share', XDG_CACHE_HOME: '.cache' },
+    userPath: '.config/amp',
+    evidence: AMP_SOURCE,
+    signIn: { link: ['~/.local/share/amp/secrets.json', '~/.local/share/amp/accounts.json'], evidence: AMP_SOURCE },
+    importGroups: [
+      { id: 'settings', paths: ['settings.json'], evidence: AMP_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: AMP_SOURCE },
+    ],
+    credentialPaths: [],
+    carryExclusions: [],
+  },
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
   units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },

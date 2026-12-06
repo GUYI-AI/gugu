@@ -1310,9 +1310,11 @@ describe('pluginRegistry', () => {
     // 别家字节一个没变(mac1 量:去掉这一条后长度 4111、哈希仍是 09c624df…fa913)。
     // kiro 2026-11-08 left this snapshot with its terminal leg: the one entry goes, the others keep every byte.
     // #2815: Codex edit now explicitly sets -s workspace-write, -a on-request, and the user reviewer (+76 serialized bytes).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76);
+    // Managed homes: Antigravity runs the shared home-swap launcher, whose links back to the person's home are made by
+    // the host (880 -> 631, -249); Command Code runs through the same launcher (126 -> 604, +478). Other entries unchanged.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 249 + 478);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '42a83c4fe36c3141c885186c396fec870b1668b01f2b4d7850d87f0f2894ada8'
+      '5c2273b32cc9d06d6816c49cc48f1bcb7ffc28dd18528a3dda2bc2e4cc81f513'
     );
   });
 

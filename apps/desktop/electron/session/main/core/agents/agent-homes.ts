@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
+  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -20,7 +20,6 @@ import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
-import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -41,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean> }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; gateless: boolean }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -56,8 +55,18 @@ const migrationPreparation = new Map<string, NonNullable<AgentHomeScan['migratio
 const historyPlans = new Map<string, ReturnType<typeof planAgentHomeHistory>>();
 function historyPlan(home: NonNullable<ReturnType<typeof homeFor>>) {
   let plan = historyPlans.get(home.configRoot);
-  if (!plan) { plan = planAgentHomeHistory(home); historyPlans.set(home.configRoot, plan); }
+  if (!plan) { plan = planAgentHomeHistory(home, AGENT_HISTORY_LIMIT, { sessionIds: guguSessionIds(home.providerId) }); historyPlans.set(home.configRoot, plan); }
   return plan;
+}
+
+/**
+ * The upgrade brings Gugu's own sessions of a harness, never the person's: a session file whose id (`historySession`)
+ * is one Gugu recorded, or the start of one (Gemini names a chat file after the first 8 characters of its id).
+ */
+function guguSessionIds(providerId: string): { has(id: string): boolean } {
+  const ids = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, providerId)).all()
+    .flatMap(({ id }) => id ? [id.toLowerCase()] : []);
+  return { has: (id) => ids.some((full) => full === id.toLowerCase() || (id.length >= 8 && full.startsWith(id.toLowerCase()))) };
 }
 async function prepareManagedCodexHistory(home: NonNullable<ReturnType<typeof homeFor>>) {
   migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
@@ -101,12 +110,27 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
     if (hasOldSessions(id) || (existingProfile && status === 'available')) changed[id] = true;
     else if (!existingProfile || observed && status === 'missing') changed[id] = false;
   }
+  if (!await upgradeState.get('gateless')) Object.assign(changed, await homesRunInPersonRoot(inventory));
   if (Object.keys(changed).length) await upgradeState.setOrThrow('inventory', { ...inventory, ...changed });
+  await upgradeState.setOrThrow('gateless', true);
   // priorProfile is stable on restart. An all-false first inventory is not an
   // upgrade, while old tasks discovered in this plan still prove an old profile.
   firstInstallProfile = !priorProfile && !previous && !Object.values({ ...inventory, ...changed }).some(Boolean);
   inventoryComplete = unknown.every(({ metadata: { id } }) => Object.hasOwn(changed, id));
   return new Set(Object.entries({ ...inventory, ...changed }).filter(([, installed]) => installed).map(([id]) => id));
+}
+
+/**
+ * Until managed homes always ran in Gugu's root, a home without an import marker ran in the person's own root. The
+ * first start of this version brings such a home over once, like any upgrade, when Gugu has chats of it.
+ */
+async function homesRunInPersonRoot(inventory: Record<string, boolean>): Promise<Record<string, boolean>> {
+  const found: Record<string, boolean> = {};
+  for (const [id, installed] of Object.entries(inventory)) {
+    const home = homeFor(id);
+    if (!installed && home && hasOldSessions(id) && !await readAgentHomeMarker(home)) found[id] = true;
+  }
+  return found;
 }
 
 function upgradeProviders(): Promise<ReadonlySet<string>> | undefined {
@@ -143,7 +167,8 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       if (!home || await readAgentHomeMarker(home)) return;
       migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
       await admitAutomaticImports(providers);
-      await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups));
+      // An upgrade is the import of a person who ticked every group and Sign-in (hooks stay a manual choice).
+      await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true);
     })().catch(async (error: unknown) => {
       if (migrationAbort.signal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
@@ -235,6 +260,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
     importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
     sourceUpdated: scan.sourceUpdated,
     migration,
+    offersSignIn: !!home.signIn,
     ...(nativeHistory ? { nativeHistory } : {}),
     ...(nativePreparation ? { migrationPreparation: nativePreparation } : {}),
     ...sharedImportFields(scan.marker),
@@ -265,12 +291,12 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
 
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
-export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false) {
+export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, signIn = false) {
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
-  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip);
+  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, signIn && !skip);
   imports.set(home.configRoot, pending);
   try { return await pending; }
   finally { imports.delete(home.configRoot); }
@@ -310,15 +336,15 @@ function upgradeImportSummary(
   });
 }
 
-async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
-  if (providerId === 'qwen') {
-    const upgradeSignIn = await migrateQwenUpgradeSignIn(home.userConfigRoot, home.configRoot)
-      .catch((error: unknown) => {
-        log.warn('Could not transfer the previous Qwen sign-in during upgrade', { providerId });
-        reportAgentHomeMigrationFailure(error, 'sign-in');
-        return 'relogin' as const;
-      });
-    return upgradeSignIn ? { upgradeSignIn } : undefined;
+/**
+ * "Sign-in" ticked (an upgrade always ticks it): reference the person's own sign-in as the harness declares it
+ * (`configRoot.signIn`). Codex and Claude keep their account connections, which reference or carry the sign-in
+ * themselves (`migrateOwnedHarnessAccounts`).
+ */
+async function bringSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  if (home.signIn) {
+    await referenceSignIn(home);
+    return { upgradeSignIn: 'reference' as const };
   }
   if (providerId !== 'claude' && providerId !== 'codex') return;
   const notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
@@ -343,7 +369,7 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
-async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, signIn: boolean) {
   const migration = !skip && !!(await upgradeProviders())?.has(providerId);
   const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
   const plan = migration && groups.length && !pending ? await historyPlan(home) : undefined;
@@ -355,10 +381,8 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
   const result = await importAgentHome(home, {
     skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
     ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
-    ...(migration ? {
-      upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
-      afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
-    } : {}),
+    ...(migration ? { upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions) } : {}),
+    ...(signIn ? { afterCommit: () => bringSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }) } : {}),
   });
   if (migration && result.marker.migratedFrom === 'shared') log.info('Imported previous harness configuration', {
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,

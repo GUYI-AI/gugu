@@ -1,7 +1,7 @@
 // The single plugin registry
 import {
   type CLIAgentPluginProvider,
-  type NativeHome,
+  type AgentConfigRoot,
   type HarnessSessionSurface,
   matchesRuntimeCompatibility,
   mcpToolNamesOn,
@@ -311,11 +311,11 @@ function passesIntegrationGate(provider: CLIAgentPluginProvider): boolean {
   return modelDeclaredUnsupported && probe.mcp && probe.env && probe.promptBlocks && probe.autonomy;
 }
 
-/** 没声明就抛:读记录 / 用量 / fork 的调用方被路由到了一家没声明原生配置根的 harness。 */
-export function requireNativeHome(providerId: string): NativeHome {
-  const nativeHome = pluginRegistry.get(providerId)?.capabilities.sessionBundle.nativeHome;
-  if (!nativeHome) throw new Error(`Agent plugin '${providerId}' does not declare sessionBundle.nativeHome`);
-  return nativeHome;
+/** Throws when undeclared: a reader of records, usage or forks was routed to a harness Gugu does not give a root. */
+export function requireConfigRoot(providerId: string): AgentConfigRoot {
+  const configRoot = pluginRegistry.get(providerId)?.capabilities.sessionBundle.configRoot;
+  if (!configRoot) throw new Error(`Agent plugin '${providerId}' does not declare sessionBundle.configRoot`);
+  return configRoot;
 }
 
 export function resolveSessionpageSessionIntegration(

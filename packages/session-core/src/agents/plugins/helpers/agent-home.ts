@@ -1,12 +1,13 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
-import type { AgentInjectionMode, AgentConfigRoot, NativeHome } from '../capabilities/session-bundle';
+import type { AgentInjectionMode, AgentConfigRoot } from '../capabilities/session-bundle';
 import type { PluginFs } from '../../runtime/fs';
 import type { AgentHomeProvisioner } from '../plugin-host';
 import { createLocalPluginFs } from './local-plugin-fs';
 import { readJsonConfig, writeJsonConfig, writeTomlOverlay } from './hook-config';
-import { initializeManagedAgentHome, readAgentHomeMarker } from './agent-home-import';
+import { initializeManagedAgentHome } from './agent-home-import';
+import { directoryLinkType } from './directory-link';
 export * from './agent-home-import';
 
 /**
@@ -33,7 +34,7 @@ export function createAgentHomeProvisioner(
         osHomeDir,
         sourceEnv,
       });
-      if (!home || !(await managedAgentHomeReady(home))) return null;
+      if (!home) return null;
       await ensureAgentHome(home);
       return home;
     },
@@ -42,19 +43,33 @@ export function createAgentHomeProvisioner(
 }
 
 /**
- * 原生配置根的候选:环境变量那份在前、默认那份在后,去重。覆盖不是替换 —— 挪过家的机器上默认目录里
- * 还留着旧会话,扫记录的读者扫全部;只问「现在用哪一份」的读者取第一个。
+ * The person's own root of a harness: where its `env` variable for `userPath` points when they set it, else
+ * `~/<userPath>`. Readers that scan records take both (a machine that moved its root keeps old sessions in the
+ * default one); readers that ask "which one is in use" take the first.
  */
-export function nativeHomeRoots(
-  nativeHome: NativeHome,
+export function personConfigRoots(
+  spec: Pick<AgentConfigRoot, 'env' | 'userPath'>,
   env: Record<string, string | undefined>,
   osHomeDir: string
 ): string[] {
   const roots: string[] = [];
-  for (const root of [env[nativeHome.envVar]?.trim(), join(osHomeDir, nativeHome.userPath)]) {
+  const variable = rootVariable(spec);
+  const moved = variable && env[variable.name]?.trim();
+  for (const root of [moved ? join(moved, variable.rest) : undefined, join(osHomeDir, spec.userPath)]) {
     if (root && !roots.includes(root)) roots.push(root);
   }
   return roots;
+}
+
+/** The `env` variable whose path is `userPath` or its closest parent, and the rest of `userPath` below it. */
+export function rootVariable(spec: Pick<AgentConfigRoot, 'env' | 'userPath'>): { name: string; rest: string } | undefined {
+  let best: { name: string; rest: string; depth: number } | undefined;
+  for (const [name, rel] of Object.entries(spec.env)) {
+    if (name === 'HOME' || !(rel === '' || rel === spec.userPath || spec.userPath.startsWith(`${rel}/`))) continue;
+    const depth = rel ? rel.split('/').length : 0;
+    if (!best || depth > best.depth) best = { name, rest: rel ? spec.userPath.slice(rel.length + 1) : spec.userPath, depth };
+  }
+  return best && { name: best.name, rest: best.rest };
 }
 
 /**
@@ -76,7 +91,7 @@ export function resolveAgentHome(input: {
   guguHome: string;
   osHomeDir: string;
   /**
-   * 用户自己的环境。⚠️ **要**读:`envVar` 在用户那边设了,就说明他**把自己那份挪过家了** ——
+   * 用户自己的环境。⚠️ **要**读:`env` 里定位用户根的那个变量在用户那边设了,就说明他**把自己那份挪过家了** ——
    * 复制的来源得跟着挪,否则咕咕会从一个空的 `~/.kimi-code` 复制,而用户真正的配置在别处。
    * 这跟各家自己的解析式同形(kimi:`env['KIMI_CODE_HOME'] ?? join(osHomeDir, '.kimi-code')`)。
    */
@@ -109,13 +124,25 @@ export function resolveAgentHome(input: {
   // 影子 home = 布局里除掉 userPath 那几段之后剩下的部分。
   const shadowSegments = segments.slice(0, 2);
   const shadowHome = join(input.guguHome, ...shadowSegments);
-  const moved = input.sourceEnv?.[spec.envVar]?.trim();
+  const userConfigRoot = personConfigRoots(spec, input.sourceEnv ?? {}, input.osHomeDir)[0];
+  const moved = userConfigRoot !== join(input.osHomeDir, spec.userPath);
+  const person = (path: string) => path.startsWith('~/') ? join(input.osHomeDir, path.slice(2)) : join(userConfigRoot, path);
+  const configRoot = join(input.guguHome, ...segments);
   return {
     providerId: input.providerId,
-    envVar: spec.envVar,
+    env: Object.fromEntries(Object.entries(spec.env).map(([name, rel]) => [name, join(shadowHome, rel)])),
+    ...(spec.signIn ? { signIn: {
+      links: (spec.signIn.link ?? []).map((declared) => {
+        const path = declared.replace(/\/$/, '');
+        return { source: person(path), target: path.startsWith('~/') ? join(shadowHome, path.slice(2)) : join(configRoot, path),
+          directory: declared.endsWith('/') };
+      }),
+      env: Object.fromEntries(Object.entries(spec.signIn.env ?? {}).map(([name, path]) => [name, person(path)])),
+      keys: spec.signIn.keys ?? [],
+    } } : {}),
     shadowHome,
-    configRoot: join(input.guguHome, ...segments),
-    userConfigRoot: moved || join(input.osHomeDir, spec.userPath),
+    configRoot,
+    userConfigRoot,
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {
@@ -131,25 +158,35 @@ export function resolveAgentHome(input: {
   };
 }
 
-/**
- * The managed home replaces the user's configuration root only once its import has settled (marker written,
- * imported or skipped), or when the user's root has nothing to import. Until then every spawn keeps using the
- * user's root: switching earlier hides the user's sessions and settings from the CLI.
- */
-export async function managedAgentHomeReady(home: ResolvedAgentHome): Promise<boolean> {
-  if (await readAgentHomeMarker(home)) return true;
-  const entries = await fs.readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  return !entries.some((name) => name !== '.DS_Store');
-}
-
 export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
   await initializeManagedAgentHome(home);
   await writeSeedFiles(home);
+  await linkPersonHome(home.shadowHome, home.env, home.osHomeDir);
   return 'already-present';
+}
+
+/**
+ * The person's git, ssh and keychains stay theirs in a moved home (owner rule for every isolated home). A swapped
+ * `HOME` (macOS, Linux) gets links to `.ssh`, `.gitconfig`, `.config/git` and, where they exist (macOS), `Library/Keychains` (where
+ * `security` and the harness's own sign-in look); a moved `XDG_CONFIG_HOME` gets `git` (git reads
+ * `$XDG_CONFIG_HOME/git/config`). Called for every home a harness runs in: the managed one and an account's own.
+ * Something already there is kept (the harness's own, or a link from before); a link to something the person does not
+ * have points nowhere, which git and ssh read as no file.
+ */
+export async function linkPersonHome(shadowHome: string, env: Readonly<Record<string, string>>, osHomeDir: string): Promise<void> {
+  const links: { target: string; source: string }[] = [];
+  // Windows never swaps HOME (there is no launcher), so a harness there reads the real home itself; its file links
+  // would also need a privilege a normal user lacks (EPERM).
+  if (env.HOME && process.platform !== 'win32') {
+    const keychains = await fs.stat(join(osHomeDir, 'Library', 'Keychains')).then(() => ['Library/Keychains'], () => []);
+    for (const path of ['.ssh', '.gitconfig', '.config/git', ...keychains]) links.push({ target: join(shadowHome, path), source: join(osHomeDir, path) });
+  } else if (env.XDG_CONFIG_HOME) links.push({ target: join(env.XDG_CONFIG_HOME, 'git'), source: join(osHomeDir, '.config', 'git') });
+  for (const { target, source } of links) {
+    if (await fs.lstat(target).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) continue;
+    await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await fs.symlink(source, target, target.endsWith('.gitconfig') ? 'file' : directoryLinkType(source));
+  }
 }
 
 /** Apply descriptor-declared dynamic trust/onboarding state through the shared write port. */

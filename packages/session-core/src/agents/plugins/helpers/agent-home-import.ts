@@ -19,7 +19,7 @@ export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
 import {
-  AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
+  AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
@@ -28,11 +28,10 @@ export const AGENT_HOME_PENDING = '.gugu-agent-home.pending.json';
 const FILE_LIMIT = 50 * 1024 * 1024;
 
 export class AgentHomeNotImported extends Error {
-  readonly code: typeof AGENT_HOME_NOT_IMPORTED | typeof AGENT_HOME_IMPORT_REQUIRED;
-  constructor(readonly providerId: string, options?: ErrorOptions & { choiceRequired?: boolean }) {
-    super(`In Settings → Subscriptions, import local configuration or sign in to ${providerId}. On a server, run gugu-server agent-home import ${providerId} to import, or use its sign-in flow if you chose Skip.`, options);
+  readonly code = AGENT_HOME_NOT_IMPORTED;
+  constructor(readonly providerId: string, options?: ErrorOptions) {
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions.`, options);
     this.name = 'AgentHomeNotImported';
-    this.code = options?.choiceRequired ? AGENT_HOME_IMPORT_REQUIRED : AGENT_HOME_NOT_IMPORTED;
   }
 }
 export type AgentHomeImportStage = 'configuration' | 'history' | 'sign-in' | 'marker';
@@ -466,6 +465,37 @@ async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = 
   finally { await disk.rm(temporary, { force: true }); }
 }
 
+/**
+ * "Sign-in": reference the person's own sign-in, never copy a credential (`configRoot.signIn`). Links each declared
+ * store (a path ending in `/` is a directory, created when the person has none yet, so the harness saves into theirs);
+ * an empty managed directory the harness made itself gives way, anything else there is kept and reported. Copies the
+ * declared pointer keys once into Gugu's file of the same name. `signIn.env` is applied at every start, not here.
+ */
+export async function referenceSignIn(home: ResolvedAgentHome): Promise<void> {
+  for (const { source: from, target: to, directory } of home.signIn?.links ?? []) {
+    const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) continue;
+    if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) {
+      throw new Error(`Managed configuration already has its own ${basename(to)}; it is not replaced by a link to the person's sign-in`);
+    }
+    if (existing) await disk.rmdir(to);
+    if (directory) await disk.mkdir(from, { recursive: true, mode: 0o700 });
+    await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
+    await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
+  }
+  for (const { path, keys } of home.signIn?.keys ?? []) {
+    const read = (root: string) => disk.readFile(join(root, localPath(path))).then((bytes) => parseDocument(bytes, path), (error: unknown) => {
+      if (missing(error)) return null; throw error;
+    });
+    const source = await read(home.userConfigRoot);
+    if (!source) continue;
+    const next = { ...await read(home.configRoot) };
+    for (const key of keys) if (Object.hasOwn(source, key)) next[key] = source[key];
+    await disk.mkdir(dirname(join(home.configRoot, localPath(path))), { recursive: true, mode: 0o700 });
+    await disk.writeFile(join(home.configRoot, localPath(path)), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  }
+}
+
 function linkType(source: string, target: string) {
   return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
 }
@@ -483,7 +513,7 @@ async function writeItem(
     const before = await currentItemHash(home, first.target, first.spec);
     guard?.(null, before);
     if (before === first.hash) return;
-    if (before && mode !== 'reimport')
+    if (before && mode === 'repair')
       throw new Error('Managed configuration already differs at ' + first.target);
     const temporary = target + '.' + randomUUID();
     try {
@@ -501,26 +531,18 @@ async function writeItem(
   const projected = items.some((item) => item.spec.keys || item.spec.omitKeys);
   const existing = await snapshot(home.configRoot, target);
   guard?.(existing);
+  // A home without an import marker has never held the person's configuration: what is there the harness wrote itself
+  // (a version probe, a chat before the import), so the first import or upgrade replaces it. Only an import after the
+  // person skipped one ('repair') keeps what they changed in Gugu since.
   if (existing && mode !== 'reimport') {
-    const conflict = items.find((item) => {
-      const managed = project(existing, item.spec, item.group);
-      if (hash(managed) === item.hash) return false;
-      if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
-      if (mode === 'repair' || !projected) return true;
-      const incoming = parseDocument(item.bytes, item.spec.path);
-      const current = parseDocument(managed, item.spec.path);
-      return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
-    });
-    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
+    if (mode === 'repair' && items.some((item) => hash(project(existing, item.spec, item.group)) !== item.hash))
+      throw new Error(`Managed configuration already differs at ${first.target}; review the differences in Settings → Subscriptions before importing`);
     if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
-    // A CLI may have written defaults while it was being discovered. Add selected values
-    // without removing unrelated runtime settings on the first import.
-    // An old generated overlay is replaced, as a whole file was.
-    const legacy = !!existing && mode === 'upgrade' && items.some((item) => item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8')));
-    const current = existing && !legacy ? parseDocument(existing, target) : {};
+    // Add the selected values without removing settings the harness keeps under other keys.
+    const current = existing ? parseDocument(existing, target) : {};
     for (const item of items) {
       const subset = parseDocument(item.bytes, item.spec.path);
       if (mode === 'reimport') {

@@ -2,8 +2,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers'
-import { requireNativeHome } from '@gugu/session-plugins/agents'
+import { personConfigRoots } from '@gugu/session-core/agents/plugins/helpers'
+import { requireConfigRoot } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
 import { createLocalSessionPreviewClient } from './local-session-preview-client'
@@ -64,7 +64,7 @@ export type HostLocalSessionSource = {
   dispose(): Promise<void>
 }
 
-/** 插件 `nativeHome` 的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
+/** 各家用户自己的配置根(插件 `configRoot` 经 `personConfigRoots`)的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
 export function transcriptScanOptions(
   env: Record<string, string | undefined> = process.env,
   osHomeDir: string = homedir(),
@@ -73,7 +73,7 @@ export function transcriptScanOptions(
   for (const source of TRANSCRIPT_SOURCE_IDS) {
     const providerId = engineIdForAgentType(source)
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
-    nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir)
+    nativeHomes[source] = personConfigRoots(requireConfigRoot(providerId), env, osHomeDir)
   }
   return { nativeHomes }
 }

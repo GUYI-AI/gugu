@@ -17,7 +17,7 @@ export type AgentHomeHistoryPlan = {
 };
 /** Manual imports select native IDs through the same whole-session planner. */
 export type AgentHomeHistorySelection = {
-  sessionIds?: ReadonlySet<string>;
+  sessionIds?: { has(id: string): boolean };
   includeShared?: boolean;
 };
 type File = { path: string; bytes: number; active: number; session?: { id: string; primary: boolean } };

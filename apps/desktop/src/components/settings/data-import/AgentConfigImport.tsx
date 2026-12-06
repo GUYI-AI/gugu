@@ -2,6 +2,9 @@ import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
+import { Checkbox } from '@renderer/lib/ui/checkbox'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
+import { useTheme } from '@/store/theme'
 import { useReplica } from '@/lib/replica'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
@@ -10,7 +13,7 @@ import { AgentHomeSkippedFiles } from './AgentHomeSkippedFiles'
 import { SettingsGroup, SettingsRow } from '../SettingsPrimitives'
 import type { AgentHomeDiff, AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { importSourceCounts } from './import-replicas'
-import { pickGroups, pickedGroups } from './terminal-configuration-provider'
+import { pickGroups, pickedGroups, pickSignIn, pickedSignIn } from './terminal-configuration-provider'
 
 /** The Terminal configuration section of a terminal that has no app row of its own (Qwen). */
 export function AgentConfigImport({ providerId, machine = null }: { providerId: string; machine?: string | null }) {
@@ -99,6 +102,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
  */
 export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli: string; providerId: string; machine: string | null }) {
   const { t } = useTranslation('main')
+  const { theme } = useTheme()
   const reading = useReplica(agentHome, [machine, cli])
   const [, picked] = useState(0)
   if (reading.state !== 'value' || !reading.value?.sourceReadable) return null
@@ -106,16 +110,23 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
   if (!home.needsImport) return <AgentHomeSkippedFiles issues={home.issues} />
   const groups = home.groups.filter(({ count }) => count > 0)
   const ticked = pickedGroups(machine, cli, groups.map(({ id }) => id))
-  return <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
+  const choose = (pick: () => void) => {
+    pick()
+    picked((count) => count + 1)
+    void importSourceCounts.refresh(providerId, machine)
+  }
+  // The checkbox is the session page's: its ink comes from the session theme, as in Custom models.
+  return <SessionUiTheme theme={theme}><fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
     {groups.map(({ id }) => <label className="flex items-center gap-2" key={id}>
-      <input type="checkbox" value={id} checked={ticked.includes(id)} onChange={(event) => {
-        pickGroups(machine, cli, event.target.checked ? [...ticked, id] : ticked.filter((group) => group !== id))
-        picked((count) => count + 1)
-        void importSourceCounts.refresh(providerId, machine)
-      }} />
+      <Checkbox data-group={id} checked={ticked.includes(id)} onCheckedChange={(checked) =>
+        choose(() => pickGroups(machine, cli, checked ? [...ticked, id] : ticked.filter((group) => group !== id)))} />
       {t(`agentHome.groups.${id}`)}
     </label>)}
-  </fieldset>
+    {home.offersSignIn && <label className="flex items-center gap-2">
+      <Checkbox data-group="sign-in" checked={pickedSignIn(machine, cli)} onCheckedChange={(checked) => choose(() => pickSignIn(machine, cli, checked))} />
+      {t('agentHome.signIn')}
+    </label>}
+  </fieldset></SessionUiTheme>
 }
 
 /** After a CLI's first import: the review of every difference between the terminal and Gugu, decided one by one. */

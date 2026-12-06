@@ -13,7 +13,7 @@ async function fixture(extraSettings: string[] = [], userPath = '.test') {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-import-'));
   roots.push(root);
   const spec: AgentConfigRoot = {
-    envVar: 'TEST_HOME', userPath, evidence: 'Fixture CLI configuration root.',
+    env: { TEST_HOME: userPath }, userPath, evidence: 'Fixture CLI configuration root.',
     carryExclusions: [{ path: 'sessions', evidence: 'Session history is separate.' }],
     credentialPaths: [{ path: 'secret-store', evidence: 'Fixture credential store.' }],
     importGroups: [
@@ -162,6 +162,21 @@ it('combines first-import settings with unrelated defaults already initialized b
   expect(JSON.parse(await readFile(join(home.configRoot, 'settings.json'), 'utf8'))).toEqual({
     theme: 'terminal', runtimeDefault: true,
   });
+});
+
+it('replaces a whole file the harness wrote in its managed root before the first import, and keeps its chats', async () => {
+  const { home, source } = await fixture();
+  await source('config.toml', 'model = "mine"\n');
+  await mkdir(home.configRoot, { recursive: true });
+  await writeFile(join(home.configRoot, 'config.toml'), 'model = "cli-default"\n');
+
+  // A chat run in Gugu before the import stays as it is.
+  await mkdir(join(home.configRoot, 'sessions'), { recursive: true });
+  await writeFile(join(home.configRoot, 'sessions', 'before.jsonl'), '{"turn":1}\n');
+
+  await importAgentHome(home, { groups: new Set(['settings']) });
+  expect(await readFile(join(home.configRoot, 'config.toml'), 'utf8')).toBe('model = "mine"\n');
+  expect(await readFile(join(home.configRoot, 'sessions', 'before.jsonl'), 'utf8')).toBe('{"turn":1}\n');
 });
 
 it('requires an explicit conflict decision after Skip', async () => {
@@ -533,7 +548,7 @@ it('carries a whole-file baseline over to the key projections a file is later sp
   const root = await mkdtemp(join(tmpdir(), 'agent-home-split-'));
   roots.push(root);
   const declare = (importGroups: AgentConfigRoot['importGroups']) => resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
-    configRoot: { envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
+    configRoot: { env: { TEST_HOME: '.test' }, userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
   const whole = declare([{ id: 'settings', paths: ['config.toml'], evidence: 'Whole file.' }]);
   const split = declare([

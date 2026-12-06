@@ -9,7 +9,6 @@ import {
 } from '@gugu/session-core/agents/plugins';
 import {
   CLAUDE_GUGU_CAPABILITY_PACKAGE,
-  CLAUDE_NATIVE_HOME,
   claudeSessionBundleDescriptor,
   materializeClaudeSessionBundle,
 } from './session-bundle';
@@ -258,7 +257,7 @@ export const plugin = definePlugin(
         scope: 'agent-home',
         file: '.claude/settings.json',
         pointer: '/availableModels',
-        envVar: CLAUDE_NATIVE_HOME.envVar,
+        envVar: 'CLAUDE_CONFIG_DIR',
       },
       defaultModelId: 'default',
       modelOptions: {

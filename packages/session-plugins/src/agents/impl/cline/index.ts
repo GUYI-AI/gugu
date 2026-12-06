@@ -14,8 +14,25 @@ import { BARE_VERSION_LINE, buildStandardCommand, miseDependency } from '@gugu/s
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 
+const CLINE_SOURCE = 'cline 3.0.76 (npm @cline/cli-linux-x64 bin/cline), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['CLINE_DIR', 'CLINE_PROVIDER_SETTINGS_PATH'] },
+  configRoot: {
+    env: { CLINE_DIR: '.cline' },
+    signIn: { env: { CLINE_PROVIDER_SETTINGS_PATH: 'data/settings/providers.json' }, evidence: CLINE_SOURCE },
+    userPath: '.cline',
+    evidence: CLINE_SOURCE,
+    importGroups: [
+      { id: 'settings', paths: ['data/settings/global-settings.json'], evidence: CLINE_SOURCE },
+      { id: 'mcp', paths: ['data/settings/cline_mcp_settings.json'], evidence: CLINE_SOURCE },
+      { id: 'rules', paths: ['rules/'], evidence: CLINE_SOURCE },
+      { id: 'agents', paths: ['agents/'], evidence: CLINE_SOURCE },
+    ],
+    credentialPaths: [{ path: 'data/settings/providers.json', evidence: CLINE_SOURCE }],
+    carryExclusions: ['data/sessions', 'data/db', 'data/logs', 'data/cache', 'data/teams'].map((path) => ({ path, evidence: CLINE_SOURCE })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

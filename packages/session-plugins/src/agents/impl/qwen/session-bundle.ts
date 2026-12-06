@@ -8,7 +8,6 @@ import { geminiFamilyHttpMcpEntry, nestedHooksObject } from '@gugu/session-core/
 import type {
   Degradation,
   JsonOverlay,
-  NativeHome,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
   SessionMaterialization,
@@ -36,17 +35,20 @@ const noPromptBlocks: Degradation = {
 };
 
 const QWEN_NATIVE_HOME = {
-  envVar: 'QWEN_HOME',
+  env: { QWEN_HOME: '.qwen' },
   userPath: '.qwen',
   evidence: 'Qwen Code v0.24.4 Storage.getGlobalQwenDir honors QWEN_HOME and defaults to ~/.qwen.',
-} as const satisfies NativeHome;
+};
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Qwen Code reads $QWEN_HOME/skills with --experimental-skills (index.ts launch flag); a project folder is not verified.' },
-  nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
+    // OAuth (`oauth_creds.json`) cannot be referenced: Qwen Code 0.29.4 writes it with atomicWriteFile(noFollow) in the
+    // root itself under `oauth_creds.lock`, and a refresh may rotate the refresh token; a person on OAuth signs in again.
+    signIn: { link: ['.env'], keys: [{ path: 'settings.json', keys: ['security'] }],
+      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey); it never writes .env. API keys do not rotate.' },
     importGroups: [
       { id: 'settings', paths: [{
         path: 'settings.json',

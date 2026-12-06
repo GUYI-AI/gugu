@@ -34,7 +34,10 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
+vi.mock('@main/db/client', () => {
+  const rows = () => state.oldSessions ? [{ id: 'old' }] : [];
+  return { db: { select: () => ({ from: () => ({ where: () => ({ all: rows, limit: () => ({ all: rows }) }) }) }) } };
+});
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/db/kv', () => ({ KV: class {
   async get(key: string) { return state.kv.get(key) ?? null; }
@@ -113,6 +116,24 @@ it('treats an old task database as an upgrade even without the earlier profile r
   await state.prepare!('codex'); await state.prepare!('claude');
   expect(state.importHome).toHaveBeenCalledTimes(2);
   expect(await api.scanAgentHomes(undefined, false, true)).toEqual([]);
+});
+
+it('brings over once a home that ran in the person\'s root before (no marker, Gugu chats)', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.oldSessions = true;
+  state.markers.set('codex', { importedAt: 'fixture' });
+  let api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.importHome.mock.calls.map(([home]) => home.providerId)).toEqual(['claude']);
+  expect(state.kv.get('gateless')).toBe(true);
+  // Once done, later chats of a home started after this version never turn it into an upgrade.
+  vi.resetModules(); state.importHome.mockClear(); state.markers.clear();
+  state.kv.set('inventory', { codex: false, claude: false });
+  api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.importHome).not.toHaveBeenCalled();
 });
 
 it('does not offer missing directories or homes the person has already imported', async () => {

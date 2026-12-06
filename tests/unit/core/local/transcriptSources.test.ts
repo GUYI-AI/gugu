@@ -16,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers'
+import { pluginRegistry, requireConfigRoot } from '@gugu/session-plugins/agents'
+import { personConfigRoots } from '@gugu/session-core/agents/plugins/helpers'
 import { resolveSessionCoexistence } from '@gugu/session-core/agents/plugins'
 import { TRANSCRIPT_SOURCE_IDS } from '@gugu/core/shared/types/transcripts'
 import type { TranscriptSource } from '@gugu/core/shared/types/transcripts'
@@ -359,7 +359,7 @@ describe('插件的 history 声明 vs 咕咕真接通了什么', () => {
   })
 })
 
-describe('扫描根来自插件的 nativeHome（B3）', () => {
+describe('扫描根来自插件的 configRoot（B3）', () => {
   // 从前 codex 的 spec 只扫 `~/.codex/sessions`、不看 `CODEX_HOME`:设了它的机器上导入面板列不出那批会话,
   // 预览也被围栏拒掉,而时间线(locate.ts)却找得到。现在两边读同一份插件声明。
   let dir: string
@@ -391,8 +391,8 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
 
   it('环境变量指向默认目录时只留一份', () => {
     const home = '/home/u'
-    expect(nativeHomeRoots(requireNativeHome('claude'), { CLAUDE_CONFIG_DIR: '/home/u/.claude' }, home))
+    expect(personConfigRoots(requireConfigRoot('claude'), { CLAUDE_CONFIG_DIR: '/home/u/.claude' }, home))
       .toEqual(['/home/u/.claude'])
-    expect(nativeHomeRoots(requireNativeHome('claude'), { CLAUDE_CONFIG_DIR: '  ' }, home)).toEqual(['/home/u/.claude'])
+    expect(personConfigRoots(requireConfigRoot('claude'), { CLAUDE_CONFIG_DIR: '  ' }, home)).toEqual(['/home/u/.claude'])
   })
 })

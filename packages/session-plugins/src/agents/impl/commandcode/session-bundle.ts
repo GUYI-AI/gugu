@@ -16,6 +16,7 @@ import {
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
 import { definedEnv } from '../../helpers/session-bundle-env';
+import { homeRestoreArtifacts, shadowHomeOf } from '../../helpers/home-swap';
 
 const VERSION = '1.17.0';
 const unverified = (unit: string): Degradation => ({
@@ -27,8 +28,25 @@ const unverifiedAutonomy = unverified('autonomy');
 const unverifiedPrompt = unverified('system-prompt');
 const unverifiedExtension = unverified('extension');
 
+const COMMANDCODE_SOURCE = 'command-code (npm), measured on Linux 2026-12-06';
+/** Gugu's own variable carrying Command Code's shadow home to its launcher (Command Code itself reads only HOME). */
+export const COMMANDCODE_HOME_ENV = 'GUGU_COMMANDCODE_HOME';
+
 export const commandcodeSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  injectionMode: 'managed-config-root',
+  shellEnv: { passThrough: [COMMANDCODE_HOME_ENV] },
+  configRoot: {
+    env: { [COMMANDCODE_HOME_ENV]: '', HOME: '' },
+    userPath: '.commandcode',
+    evidence: COMMANDCODE_SOURCE,
+    signIn: { link: ['auth.json', 'credentials.json', 'mcp-tokens.json'], evidence: COMMANDCODE_SOURCE },
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }], evidence: COMMANDCODE_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: COMMANDCODE_SOURCE },
+    ],
+    credentialPaths: ['auth.json', 'credentials.json', 'mcp-tokens.json'].map((path) => ({ path, evidence: COMMANDCODE_SOURCE })),
+    carryExclusions: ['projects', 'telemetry-install-id'].map((path) => ({ path, evidence: COMMANDCODE_SOURCE })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
@@ -148,7 +166,7 @@ export function materializeCommandcodeSessionBundle(
       conflict: 'fail',
       mode: 0o600,
     }],
-    artifacts: [],
+    artifacts: process.platform === 'win32' ? [] : homeRestoreArtifacts(shadowHomeOf(bundle, 'commandcode', commandcodeSessionBundleDescriptor.configRoot.userPath)),
     report: report(ctx),
   };
 }
