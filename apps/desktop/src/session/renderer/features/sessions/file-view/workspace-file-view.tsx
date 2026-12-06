@@ -4,7 +4,8 @@ import { downloadBlob } from '@/lib/download';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpc } from '@renderer/lib/ipc';
 import { replica, useReplica } from '@/lib/replica';
-import { useOpenInApps } from '@renderer/lib/hooks/useOpenInApps';
+import { platformModel } from '@renderer/lib/hooks/useOpenInApps';
+import { getResolvedLabel, OPEN_IN_APPS } from '@shared/openInApps';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { downloadSessionFile } from '@renderer/features/remote-hosts/workspace/remote-file-actions';
 import { Button } from '@renderer/lib/ui/button';
@@ -133,11 +134,11 @@ const fileHandlersModel = replica({
 
 /** 「用…打开」 for a file: the file manager that shows it, then the programs its type opens in. ❌ The folder's IDE list (openInApps.ts). */
 function useFileOpenIn(path: string | null): { id: string; label: string; reveal?: true }[] | null {
-  const tools = useOpenInApps();
+  const platform = useReplica(platformModel, []);
   const handlers = useReplica(fileHandlersModel, path ? [path] : null);
   return useMemo(() => {
-    if (!path || tools.state !== 'value' || handlers.state === 'unknown') return null;
+    if (!path || platform.state !== 'value' || handlers.state === 'unknown') return null;
     // The system could not say (its lookup failed): the file manager is still there; the failure is main's log line.
-    return [{ id: 'finder', label: tools.value.labels.finder ?? 'Finder', reveal: true as const }, ...(handlers.state === 'value' ? handlers.value : [])];
-  }, [path, tools, handlers]);
+    return [{ id: 'finder', label: getResolvedLabel(OPEN_IN_APPS.finder, platform.value), reveal: true as const }, ...(handlers.state === 'value' ? handlers.value : [])];
+  }, [path, platform, handlers]);
 }
