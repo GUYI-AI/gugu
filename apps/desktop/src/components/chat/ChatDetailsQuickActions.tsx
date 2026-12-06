@@ -8,7 +8,7 @@ import { folderItem } from '../../session/renderer/features/chats/chat-tabs/chat
 import { openPanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { openApp } from '../appSlot/useOpenApp'
 import { DetailsTile, DetailsTiles } from '../details/DetailsParts'
-import { DropdownMenu } from '../ui/Menu'
+import { DropdownMenu, SEARCHABLE_MENU_MAX_HEIGHT } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
 import { ChatAppsPicker } from './ChatAppsPicker'
 import { useChatFolderName } from './chatFolderName'
@@ -39,7 +39,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
       </Popover.Root>
       {isGroup ? <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" />} />
-        <DropdownMenu.Content className="w-[320px] max-w-[min(320px,var(--available-width))]" align="end">
+        <DropdownMenu.Content className="w-[320px] max-w-[min(320px,var(--available-width))]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }} align="end">
           <GroupTopicsRows chatId={chatId} />
         </DropdownMenu.Content>
       </DropdownMenu.Root> : null}

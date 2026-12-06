@@ -19,6 +19,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
+import { MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
+import { menuGroupLabel, menuNote } from '@gugu/session-ui/styles/recipes/menu';
 import {
   sessionComposerTrayChipClassName,
   sessionComposerTrayTriggerClassName,
@@ -203,6 +205,7 @@ export function MachinePicker({
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
   const ordered = orderMachines(machines, locale);
+  const { search, shown } = useMenuSearch(ordered, (machine) => machine.label);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
   const hasOtherMachines = machines.some((m) => !m.isLocal);
   const compact = size === 'compact';
@@ -286,8 +289,8 @@ export function MachinePicker({
     <>
       {elsewhere && elsewhere.machines.length > 0 ? (
         <>
-          <DropdownMenuSeparator className="mx-0 my-0" />
-          <div className="max-h-48 overflow-y-auto py-1" data-testid={`${testId}-elsewhere`}>
+          <DropdownMenuSeparator />
+          <div data-testid={`${testId}-elsewhere`}>
             {orderMachines(elsewhere.machines, locale).map((machine) => {
               const offline = !machineAcceptsWork(machine);
               return (
@@ -308,89 +311,83 @@ export function MachinePicker({
       {!hasOtherMachines && !elsewhere?.machines.length ? (
         // 空状态:名下只有这一台。一句话说清别的机器是干嘛的,下面就是去添加的入口。
         <>
-          <DropdownMenuSeparator className="mx-0 my-0" />
-          <div className="px-3 py-2 text-xs text-foreground-muted" data-testid="machine-picker-empty">
+          <DropdownMenuSeparator />
+          <div className={menuNote} data-testid="machine-picker-empty">
             {translate('session.deviceNoOtherMachines')}
           </div>
         </>
       ) : null}
       {onAddMachine ? (
         <>
-          {hasOtherMachines ? <DropdownMenuSeparator className="mx-0 my-0" /> : null}
-          <div className="py-1">
-            <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add">
-              {sidebar ? (
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
-                  <Plus className="size-3.5" />
-                </span>
-              ) : (
+          {hasOtherMachines ? <DropdownMenuSeparator /> : null}
+          <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add">
+            {sidebar ? (
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
                 <Plus className="size-3.5" />
-              )}
-              <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
-            </DropdownMenuItem>
-          </div>
+              </span>
+            ) : (
+              <Plus className="size-3.5" />
+            )}
+            <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
+          </DropdownMenuItem>
         </>
       ) : null}
     </>
   );
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => { if (!open) search?.onChange(''); }}>
       <DropdownMenuTrigger render={trigger()} />
-      {/* 菜单面与新建框的项目选择器同一副:min-w-64、p-0、列表 max-h-72 py-1。 */}
       <DropdownMenuContent
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
-        className={cn('p-0', sidebar ? 'min-w-56' : 'min-w-64')}
+        className={sidebar ? 'min-w-56' : 'min-w-64'}
+        style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}
       >
-        <div className="max-h-72 overflow-y-auto py-1">
-          {sidebar ? (
-            <div className="px-3 pt-2 pb-1 text-xs text-foreground-muted">{translate('machinePicker.menuLabel')}</div>
-          ) : null}
-          {ordered.length === 0 ? (
-            <div className="px-3 py-2 text-xs text-foreground-muted">{translate('session.deviceEmpty')}</div>
-          ) : (
-            ordered.map((machine) => {
-              const isSelected = machine.id === selected?.id;
-              const offline = !machineAcceptsWork(machine);
-              const rowMeta = metaOf?.(machine) ?? machineMeta(machine, translate, { withLink: true });
-              return (
-                <DropdownMenuItem
-                  key={machine.id}
-                  data-device-id={machine.id}
-                  data-online={offline ? 'false' : 'true'}
-                  data-selected={isSelected ? 'true' : 'false'}
-                  disabled={offline && !offlineSelectable && !machine.sshAttention}
-                  // 选中那行用 kit 自己「已选」那一档(同 DropdownMenuRadioItem 的 data-checked);离线的退成 passive 字色。
-                  className={cn(
-                    isSelected && !sidebar && 'bg-row-selected focus:bg-row-selected',
-                    offline && offlineSelectable && 'text-foreground-passive'
-                  )}
-                  title={machine.isOnline || machine.cloudComputer ? (machine.hint ?? undefined) : undefined}
-                  onClick={() => {
-                    // #7199 In the composer, picking a sleeping machine retries a failed wake. Elsewhere the selection wakes it directly.
-                    if (machine.cloudComputer === 'wake-failed' || (wakeOnPick === 'always' && machine.cloudComputer)) {
-                      void remoteHostsStore.wakeCloudComputer(machine.id);
-                    }
-                    // A remote SSH machine can ask for a login before the selection takes effect.
-                    if (machine.sshAttention && !offlineSelectable) { openDeviceRecovery(machine.id); return; }
-                    if (machine.needsSignIn) void remoteHostsStore.signIn(machine.id);
-                    onSelect(machine.id);
-                  }}
-                >
-                  {sidebar ? (
-                    <>
-                      <MachineTile machine={machine} solid={false} />
-                      <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
-                      {isSelected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
-                    </>
-                  ) : (
-                    <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} />
-                  )}
-                </DropdownMenuItem>
-              );
-            })
-          )}
-        </div>
+        {search ? <MenuSearch {...search} /> : null}
+        {sidebar ? (
+          <div className={menuGroupLabel}>{translate('machinePicker.menuLabel')}</div>
+        ) : null}
+        {ordered.length === 0 ? (
+          <div className={menuNote}>{translate('session.deviceEmpty')}</div>
+        ) : (
+          shown.map((machine) => {
+            const isSelected = machine.id === selected?.id;
+            const offline = !machineAcceptsWork(machine);
+            const rowMeta = metaOf?.(machine) ?? machineMeta(machine, translate, { withLink: true });
+            return (
+              <DropdownMenuItem
+                key={machine.id}
+                data-device-id={machine.id}
+                data-online={offline ? 'false' : 'true'}
+                data-selected={isSelected ? 'true' : 'false'}
+                disabled={offline && !offlineSelectable && !machine.sshAttention}
+                // 选中那行是行尾的勾(菜单统一的选中);离线的退成 passive 字色。
+                className={cn(offline && offlineSelectable && 'text-foreground-passive')}
+                title={machine.isOnline || machine.cloudComputer ? (machine.hint ?? undefined) : undefined}
+                onClick={() => {
+                  // #7199 In the composer, picking a sleeping machine retries a failed wake. Elsewhere the selection wakes it directly.
+                  if (machine.cloudComputer === 'wake-failed' || (wakeOnPick === 'always' && machine.cloudComputer)) {
+                    void remoteHostsStore.wakeCloudComputer(machine.id);
+                  }
+                  // A remote SSH machine can ask for a login before the selection takes effect.
+                  if (machine.sshAttention && !offlineSelectable) { openDeviceRecovery(machine.id); return; }
+                  if (machine.needsSignIn) void remoteHostsStore.signIn(machine.id);
+                  onSelect(machine.id);
+                }}
+              >
+                {sidebar ? (
+                  <>
+                    <MachineTile machine={machine} solid={false} />
+                    <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
+                  </>
+                ) : (
+                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} />
+                )}
+                {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
+              </DropdownMenuItem>
+            );
+          })
+        )}
         {moreChoices()}
       </DropdownMenuContent>
     </DropdownMenu>

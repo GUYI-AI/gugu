@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu'
 import { useTeamApi } from './context'
 import { TeamApiError } from './errors'
 import { teamErrorCopy } from './copy'
@@ -85,12 +85,25 @@ export function TeamDisableDialog({ member, candidates, onMore, loadingMore, onC
     {complete ? <p role="status">{t('revoked')}</p> : <><p>{t('disableHint', { name: member.name })}</p>
       <div className="gg-team-value-row"><span>{t('handoffTo')}</span><DropdownMenu.Root>
         <DropdownMenu.Trigger render={<Button disabled={busy || receipt.pending}>{handoff ? candidates.find(candidate => candidate.id === handoff)?.name ?? t('selectedHandoff') : t('defaultHandoff')}</Button>} />
-        <DropdownMenu.Content><MenuItem onClick={() => setHandoff(undefined)}>{t('defaultHandoff')}</MenuItem>
-          {candidates.filter(candidate => candidate.state === 'active' && candidate.id !== member.id).map(candidate => <MenuItem key={candidate.id} onClick={() => setHandoff(candidate.id)}>{candidate.name}</MenuItem>)}
+        <DropdownMenu.Content style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+          <HandoffRows candidates={candidates.filter(candidate => candidate.state === 'active' && candidate.id !== member.id)} handoff={handoff}
+            defaultLabel={t('defaultHandoff')} onPick={setHandoff} />
           {onMore && <MenuItem disabled={loadingMore} closeOnClick={false} onClick={onMore}>{t('more')}</MenuItem>}
         </DropdownMenu.Content></DropdownMenu.Root></div>
       {receipt.pending && <p role="status">{t(receipt.intent?.operation_id ? 'revokePending' : 'revokeUnknown')}</p>}
       {receipt.unreadable && <p role="alert" className="gg-team-error">{t('revokeCheckFailed')}</p>}</>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
+}
+
+/** Who takes over a member's work: the team's default, or one of the members loaded so far (a search once they are many). */
+function HandoffRows({ candidates, handoff, defaultLabel, onPick }: {
+  candidates: readonly { id: string; name: string }[]; handoff: string | undefined; defaultLabel: string; onPick: (id: string | undefined) => void
+}) {
+  const { search, shown } = useMenuSearch(candidates, candidate => candidate.name)
+  return <>
+    {search && <MenuSearch {...search} />}
+    <MenuItem checked={handoff === undefined} onClick={() => onPick(undefined)}>{defaultLabel}</MenuItem>
+    {shown.map(candidate => <MenuItem key={candidate.id} checked={handoff === candidate.id} onClick={() => onPick(candidate.id)}>{candidate.name}</MenuItem>)}
+  </>
 }

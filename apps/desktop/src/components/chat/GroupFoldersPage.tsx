@@ -14,7 +14,8 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '../ui/Menu'
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Unknown } from '../ui/Unknown'
 
 export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
@@ -143,21 +144,23 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   const devices = useSyncExternalStore(subscribeRemoteHostDevices, readRemoteHostDevices)
   const choices = pickableWorkDevices(devices, i18n.language, localId)
   const addMachine = findRemoteHostsBridge()?.openAddMachine
+  const { search, shown } = useMenuSearch(choices, device => device.label)
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={open => { if (!open) search?.onChange('') }}>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
         render={<Button variant="ghost" size="sm" className={centered
           ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
           : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
-      <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
-        <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
+      <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+        {search && <MenuSearch {...search} />}
+        <div className={menuGroupLabel}>{t('group.folders.addOn')}</div>
         <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}
           onClick={() => { if (localId) onPick(localId) }}>
           {t('group.folders.local')}
         </MenuItem>
-        {choices.map(device => (
+        {shown.map(device => (
           <MenuItem key={device.id} data-testid="group-folder-device" disabled={!device.isOnline}
             icon={<Monitor size={14} />} shortcut={device.isOnline ? t('group.folders.online') : t('group.folders.offline')}
             onClick={() => onPick(device.id)}>

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown } from '@/lib/icons'
+import { ChevronDown } from '@/lib/icons'
 import { Avatar } from '../../Avatar'
 import { Button } from '../../ui/Button'
-import { DropdownMenu, MenuItem } from '../../ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '../../ui/Menu'
 import { useOwnedAgents } from './channelAgents'
 
 export function ChannelAgentPicker({
@@ -19,11 +19,12 @@ export function ChannelAgentPicker({
   const agents = useOwnedAgents()
   const [open, setOpen] = useState(false)
   const current = agents.find((agent) => agent.id === agentId) ?? null
+  const { search, shown } = useMenuSearch(agents, (agent) => agent.display_name)
   if (agents.length === 0) {
     return <span className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('channels.noAgents')}</span>
   }
   return (
-    <DropdownMenu.Root open={open} modal={false} onOpenChange={setOpen}>
+    <DropdownMenu.Root open={open} modal={false} onOpenChange={(next) => { setOpen(next); if (!next) search?.onChange('') }}>
       <DropdownMenu.Trigger
         data-testid={testId}
         aria-haspopup="menu"
@@ -35,21 +36,20 @@ export function ChannelAgentPicker({
           </Button>
         )}
       />
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className="max-h-[320px] w-[240px] overflow-y-auto">
-        {agents.map((agent) => (
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className="w-[240px]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+        {search ? <MenuSearch {...search} /> : null}
+        {shown.map((agent) => (
           <MenuItem
             key={agent.id}
             data-testid={`channel-agent-option-${agent.id}`}
+            icon={<Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="xs" isAgent />}
+            checked={agent.id === agentId}
             onClick={() => {
               setOpen(false)
               if (agent.id !== agentId) onPick(agent.id)
             }}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="xs" isAgent />
-              <span className="truncate">{agent.display_name}</span>
-              {agent.id === agentId ? <Check aria-hidden className="ml-auto size-4 shrink-0 text-[var(--muted-fg)]" /> : null}
-            </span>
+            {agent.display_name}
           </MenuItem>
         ))}
       </DropdownMenu.Content>
