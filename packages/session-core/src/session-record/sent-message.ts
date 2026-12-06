@@ -5,7 +5,7 @@ import { serializeWidgetMessage } from '@gugu/core/shared/ui/widgetModels';
 import type { TranscriptItem } from '../acp/models/turns/turn';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall } from '../acp/models/turns/tool-calls';
-import { sentMessageId } from './reply-process';
+import { sentMessageReceipt } from './reply-process';
 import { sendReceipt } from './send-receipt';
 
 type SentFields = Pick<MessageItem, 'id' | 'chat_id' | 'content' | 'content_type'>
@@ -43,9 +43,11 @@ export function sentMessageOf(item: TranscriptItem): MessageItem | null {
   const at = item.completedAt ?? item.at;
   const text = typeof args.text === 'string' ? args.text : undefined;
   if (tool === 'message_send' && !args.file && !args.file_path) {
-    // Its receipt is the one-line `sent (id=…)`: the address the agent gave is the chat it named.
-    const id = sentMessageId(item)?.replace(/^msg:/, '');
-    const chatId = linked ?? (typeof args.chat_id === 'string' ? args.chat_id : null);
+    // Its receipt is the one-line `sent (id=…, link=…)`, the link naming the chat the server resolved: the chat is only
+    // ever that, never the address the agent wrote (a public number or a name). A receipt without the link gives null.
+    const sent = sentMessageReceipt(item);
+    const id = sent?.id.replace(/^msg:/, '');
+    const chatId = sent?.chatId;
     return id && chatId && text?.trim()
       ? sentChatMessage({ id, chat_id: chatId, content: text, content_type: 'text', at }) : null;
   }

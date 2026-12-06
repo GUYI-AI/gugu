@@ -358,7 +358,7 @@ function encodeImOutput(name, args, out) {
       return out
     }
   }
-  return out.replace(/\(id=([0-9a-f-]{36})\)/gi, (_m, id) => `(id=${encodeTypedId('msg', id)})`)
+  return out.replace(/\(id=([0-9a-f-]{36})(?=[,)])/gi, (_m, id) => `(id=${encodeTypedId('msg', id)}`)
 }
 
 // ── Supabase REST / Storage 原语（profile 选 schema：chat / identity） ──
@@ -1797,7 +1797,8 @@ async function handleMessage(args, deps) {
     if (socialGroup) return JSON.stringify({ ...socialGroup, message_id: row.id, ...delivery })
     const success = requestedAction === 'topic-invite'
       ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
-      : `${isReply ? 'replied' : 'sent'} (id=${row.id})`
+      // The link names the chat the message went to, as resolved here: the task timeline draws the sent message from it.
+      : `${isReply ? 'replied' : 'sent'} (id=${row.id}, link=${conversationLink(chatId, row.id)})`
     return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
   // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的

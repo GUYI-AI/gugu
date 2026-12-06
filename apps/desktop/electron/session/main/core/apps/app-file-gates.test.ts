@@ -189,10 +189,10 @@ describe('forward', () => {
 
   it('the limit is of all the files together', async () => {
     f.capabilities.add('files:read');
-    for (const name of ['one.bin', 'two.bin']) {
-      fs.closeSync(fs.openSync(path.join(f.root, name), 'w'));
-      fs.truncateSync(path.join(f.root, name), FORWARD_MAX_BYTES / 2 + 1);
-    }
+    // Each alone is within the limit; together they are one byte over. The small one goes first, so only a byte is read.
+    fs.writeFileSync(path.join(f.root, 'one.bin'), 'x');
+    fs.closeSync(fs.openSync(path.join(f.root, 'two.bin'), 'w'));
+    fs.truncateSync(path.join(f.root, 'two.bin'), FORWARD_MAX_BYTES);
     await expect(forwardTargets(page(), { refs: ['one.bin', 'two.bin'].map((id) => ({ workspace, id })) })).rejects.toMatchObject({ code: 'too-large' });
   });
 });
