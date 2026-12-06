@@ -26,10 +26,13 @@ export async function sendThroughCustody(store: AcpChatStore, text: string, atta
     composer: true, queued, ...(queued ? { sendQueue: { order: Date.now(), ...(afterInputId ? { afterInputId } : {}) } } : {}), ...sessionInputBaseline(turns),
     ...(attachments.length ? { attachments: attachments.map(attachment => attachment.ref) } : {}),
     ...(annotations.length ? { annotations: [...annotations] } : {}) })
-  // Sending again after Stop explicitly resumes the held queue; an idle observer never does that by itself.
+  // A person sending to a chat that isn't running is what starts it again: their send releases the head of its held
+  // queue (the idle observer only releases into a running session and never starts one). Not running: stopped by the
+  // person, a turn that stopped or errored, or no session at all (parked, or its turn ended with the app).
   const lastOutcome = store.session?.sessionState.current().lastTurnOutcome
-  if (!queued && input.sendQueue && (lastOutcome === 'stopped' || lastOutcome === 'errored'
-    || sessionLifeView(store.runtimeSessionId)?.hold === 'user-stop')) {
+  const notRunning = !store.session || lastOutcome === 'stopped' || lastOutcome === 'errored'
+    || sessionLifeView(store.runtimeSessionId)?.hold === 'user-stop'
+  if (!queued && input.sendQueue && notRunning) {
     const first = queuedSessionInputs(store.runtimeSessionId).filter(row => row.sendQueue)
       .sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)[0]
     if (first) await releaseQueuedSessionInput(store.runtimeSessionId, turns, first.id)
