@@ -201,7 +201,6 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      targetAvailable={place.usable}
       // A computer kept while it cannot take work says so itself (its connection line); only a missing folder takes the composer's place.
       composerNotice={place.missing && place.missing !== 'noMachine' ? tFlow(place.missing) : null}
       cwd={place.cwd}
@@ -242,7 +241,6 @@ function CreateOnMachine({
   draftKey,
   overlay,
   target,
-  targetAvailable,
   composerNotice,
   agentCardGroup,
   onBack,
@@ -253,7 +251,6 @@ function CreateOnMachine({
   composerNotice: string | null
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
-  targetAvailable: boolean
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
   cwd?: string
   draftKey: string | null
@@ -271,7 +268,7 @@ function CreateOnMachine({
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
   const phone = isPhoneDevice(device)
-  const online = targetAvailable && device.is_online && (!phone || isAgentHostDevice(device))
+  const online = device.is_online && (!phone || isAgentHostDevice(device))
   const draft = useRef<ReturnType<typeof bindCreationDraft> | null>(null)
   // Completion still settles the real request after leaving; only this page may navigate or alter its composer.
   const page = useMemo(() => ({ active: true, deviceId: device.device_id, ownerId }), [device.device_id, ownerId])
@@ -280,7 +277,7 @@ function CreateOnMachine({
     return () => { page.active = false }
   }, [page])
   // #7199 在睡着的云电脑上新建 = 叫醒它;醒了(在线)选项照常读出来。
-  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(targetAvailable ? device : null)
+  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(device)
   const catalogKey = JSON.stringify([ownerId, device.device_id, phone])
   const via = phone ? 'phone' as const : 'machine' as const
   // 机器离线时不发 RPC(与会话页同一条):发过去只会等到超时,而超时长得像「机器没响应」。
@@ -585,7 +582,7 @@ function CreateOnMachine({
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
   const wakeFailure = cloudAsleep ? wakeIssue : null
   const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
-  const subtitle = !targetAvailable ? tFlow('noMachine') : connection !== 'online' ? (
+  const subtitle = connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
       subject={machineLabel(device)}

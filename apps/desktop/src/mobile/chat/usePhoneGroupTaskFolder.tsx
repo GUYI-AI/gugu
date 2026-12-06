@@ -83,7 +83,6 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     missing: !known || chosen ? null
       : !offered.length ? chatId ? 'groupNoFolder' as const : 'homeNoFolder' as const
       : 'noMachine' as const,
-    usable: !!machine && machine.available,
     /** The folder this Agent started in is the next one's default, on the desktop's New Agent page too (not in a group). */
     remember: (ownerId: string | null) => {
       if (chatId || !cwd || !machine || !ownerId) return
