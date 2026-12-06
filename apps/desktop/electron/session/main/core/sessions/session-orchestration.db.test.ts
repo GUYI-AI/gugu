@@ -75,7 +75,7 @@ const mocks = vi.hoisted(() => ({
   openProjects: new Set<string>(),
   tmuxEnabled: vi.fn(async () => true),
   tmuxSessionNames: new Set<string>(),
-  listTmuxSessionNames: vi.fn(),
+  listTmuxSessionNames: vi.fn(async (): Promise<Iterable<string>> => []),
   killTmuxSession: vi.fn(async (_ctx: unknown, _name: string): Promise<void> => undefined),
   readSessionPreview: vi.fn(async (_sessionId: string): Promise<unknown> => ({
     ok: true,
@@ -473,7 +473,7 @@ describe('session orchestration', () => {
   }
 
   /**
-   * stop 那一端交给状态写入者的「被打断」(真实产品里是 stopSession → settleSessionExited)。
+   * stop 那一端交给状态写入者的「被打断」(真实产品里是 session-life 的停 → settleSessionExited)。
    * 本文件把 pty provider 整个桩掉了,所以这里直接写写入者会落下的那一句 —— **写**那一端由
    * `impl/session-provider-respawn.test.ts` 判,两边合起来才是一条链。
    */
@@ -1520,7 +1520,7 @@ describe('session orchestration', () => {
       await expect(stopExactSessionpageSession(exactTarget)).rejects.toThrow('ACP stop exploded');
     });
 
-    it('stops the exact PTY conversation through its mount', async () => {
+    it('stops the exact PTY conversation through session-life', async () => {
       fixture.sqlite
         .prepare(
           `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, config)
@@ -1533,8 +1533,8 @@ describe('session orchestration', () => {
         projectId: 'project-1',
         sessionId: 'pty-exact',
       })).resolves.toBe(true);
-      expect(mocks.ptyStopSession).toHaveBeenCalledWith('pty-exact');
-      expect(mocks.lifeInterrupt).not.toHaveBeenCalled();
+      expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('pty-exact', { k: 'interrupt', reason: 'user-stop' });
+      expect(mocks.ptyStopSession).not.toHaveBeenCalled();
       // 挂载会广播 session:provisioned,渲染层据此把会话准备起来、把刚停的进程又拉起来(#4377)。
       expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
     });
@@ -1577,7 +1577,8 @@ describe('session orchestration', () => {
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).not.toHaveBeenCalled();
-        expect(mocks.settleSessionExited).not.toHaveBeenCalled();
+        // The stop itself still records the interrupt, once.
+        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1' });
       });
 
       it('stops the tmux engine even when the task mount exists but has not reattached its process', async () => {
@@ -2656,16 +2657,16 @@ describe('session orchestration', () => {
 
   it('reports a target removed while its terminal stop was in flight', async () => {
     insertPtyChild('removed');
-    mocks.ptyStopSession.mockImplementationOnce(async () => {
+    mocks.lifeInterrupt.mockImplementationOnce(async () => {
       fixture.sqlite.prepare("DELETE FROM sessions WHERE id = 'removed'").run();
     });
     await expect(runSessionAction(context, {
       action: 'stop', session_id: 'removed',
     })).rejects.toThrow('session disappeared after stop');
-    expect(mocks.ptyStopSession).toHaveBeenCalledOnce();
+    expect(mocks.lifeInterrupt).toHaveBeenCalledOnce();
   });
 
-  it('reads a pty child status from its agent-hook row and stops it through its mount', async () => {
+  it('reads a pty child status from its agent-hook row and stops it through session-life', async () => {
     insertPtyChild('pty-child', 'working', 'caller');
     // An ACP summary carrying the same id must not be able to speak for a pty session — that is the
     // whole point of routing status by transport rather than by whatever signal happens to be present.
@@ -2693,7 +2694,7 @@ describe('session orchestration', () => {
     ).resolves.toEqual(expect.objectContaining({ status: 'needs_user' }));
 
     await runSessionAction(context, { action: 'stop', session_id: 'pty-child' });
-    expect(mocks.ptyStopSession).toHaveBeenCalledWith('pty-child');
+    expect(mocks.lifeInterrupt).toHaveBeenCalledWith('pty-child', { k: 'interrupt', reason: 'user-stop' });
   });
 
   // #6095 —— stop 之后进程已经没了,而 `session_stop` / `session_children` / `session_get` 三个读数
@@ -2709,7 +2710,7 @@ describe('session orchestration', () => {
 
     // transport 那一步把「被打断」交给写入者 —— 顺序就是判据:stop 的回执必须是这一步**之后**读的行,
     // 读了旧快照就还是 working。
-    mocks.ptyStopSession.mockImplementation(async (id: string) => {
+    mocks.lifeInterrupt.mockImplementation(async (id: string) => {
       markInterrupted(id);
     });
 
@@ -2902,7 +2903,7 @@ describe('session orchestration', () => {
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'starting' }));
 
-    mocks.ptyStopSession.mockImplementation(async (id: string) => {
+    mocks.lifeInterrupt.mockImplementation(async (id: string) => {
       markInterrupted(id);
     });
     await expect(

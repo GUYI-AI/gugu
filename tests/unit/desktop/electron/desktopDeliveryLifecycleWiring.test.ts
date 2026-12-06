@@ -7,7 +7,7 @@ type LiveEvent = { guguAgentUserId: string; sessionId: string }
 type AgentStatus = { reading?: { running: boolean } }
 
 function setup() {
-  const emdash = { setLocalSessionDeliveryBridge: vi.fn() }
+  const emdash = { setLocalSessionDeliveryBridge: vi.fn(), markDeliveryLive: vi.fn(), failDeliveryLive: vi.fn() }
   const createLocalSessionDeliveryBridge = vi.fn(() => ({ label: 'bridge' }))
   const withSessionLiveInboxKick = vi.fn((_bridge: unknown, _live: (agentId: string, sessionId: string) => void) => 'wrapped')
   const codexAppServerRegistry = { setLiveHooks: vi.fn((_hooks: { onLive: (event: LiveEvent) => void }) => {}) }
@@ -64,6 +64,8 @@ describe('desktop delivery lifecycle wiring', () => {
     f.codex.onLive({ guguAgentUserId: 'a', sessionId: 'codex' })
     f.claude.onLive({ guguAgentUserId: 'a', sessionId: 'claude' })
     expect(f.onSessionpageSessionLive.mock.calls).toEqual([['a', 'local'], ['a', 'codex'], ['a', 'claude']])
+    // The same three edges are what a terminal session's channel stage waits for in session-life.
+    expect(f.emdash.markDeliveryLive.mock.calls).toEqual([['local'], ['codex'], ['claude']])
   })
 
   it('reports a Claude readiness timeout before retrying pending delivery', () => {
@@ -73,6 +75,10 @@ describe('desktop delivery lifecycle wiring', () => {
     expect(f.error).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', agentUserId: 'a', stage: 'tools' },
       'claude TUI gugu MCP readiness overdue: pending deliveries to this session now fail loud')
     expect(f.onSessionpageSessionLive).toHaveBeenCalledExactlyOnceWith('a', 's', 'ready-overdue')
+    // The channel will not come up: a waiting channel stage fails with it, and nothing marks it live.
+    expect(f.emdash.failDeliveryLive).toHaveBeenCalledExactlyOnceWith('s',
+      expect.objectContaining({ message: 'The agent never brought up its gugu tools, so it cannot take messages' }))
+    expect(f.emdash.markDeliveryLive).not.toHaveBeenCalled()
     expect(f.error.mock.invocationCallOrder[0]).toBeLessThan(f.onSessionpageSessionLive.mock.invocationCallOrder[0])
   })
 

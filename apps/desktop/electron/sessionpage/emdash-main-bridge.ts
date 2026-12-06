@@ -199,6 +199,8 @@ export {
   // 会话可用那一刻要排一次 outbox：收件箱 pull 的本机投影只捞 session-direct 行，
   // 用户打的第一句是 ordinary，只有 drain 能送出去（codex 的 90s 死锁即出在这一格）。
   drainSessionMessageOutboxById,
+  markDeliveryLive,
+  failDeliveryLive,
   setLocalSessionDeliveryBridge,
   type LocalSessionDeliveryBridge,
   // @@@sessionpage 导入本机会话 (spec session-page-import) — 把 gugu 侧的本机 transcript 扫描/解析

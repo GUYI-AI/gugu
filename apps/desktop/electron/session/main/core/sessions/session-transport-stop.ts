@@ -9,13 +9,18 @@ import { killTmuxSession, listTmuxSessionNames, makeTmuxSessionName } from '@mai
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionsAliveInTmux } from '@main/core/sessions/session-process';
 import { sessionLife } from './session-life';
-import { projectSessionRows, transportOf } from './session-row-readers';
+import { projectSessionRows } from './session-row-readers';
+import { lifeOwns } from './session-pending';
 import type { SessionRow, SessionStopReason } from './orchestration/types';
 
 export async function stopSessionTransport(target: SessionRow, reason: SessionStopReason = 'user-stop'): Promise<void> {
-  if (transportOf(target) === 'acp') {
+  if (lifeOwns(target)) {
+    // The terminal leg has no runtime stop entry of its own to withdraw its App calls, as ACP does.
+    if (target.runtime === 'pty') cancelAppSessionCalls(target.id);
     // session-life owns the stop: an idle-reap is declined by Life itself when the session is not free.
     await sessionLife().interrupt(target.id, { k: 'interrupt', reason });
+    // An engine left running in tmux by the process before is no run of Life's: dormant Life has nothing to stop.
+    if (target.runtime === 'pty') await stopUnattachedTmuxSession(target);
     // 状态桥要等下一次摘要推送才看得到这条会话没了;回执 ❌ 抢在它前面读到旧的 working(#6095 的 ACP 面)。
     // 停这一端自己把「被打断」交给写入者(与终端腿 stopSession 同一个写口),桥随后那一次是空操作。
     await agentStatusWriter.settleSessionExited({ sessionId: target.id, projectId: target.projectId });

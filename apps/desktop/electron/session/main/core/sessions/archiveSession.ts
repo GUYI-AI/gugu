@@ -1,6 +1,7 @@
 import { sessionBootTasks } from '../boot-tasks';
 import { drainSessionMessageOutbox } from './sendMessage';
 import { sessionLife } from './session-life';
+import { isLifeSession, lifeOwns } from './session-pending';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { projects, sessions } from '@main/db/schema';
@@ -86,7 +87,7 @@ async function archiveOne(projectId: string, sessionId: string, skipTransportSto
 /** Caller holds serializeSessionArchival. */
 export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   const [row] = await db
-    .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
+    .select({ runtime: sessions.runtime, provider: sessions.provider, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
@@ -98,7 +99,7 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   const removedIdentity = previous.removedIdentity ?? (removeSocialIdentity ? await sessionIdentityHost().archive(sessionId, confirmedRemoval) : null);
   if (row.archivedAt && !removedIdentity) return [];
   // session-life archives first: it refuses later deliveries and fails the queued rows before the flag lands.
-  if (row.runtime === 'acp' && !row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
+  if (lifeOwns(row) && !row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
   const archivedAt = row.archivedAt && previous.removedIdentity
     ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
 
@@ -132,8 +133,8 @@ export async function restoreSession(
   sessionId: string
 ): Promise<Session> {
   const restored = await serializeSessionArchival(sessionId, () => restoreSessionLocked(projectId, sessionId));
-  // ACP was restored together with its archival metadata while holding the lock.
-  if (restored.runtime === 'acp') return restored;
+  // A session Life owns was restored together with its archival metadata while holding the lock.
+  if (isLifeSession(sessionId)) return restored;
   // Run after releasing the archival lock: the existing router may wake this task through that lock.
   // Restore admits the retained outbox exactly once, without replaying any dispatching receipt.
   await sessionBootTasks.run('restore-outbox', sessionId, () => drainSessionMessageOutbox({ projectId, sessionId }));
@@ -142,7 +143,7 @@ export async function restoreSession(
 
 async function restoreSessionLocked(projectId: string, sessionId: string): Promise<Session> {
   const [row] = await db
-    .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
+    .select({ runtime: sessions.runtime, provider: sessions.provider, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
@@ -156,7 +157,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     tx.update(projects).set({ archivedAt: null }).where(eq(projects.id, projectId)).run();
     commitLife();
   });
-  if (row.runtime === 'acp' && row.archivedAt) await sessionLife().restore(sessionId, commit);
+  if (lifeOwns(row) && row.archivedAt) await sessionLife().restore(sessionId, commit);
   else commit();
   const restored = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;
 

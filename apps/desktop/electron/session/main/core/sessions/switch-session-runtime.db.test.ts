@@ -119,10 +119,11 @@ describe('switchSessionRuntime', () => {
     );
   });
 
-  it('编程 → 通用:摘掉伪终端,并丢掉那个进程的控制端点', async () => {
+  it('编程 → 通用:由 session-life 停掉终端腿,并丢掉那个进程的控制端点', async () => {
     await switchSessionRuntime('project-1', 'term', 'acp');
 
-    expect(mocks.detachSession).toHaveBeenCalledExactlyOnceWith('term');
+    expect(mocks.stopSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'term', reason: 'reconfigure' });
+    expect(mocks.detachSession).not.toHaveBeenCalled();
     const row = rowOf(fixture, 'term');
     expect(row?.runtime).toBe('acp');
     expect(row?.provider_session_id).toBe('provider-session-2');

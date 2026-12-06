@@ -1,3 +1,6 @@
+import { sessionLife } from './session-life';
+import { isLifeSession } from './session-pending';
+import { spawnPtySession } from './hydrateSession';
 import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
@@ -85,7 +88,6 @@ type AttachAgentToSessionParams = {
   inheritPlatformModelFrom?: string;
   /** The name the caller chose for the task (session-name.ts); absent = the engine default. */
   agentDisplayName?: string;
-  initialSize?: { cols: number; rows: number };
   /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
   initialPrompt?: string;
   /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
@@ -198,13 +200,9 @@ export async function attachAgentToSession(
     const mounted = resolveSession(params.projectId, id);
     if (!mounted) throw new Error(`Session ${id} is not mounted`);
     try {
-      await mounted.sessions.startSession(
-        session,
-        params.initialSize,
-        false,
-        params.initialPrompt,
-        params.forkFromProviderSessionId
-      );
+      // The first prompt and the fork source are on the row: Life starts a session it owns, the mechanism the rest.
+      if (isLifeSession(id)) await sessionLife().startAndAwait(id);
+      else await spawnPtySession(params.projectId, id);
     } catch (error) {
       log.error('attachAgentToSession: first spawn failed; keeping the session row for retry', {
         sessionId: id,

@@ -189,6 +189,8 @@ const ptyConfigV1 = z.object({
   /** Initial prompt to deliver on first spawn (delivered once, gated on sessionId === null). */
   initialPrompt: z.string().optional(),
   ...sessionLaunchFields,
+  /** The provider session a fork's first spawn forks (the same fact as the ACP field): Life starts it later than birth. */
+  forkFromProviderSessionId: z.string().optional(),
   /** 换计费路的重开留下的待办,与 ACP 那份同义(见 ACP 配置的同名字段)。 */
   forkOnStartProviderSessionId: z.string().optional(),
   ...libraryMcpFields,

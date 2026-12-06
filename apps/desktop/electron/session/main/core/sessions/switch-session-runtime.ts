@@ -14,6 +14,7 @@ import {
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
 import { dehydrateSession } from './dehydrateSession';
+import { isLifeSession } from './session-pending';
 import { sessionRowInProject } from './session-row-in-project';
 
 /**
@@ -80,10 +81,10 @@ export async function switchSessionRuntime(
 
   // 先停,再改记录。反过来的话,停的那一刻记录已经说自己是另一条腿了 —— dehydrate 会当场
   // 提前返回(它对 acp 会话不做事),伪终端就留在那里活着,而界面已经切走。
-  if (current === 'acp') {
-    // session-life stops it without a barrier; with the record switched it is no longer a Life session.
+  if (isLifeSession(sessionId)) {
+    // session-life stops it without a barrier; the next start runs the leg the switched record names.
     await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
-    if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`ACP session ${sessionId} could not be stopped for the runtime switch`);
+    if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`Session ${sessionId} could not be stopped for the runtime switch`);
   } else {
     await dehydrateSession(projectId, sessionId);
   }

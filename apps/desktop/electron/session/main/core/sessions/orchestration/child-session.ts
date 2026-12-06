@@ -1,3 +1,5 @@
+import { sessionLife } from '../session-life';
+import { isLifeSession } from '../session-pending';
 import { sessionNameFor } from '../session-name';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -49,7 +51,9 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
     ledger.mark('session-mounted');
     const mounted = resolveSession(projectId, sessionId);
     if (!mounted) throw new Error('spawned session workspace is not mounted');
-    await mounted.sessions.startSession(session, undefined, false, initialPrompt, undefined);
+    // Life starts a session it owns; its first prompt is on the row (config.initialPrompt).
+    if (isLifeSession(sessionId)) await sessionLife().startAndAwait(sessionId);
+    else await mounted.sessions.startSession(session, undefined, false, initialPrompt, undefined);
     transportStarted = true;
     ledger.mark('transport-started');
     await setSpawnStartupState(sessionId, 'ready');

@@ -23,21 +23,14 @@ import { getSessionMessageRouter, setSessionMessageOutboxDrain } from './session
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
 import { sessionDirectMessageIdentity } from './session-direct-message-identity';
 
-/**
- * 认领者声明「这条消息在任何字节到达 provider 之前就被拒了」(结构标记,❌ 不用 instanceof:会话页 bundle 与
- * 宿主 bundle 各自求值同一份源,类跨不过去)。这种拒绝不是「结果未知」——行该落 `failed` 收据并显形,
- * 而不是停在 `dispatching` 等一个永远不来的结果(#4896 就绪预算到点那一格)。
- */
-function isDeliveryRejectedBeforeAdmission(error: unknown): boolean {
-  return (error as { deliveryRejectedBeforeAdmission?: unknown } | null)?.deliveryRejectedBeforeAdmission === true;
-}
+import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { events } from '@main/lib/events';
 import { sessionLife } from './session-life';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { nativePersonalInputContext } from './native-publication-host';
-import { isLifeSession } from './session-pending';
+import { isLifeSession, lifeOwns } from './session-pending';
 
 interface SendSessionMessageParams {
   projectId: string;
@@ -432,7 +425,7 @@ async function drain(params: {
   for (;;) {
     const row = await readSession(params);
     // The old outbox must never see an ACP session: its only queue is session_pending.
-    if (row.runtime === 'acp') throw new Error(`ACP session ${params.sessionId} is owned by session-life; the legacy outbox must not touch it`);
+    if (lifeOwns(row)) throw new Error(`session ${params.sessionId} is owned by session-life; the legacy outbox must not touch it`);
     const pending = nextPendingSessionMessage(
       row.config,
       (message) => message.kind !== 'session-direct',
@@ -780,8 +773,8 @@ export async function drainSessionMessageOutboxById(sessionId: string): Promise<
   const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
   // ❌ 不静默 return：查不到会话说明调用方拿着一个不存在的 id，那是要修的 bug，不是空活。
   if (!row) throw new Error(`session ${sessionId} not found for outbox drain`);
-  // An ACP session's queue is session-life's (session_pending), as in drainAll: the session-live kick has nothing here.
-  if (row.runtime === 'acp') return;
+  // A session Life owns keeps its queue in session_pending, as in drainAll: the kick has nothing here.
+  if (lifeOwns(row)) return;
   await drainSessionMessageOutbox({
     projectId: row.projectId,
     sessionId,
@@ -796,10 +789,11 @@ export async function drainAllSessionMessageOutboxes(): Promise<void> {
       projectId: sessions.projectId,
       archivedAt: sessions.archivedAt,
       runtime: sessions.runtime,
+      provider: sessions.provider,
     })
     .from(sessions)
     .all();
-  const targets = rows.filter((row) => !row.archivedAt && row.runtime !== 'acp');
+  const targets = rows.filter((row) => !row.archivedAt && !lifeOwns(row));
   await Promise.all(targets.map((row) => sessionBootTasks.run('outbox-drain', row.id, async () => {
     try {
       const session = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();

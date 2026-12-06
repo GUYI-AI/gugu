@@ -285,6 +285,8 @@ export {
   // 宿主在「投递属主注册好了」那一刻要用它把排队的首轮送出去 —— 收件箱 pull 看不见 `ordinary` 行。
   drainSessionMessageOutboxById,
 } from '@main/core/sessions/sendMessage'
+// A terminal session's delivery channel: the host's channel hooks tell Life it came up, or that it never will.
+export { markDeliveryLive, failDeliveryLive } from '@main/core/sessions/session-delivery-live'
 // @@@3816 — the session-page PTY provider lives in this bundle, while the authoritative local-session
 // ownership map lives in gugu main. Pass the binding/callback contract across the module boundary; do not
 // rely on the two bundles sharing a module-level Map.

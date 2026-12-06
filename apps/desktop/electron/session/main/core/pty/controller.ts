@@ -13,6 +13,8 @@ import {
 } from './persist-dropped-blob';
 import type { TerminalReportColors } from './pty-screen';
 import { ptySessionRegistry } from './pty-session-registry';
+import { isLifeSession } from '@main/core/sessions/session-pending';
+import { stopSessionByPerson } from '@main/core/sessions/session-transport-stop';
 import { writeTerminalInput } from './terminal-input';
 
 void cleanupExpiredDroppedBlobs().catch((error) => {
@@ -193,6 +195,11 @@ export const ptyController = createRPCController({
     const isSession = session?.sessions.ownsSession(leafId) ?? false;
     // 停止是用户动作,成功时也要留一行:否则「停到了会话」与「落到了别的分支、什么都没停」读起来一模一样。
     log.info('ptyController.stopSession', { ptySessionId, sessionMounted: Boolean(session), isSession });
+    // A session Life owns stops on its one path (a person's stop holds; nothing restarts it on its own), spawned or not.
+    if (isLifeSession(leafId)) {
+      await stopSessionByPerson(leafId);
+      return ok();
+    }
     if (session) {
       try {
         if (isSession) {

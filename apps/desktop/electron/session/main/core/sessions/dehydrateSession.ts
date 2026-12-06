@@ -2,13 +2,14 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { resolveSession } from '../projects/utils';
+import { lifeOwns } from './session-pending';
 
 export async function dehydrateSession(
   projectId: string,
   sessionId: string
 ): Promise<void> {
   const [row] = await db
-    .select({ type: sessions.runtime })
+    .select({ runtime: sessions.runtime, provider: sessions.provider })
     .from(sessions)
     .where(
       and(
@@ -18,7 +19,8 @@ export async function dehydrateSession(
     )
     .limit(1);
 
-  if (row?.type === 'acp') {
+  // A session Life owns keeps its engine while no page shows it, as ACP does; idle reclaim rests it.
+  if (row && lifeOwns(row)) {
     return;
   }
 

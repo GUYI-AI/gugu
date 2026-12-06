@@ -8,6 +8,7 @@ import { forgetLostAcpSession } from '@main/core/acp/runtime-process/host';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { hydrateSession } from './hydrateSession';
+import { isLifeSession } from './session-pending';
 import { sessionRowInProject } from './session-row-in-project';
 import { sessionLife } from './session-life';
 import { sessionHasRecordedTurn } from '../session-timeline/service';
@@ -103,6 +104,8 @@ export async function restartSession(
     if (replay) sessionLife().enqueue({ sessionId, messageId: replayId, text: replay, kind: 'ordinary',
       turn: { kind: 'prompt', origin: 'manual' } });
   } else {
+    // A terminal run Life owns rests first: its engine still holds the old provider session.
+    if (isLifeSession(sessionId)) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
     await hydrateSession(projectId, sessionId);
   }
 }

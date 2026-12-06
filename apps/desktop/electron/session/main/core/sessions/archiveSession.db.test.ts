@@ -447,6 +447,15 @@ describe('archiveSession', () => {
     expect(archivedAt('acp-refused')).toBeNull();
   });
 
+  it('Life 管的终端会话同样先经 session-life 归档', async () => {
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider) VALUES ('claude-tui', 'p1', 'claude-tui', 'pty', 'claude')`).run();
+
+    await archiveSession('p1', 'claude-tui');
+
+    expect(archivedByLife()).toEqual(['claude-tui']);
+    expect(archivedAt('claude-tui')).not.toBeNull();
+  });
+
   it('非 ACP 会话不经 session-life 归档', async () => {
     fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime) VALUES ('pty-task', 'p1', 'pty-task', NULL)`).run();
 
@@ -816,6 +825,17 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     await restoreSession('p1', 'restore-owner');
     expect(drainSessionMessageOutbox).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'restore-owner' });
     expect(mocks.life.restore).not.toHaveBeenCalled();
+  });
+
+  it('a terminal session Life owns is restored by session-life and never drains the legacy outbox', async () => {
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider, config) VALUES ('tui-restore', 'p1', 'tui-restore', 'pty', 'claude', json_object('version', '1', 'type', 'pty', 'agentDisplayName', 'tui-restore'))`).run();
+    await archiveSession('p1', 'tui-restore');
+    vi.mocked(drainSessionMessageOutbox).mockClear();
+
+    await expect(restoreSession('p1', 'tui-restore')).resolves.toMatchObject({ id: 'tui-restore', archivedAt: null });
+
+    expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('tui-restore', expect.any(Function));
+    expect(drainSessionMessageOutbox).not.toHaveBeenCalled();
   });
 
   it('ACP restore hands the session back to session-life (dormant, not started) and never drains the legacy outbox', async () => {
