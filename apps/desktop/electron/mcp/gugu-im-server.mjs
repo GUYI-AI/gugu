@@ -2629,7 +2629,8 @@ async function setOwnAvatar(file, deps) {
     remove: (path) => deps.removePublicObject('avatars', path),
     save: async (url) => {
       const [current] = await deps.restGet(`${row}&select=avatar`, 'identity')
-      const [saved] = await deps.restPatchReturning(row, { avatar: url }, 'identity')
+      // Only the column it checks comes back: users has column-level SELECT, so returning `*` is refused (42501).
+      const [saved] = await deps.restPatchReturning(`${row}&select=avatar`, { avatar: url }, 'identity')
       if (saved?.avatar !== url) throw new Error('profile_update: the avatar was not saved')
       const replaced = replacedAgentAvatarPath(current?.avatar, url)
       if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced avatar was not removed'))

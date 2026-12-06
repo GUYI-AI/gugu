@@ -2370,7 +2370,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(uploads).toHaveLength(1)
       expect(uploads[0][0]).toBe('avatars')
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
-      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
+      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1&select=avatar', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
       expect(h.calls.patches[1]).toEqual(['users?id=eq.agent-1', { bio: 'new bio' }])
       expect(removes).toEqual([['avatars', `${OWNER}.agent-1-old.webp`]])
       await client.close()
