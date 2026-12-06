@@ -13,15 +13,15 @@ const FOLLOWS = new Set(['userAdded', 'userChanged'])
 const followed = (diff: AgentHomeDiff, groups: ReadonlySet<string>) =>
   diff.entries.filter((entry) => FOLLOWS.has(entry.state) && groups.has(entry.group))
 
-/** The groups ticked for a CLI's first import, by CLI; until the person changes them, every group but hooks. */
+/** The groups ticked for a CLI's first import, by machine and CLI; until the person changes them, every group but hooks. */
 type GroupId = AgentHomeScan['groups'][number]['id']
 const picks = new Map<string, ReadonlySet<GroupId>>()
-export function pickedGroups(cli: string, available: readonly GroupId[]): GroupId[] {
-  const picked = picks.get(cli)
+export function pickedGroups(machine: string | null, cli: string, available: readonly GroupId[]): GroupId[] {
+  const picked = picks.get(`${machine ?? ''}:${cli}`)
   return available.filter((id) => picked ? picked.has(id) : id !== 'hooks')
 }
-export function pickGroups(cli: string, groups: Iterable<GroupId>) {
-  picks.set(cli, new Set(groups))
+export function pickGroups(machine: string | null, cli: string, groups: Iterable<GroupId>) {
+  picks.set(`${machine ?? ''}:${cli}`, new Set(groups))
 }
 
 type Preview = { first: GroupId[] } | { diff: AgentHomeDiff; groups: ReadonlySet<string> }
@@ -33,40 +33,43 @@ type Preview = { first: GroupId[] } | { diff: AgentHomeDiff; groups: ReadonlySet
  * results list as every other category; anything that needs a decision waits for the review.
  */
 export function terminalConfigurationProvider(cli: string, source: Pick<ImportProvider, 'id' | 'label' | 'iconId' | 'sourceId' | 'sourceLabel'>): ImportProvider {
-  let preview: Preview | undefined
+  // What the last scan of each machine (null: this computer) offered; an import takes exactly that.
+  const previews = new Map<string | null, Preview>()
   const provider: ImportProvider = {
     id: `${cli}:configuration`, label: source.label, iconId: source.iconId, category: 'configuration', agentHome: cli,
     sourceId: source.sourceId ?? source.id, sourceLabel: source.sourceLabel ?? source.label,
-    supportsAutomaticSync: true, localOnly: true,
+    supportsAutomaticSync: true,
     async scan(deviceId) {
-      if (deviceId) return null
-      preview = undefined
-      await agentHome.refresh(null, cli)
-      const reading = agentHome.peek(null, cli)
+      previews.delete(deviceId)
+      await agentHome.refresh(deviceId, cli)
+      const reading = agentHome.peek(deviceId, cli)
       if (reading.state === 'error') throw reading.error
       const home = reading.state === 'value' ? reading.value : null
       if (!home?.sourceReadable) return null
       if (home.needsImport) {
         const available = home.groups.filter(({ count }) => count > 0)
         if (!available.length) return null
-        const first = pickedGroups(cli, available.map(({ id }) => id))
-        preview = { first }
+        const first = pickedGroups(deviceId, cli, available.map(({ id }) => id))
+        previews.set(deviceId, { first })
         return { count: available.filter(({ id }) => first.includes(id)).reduce((sum, { count }) => sum + count, 0), pending: false, manualOnly: true }
       }
       const groups = new Set(home.groups.filter((group) => group.imported).map(({ id }) => id))
-      const diff = await readAgentHomeDiff(cli, null)
-      preview = { diff, groups }
+      const diff = await readAgentHomeDiff(cli, deviceId)
+      previews.set(deviceId, { diff, groups })
       return { count: followed(diff, groups).length, pending: false }
     },
-    capture: () => ({ ...provider, importAll: (deviceId, progress, signal) => run(preview, deviceId, progress, signal) }),
-    importAll: (deviceId, progress, signal) => run(preview, deviceId, progress, signal),
+    capture: () => {
+      const captured = new Map(previews)
+      return { ...provider, importAll: (deviceId, progress, signal) => run(captured.get(deviceId), deviceId, progress, signal) }
+    },
+    importAll: (deviceId, progress, signal) => run(previews.get(deviceId), deviceId, progress, signal),
   }
   async function run(snapshot: Preview | undefined, deviceId: string | null,
     onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<ImportResult> {
     const result: ImportResult = { imported: [], entities: [], details: [], existing: 0, failed: 0 }
-    if (!snapshot || deviceId) { onProgress(0, 0); return result }
+    if (!snapshot) { onProgress(0, 0); return result }
     signal.throwIfAborted()
-    const client = await getAgentConfigRuntimeClient(null)
+    const client = await getAgentConfigRuntimeClient(deviceId)
     if ('first' in snapshot) {
       onProgress(0, snapshot.first.length)
       if (!snapshot.first.length) return result
@@ -78,7 +81,7 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
         result.entities!.push(entity)
       }
       onProgress(snapshot.first.length, snapshot.first.length)
-      void agentHome.refresh(null, cli)
+      void agentHome.refresh(deviceId, cli)
       return result
     }
     const entries = followed(snapshot.diff, snapshot.groups)
@@ -96,8 +99,19 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
       else result.failed++
     }
     onProgress(entries.length, entries.length)
-    void agentHome.refresh(null, cli)
+    void agentHome.refresh(deviceId, cli)
     return result
   }
+  return provider
+}
+
+/**
+ * A CLI whose only importable part here is its terminal configuration (Kimi, Qwen): an app row of its own, with that one
+ * category. One provider per CLI, so the groups its last scan offered stay with it.
+ */
+const terminalApps = new Map<string, ImportProvider>()
+export function terminalAppProvider(cli: string, name: string): ImportProvider {
+  let provider = terminalApps.get(cli)
+  if (!provider) terminalApps.set(cli, provider = terminalConfigurationProvider(cli, { id: cli, label: name, iconId: cli }))
   return provider
 }

@@ -8,6 +8,7 @@ import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scop
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
+import type { ImportProvider } from '@/components/settings/data-import/import-providers'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
@@ -32,14 +33,30 @@ const state = vi.hoisted(() => ({ imports: [] as (string | null)[], diffs: [] as
 vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async original => { const actual = await original<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hosts: observable.map(), start: vi.fn() } }))
+const icon = vi.hoisted(() => ({ kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] }))
 vi.mock('@renderer/lib/ipc', async original => ({ ...await original<typeof import('@renderer/lib/ipc')>(),
   // Provider ids come from this computer's icon table (`agentIcons`), ❌ the machine's.
   rpcOn: () => ({ agents: { listIcons: async () => { throw new Error('another machine\'s icon table is not read') } } }),
   rpc: { appSettings: { getWithMeta: async () => ({ value: { owners: {} }, defaults: { owners: {} }, overrides: {} }) },
-    agents: { listIcons: async () => ({ codex: {}, claude: {} }) } },
+    agents: { listIcons: async () => ({ codex: icon, claude: icon }) } },
 }))
 vi.mock('@/components/settings/data-import/use-external-import-providers', () => ({ useExternalImportProviders: () => ({ providers: [], historyDialog: null }) }))
-vi.mock('@/components/settings/data-import/import-providers', () => ({ importProviders: [], locateImportProvider: () => undefined, registerExtraImportProviders: () => () => {} }))
+// The queue runs the import at once, as a person's click does.
+vi.mock('@/components/settings/data-import/import-queue', () => { const none: never[] = []; return {
+  importJobs: { getSnapshot: () => none, subscribe: () => () => {} }, cancelImport: vi.fn(), cancelAutomaticImports: vi.fn(), isActiveImport: () => false,
+  enqueueImport: (_owner: string, target: { provider: ImportProvider; devices: { deviceId: string | null }[] }) => {
+    void target.provider.capture!().importAll(target.devices[0]!.deviceId, () => {}, new AbortController().signal)
+  },
+} })
+// The page registers its providers; import counts find them here.
+vi.mock('@/components/settings/data-import/import-providers', () => {
+  const registered = new Map<string, { id: string }>()
+  return { importProviders: [], locateImportProvider: (id: string) => registered.get(id),
+    registerExtraImportProviders: (providers: readonly { id: string }[]) => {
+      providers.forEach(provider => registered.set(provider.id, provider))
+      return () => providers.forEach(provider => registered.delete(provider.id))
+    } }
+})
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async (machine: string | null = null) => ({
   scanAgentHomes: async (input: { upgradedOnly?: boolean; providerIds?: string[] }) => ({ success: true,
     data: input.upgradedOnly ? [] : (input.providerIds ?? ['codex']).map(providerId => home(machine, providerId)) }),
@@ -71,29 +88,42 @@ async function capture(name: string) {
   await document.fonts.ready
   await page.screenshot({ path: `../../../../../../../test-results/remote-config-import-3515/${name}.png` })
 }
-it('lists every terminal of a machine under one Terminal configuration heading', async () => {
+// The app row of a CLI on the picked machine, and its Terminal configuration category once folded out.
+const appRow = (name: string) => [...document.querySelectorAll<HTMLElement>('.gg-import-source')].find(row => row.textContent?.startsWith(name))
+const configurationRow = () => [...document.querySelectorAll<HTMLElement>('.gg-import-row')].find(row => row.textContent?.startsWith('终端配置'))
+const button = (row: HTMLElement | undefined, name: string) => [...row?.querySelectorAll('button') ?? []].find(element => element.textContent === name)
+async function unfold(name: string) {
+  await expect.poll(() => appRow(name)).toBeTruthy()
+  await act(async () => { appRow(name)!.querySelector<HTMLButtonElement>('[aria-expanded=false]')?.click() })
+  await expect.poll(() => configurationRow()).toBeTruthy()
+}
+it('shows a machine as This computer shows itself: one row per app, its terminal configuration a category inside', async () => {
   await click(page.getByRole('tab', { name: '设备', exact: true }))
-  await expect.element(page.getByTestId('claude-config-import')).toBeVisible()
-  expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group'))).toHaveLength(1)
+  await expect.poll(() => document.querySelectorAll('.gg-import-source').length).toBe(2)
+  expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group-title, h2, h3'))).toHaveLength(0)
+  await unfold('Codex')
+  expect([...configurationRow()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map(box => [box.value, box.checked]))
+    .toEqual([['settings', true], ['skills', true], ['hooks', false]])
 })
-it('imports and reopens the diff on A, then switches the same component to B without importing on mount', async () => {
+it('imports and reopens the diff on A, then switches the same rows to B without importing on mount', async () => {
   await capture('local')
   expect(state.imports).toEqual([])
   await click(page.getByRole('tab', { name: '设备', exact: true }))
   await expect.element(page.getByRole('combobox', { name: '设备', exact: true })).toHaveValue('remote-a')
-  await expect.element(page.getByTestId('codex-config-import')).toBeVisible()
+  await unfold('Codex')
   await capture('remote-first-import')
-  expect(page.getByTestId('codex-config-import').element().querySelector<HTMLInputElement>('input[value="hooks"]')?.checked).toBe(false)
-  await click(page.getByTestId('codex-config-import').getByRole('button', { name: '导入', exact: true }))
-  await expect.element(page.getByTestId('codex-config-import').getByRole('button', { name: '重新导入', exact: true })).toBeVisible()
+  await act(async () => { button(configurationRow(), '导入')!.click() })
+  await expect.poll(() => button(configurationRow(), '重新导入')).toBeTruthy()
   expect(state.imports).toEqual(['remote-a'])
   await capture('remote-imported')
-  await click(page.getByTestId('codex-config-import').getByRole('button', { name: '重新导入', exact: true }))
+  await act(async () => { button(configurationRow(), '重新导入')!.click() })
   await expect.element(page.getByTestId('agent-home-reimport-dialog')).toBeVisible()
-  expect(state.diffs).toEqual(['remote-a'])
+  expect(state.diffs).toContain('remote-a')
+  expect(state.diffs).not.toContain(null)
   await click(page.getByRole('button', { name: '取消', exact: true }))
   await act(async () => { await userEvent.selectOptions(page.getByRole('combobox', { name: '设备', exact: true }), 'remote-b') })
-  await expect.element(page.getByTestId('codex-config-import').getByRole('button', { name: '导入', exact: true })).toBeVisible()
   expect(settingsDeviceStore.selected).toBe('remote-b')
+  await unfold('Codex')
+  await expect.poll(() => button(configurationRow(), '导入')).toBeTruthy()
   expect(state.imports).toEqual(['remote-a'])
 })

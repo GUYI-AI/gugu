@@ -68,8 +68,8 @@ const NO_EXTRA_PROVIDERS: readonly ImportProvider[] = []
 type ImportTab = 'apps' | 'devices'
 
 export const DataImportSection = observer(function DataImportSection({
-  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, machineDetails, modelImports,
-}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode; machineDetails?: (machine: string) => ReactNode }) {
+  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, modelImports,
+}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
@@ -141,7 +141,7 @@ export const DataImportSection = observer(function DataImportSection({
             <ImportSyncSettings ownerId={user.id} />
           </>
         ) : (
-          <RemoteImportSources machines={machines} selectedMachine={selectedMachine === 'local' ? undefined : selectedMachine} onMachineChange={(machine) => settingsDeviceStore.select(machine)} machineDetails={machineDetails} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} />
+          <RemoteImportSources machines={machines} selectedMachine={selectedMachine === 'local' ? undefined : selectedMachine} onMachineChange={(machine) => settingsDeviceStore.select(machine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} />
         ))}
         {local && user && (categoryHistory.state !== 'value' || categoryHistory.items.length > 0) && <SettingsGroup title={t('settings.dataImport.categoryResults')}>
           {categoryHistory.state !== 'value' && <SettingsRow title={t('settings.dataImport.reading')} control={<LoadingIndicator size="inline" />} />}
