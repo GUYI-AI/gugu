@@ -1277,7 +1277,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 /* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
    content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
    list's tools and the Add button never move between sections or between Market and Installed. */
-.mk-shell { display: flex; min-height: 100%; flex-direction: column; container-type: inline-size; }
+.mk { min-height: 100%; }
+.mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
 .mk-shell-body {
   display: grid;
   grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
@@ -1349,10 +1350,10 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 
 /* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
    opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's. */
-@container (width < 1008px) {
+@container market-shell (width < 1008px) {
   .mk-shell-search { width: 200px; }
 }
-@container (width < 888px) {
+@container market-shell (width < 888px) {
   .mk-shell-body { grid-template-columns: minmax(0, 1fr); }
   .mk-rail {
     position: absolute;
