@@ -118,7 +118,7 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
         aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
         <Show when={image()}>{src => <img ref={thumb} class={result().generated ? `${css.image} ${css.reveal}` : css.image} src={src()} alt={name()} />}</Show>
         <Show when={result().generated && props.animate && image()}><span class={css.finishScan} aria-hidden="true" /></Show>
-        <Show when={preview.url()}>{src => <img class={css.image} src={src()} alt={name()} onError={preview.undecodable} />}</Show>
+        <Show when={preview.url()}>{src => <img class={css.openedImage} src={src()} alt={name()} onError={preview.undecodable} />}</Show>
         <Show when={preview.url() ? undefined : look()}>{file => (
           <span class={css.document}>
             <span><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>
