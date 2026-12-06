@@ -32,8 +32,12 @@ export function updateSearchSession(change: Partial<SearchSession>): void {
   for (const listener of listeners) listener()
 }
 
+export function readSearchSession(): SearchSession {
+  return session
+}
+
 export function useSearchSession(): SearchSession {
-  return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => session)
+  return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, readSearchSession)
 }
 
 /** Start a fresh search with this text and scope, without opening anything. */
@@ -44,17 +48,26 @@ export function resetSearchSession(options: { text?: string; chips?: SearchChip[
 /**
  * Every entry point opens this one panel: the sidebar box, Mod+Shift+F, the quick switcher's last row, and every search
  * inside a conversation (⌘F, the header's and settings' 「搜索聊天记录」, a member's 「查找 TA 的消息」), which come
- * scoped with an in: chip the user can remove. The panel's host answers app.globalSearch: the task workspace's modal,
+ * scoped with an in: chip the user can remove. The panel's host answers app.searchPanel: the task workspace's modal,
  * or the sheet on the phone shell and wherever there is no workspace.
  */
 export function openGlobalSearch(options: { text?: string; chips?: SearchChip[] } = {}): void {
   resetSearchSession(options)
-  if (!commandRegistry.dispatch('app.globalSearch')) throw new Error('No global search panel is mounted')
+  if (!commandRegistry.dispatch('app.searchPanel')) throw new Error('No global search panel is mounted')
 }
 
-/** Mod+Shift+F, and back from a result on the phone: the panel as it was left, query, scope and selection kept. */
+/** Mod+Shift+F outside a task, and back from a result on the phone: the panel as it was left, query, scope and selection kept. */
 export function reopenGlobalSearch(): void {
-  if (!commandRegistry.dispatch('app.globalSearch')) throw new Error('No global search panel is mounted')
+  if (!commandRegistry.dispatch('app.searchPanel')) throw new Error('No global search panel is mounted')
+}
+
+/**
+ * Mod+Shift+F. In a task it searches that task: an in-task chip the user can remove, the words kept when the last search
+ * already was this task's. Elsewhere (a group too: no in: chip there) it reopens the last search as it was left.
+ */
+export function searchFromShortcut(task: { taskId: string; title: string } | null): void {
+  if (!task || session.chips.some((chip) => chip.kind === 'in-task' && chip.taskId === task.taskId)) return reopenGlobalSearch()
+  openGlobalSearch({ chips: [{ kind: 'in-task', ...task }] })
 }
 
 const RECENT_MAX = 5

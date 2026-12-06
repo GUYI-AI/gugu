@@ -1191,6 +1191,34 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
+  it('records each message\'s own origin (guguOrigin) on the first and the steered message, leaving trigger and guguOwnerInput as they were', async () => {
+    const agent = new FakeAcpAgent();
+    agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
+    const { cell } = makeCell(agent, { supportsSteering: true });
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(
+      () => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; })
+    );
+
+    const first = cell.prompt({ text: 'from a chat', origin: 'communication' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'bash-1', title: 'sleep 20', toolKind: 'execute', status: 'in_progress', parentToolCallId: null, locations: [] });
+    await expect(cell.prompt({ text: 'owner steers', origin: 'manual' }, { steerIfBusy: true })).resolves.toMatchObject({ success: true });
+
+    const active = cell.history().active;
+    const metas = active?.items.filter((item) => item.kind === 'message').map((item) => (item as { _meta?: Record<string, unknown> })._meta);
+    expect(metas).toEqual([
+      expect.objectContaining({ guguOrigin: 'communication' }),
+      expect.objectContaining({ guguOrigin: 'manual', guguOwnerInput: true }),
+    ]);
+    // The first message still names no owner flag of its own; the turn's trigger is still the first prompt's.
+    expect(metas?.[0]).not.toHaveProperty('guguOwnerInput');
+    expect(active?.trigger).toEqual({ kind: 'delivery' });
+
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
   it('falls back exactly once through standard session/prompt when steering returns promptRequired', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'promptRequired' });
@@ -1472,6 +1500,38 @@ describe('SessionCell prompts', () => {
     cell.push({ kind: 'async_task_state', asyncTaskId: 'task-1', state: 'completed', summary: 'done' });
     expect(cell.sessionState.backgroundCommandCount).toBe(0);
     expect(cell.sessionState.backgroundCommandTaskIds).toEqual([]);
+  });
+
+  // Codex 不因后台命令跑完而开新的一轮(codex-app-server-acp.mjs `trackRunningCommand`:轮结束后才到的
+  // `_async_task_state_update`)。派生的「跑完了」一行若懒开一轮,没有谁会再收口 ⇒ 界面一直「执行中」;它归已落定那一轮(reducer `tail`)。
+  it('settles the row a background command adds after its turn ended when nothing is running', async () => {
+    const { cell, agent } = makeCell();
+    let resolvePrompt!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(() => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolvePrompt = resolve; }));
+    const turn = cell.prompt({ text: 'run two sleeps' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'exec-1', title: 'sleep 40', toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [] });
+    resolvePrompt({ stopReason: 'end_turn' });
+    await turn;
+    cell.push({ kind: 'async_task', asyncTaskId: 'proc-1', toolCallId: 'exec-1', name: 'sleep 40', taskType: 'Bash', description: 'sleep 40', showInTranscript: true, canStop: true });
+    expect(cell.transcript.activeTurn).toBeNull();
+
+    cell.push({ kind: 'async_task_state', asyncTaskId: 'proc-1', toolCallId: 'exec-1', state: 'completed' });
+    expect(cell.transcript.activeTurn, 'no turn is left running').toBeNull();
+    expect(JSON.stringify(cell.transcript.history.at(-1)?.items)).toContain('background-command-done-tool-call');
+    expect(cell.sessionState).toMatchObject({ lifecycle: 'ready', isGenerating: false, backgroundCommandCount: 0 });
+
+    // An agent that does wake on it (Claude) opens its own agent turn after the settled row; the page carries it on
+    // (session-chat-ui conversation-segments `continuesPreviousTurn`: agent-triggered, previous ends in a command-done row).
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'message', role: 'assistant', messageId: 'wake-1', text: 'both sleeps finished' });
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle' });
+    await flushDrains();
+    expect(cell.transcript.activeTurn).toBeNull();
+    const [settled, woke] = cell.transcript.history.slice(-2);
+    expect(JSON.stringify(settled?.items)).toContain('background-command-done-tool-call');
+    expect(woke).toMatchObject({ initiator: 'agent', trigger: { kind: 'agent' } });
+    expect(JSON.stringify(woke?.items)).toContain('both sleeps finished');
   });
 
   it('does not count a background command replayed from an earlier process', () => {

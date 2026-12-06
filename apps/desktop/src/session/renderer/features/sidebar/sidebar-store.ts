@@ -155,11 +155,11 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * agent's row never leaves the list while its conversation is still on the way. A task born in a group is drawn there
    * (chat-agents), never here. This machine's identities not read yet = none, rather than rows about to move.
    */
-  get standaloneSessions(): { projectId: string; sessionId: string; agentUserId: string | null }[] {
+  get standaloneSessions(): { projectId: string; sessionId: string; agentUserId: string | null; time: number }[] {
     if (!sessionAgentBindings.isLoaded) return [];
     return this.placement.entries
       .filter((entry) => !entry.parentSessionId && !entry.bornInChatId)
-      .map(({ projectId, id }) => ({ projectId, sessionId: id,
+      .map(({ projectId, id, time }) => ({ projectId, sessionId: id, time,
         agentUserId: sessionAgentBindings.bindingFor(id)?.agentUserId ?? this.remoteSession(projectId, id)?.summary.agent?.userId ?? null }));
   }
 

@@ -275,6 +275,17 @@ describe('machineConnectionState', () => {
     expect(machineConnectionState({ device: device({ sshLink: 'updating' }), link: 'tooOld', synced: true })).toBe('updating');
   });
 
+  it('a machine updating itself says so while its version does not match, as an SSH machine does', () => {
+    const update = (state: 'downloading' | 'switching' | 'ready' | 'failed') => ({ serverUpdate: { state, version: '2' } });
+    expect(machineConnectionState({ device: device(update('downloading')), link: 'tooOld', synced: true })).toBe('updating');
+    expect(machineConnectionState({ device: device({ ...update('switching'), notices: [{ kind: 'server-too-old' }] }), link: 'open', synced: true })).toBe('updating');
+    expect(machineConnectionState({ device: device(update('failed')), link: 'tooOld', synced: true })).toBe('update-failed');
+    expect(machineConnectionState({ device: device(update('ready')), link: 'tooOld', synced: true })).toBe('outdated');
+    // Its update cannot fix this desktop being the older side; an update of a matching machine is not a blocker.
+    expect(machineConnectionState({ device: device({ ...update('downloading'), notices: [{ kind: 'desktop-too-old' }] }), link: 'open', synced: true })).toBe('outdated');
+    expect(machineConnectionState({ device: device(update('downloading')), link: 'open', synced: true })).toBe('connected');
+  });
+
   it('applies the wake state only to a cloud computer', () => {
     expect(machineConnectionState({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false })).toBe('asleep');
     expect(machineConnectionState({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false }, 'waking')).toBe('waking');
