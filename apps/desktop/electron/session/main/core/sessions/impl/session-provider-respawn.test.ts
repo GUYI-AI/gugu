@@ -1,6 +1,5 @@
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { until } from '../../../../../../../../tests/support/awaitCondition';
 import {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   materializeCodexSessionBundle,
@@ -562,7 +561,7 @@ describe('conversation provider respawn state', () => {
     await first.catch(() => undefined);
   });
 
-  it('does not stop a replacement generation when the prior PTY exits during roster readiness', async () => {
+  it('a start whose PTY exits during roster readiness fails stale; the next start binds the roster identity', async () => {
     const rosterPending = Promise.withResolvers<null>();
     const rosterAsked = Promise.withResolvers<void>();
     localAgentForSessionMock
@@ -590,12 +589,10 @@ describe('conversation provider respawn state', () => {
     firstExitHandlers[0]?.({ exitCode: 0 });
     rosterPending.resolve(null);
     await expect(starting).rejects.toThrow('became stale');
-    // 替身在 respawn 延时之后才起,起来的就绪包含把身份绑回 roster;没有事件可等,轮询这个事实。
-    await until(
-      'replacement generation binds its roster identity',
-      () => localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid'),
-      (ptySessionId) => ptySessionId === item.id,
-    );
+    // 下一次启动(Life 决定)的就绪包含把身份绑回 roster,❌ 被上一代的退出摘掉。
+    await provider.startSession(item);
+    expect(spawnLocalPty).toHaveBeenCalledTimes(2);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   it.each([
@@ -920,94 +917,86 @@ describe('conversation provider respawn state', () => {
   });
 
   it('resumes a native-id local fork with the provider session id reported by its hook', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    const item = session({ providerId: 'codex', providerSessionId: undefined });
+    const forkSessionId = 'provider-session-child';
+
+    await provider.startSession(item, undefined, false, undefined, 'source-codex-session');
+    for (const listener of agentSessionListeners) {
+      listener({
+        sourceId: currentHookSourceId(),
+        sessionId: item.id,
+        projectId: item.projectId,
+        providerId: item.providerId,
+        providerSessionId: forkSessionId,
       });
-      const provider = localProvider();
-      const item = session({ providerId: 'codex', providerSessionId: undefined });
-      const forkSessionId = 'provider-session-child';
-
-      await provider.startSession(item, undefined, false, undefined, 'source-codex-session');
-      for (const listener of agentSessionListeners) {
-        listener({
-          sourceId: currentHookSourceId(),
-          sessionId: item.id,
-          projectId: item.projectId,
-          providerId: item.providerId,
-          providerSessionId: forkSessionId,
-        });
-      }
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          forkFromProviderSessionId: 'source-codex-session',
-          initialPrompt: undefined,
-          isResuming: false,
-        })
-      );
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          forkFromProviderSessionId: undefined,
-          isResuming: true,
-          providerSessionId: forkSessionId,
-          cliSessionId: forkSessionId,
-        })
-      );
-      // The exited spawn's listener is gone; the one left belongs to the replacement.
-      expect(agentSessionListeners.size).toBe(1);
-    } finally {
-      vi.useRealTimers();
     }
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
+
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        forkFromProviderSessionId: 'source-codex-session',
+        initialPrompt: undefined,
+        isResuming: false,
+      })
+    );
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        forkFromProviderSessionId: undefined,
+        isResuming: true,
+        providerSessionId: forkSessionId,
+        cliSessionId: forkSessionId,
+      })
+    );
+    // The exited spawn's listener is gone; the one left belongs to the next start.
+    expect(agentSessionListeners.size).toBe(1);
   });
 
   it('resumes a plain local spawn with the native session id its hook reported after spawn', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const provider = localProvider();
-      // copilot / qwen shape: no id at spawn, the provider reports its own through the session hook.
-      const item = session({ providerId: 'copilot', providerSessionId: undefined });
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    // copilot / qwen shape: no id at spawn, the provider reports its own through the session hook.
+    const item = session({ providerId: 'copilot', providerSessionId: undefined });
 
-      await provider.startSession(item);
-      const firstSource = currentHookSourceId();
-      const report = (sourceId: string, providerSessionId: string) => {
-        for (const listener of agentSessionListeners) {
-          listener({
-            sourceId,
-            sessionId: item.id,
-            projectId: item.projectId,
-            providerId: item.providerId,
-            providerSessionId,
-          });
-        }
-      };
-      report(firstSource, 'provider-session-native');
-      // Arrives last on purpose: without the source filter it would overwrite the real id.
-      report('source-retired', 'provider-session-stale');
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 1 });
-      await vi.advanceTimersByTimeAsync(500);
+    await provider.startSession(item);
+    const firstSource = currentHookSourceId();
+    const report = (sourceId: string, providerSessionId: string) => {
+      for (const listener of agentSessionListeners) {
+        listener({
+          sourceId,
+          sessionId: item.id,
+          projectId: item.projectId,
+          providerId: item.providerId,
+          providerSessionId,
+        });
+      }
+    };
+    report(firstSource, 'provider-session-native');
+    // Arrives last on purpose: without the source filter it would overwrite the real id.
+    report('source-retired', 'provider-session-stale');
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 1 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
 
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ isResuming: true, providerSessionId: 'provider-session-native' })
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ isResuming: true, providerSessionId: 'provider-session-native' })
+    );
   });
 
   it('keeps a local-session startup turn out of argv, gates the PTY on the host readiness fact, and injects it the same way as later messages', async () => {
@@ -1142,70 +1131,38 @@ describe('conversation provider respawn state', () => {
   });
 
   it('resumes a Claude fork with the child id its hook reported, not the conversation id', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    const item = session({ providerId: 'claude', id: 'claude-fork', providerSessionId: 'claude-fork' });
+
+    await provider.startSession(item, undefined, false, undefined, 'source-claude-session');
+    for (const listener of agentSessionListeners) {
+      listener({
+        sourceId: currentHookSourceId(),
+        sessionId: item.id,
+        projectId: item.projectId,
+        providerId: item.providerId,
+        providerSessionId: 'claude-child',
       });
-      const provider = localProvider();
-      const item = session({ providerId: 'claude', id: 'claude-fork', providerSessionId: 'claude-fork' });
-
-      await provider.startSession(item, undefined, false, undefined, 'source-claude-session');
-      for (const listener of agentSessionListeners) {
-        listener({
-          sourceId: currentHookSourceId(),
-          sessionId: item.id,
-          projectId: item.projectId,
-          providerId: item.providerId,
-          providerSessionId: 'claude-child',
-        });
-      }
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          forkFromProviderSessionId: undefined,
-          isResuming: true,
-          providerSessionId: 'claude-child',
-          cliSessionId: 'claude-child',
-        })
-      );
-    } finally {
-      vi.useRealTimers();
     }
-  });
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
 
-  it('forks a Claude fork again when it exited before the provider minted its child id', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      readProviderContinuationIntentMock.mockResolvedValue({ sourceProviderSessionId: 'source-claude-session' });
-      const provider = localProvider();
-      const item = session({ providerId: 'claude', id: 'claude-fork', providerSessionId: 'claude-fork' });
-
-      await provider.startSession(item, undefined, false, undefined, 'source-claude-session');
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(buildCommandMock).toHaveBeenCalledTimes(2);
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ forkFromProviderSessionId: 'source-claude-session', isResuming: false })
-      );
-      expect(readProviderContinuationIntentMock).toHaveBeenCalledWith('/tmp/ws-1', 'claude-fork');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        forkFromProviderSessionId: undefined,
+        isResuming: true,
+        providerSessionId: 'claude-child',
+        cliSessionId: 'claude-child',
+      })
+    );
   });
 
   it('forks again on a cold resume of a Claude fork whose child id was never minted', async () => {
@@ -1286,82 +1243,42 @@ describe('conversation provider respawn state', () => {
     );
   });
 
-  it('retains the original thread when its one resume replacement exits', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const provider = localProvider();
-      const item = session();
-
-      await provider.startSession(item);
-
-      for (let index = 0; index < 2; index += 1) {
-        for (const handler of exitHandlers[index] ?? []) handler({ exitCode: 1 });
-        await vi.advanceTimersByTimeAsync(500);
-      }
-
-      expect(buildCommandMock.mock.calls.map(([args]) => args.isResuming)).toEqual([
-        false,
-        true,
-      ]);
-      expect(setProviderSessionIdMock).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('reports the Codex 56 original thread and a next step when resume exits non-zero', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const teardown = vi.fn(async () => undefined);
-      setEmdashPtySessionpageTeardown(teardown);
-      const provider = localProvider();
-      const item = session({
-        id: 'e4e6af3a-9314-430f-a290-a0d4abbd9c02',
-        providerId: 'codex',
-        providerSessionId: '01a15d37-1674-7061-b298-37b108e1e970',
-      });
-      vi.mocked(agentHookService.emitAgentEvent).mockClear();
+    const exitHandlers: Array<(info: PtyExitInfo) => void> = [];
+    spawnLocalPty.mockReturnValue(fakePty(exitHandlers));
+    const teardown = vi.fn(async () => undefined);
+    setEmdashPtySessionpageTeardown(teardown);
+    const provider = localProvider();
+    const item = session({
+      id: 'e4e6af3a-9314-430f-a290-a0d4abbd9c02',
+      providerId: 'codex',
+      providerSessionId: '01a15d37-1674-7061-b298-37b108e1e970',
+    });
+    vi.mocked(agentHookService.emitAgentEvent).mockClear();
 
-      await provider.startSession(item);
-      for (let index = 0; index < 2; index += 1) {
-        for (const handler of exitHandlers[index] ?? []) handler({ exitCode: 1 });
-        await vi.advanceTimersByTimeAsync(500);
-      }
+    await provider.startSession(item, undefined, true);
+    for (const handler of exitHandlers) handler({ exitCode: 1 });
 
-      expect(spawnLocalPty).toHaveBeenCalledTimes(2);
-      expect(item.providerSessionId).toBe('01a15d37-1674-7061-b298-37b108e1e970');
-      expect(setProviderSessionIdMock).not.toHaveBeenCalled();
-      expect(teardown).toHaveBeenCalledWith(item.id);
-      expect(events.emit).toHaveBeenCalledWith(sessionDeliveryFailedChannel, {
+    // Nothing restarts here: Life decides what follows the exit.
+    expect(spawnLocalPty).toHaveBeenCalledTimes(1);
+    expect(item.providerSessionId).toBe('01a15d37-1674-7061-b298-37b108e1e970');
+    expect(setProviderSessionIdMock).not.toHaveBeenCalled();
+    expect(teardown).toHaveBeenCalledWith(item.id);
+    expect(events.emit).toHaveBeenCalledWith(sessionDeliveryFailedChannel, {
+      sessionId: item.id,
+      projectId: item.projectId,
+      message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
+        + ' Retry restoring this task; if the original thread was deleted, start a new task.',
+    });
+    expect(vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === sessionDeliveryFailedChannel)).toHaveLength(1);
+    expect(agentHookService.emitAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
         sessionId: item.id,
-        projectId: item.projectId,
-        message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
-          + ' Retry restoring this task; if the original thread was deleted, start a new task.',
-      });
-      expect(vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === sessionDeliveryFailedChannel)).toHaveLength(1);
-      expect(agentHookService.emitAgentEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          sessionId: item.id,
-          payload: { message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
-            + ' Retry restoring this task; if the original thread was deleted, start a new task.' },
-        })
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+        payload: { message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
+          + ' Retry restoring this task; if the original thread was deleted, start a new task.' },
+      })
+    );
   });
 
   it.each([false, true])('does not fail or replace a tmux attachment while its engine lives (resume=%s)', async (isResuming) => {

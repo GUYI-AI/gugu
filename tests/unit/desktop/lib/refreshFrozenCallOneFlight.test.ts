@@ -58,11 +58,12 @@ async function startCoordinator(session: Session) {
   window.localStorage.setItem('sb-main', JSON.stringify(session))
   const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
   const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
+  const { refreshSessionOnce } = await import('../../../../apps/desktop/src/lib/account/refreshSessionOnce')
   const coordinator = new SessionCoordinator({
     getSession: () => supabase.auth.getSession(),
     getUser: (accessToken) => supabase.auth.getUser(accessToken),
-    // Like the phone auth gate: every refresh waits behind the frozen native call, then reaches auth-js in order.
-    refreshSession: async (value) => { refreshCalls += 1; await frozen; return supabase.auth.refreshSession(value) },
+    // Like the phone auth gate: every refresh waits behind the frozen native call, then sends its request in order.
+    refreshSession: async (value) => { refreshCalls += 1; await frozen; return refreshSessionOnce(value.refresh_token) },
     restoreSession: (value) => supabase.auth.setSession(value),
     onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, value) => listener(event, value)),
     signOut: async () => ({ error: null }),
@@ -74,7 +75,7 @@ async function startCoordinator(session: Session) {
     getPersistedSessionState: () => mainAuthSessionStorage.getState(),
     commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-    subscribeAppForeground: () => () => {},
+    subscribeResume: () => () => {},
   })
   stopCoordinator = coordinator.start()
   return coordinator
@@ -90,9 +91,8 @@ it('a frozen refresh call stays the one refresh in flight and its session is ado
 
   thaw!()
   await vi.advanceTimersByTimeAsync(100)
-  // auth-js itself refreshes twice for a stored session that has already expired (load, then the explicit refresh).
   expect(refreshCalls).toBe(1)
-  expect(refreshPosts).toBeLessThanOrEqual(2)
+  expect(refreshPosts).toBe(1)
   // The session adopted is the last one the server issued, right when the call lands; no later retry is needed.
   expect(coordinator.getSnapshot()).toMatchObject({ status: 'authenticated', session: { refresh_token: `refresh-${refreshPosts + 1}` } })
 })

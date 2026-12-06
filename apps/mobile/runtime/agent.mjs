@@ -8,12 +8,12 @@ import { configureNodeNetwork } from '../../../packages/core/src/local/node-netw
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { installEgress, runtimeEgress } from '../../../packages/core/src/shared/egress.ts'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
-import { nodeImagePreview } from '../../../packages/core/src/local/files/nodeImagePreview.ts'
+import { phoneImagePreview } from './image-preview.mjs'
 
 configureNodeNetwork()
 installEgress(runtimeEgress())
-// Every image this phone's agents send offers a preview, drawn with sharp (its wasm32 build here), as on the headless server.
-drawImagePreviews({ draw: nodeImagePreview, warn: (error) => process.stderr.write(`Image preview offer failed: ${error instanceof Error ? error.message : String(error)}\n`) })
+// Every image this phone's agents send offers a preview, drawn with photon (image-preview.mjs).
+drawImagePreviews({ draw: phoneImagePreview, warn: (error) => process.stderr.write(`Image preview offer failed: ${error instanceof Error ? error.message : String(error)}\n`) })
 const output = (value) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const bridge = createNativeBridge(output)
 const entry = createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bridge, output })

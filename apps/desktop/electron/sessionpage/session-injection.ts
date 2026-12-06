@@ -3,8 +3,7 @@
 // S2b(pull/收件箱):本模块只剩「字节怎么进一个活着的 harness 会话」——conversation 键控的唯一
 // 注入权威、per-harness 两档注入时机、窄注入契约。耐久队列/结算/清扫那半(mapped-but-not-live 记债、
 // settlements、sweep、revoke/tombstone、重复投递仪表)已随 push 模型整体退役:聊天消息的耐久层在云端
-// (消息本体+游标);普通 session-direct 由 host 直接注入，spawn 启动委托/遗留 pending 行才走本地
-// outbox projection，再由同一个 reader/merge/inject 链消费。
+// (消息本体+游标);本机发给会话的消息排在 session-life 的队列里,由它经这里注入。
 import { randomUUID } from 'node:crypto'
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins'
 import {
@@ -385,8 +384,8 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /**
-   * 普通消息(session-message 的 outbox)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
-   * 消息留在 outbox,会话 live 那一刻抽干。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
+   * 本机排队消息(session-life 的队列)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
+   * 消息留在队列里,通道起来后由 session-life 再投。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
    */
   async tryInjectOrWake(
     sessionId: string,

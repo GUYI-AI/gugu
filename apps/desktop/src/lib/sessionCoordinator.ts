@@ -4,6 +4,7 @@ import { isAuthRetryableFetchError, type Session, type User } from '@supabase/su
 import { hydrateIdentityAuthUser } from './auth'
 import { accountKindFromMetadata } from '@/features/team/accountKind'
 import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
+import { refreshSessionOnce } from './account/refreshSessionOnce'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
@@ -38,7 +39,8 @@ export interface SessionCoordinatorDeps {
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
-  subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** Moments a request can reach the server again: the app back in the foreground, or the network back. */
+  subscribeResume: (listener: () => void, onError: (error: unknown) => void) => () => void
 }
 
 type RetryPurpose = 'restore' | 'validate' | 'refresh' | 'recovery' | 'terminal-storage' | 'mirror'
@@ -71,9 +73,9 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
   return Promise.race([work, budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
 }
 // @@@refresh-outside-sdk-margin (#6723) — auth-js(2.103.0 的 EXPIRY_MARGIN_MS)每次加载会话时,只要离到期
-// 不足 90s 就自己刷新;它的 refreshSession 也先加载会话再刷,落在这 90s 里的一次续期就会变成两次请求
+// 不足 90s 就自己刷新;这时 SDK 的 getSession / setSession 会和协调器的续期各发一次请求
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
-// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
+// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器发出(@@@one-refresh-request)。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
 const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
 
@@ -112,7 +114,7 @@ export class SessionCoordinator {
   private readonly listeners = new Set<() => void>()
   private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
   private subscription: { unsubscribe: () => void } | null = null
-  private foregroundUnsubscribe: (() => void) | null = null
+  private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
   private refreshFlight: Promise<void> | null = null
@@ -151,9 +153,9 @@ export class SessionCoordinator {
         if (this.active) this.degrade(errorOf(error, 'Auth state reconciliation failed'))
       })
     }).data.subscription
-    this.foregroundUnsubscribe = this.deps.subscribeAppForeground(
-      () => { void this.reconcileForeground() },
-      (error) => { if (this.active) this.degrade(errorOf(error, 'App foreground subscription failed')) },
+    this.resumeUnsubscribe = this.deps.subscribeResume(
+      () => { void this.reconcileResume() },
+      (error) => { if (this.active) this.degrade(errorOf(error, 'App resume subscription failed')) },
     )
     void this.restore()
     return () => this.stop()
@@ -530,7 +532,8 @@ export class SessionCoordinator {
     }
   }
 
-  private reconcileForeground(): Promise<void> {
+  /** Back in the foreground or back online: an expiring session refreshes now, whatever backoff its last failure set. */
+  private reconcileResume(): Promise<void> {
     const { session } = this.snapshot
     if (!this.active || !session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
     const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
@@ -669,7 +672,7 @@ export class SessionCoordinator {
   private stop(): void {
     this.active = false; this.interactiveAttempt += 1; this.nextGeneration()
     this.subscription?.unsubscribe(); this.subscription = null
-    this.foregroundUnsubscribe?.(); this.foregroundUnsubscribe = null
+    this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
 async function writeHostMirror(session: Session): Promise<void> {
@@ -692,13 +695,13 @@ export const sessionCoordinator = new SessionCoordinator({
   getSession: () => phoneHostGetSession(() => supabase.auth.getSession()),
   getUser: (accessToken) => supabase.auth.getUser(accessToken),
   refreshSession: (session) => phoneHostRefreshSession(session.refresh_token, async () => {
-    if (!phoneHostAuthAvailable()) return supabase.auth.refreshSession(session)
+    if (!phoneHostAuthAvailable()) return refreshSessionOnce(session.refresh_token)
     // A stopped native host may have rotated the token since this renderer snapshot was published.
     const raw = await mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)
     const saved = raw ? JSON.parse(raw) as Session : null
     const current = sessionCoordinator.getSnapshot().session
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
-    return supabase.auth.refreshSession({ refresh_token: refreshToken ?? session.refresh_token })
+    return refreshSessionOnce(refreshToken ?? session.refresh_token)
   }),
   restoreSession: (session) => phoneHostRestoreSession(() => supabase.auth.setSession(session)),
   onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, session) => listener(event, session)),
@@ -727,7 +730,11 @@ export const sessionCoordinator = new SessionCoordinator({
     await eraseClosedImAccount(ownerId)
   },
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
-  subscribeAppForeground: (listener, onError) => platform.subscribeAppForeground(listener, onError),
+  subscribeResume: (listener, onError) => {
+    const stopForeground = platform.subscribeAppForeground(listener, onError)
+    window.addEventListener('online', listener)
+    return () => { stopForeground(); window.removeEventListener('online', listener) }
+  },
 })
 setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)
