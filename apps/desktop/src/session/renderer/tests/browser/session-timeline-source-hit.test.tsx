@@ -33,7 +33,8 @@ it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside
   const reveal = vi.fn(), jump = vi.fn(); harness = createReactHarness();
   const prompt = 'Earlier background command';
   await renderWithAppProviders(harness, <div style={{ position: 'relative', width: 220, height: 300 }}>
-    <SessionTimelineRail turns={[{ id: 'turn', anchorItemId: 'input', itemIds: ['input'], prompt, reply: 'Finished' }]} currentTurnId="turn" onJump={jump} />
+    {/* The rail is drawn from the second turn. */}
+    <SessionTimelineRail turns={[{ id: 'first', anchorItemId: 'first-input', itemIds: ['first-input'], prompt: 'First request', reply: 'Done' }, { id: 'turn', anchorItemId: 'input', itemIds: ['input'], prompt, reply: 'Finished' }]} currentTurnId="turn" onJump={jump} />
     <div data-content style={{ position: 'absolute', left: 40, top: 141 }}>
       <ConversationSourcePopover label="Show original message" text="Peer：the exact source" onOpenOriginal={reveal} />
     </div>
@@ -52,7 +53,7 @@ it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside
   expect(reveal).toHaveBeenCalledOnce(); expect(jump).not.toHaveBeenCalled();
   const rail = harness.container.querySelector<HTMLElement>('[data-region="session-timeline"]')!;
   const ticks = rail.querySelectorAll<HTMLButtonElement>('button');
-  expect(ticks).toHaveLength(1);
+  expect(ticks).toHaveLength(2);
   await expect.element(navigation).toBeVisible();
   await act(async () => navigation.click());
   expect(jump).toHaveBeenCalledExactlyOnceWith('input');
