@@ -699,7 +699,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       <div className={cx(styles.editorWrapper, className)}>
         <EditorContent editor={editor} className={styles.editorContent} aria-disabled={disabled} />
         {isEmpty && (
-          <span aria-hidden={emptyHint ? undefined : true} className={styles.editorPlaceholder}>
+          <span aria-hidden={emptyHint ? undefined : true} data-slot="prompt-editor-placeholder" className={styles.editorPlaceholder}>
             {emptyHint ?? placeholder}
           </span>
         )}
