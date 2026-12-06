@@ -298,6 +298,16 @@ describe('inner sidebar', () => {
     expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
   });
 
+  it('「From other groups」 lists the joined agent alone, not its sub-sessions: they were not added to this group (owner 12-06)', async () => {
+    state.items = [...state.items, item('member-only-child', 'p-y', running, 0, 'member-only'), item('member-only-grandchild', 'p-y', idle, 0, 'member-only-child')];
+    state.agents = new Map([...state.agents, ['member-only-child', 'agent-m-child'], ['member-only-grandchild', 'agent-m-grandchild']]);
+    sidebarStore.expandedSessionIds.add('member-only'); // even with the joined row expanded
+    openChat('group');
+    await render();
+    expect(joinedRows()).toEqual(['member-only']);
+    sidebarStore.expandedSessionIds.delete('member-only');
+  });
+
   it('the 「From other groups」 title row takes the section-title rules of 「My agents」: one left edge, one type size and weight', async () => {
     openChat('group');
     await render();

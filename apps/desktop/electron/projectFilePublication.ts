@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 import { canonicalPath } from '@gugu/session-core/files'
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
@@ -55,6 +56,12 @@ export function createProjectFilePublisher(deps: {
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
+  const attachmentsFolderOf = async (chatId: string, actor: string) => {
+    const result = await deps.rpc('workspace_mkdir_as', { p_chat_id: chatId, p_as_user_id: actor, p_path: ATTACHMENTS_FOLDER })
+    const row = (Array.isArray(result) ? result[0] : result) as { id?: string } | undefined
+    if (!row?.id) throw new Error('The attachments folder was not found')
+    return row.id
+  }
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
     { message, next }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown> } | null> => {
     const identity = await deps.identity()
@@ -64,10 +71,13 @@ export function createProjectFilePublisher(deps: {
     file = { ...file, path: await importProjectFile(root, file) }
     const path = relative(root, file.path).split(sep).join('/')
     const { size, pixels, sha256 } = await hashImportedCopy(root, path, file)
+    // A new file sent with its message goes where every attachment goes (the attachments service puts an uploaded one
+    // there too): the attachments folder, made when the chat has none yet.
+    const parent = parentId ?? (message && !next ? await attachmentsFolderOf(chatId, actor) : null)
     const receipt = await deps.rpc('file_device_publish', {
       p_item: next?.itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
       p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: size,
-      p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
+      p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parent,
       ...(pixels && { p_width: pixels.width, p_height: pixels.height }),
       ...(next?.expectedAt && { p_expected_at: next.expectedAt }),
       // The device store has no project root.

@@ -169,7 +169,8 @@ describe('the forms it opens', () => {
     await open({ group: 'coding-plan' })
     await click(button('subscription-plan-claude'))
     expect(title()).toBe('Sign in to Claude subscription')
-    expect(q('subscription-plan-account')!.textContent).toBe('Claude subscription')
+    // The row is the account's mark and its name; the mark's svg title is no part of the name.
+    expect(q('subscription-plan-account')!.querySelector('.gg-model-provider-option > span:last-child')!.textContent).toBe('Claude subscription')
     expect(q('subscription-plan-claude')).toBeNull()
     expect(document.getElementById('custom-model-form')).toBeNull()
     expect(document.body.textContent).toContain('This plan cannot be signed in on this device right now.')
