@@ -180,12 +180,9 @@ export function machineUnavailableReason(
   /** #7199 叫醒云电脑没成时那句原因(管家的原话 / 积分用完 / 等满了)。 */
   wakeFailure?: string | null,
   /** 离线的原因是登录没了(见 RemoteHostDevice.signInExpiredAt)。 */
-  signInExpiredAt?: string | null,
-  /** The composer holds unsent words or files: a wait-and-send reason says they are kept, ❌ when there is nothing to keep. */
-  hasDraft?: boolean
+  signInExpiredAt?: string | null
 ): string {
   const device = label ?? translate('session.deviceOffline');
-  const kept = (reason: string) => hasDraft ? translate('session.remoteDeviceDraftKept', { reason }) : reason;
   if (connection === 'offline' && signInExpiredAt !== undefined) return translate('remoteHost.status.signedOut', { device });
   if (isSshAttention(connection)) return translate(`remoteHost.ssh.${connection}`);
   switch (connection) {
@@ -193,23 +190,23 @@ export function machineUnavailableReason(
     case 'asleep':
       return translate('session.remoteDeviceAsleep', { device });
     case 'waking':
-      return kept(translate('session.remoteDeviceWaking', { device }));
+      return translate('session.remoteDeviceWaking', { device });
     case 'wake-failed':
       return wakeFailure ?? translate('remoteHost.status.wakeFailed', { device });
     case 'sign-in':
       return translate('session.remoteDeviceSignIn', { device });
     case 'updating':
-      return kept(translate('session.remoteDeviceUpdating', { device }));
+      return translate('session.remoteDeviceUpdating', { device });
     case 'update-failed':
-      return kept(translate('session.remoteDeviceUpdateFailed', { device }));
+      return translate('session.remoteDeviceUpdateFailed', { device });
     case 'outdated':
-      return kept(translate('session.remoteDeviceTooOld', { device }));
+      return translate('session.remoteDeviceTooOld', { device });
     case 'connecting':
       return translate('remoteHost.status.connecting', { device });
     case 'reconnecting':
       return translate('remoteHost.status.reconnecting', { device });
     default:
-      return kept(translate('session.remoteDeviceOffline', { device }));
+      return translate('session.remoteDeviceOffline', { device });
   }
 }
 
