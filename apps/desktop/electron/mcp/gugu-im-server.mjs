@@ -987,8 +987,8 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
   if (itemId !== undefined) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_install')
-    if (String(item.chat_id) !== chat) throw new Error(`data.item_id ${itemId} is a file of another chat, not ${chatId}`)
-    if (item.kind !== 'document') throw new Error(`data.item_id ${itemId} (${item.filename}) is a stored file, not a document an App opens`)
+    if (String(item.chat_id) !== chat) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
+    if (item.kind !== 'document') throw new Error(`data.file ${groupFileLink(itemId)} (${item.filename}) is a stored file, not a document an App opens`)
     return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: true }
   }
   const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
@@ -1026,7 +1026,7 @@ async function appCardIn(deps, chatId, fileName) {
 }
 
 /**
- * F5 app_check { chat_id?, item_id? }: the host runs the App as a hidden page in that group, on that file, and
+ * F5 app_check { chat_id?, file? } (the host hands the file's id here as itemId): the host runs the App as a hidden page in that group, on that file, and
  * hands the agent what the page shows — so only for a group this agent is in and a file of it the agent may read (the
  * workspace_*_as rule: the agent itself, not its owner). A file names its group; given both, they must agree.
  */
@@ -1040,7 +1040,7 @@ export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
     const itemChat = String(item.chat_id)
     if (chat && chat !== itemChat) {
-      throw new Error(`app_check: file ${itemId} is in chat ${itemChat}, not ${chatId}; pass its item_id alone`)
+      throw new Error(`app_check: file ${groupFileLink(itemId)} is in chat ${itemChat}, not ${chatId}; pass its file alone`)
     }
     return { chatId: itemChat, itemId: String(item.id ?? itemId) }
   }

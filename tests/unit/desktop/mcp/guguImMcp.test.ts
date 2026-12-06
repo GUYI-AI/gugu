@@ -2732,14 +2732,14 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(there).toMatchObject({ item: { id: W_DOC, filename: 'brief.md' }, link: `[brief.md](gugu-file://${W_DOC})`, reused: true })
     expect(h.calls.rpcs.find(([name]) => name === 'workspace_get_as')?.[1]).toMatchObject({ p_item_id: W_DOC, p_as_user_id: 'agent-1' })
     expect(h.calls.rpcs.filter(([name]) => name === 'workspace_create_document_as')).toHaveLength(0)
-    await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_OTHER }, h.deps)).rejects.toThrow(`data.item_id ${W_OTHER} is a file of another chat, not 00000000-0000-4000-8000-000000000001`)
+    await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_OTHER }, h.deps)).rejects.toThrow(`data.file gugu-file://${W_OTHER} is a file of another chat, not 00000000-0000-4000-8000-000000000001`)
     await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_FILE }, h.deps)).rejects.toThrow('(deck.pdf) is a stored file, not a document an App opens')
   })
   // 摩擦单 F10:名字里的方括号会提前截断 markdown 链接文字 —— 转义掉,链接仍是一整条。
   test('workspaceFileLink escapes brackets in the name', () => {
     expect(workspaceFileLink({ filename: 'a]b[c.md', chat_id: '00000000-0000-4000-8000-000000000001', id: W_DOC })).toBe(`[a&#93;b&#91;c.md](gugu-file://${W_DOC})`)
   })
-  // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send_file 这条路,以 agent 本人发。
+  // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send file_path 这条路,以 agent 本人发。
   // F31(L5 S1 第三轮):同一版本带 chat_id 再装一次,又发了一张卡。一张卡是一个 App 的一个版本:群里已有同名(<id>-<版本>)
   // 的卡就不再发,答那条消息;同版本字节却不同(改了 App 没升版本)也不发,并说出来;升了版本照常发。id 一律裸的(工具层编码一次)。
   test('sendAppCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
@@ -2782,7 +2782,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
-  test('message_send_file → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
+  test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', file_name: 'a b.png', file_path: fixtureFile('src.png', Buffer.from([1, 2, 3])), mime_type: 'image/png' } })
@@ -2802,7 +2802,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     ['不带 mime_type', undefined],
     ['大写 mime_type', 'Image/PNG'],
     ['泛二进制 mime_type', 'application/octet-stream'],
-  ])('message_send_file → .png %s 仍记成 image/png 图片', async (_label, mimeType) => {
+  ])('message_send file_path → .png %s 仍记成 image/png 图片', async (_label, mimeType) => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const args: Record<string, unknown> = { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('chart.PNG', Buffer.from([1, 2, 3])) }
@@ -2818,7 +2818,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // #5828 的判据：传上去的字节必须和盘上那个文件逐字节相同。
   // 旧实现把内容当 content_base64 参数收，调用方（模型）要逐 token 复制那串编码，
   // 漂一次后面全部错位——实测 16 KB 的 HTML 毁掉 60%，而且两侧都不报错。
-  test('message_send_file → 上传的字节与盘上文件逐字节相同', async () => {
+  test('message_send file_path → 上传的字节与盘上文件逐字节相同', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const payload = Buffer.concat([
@@ -2841,7 +2841,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   })
   // 中文名分两处，别混：**用户看到的附件名**保留中文；**存储对象键**必须消成 ASCII——
   // Supabase Storage 对非 ASCII 的 key 直接 400 InvalidKey（#5828 对着本地栈实测过）。
-  test('message_send_file → 附件名保留中文(存的名字是服务端按内容起的,不再由这里拼)', async () => {
+  test('message_send file_path → 附件名保留中文(存的名字是服务端按内容起的,不再由这里拼)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const src = fixtureFile('咕咕的资本叙事与竞品地图.html', '<p>x</p>')
@@ -2859,7 +2859,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     ['缺 file_path', {}, /file_path/],
     ['相对路径', { file_path: 'relative/report.html' }, /must be absolute/],
     ['文件不存在', { file_path: '/nonexistent-5828/report.html' }, /cannot read/],
-  ])('message_send_file 拒绝 %s，且不上传、不插消息', async (_label, extra, pattern) => {
+  ])('message_send file_path 拒绝 %s，且不上传、不插消息', async (_label, extra, pattern) => {
     const h = harness(['agent-1'])
     const err = await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', ...extra }, h.deps)
       .then(() => null, (e: unknown) => e)
@@ -3104,7 +3104,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   test.each([
     ['3 字节', 3],
     ['0 字节', 0],
-  ])('message_send_file 尺寸按盘上真实文件算（%s）', async (_label, size) => {
+  ])('message_send file_path 尺寸按盘上真实文件算（%s）', async (_label, size) => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const args: Record<string, unknown> = {
@@ -3122,7 +3122,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(row.file_item_id).toBe(W_NEW)
     await client.close()
   })
-  test('message_send_file → 发送被拒:报错原话,没有消息', async () => {
+  test('message_send file_path → 发送被拒:报错原话,没有消息', async () => {
     const h = harness(['agent-1'])
     h.failShare(new Error('the group only lets admins send files'))
     const client = await connect(h.deps)
@@ -3135,14 +3135,14 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
-  test('名字只是标签(B5b):message_send_file 按盘上文件定类型,图照样是图', async () => {
+  test('名字只是标签(B5b):message_send file_path 按盘上文件定类型,图照样是图', async () => {
     const h = harness(['agent-1'])
     await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('chart.png', Buffer.from([1, 2, 3])), file_name: '销售图 v2.0' }, h.deps)
     expect(h.calls.uploads[0][2]).toBe('image/png')
     expect(String((h.calls.inserts[0][1] as Record<string, unknown>).content)).toContain('[附件] 销售图 v2.0 (image/png)')
   })
 
-  test('message_send_file(悄悄话):回答丢了 ⇒ 同一次上传、同一个消息 id 重放,只出一条消息;服务端明确拒的(4xx)不重放', async () => {
+  test('message_send file_path(悄悄话):回答丢了 ⇒ 同一次上传、同一个消息 id 重放,只出一条消息;服务端明确拒的(4xx)不重放', async () => {
     const h = harness(['agent-1', 'peer-1'])
     h.loseCommitAnswers(1)
     const whisper = { whisper: true, to_user_ids: ['user:peer-1'] }
