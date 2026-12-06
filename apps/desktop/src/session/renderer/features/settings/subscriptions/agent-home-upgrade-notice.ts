@@ -54,13 +54,11 @@ function showCodexReloginNotice(codex: AgentHomeScan): void {
   // Reach people who already dismissed the former "sign-in copied" notice.
   const key = `gugu.codexUpgradeRelogin:${codex.importedAt}`
   if (!claimNotice(key)) return
-  try { if (localStorage.getItem(key)) return } catch { /* Use the window-local guard. */ }
   const t = i18n.getFixedT(null, 'main')
   // Read the standing notice's text again when the language changes.
   notify({ key, title: () => t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
     description: () => t('agentHome.codexUpgradeRelogin'),
     action: { label: () => t('agentHome.signInSettings'), onClick: () => openShellSettings('model') },
-    onDismiss: () => { try { localStorage.setItem(key, '1') } catch { /* The in-memory guard remains. */ } },
   })
 }
 

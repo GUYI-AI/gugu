@@ -4,7 +4,7 @@ import { Toaster } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme'
 import { readAuxLayers, subscribeAuxLayers } from '@renderer/app/aux-layers'
-import { isInboxNotice, noticeText, persistentNotices, type PersistentNotice } from '@/lib/notices'
+import { noticeText, persistentNotices, type PersistentNotice } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Info, X } from '@/lib/icons'
 import { Button } from './ui/Button'
@@ -111,7 +111,7 @@ const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: Check
 function NoticeDeck() {
   const { t } = useTranslation('common')
   const all = useSyncExternalStore(persistentNotices.subscribe, persistentNotices.read, persistentNotices.read)
-  const list = all.filter((notice) => !isInboxNotice(notice))
+  const list = all.filter((notice) => !notice.deferred && notice.shownInline !== true)
   const [pick, setPick] = useState<string>()
   if (list.length === 0) return null
   // 停在用户翻到的那一张;它没了(或还没翻过)就露最新进来的那张。
@@ -132,36 +132,29 @@ function NoticeDeck() {
   )
 }
 
-/**
- * 一张常驻通知卡:卡片叠和铃铛列表画的是同一个组件。卡片叠里「以后再说」= 收进铃铛、未读;✕ = 收进铃铛、已读;
- * 铃铛里「清除」= 关掉(onDismiss)。铃铛里已读的卡画成已读的样子(data-read)。
- */
-export function NoticeCard({ notice, pager, onLater, onClose, onClear }: {
-  notice: PersistentNotice; pager?: React.ReactNode; onLater?: () => void; onClose?: () => void; onClear?: () => void
+/** 一张常驻通知卡(卡片叠里那张):「以后再说」= 收进铃铛、未读;✕ = 收进铃铛、已读(lib/notices)。 */
+function NoticeCard({ notice, pager, onLater, onClose }: {
+  notice: PersistentNotice; pager?: React.ReactNode; onLater: () => void; onClose: () => void
 }) {
   const { t } = useTranslation('common')
   const { action, tier } = notice
   const TierIcon = tier ? TIER_ICON[tier] : undefined
   const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? (TierIcon && <TierIcon size={16} />)
-  const canPostpone = onLater && !onClear
-  const close = onClear ?? onClose
-  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key} data-read={onClear && notice.read ? '' : undefined}
+  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key}
     role={ALERT_TIERS.includes(tier) ? 'alert' : 'status'}>
     {icon && <div className="gugu-notice-card-icon">{icon}</div>}
     <div className="gugu-notice-card-body">
       {notice.title && <div className="gugu-notice-card-title">{noticeText(notice.title)}</div>}
       {notice.description && <div className="gugu-notice-card-description">{noticeText(notice.description)}</div>}
-      {(pager || action || canPostpone) && <div className="gugu-notice-card-actions">
+      {(pager || action) && <div className="gugu-notice-card-actions">
         {pager}
         <span className="gugu-notice-card-spacer" />
         {action && <span className="gugu-notice-card-buttons">
-          {canPostpone && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
+          {<Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
           <Button size="sm" variant="primary" onClick={action.onClick}>{noticeText(action.label)}</Button>
         </span>}
       </div>}
     </div>
-    {close && (
-      <IconButton size="sm" className="gugu-notice-card-close" aria-label={onClear ? t('notice.clear') : t('notice.close')} data-notice-close="" onClick={close}><X size={14} /></IconButton>
-    )}
+    <IconButton size="sm" className="gugu-notice-card-close" aria-label={t('notice.close')} data-notice-close="" onClick={onClose}><X size={14} /></IconButton>
   </section>
 }

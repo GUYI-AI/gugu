@@ -17,6 +17,7 @@ const noticeLog = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => noticeLog, hasRendererLogBridge: () => false }))
 
 import { ToastProvider } from '../../../../apps/desktop/src/components/Toast'
+import { readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 import { ToastContext, type ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
 import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
@@ -142,7 +143,11 @@ describe('同 key 是同一条:原地更新,不叠(转瞬的提示条)', () => {
 })
 
 describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决定', () => {
-  afterEach(() => { for (const banner of persistentNotices.read()) dismissNotice(banner.key) })
+  afterEach(() => {
+    for (const banner of persistentNotices.read()) dismissNotice(banner.key)
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
+  })
+  const entry = (key: string) => readEntries().find(item => item.key === `card:${key}`)
   const keys = () => persistentNotices.read().map((banner) => banner.key)
 
   it('ongoing 进那一叠、❌ 进提示条;同 key 原地更新,不叠', () => {
@@ -171,9 +176,8 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     notify({ key: 'b3', title: 'first, updated', ongoing: true, onDismiss: closed })
     expect(keys()).toEqual(['b3', 'b4'])
     dismissNotice('b4')
+    dismissNotice('b3')
     expect(closed).not.toHaveBeenCalled()
-    persistentNotices.clear('b3')
-    expect(closed).toHaveBeenCalledTimes(1)
     expect(keys()).toEqual([])
   })
 
@@ -205,9 +209,8 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     notify({ key: 'install', title: 'Codex install failed', ongoing: true, onDismiss: closed })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
     expect(closed).not.toHaveBeenCalled()
-    persistentNotices.clear('install')
-    expect(closed).toHaveBeenCalledTimes(1)
-    expect(keys()).toEqual([])
+    // The bell keeps it as history: settled when the card went back to the deck as a new state.
+    expect(entry('install')).toMatchObject({ read: true, handled: { outcome: expect.any(String) } })
   })
 
   it('✕ = 看过了:收进铃铛、已读,不回调 onDismiss;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
@@ -222,8 +225,29 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     persistentNotices.defer('update')
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: false }])
     expect(closed).not.toHaveBeenCalled()
-    persistentNotices.clear('update')
-    expect(closed).toHaveBeenCalledTimes(1)
+    expect(entry('update')).toMatchObject({ read: false })
+    dismissNotice('update')
+    expect(entry('update')).toMatchObject({ read: true, handled: { outcome: expect.any(String) } })
+  })
+
+  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机，同一状态的卡不回到卡片叠', () => {
+    setNotificationAccount('user-1')
+    notify({ key: 'import', title: () => 'Import your data', ongoing: true })
+    persistentNotices.close('import')
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
+    setNotificationAccount('user-1')
+    notify({ key: 'import', title: () => '导入已有数据', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
+    setNotificationAccount(null)
+    localStorage.clear()
+  })
+
+  it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
+    notify({ title: 'Upload failed', tier: 'error' })
+    notify({ title: 'Copied', tier: 'success' })
+    expect(readEntries().map(item => [item.kind, item.title, item.read])).toEqual([['event', 'Upload failed', true]])
+    expect(unreadCount()).toBe(0)
   })
 
   it('✕ 关掉的,窗口重载后同一条再发,还在铃铛里、仍是已读', () => {
@@ -232,7 +256,6 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
     notify({ key: 'seen', title: 'Codex needs sign-in', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'seen', deferred: true, read: true }])
-    persistentNotices.clear('seen')
   })
 
   it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {

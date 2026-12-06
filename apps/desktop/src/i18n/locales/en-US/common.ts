@@ -117,7 +117,7 @@ export default {
     "position": "Notice {{index}} of {{total}}",
     "later": "Later",
     "close": "Close",
-    "clear": "Clear this notice"
+    "done": "Done"
   },
   "toast": {
     "dismiss": "Dismiss"

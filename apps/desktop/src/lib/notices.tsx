@@ -4,6 +4,8 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
+import { i18n } from '@/i18n'
+import { cardKey, dropEntry, entryOf, settleEntry, upsertEntry } from './notification-center'
 
 const noticeLog = rendererLogger('notice')
 
@@ -140,6 +142,7 @@ function showToast(notice: Notice): string | number {
   }
 
   logIfRead({ key, title, description, tier, variant })
+  recordEvent({ key, title, description, tier, variant })
 
   // 没显式给档位的调用行为一字不变。
   if (tier) return SONNER_BY_TIER[tier](title ?? '', { ...options, duration: duration ?? TOAST_DWELL_MS[tier] })
@@ -211,11 +214,25 @@ export function closeNotice(key: string): Promise<void> {
 }
 
 /** 用户读到的失败 / 告警原样落盘(只是本机日志):日志里的错误行说不清用户当时看见了哪一句。 */
+/** An event the person should be able to find again: error, warning and the older destructive variant. It is logged and,
+ * shown as a toast, kept in the notification centre as read (lib/notification-center.ts). Receipts are neither. */
+function isEvent({ tier, variant }: Pick<Notice, 'tier' | 'variant'>): boolean {
+  return tier === 'error' || tier === 'warning' || (!tier && variant === 'destructive')
+}
+
 function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
-  if (tier === 'error' || tier === 'warning' || (!tier && variant === 'destructive')) {
+  if (isEvent({ tier, variant })) {
     const words = noticeText(description)
     noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
+}
+
+let eventSeq = 0
+function recordEvent({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
+  if (!isEvent({ tier, variant })) return
+  const words = noticeText(description)
+  upsertEntry({ key: `event:${key ?? `#${Date.now()}-${++eventSeq}`}`, kind: 'event', title: noticeText(title) ?? '',
+    detail: typeof words === 'string' ? words : undefined, tone: 'error', tier: tier ?? 'error', read: true })
 }
 
 function dismissToast(key: string): void {
@@ -235,13 +252,10 @@ function dismissToast(key: string): void {
  */
 export type PersistentNotice = Notice & { key: string; seq: number; deferred: boolean; read: boolean }
 
-export function isInboxNotice(notice: PersistentNotice): boolean {
-  return notice.deferred || notice.shownInline === true
-}
-
 /**
  * 常驻通知的状态。主 app 与会话页各是各的 bundle,模块变量不跨入口,所以挂在 globalThis 上(同 sonner 共用一份的道理):
- * 谁发的常驻都落到同一叠卡、同一个铃铛。
+ * 谁发的常驻都落到同一叠卡、同一个铃铛。收进铃铛以后它是通知中心的一条(lib/notification-center.ts):已读未读、
+ * 关过的不再回到卡片叠、窗口重载和重启以后还在,都由通知中心记,这里不另记。
  */
 interface PersistentStore {
   list: readonly PersistentNotice[]
@@ -257,7 +271,8 @@ function persistent(): PersistentStore {
     remove(key) {
       const gone = this.list.find((notice) => notice.key === key)
       if (gone) publish(this.list.filter((notice) => notice !== gone))
-      if (gone?.deferred) rememberDeferred(key, null)
+      // Taken back by its producer (done, recovered, no longer true): what was in the bell stays as history.
+      if (gone?.deferred) settleEntry(cardKey(key), i18n.t('notice.done', { ns: 'common' }))
       return gone
     },
   }
@@ -270,20 +285,12 @@ function publish(list: readonly PersistentNotice[]): void {
 }
 let persistentSeq = 0
 
-/**
- * 收进铃铛的 key、当时的标题和是否已读,记在 sessionStorage:窗口重载后，发通知的一方再发同一条（同标题），它还在铃铛里、
- * 已读未读照旧，不回到卡片叠上。只活到这个窗口关掉;重启 app 再提一次。
- */
-const DEFERRED_STORAGE = 'gugu.notice.deferred'
-type DeferredRecord = { title: string; read: boolean }
-function deferredRecords(): Record<string, DeferredRecord> {
-  return JSON.parse(sessionStorage.getItem(DEFERRED_STORAGE) ?? '{}') as Record<string, DeferredRecord>
-}
-function rememberDeferred(key: string, record: DeferredRecord | null): void {
-  const records = deferredRecords()
-  if (record === null) delete records[key]
-  else records[key] = record
-  sessionStorage.setItem(DEFERRED_STORAGE, JSON.stringify(records))
+/** The card is already in the bell in this state (the centre's entry, not settled; same title unless it is a function). */
+function inBell(key: string, notice: Notice, title: string): { read: boolean } | null {
+  const entry = entryOf(cardKey(key))
+  if (!entry || entry.kind !== 'card' || entry.handled) return null
+  const sameState = typeof notice.title === 'function' || entry.keyedOnly === true || entry.title === title
+  return sameState ? { read: entry.read } : null
 }
 
 function showPersistent(notice: Notice): string {
@@ -293,26 +300,42 @@ function showPersistent(notice: Notice): string {
   const title = noticeText(notice.title) ?? ''
   const sameTitle = current !== undefined && (noticeText(current.title) ?? '') === title
   if (!sameTitle || current.tier !== notice.tier) logIfRead({ ...notice, key })
-  // 用户收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里;换了标题 = 进到了新的状态
+  // 收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里;换了标题 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是一个新的决定,回到卡片叠上。
-  const stored = current ? undefined : deferredRecords()[key]
-  const deferred = current ? current.deferred && sameTitle : stored?.title === title
-  const read = deferred && (current ? current.read : stored?.read === true)
-  if (current?.deferred && !deferred) rememberDeferred(key, null)
-  const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred, read }
+  // Read or not is the centre's (the bell's 「全部标为已读」 and a row's click write it there).
+  const bell = current ? (current.deferred && sameTitle ? { read: entryOf(cardKey(key))?.read ?? current.read } : null) : inBell(key, notice, title)
+  if (current?.deferred && !bell) settleEntry(cardKey(key), i18n.t('notice.done', { ns: 'common' }))
+  const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred: !!bell, read: bell?.read ?? false }
   publish(current ? list.map((entry) => (entry === current ? next : entry)) : [...list, next])
+  writeShown(next, bell, current?.shownInline === true)
   return key
+}
+
+/** The card's entry after it is shown: in the bell as it stands; shown where it is decided (`shownInline`): never on the deck,
+ * listed in the bell; once it is not, it is a deck card and leaves the bell. */
+function writeShown(next: PersistentNotice, bell: { read: boolean } | null, wasInline: boolean): void {
+  if (bell) writeCard(next, bell.read)
+  else if (next.shownInline) writeCard(next, entryOf(cardKey(next.key))?.read ?? false)
+  else if (wasInline) dropEntry(cardKey(next.key))
+}
+
+function writeCard(notice: PersistentNotice, read: boolean): void {
+  const words = noticeText(notice.description)
+  upsertEntry({ key: cardKey(notice.key), kind: 'card', title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
+    tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined),
+    keyedOnly: typeof notice.title === 'function', read })
 }
 
 function putInBell(key: string, read: boolean): void {
   const { list } = persistent()
   const current = list.find(entry => entry.key === key)
   if (!current) return
-  publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true, read } : entry)))
-  rememberDeferred(key, { title: noticeText(current.title) ?? '', read })
+  const next = { ...current, deferred: true, read }
+  publish(list.map((entry) => (entry.key === key ? next : entry)))
+  writeCard(next, read)
 }
 
-/** 常驻通知的读口:卡片叠(NoticeHost)和铃铛列表(NeedsYouHost)读同一份。 */
+/** 常驻通知的读口:卡片叠(NoticeHost)读还在卡片上的;铃铛读通知中心,点一行时用这里的动作。 */
 export const persistentNotices = {
   subscribe(listener: () => void): () => void {
     const { listeners } = persistent()
@@ -320,13 +343,18 @@ export const persistentNotices = {
     return () => { listeners.delete(listener) }
   },
   read: (): readonly PersistentNotice[] => persistent().list,
-  /** 用户在卡片上点了「以后再说」:这条离开卡片叠,收进铃铛,未读、计数,还能处理。不算关掉(不回调 onDismiss)。 */
+  /** 用户在卡片上点了「以后再说」:这条离开卡片叠,收进铃铛,未读、计数,还能处理。 */
   defer(key: string): void { putInBell(key, false) },
-  /** 用户在卡片上点了 ✕:看过了。收进铃铛时已读、不计数,不用在铃铛里再叉一次;还能处理。不算清除(不回调 onDismiss)。 */
+  /** 用户在卡片上点了 ✕:看过了。收进铃铛时已读、不计数;同一状态再来不再回到卡片叠。 */
   close(key: string): void { putInBell(key, true) },
-  /** 用户在铃铛里把它清掉了:这才是「关掉」,回调 onDismiss(调用方据此记住不再提)。 */
-  clear(key: string): void {
-    persistent().remove(key)?.onDismiss?.()
+  /** 在铃铛里点开了它的那一行:已读。 */
+  markRead(key: string): void {
+    const { list } = persistent()
+    const current = list.find(entry => entry.key === key)
+    if (!current) return
+    const next = { ...current, read: true }
+    publish(list.map(entry => entry === current ? next : entry))
+    writeCard(next, true)
   },
 }
 
