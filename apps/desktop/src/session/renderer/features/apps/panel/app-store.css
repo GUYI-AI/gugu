@@ -1337,8 +1337,10 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   margin-bottom: 18px;
 }
 .mk-shell-search { width: 320px; flex: none; }
-.mk-shell-tools { margin-inline-start: auto; display: flex; flex: none; align-items: center; gap: var(--spacing-sm); }
-.mk-shell-add { display: flex; flex: none; justify-content: flex-end; }
+/* The two places keep their width while empty, so a section without them leaves a gap instead of moving the rest. */
+.mk-shell-tools { margin-inline-start: auto; display: flex; width: 184px; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
+.mk-shell-add { display: flex; width: 148px; flex: none; justify-content: flex-end; }
+.mk-shell-add > * { width: 100%; }
 .mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'] {
   display: inline-flex;
   gap: 6px;
