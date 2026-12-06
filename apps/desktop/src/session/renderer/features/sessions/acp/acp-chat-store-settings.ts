@@ -227,6 +227,11 @@ export async function setEffort(store: SettingsHost, effort: string): Promise<Li
   if (!session) return null;
   try {
     const result = await session.setModelOption('effort', effort);
+    // Refused during a turn where its mid-turn effect was not measured (`busy: 'reject'`): say why, not "failed".
+    if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
+      toast({ title: translateSessionMessage('acpNotice.effortBusy') });
+      return null;
+    }
     const accepted = acceptedValue(result);
     if (accepted !== null) await recordLiveSetting(store, { dimension: 'effort', value: accepted });
     return settleLiveSetting(store, 'acpFailure.changeSetting', result);
