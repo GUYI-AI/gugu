@@ -5,7 +5,7 @@ import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
 import { resolveSession } from '../projects/utils';
 import { mapSessionRowToSession } from './utils';
-import { markProviderSessionMissing } from './mark-provider-session-missing';
+import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
 
@@ -67,6 +67,9 @@ export async function spawnPtySession(
       opening ? config?.initialPrompt : undefined,
       forkSource
     );
+    // It resumed, so the record is there: a "missing" mark from an earlier start no longer holds (the ACP host does the
+    // same once its session id comes back).
+    if (isResuming && row.providerSessionId) await clearProviderSessionMissing(sessionId, row.providerSessionId);
     if (forkSource !== undefined && config?.type === 'pty') {
       const { forkFromProviderSessionId: _forked, ...rest } = config;
       db.update(sessions).set({ config: rest }).where(eq(sessions.id, sessionId)).run();
