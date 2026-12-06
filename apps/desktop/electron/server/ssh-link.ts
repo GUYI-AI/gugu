@@ -23,7 +23,8 @@ import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/
 import type { SshLinkFailure } from '../../shared/ssh-link'
 import { classifySshFailure, unknownCommandLine, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
-import { desktopServerChannel, remoteServerPaths } from './server-names'
+import { remoteServerPaths } from './server-names'
+import { desktopServerChannel } from '../foundation/server-channel'
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 
