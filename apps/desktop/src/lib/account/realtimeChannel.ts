@@ -104,13 +104,18 @@ onRealtimeAuthPushed(() => {
 // 再恢复实测:频道要 12–16 s 才报错重订。网络回来就问 socket 一句:断网时发出的那拍心跳还没回音 = 线已死,Phoenix 当场
 // 拆掉重连(sendHeartbeat 遇到未回的心跳就判超时);没有未回的就只是多发一拍心跳,活着的线不受影响。由事件驱动,❌ 定时器。
 // 还没订上的频道交给 retryNow:socket 已经通了才换新频道;还没通就等 socket 重连,Phoenix 会自己重订(@@@socket-owns-offline)。
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
+// Installed once by the app's entry (main.tsx), ❌ on import: the window outlives this module wherever modules are
+// evaluated again over one window (unit test files in a shared worker), and each evaluation would add one more listener
+// holding its own client and registry.
+export function installRealtimeOnlineRetry(): () => void {
+  const onOnline = () => {
     void dataClient.realtime.sendHeartbeat()
     for (const [id, entry] of registry.entries()) {
       if (entry.status !== 'subscribed') retryNow(id)
     }
-  })
+  }
+  window.addEventListener('online', onOnline)
+  return () => window.removeEventListener('online', onOnline)
 }
 
 // @@@stale-subscription-watchdog (#840) - scan all subscribed channels once. If a channel hasn't

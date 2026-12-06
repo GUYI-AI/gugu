@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 type SubscribeCallback = (status: string, error?: Error) => void
 type BroadcastCallback = (payload: unknown) => void
 type FakeChannel = {
@@ -62,6 +62,7 @@ import {
   _resetRealtimeChannelRegistryForTesting,
   _simulateStaleSubscriptionForTesting,
   debugEmitRealtimeChannelStatus,
+  installRealtimeOnlineRetry,
   listRealtimeChannelRegistry,
   runStaleSubscriptionCheck,
   subscribePrivateUserEventBus,
@@ -69,6 +70,10 @@ import {
   unsubscribePrivateUserEventBus,
   unsubscribeAuthenticatedRealtimeChannel,
 } from '../../../../apps/desktop/src/lib/realtimeChannel'
+// The app installs it at start (main.tsx); this file installs it for itself and takes it away after.
+let uninstallOnlineRetry: () => void
+beforeAll(() => { uninstallOnlineRetry = installRealtimeOnlineRetry() })
+afterAll(() => uninstallOnlineRetry())
 async function flushAuthQueue(): Promise<void> {
   await Promise.resolve()
   await Promise.resolve()
