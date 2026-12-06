@@ -4498,10 +4498,11 @@ function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
   // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
-  // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode.
-  const copyInstead = !!state.current?.entry.readOnly && canWriteHere(state.current.entry)
+  // read-only file is never edited: a chat's has a ✎ that makes a writable copy instead, shown in either mode; one in a
+  // working copy (named outside it, not UTF-8, another machine's) has none.
+  const copyInstead = !!state.current?.entry.readOnly && !inCopy(state.current.entry) && canWriteHere(state.current.entry)
   const edit = $('mode-edit')
-  edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost()
+  edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost() || !!state.current?.file?.readOnly
   edit.title = copyInstead ? state.t.writableCopy : state.t.edit
   edit.setAttribute('aria-label', edit.title)
   edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')

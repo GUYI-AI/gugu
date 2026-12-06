@@ -228,6 +228,18 @@ describe('markdown redesign: the real document page', () => {
     }
   })
 
+  test('a read-only file that cannot be copied here has no edit toggle', async () => {
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(true)
+    } finally {
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').hidden).toBe(false)
+  })
+
   test('M7 the open document offers the same permitted file actions in the approved order', async () => {
     $('more').click()
     await frame()
