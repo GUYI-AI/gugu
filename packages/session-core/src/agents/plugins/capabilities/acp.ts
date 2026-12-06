@@ -210,6 +210,8 @@ export type AcpSpawnResult = {
   args: string[];
   env?: Record<string, string>;
   executable?: string;
+  /** What `buildSpawn` set up for this one process, undone once the process has exited (or was never started). */
+  release?: () => void;
 };
 
 /** Stdio of a process the APP has already spawned and owns. */
