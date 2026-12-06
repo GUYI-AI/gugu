@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { homeGroupOf } from '@renderer/features/sidebar/inner-sidebar-scope';
 import type { ChatSummary } from '@/lib/chatSummariesBridge';
+import { removeOwnAgentPrompt } from '@/lib/confirmDanger';
 
 const handled = new Set<SessionMenuAction>(['pin', 'sidebar-pin', 'rename', 'archive', 'go-to-group', 'remove-from-group', 'fork', 'copy-id', 'leave-split', 'open-window']);
 
@@ -36,5 +37,12 @@ describe('the row of my agent from another group (「其他群加入」, owner 1
     expect(homeGroupOf('dm', summaries)).toBeNull();
     expect(homeGroupOf('left-it', summaries)).toBeNull();
     expect(homeGroupOf(null, summaries)).toBeNull();
+  });
+
+  it('asks before taking it out: it stays in its own group, said only when that is another group I am in', () => {
+    const away = removeOwnAgentPrompt('Scout', 'Planning');
+    expect(away.title).toContain('Scout');
+    expect(away.description).toContain('Planning');
+    expect(removeOwnAgentPrompt('Scout', null)).not.toHaveProperty('description');
   });
 });

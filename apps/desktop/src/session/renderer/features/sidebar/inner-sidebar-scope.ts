@@ -51,6 +51,12 @@ export function homeGroupOf(bornInChatId: string | null | undefined, summaries: 
   return group?.kind === 'group' ? { chatId, name: group.alias || group.name || '' } : null;
 }
 
+/** The group my agent lives in (homeGroupOf of its newest top-level session on my machines); null = not known here. */
+export function agentHomeGroup(agentUserId: string, summaries: ReadonlyMap<string, ChatSummary>): { chatId: string; name: string } | null {
+  const own = sidebarFamilies.get().topLevelOf.get(agentUserId)?.[0];
+  return own ? homeGroupOf(own.bornInChatId, summaries) : null;
+}
+
 /** 侧栏里我的会话与它们的父子,数据变了才重编一遍(这一列每次渲染都要读;在跑的 agent 每跳一下状态它就重画一次)。 */
 export const sidebarFamilies = computed(() => agentFamilies(mySidebarAgents()));
 

@@ -6,10 +6,11 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 
 /**
  * 「移出本群」on the row of my agent from another group (owner 12-06): the same question as the group's member list asks
- * (removeOwnAgentPrompt), then the same removal (chatService.removeGroupMember). A failure says so; ❌ silently kept.
+ * (removeOwnAgentPrompt: it stays in `homeGroup`), then the same removal (chatService.removeGroupMember). A failure says so;
+ * ❌ silently kept.
  */
-export async function removeOwnAgentFromGroup(chatId: string, agentUserId: string, name: string): Promise<void> {
-  if (!(await confirmDanger(removeOwnAgentPrompt(name)))) return;
+export async function removeOwnAgentFromGroup(chatId: string, agentUserId: string, name: string, homeGroup: string | null): Promise<void> {
+  if (!(await confirmDanger(removeOwnAgentPrompt(name, homeGroup)))) return;
   try {
     await chatService.removeGroupMember(chatId, agentUserId);
   } catch (error) {

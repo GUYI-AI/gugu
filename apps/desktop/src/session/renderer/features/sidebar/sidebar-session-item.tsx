@@ -235,7 +235,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const home = joined?.home ?? null;
   const goToHome = home ? () => navigateToGroupRoot(home.chatId) : undefined;
   const removeFromGroup = joined && agentUserId
-    ? () => void removeOwnAgentFromGroup(joined.chatId, agentUserId, title)
+    ? () => void removeOwnAgentFromGroup(joined.chatId, agentUserId, title, home?.name ?? null)
     : undefined;
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.

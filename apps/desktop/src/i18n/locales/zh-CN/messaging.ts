@@ -680,6 +680,7 @@ export default {
       "agentLeave": "使智能体退出群聊",
       "removeOwnAgentTitle": "将 {{name}} 移出本群？",
       "removeOwnAgentConfirm": "移出",
+      "removeOwnAgentStays": "它还会留在「{{group}}」。",
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",

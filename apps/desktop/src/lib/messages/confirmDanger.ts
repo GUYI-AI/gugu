@@ -7,7 +7,7 @@ import { i18n } from '../../i18n'
  * archive confirmation (confirmActionModal), drawn by SessionModalHost (on desktop inside the task page's tree);
  * ❌ window.confirm, ❌ an action that runs without asking. Resolves true only on confirm.
  */
-export function confirmDanger(args: { title: string; description: string; confirmLabel: string }): Promise<boolean> {
+export function confirmDanger(args: { title: string; description?: string; confirmLabel: string }): Promise<boolean> {
   return new Promise((resolve) => showModal('confirmActionModal', {
     title: args.title,
     description: args.description,
@@ -23,10 +23,15 @@ const tc = (key: string, values?: Record<string, string>) => i18n.t(key, { ns: '
 
 /**
  * Taking my own agent out of a group, from the group's member list or from its row in the group's column (owner 12-06):
- * one text, whichever entry asked.
+ * one text, whichever entry asked. `homeGroup` = the group it lives in, when that is another group I am in: it says the
+ * agent stays there; otherwise the title says it all.
  */
-export function removeOwnAgentPrompt(name: string): { title: string; description: string; confirmLabel: string } {
-  return { title: tm('group.memberList.removeOwnAgentTitle', { name }), description: tm('group.settings.removeMember', { name }), confirmLabel: tm('group.memberList.removeOwnAgentConfirm') }
+export function removeOwnAgentPrompt(name: string, homeGroup: string | null): { title: string; description?: string; confirmLabel: string } {
+  return {
+    title: tm('group.memberList.removeOwnAgentTitle', { name }),
+    ...(homeGroup !== null ? { description: tm('group.memberList.removeOwnAgentStays', { group: homeGroup }) } : {}),
+    confirmLabel: tm('group.memberList.removeOwnAgentConfirm'),
+  }
 }
 
 /**

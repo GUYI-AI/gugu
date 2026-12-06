@@ -18,6 +18,8 @@ import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { closeInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { settingsErrorStyle } from './groupSettingsStyles'
+import { agentHomeGroup } from '../../session/renderer/features/sidebar/inner-sidebar-scope'
+import { readChatSummaries } from '@/lib/chatSummariesBridge'
 
 // @@@6418 群成员面板里「和人有关的操作」:邀请、点开资料卡(角色 / 收听模式 / 移出 / 发消息 / 悄悄话)、
 // 行尾 ⋯ 快捷管理。原来这些只在设置抽屉的头像网格里有,面板只能看;现在面板是成员的唯一入口。
@@ -123,7 +125,9 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const remove = useCallback(async (profile: MemberProfileCardModel) => {
     const title = !isGroup ? topicRemovalLabel(profile) : t('group.settings.removeMemberTitle')
     const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: profile.displayName })
-    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName) : { title, description, confirmLabel: title }))) return
+    // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
+    const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
+    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName, home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
     await runMutation(() => chatService.removeGroupMember(chatId, profile.id))
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
