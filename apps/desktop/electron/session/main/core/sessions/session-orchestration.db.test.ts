@@ -20,6 +20,8 @@ import { setSessionHostLocale } from '../host-locale';
 import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
+  /** The task search the panel runs (search-service); its own index is covered by its own tests. */
+  searchSessionTurns: vi.fn(),
   db: undefined as AppDb | undefined,
   groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
   startSession: vi.fn(),
@@ -91,6 +93,7 @@ vi.mock('@main/core/agents/controller', async (importOriginal) => {
   };
 });
 
+vi.mock('@main/core/search/search-service', () => ({ searchService: { searchSessionTurns: mocks.searchSessionTurns } }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -2775,6 +2778,30 @@ describe('session orchestration', () => {
       await client.close();
       await server.close();
       await forgetReportedSessionModel(id);
+    }
+  });
+
+  it('session_search answers with the task search people use, typed session ids, and no local project id', async () => {
+    mocks.searchSessionTurns.mockResolvedValueOnce([{ sessionId: 'searched', projectId: 'local-project', title: 'Release notes', archived: false,
+      itemId: 'searched:creation:0', role: 'user', excerpt: 'notes about faster search', at: '2026-12-06 00:12:00', activity: null }]);
+    const server = new McpServer({ name: 'session-search', version: '1' });
+    registerGuguSessionTools(server, (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal), work => work);
+    const client = new Client({ name: 'session-search-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const response = await client.callTool({ name: 'session_search', arguments: { query: 'faster', limit: 5 } });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      const text = (response.content as Array<{ type: string; text?: string }>).filter(block => block.type === 'text').map(block => block.text).join('\n');
+      expect(JSON.parse(text)).toEqual({ hits: [{ session_id: 'session:searched', title: 'Release notes', archived: false, role: 'user',
+        excerpt: 'notes about faster search', at: '2026-12-06 00:12:00' }] });
+      expect(mocks.searchSessionTurns).toHaveBeenCalledWith('faster', 5);
+      expect(text).not.toContain('local-project');
+      expect((await client.callTool({ name: 'session_search', arguments: { query: '  ' } })).isError).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
     }
   });
 

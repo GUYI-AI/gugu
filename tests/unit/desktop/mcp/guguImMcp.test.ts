@@ -556,7 +556,6 @@ describe('the gugu MCP server requires an explicit chat target', () => {
       ['message_send', { text: 'x' }],
       ['message_send', { text: 'x', reply_to_message_id: 'msg:m1' }],
       ['message_history', {}],
-      ['message_search', { query: 'x' }],
       ['message_members', {}],
       ['message_rules', {}],
     ] as const
@@ -2038,9 +2037,34 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 主人凭证的 messages_view 直读一条都不许再有。
     expect(paths.filter((path) => path.startsWith('messages_view'))).toEqual([])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search']) {
+    for (const name of ['message_send', 'message_history']) {
       expect(toolRequiresChatId(tools.find((tool) => tool.name === name)?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search without chat_id searches every chat the agent is in.
+    expect(toolRequiresChatId(tools.find((tool) => tool.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
+    await client.close()
+  })
+  test('message_search without chat_id searches every chat the agent itself is in, read as the agent', async () => {
+    const h = harness()
+    const rpcs: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'message_search_as') {
+        rpcs.push([name, body])
+        return [{ id: 'm2', seq: 3, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy is done', content_type: 'text' }]
+      }
+      return restRpc(name, body, profile)
+    }
+    const client = await connect(h.deps)
+    const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
+    expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
+    // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5 }]])
+    // before_seq pages one chat's sequence: across chats it is refused before any read.
+    const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
+    expect(paged.isError).toBe(true)
+    expect(text(paged)).toContain('give its chat_id too')
+    expect(rpcs).toHaveLength(1)
     await client.close()
   })
   test.each(['dm'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {

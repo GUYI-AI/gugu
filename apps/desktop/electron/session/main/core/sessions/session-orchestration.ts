@@ -214,6 +214,7 @@ export async function runSessionAction(
 ): Promise<unknown> {
   signal?.throwIfAborted();
   if (isActivityAction(action)) return runActivityAction(action);
+  if (action.action === 'session_search') return searchSessions(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
 
@@ -235,6 +236,16 @@ export async function runSessionAction(
   if (action.action === 'open_in_tab') return openCallerTab(context, action, signal);
 
   return runLocalTargetAction(caller, action, signal);
+}
+
+/**
+ * What was said in this machine's sessions, newest first: the search the panel runs (search-service), so an agent finds
+ * what its owner finds there. Only this machine's sessions are indexed here; the local project id stays on this machine.
+ */
+async function searchSessions(action: Extract<SessionAction, { action: 'session_search' }>) {
+  const { searchService } = await import('@main/core/search/search-service');
+  const hits = await searchService.searchSessionTurns(action.query, action.limit);
+  return { hits: hits.map(({ sessionId, title, archived, role, excerpt, at }) => ({ session_id: sessionId, title, archived, role, excerpt, at })) };
 }
 
 /** 本机发起方在跨机器请求里的自述;机器与 Agent ID 由宿主补。 */
