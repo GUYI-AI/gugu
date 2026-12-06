@@ -1,3 +1,4 @@
+import { runInAction } from 'mobx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
@@ -614,8 +615,10 @@ describe('NewSessionPage', () => {
       vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['mac-b', 'mac-off']),
       vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'mac-b' ? { id, label: 'mac1 B', isOnline: true } as never
         : id === 'mac-off' ? { id, label: 'mac1 C', isOnline: false } as never : null)),
-      vi.spyOn(remoteHostsStore, 'hasReadDevices', 'get').mockReturnValue(true),
     ];
+    // The other computers' folders wait for the device list to have been read once.
+    const roster = remoteHostsStore as unknown as { rosterRead: boolean };
+    runInAction(() => { roster.rosterRead = true; });
     try {
       await renderPage();
       expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
@@ -631,6 +634,7 @@ describe('NewSessionPage', () => {
       });
       expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选其他文件夹…');
     } finally {
+      runInAction(() => { roster.rosterRead = false; });
       spies.forEach((spy) => spy.mockRestore());
       folderMemory.value = undefined;
     }
