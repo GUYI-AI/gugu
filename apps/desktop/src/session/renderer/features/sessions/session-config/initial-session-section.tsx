@@ -848,7 +848,7 @@ function initialSessionCatalogStatus({
     && !platformCatalog.settled && platformCatalog.catalogError === null;
   const engineOutdated = harnessCatalogState.kind === 'unavailable' && Boolean(harnessCatalogState.upgrade);
   const quiet = !providerId || providerError || machineUnreachable || guguRouteUnknown
-    || quietForGuguModel(engineOutdated, platformModel ?? customSelection ?? null, byokLoginOptional);
+    || quietForGuguModel(engineOutdated, platformModel, customSelection, byokLoginOptional);
   const harnessNoticeMessage = quiet ? null : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
   return { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated };
 }
@@ -857,8 +857,20 @@ function initialSessionCatalogStatus({
  * 选了平台模型或自己的 API key 模型就不说「读不到 X 的模型 / 要先登录 X」:模型不由 X 的账号给,这两件不挡路。
  * 版本低于下限例外:平台模型照样由本机这份 harness 跑,太旧照样起不来(owner 12-06,Kilo 7.5.6)。
  */
-function quietForGuguModel(engineOutdated: boolean, routedModel: string | null, byokLoginOptional: boolean): boolean {
-  return !engineOutdated && (Boolean(routedModel) || byokLoginOptional);
+function quietForGuguModel(
+  engineOutdated: boolean, platformModel: string | null, customSelection: string | undefined, byokLoginOptional: boolean,
+): boolean {
+  return !engineOutdated && (Boolean(platformModel || customSelection) || byokLoginOptional);
+}
+
+/** 用户自己的 API key 模型里有没有这家能跑的(清单里没置灰的那几条)。 */
+function customModelsUsableBy(
+  reading: ReturnType<typeof useInitialSessionCustomSelection>['customReading'],
+  agent: Parameters<typeof customComposerOptions>[1],
+  translate: InitialSessionTranslate,
+): boolean {
+  if (reading.state !== 'value') return false;
+  return Object.values(customComposerOptions(reading.value, agent, translate)).some((option) => !option.disabled);
 }
 
 function useInitialSessionAccountPanel(
@@ -1680,8 +1692,7 @@ export function useInitialSessionState(
   });
   // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.
   const agentDisplayName = composerOwnTierAgentName(agents ?? null, providerId);
-  const customModelsAvailable = customReading.state === 'value' && Object.values(
-    customComposerOptions(customReading.value, selectedAgent, translate)).some((option) => !option.disabled);
+  const customModelsAvailable = customModelsUsableBy(customReading, selectedAgent, translate);
   const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated } = initialSessionCatalogStatus({
     providerKnown, providerId, providerError, platformCatalog, remoteHost, needsVendorLogin,
     platformModel, customSelection, customModelsAvailable, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
