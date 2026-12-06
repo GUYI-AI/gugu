@@ -356,7 +356,8 @@ export const persistentNotices = {
     const { list } = persistent()
     const current = list.find(entry => entry.key === key)
     if (!current?.deferred) return
-    publish(list.map(entry => entry === current ? { ...current, deferred: false } : entry))
+    // Last in the list = the card the deck shows.
+    publish([...list.filter(entry => entry !== current), { ...current, deferred: false }])
   },
   /** 在铃铛里点开了它的那一行:已读。 */
   markRead(key: string): void {
