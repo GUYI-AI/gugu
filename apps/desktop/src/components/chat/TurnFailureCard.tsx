@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useTranslation } from 'react-i18next'
+import { turnFailureSummary } from '@gugu/core/shared/replyFailure'
 import { turnFailurePresentation } from '@gugu/core/shared/turnFailurePresentation'
 import type { AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
 import { AlertTriangle, X } from '@/lib/icons'
@@ -38,7 +39,7 @@ export function TurnFailureCard({ reason, detail, displayName: name, agentId, av
   const [detailOpen, setDetailOpen] = useState(false)
   const presentation = turnFailurePresentation(reason)
   const title = t(presentation.titleKey)
-  const cause = detail || t(presentation.bodyKey)
+  const cause = detail ? turnFailureSummary(detail) : presentation.bodyKey && t(presentation.bodyKey)
   const recoveredLabel = t(presentation.recoveredKey, { name: displayName, count })
   return (
     <div className="tfc-line" data-placement={placement}>
@@ -48,7 +49,7 @@ export function TurnFailureCard({ reason, detail, displayName: name, agentId, av
         </Button>
       ) : null}
       {!recovered || expanded ? (
-        <div className="tfc" data-tone={presentation.tone} role="status" aria-live="polite" aria-label={cause}>
+        <div className="tfc" data-tone={presentation.tone} role="status" aria-live="polite" aria-label={cause || title}>
           <AlertTriangle size={16} className="tfc-icon" aria-hidden />
           <div className="tfc-head">
             {agentId ? <Avatar name={displayName} avatarUrl={avatar} seed={agentId} size="xs" isAgent /> : null}
@@ -57,9 +58,11 @@ export function TurnFailureCard({ reason, detail, displayName: name, agentId, av
             {count > 1 ? <span className="tfc-count">×{count}</span> : null}
             {createdAt ? <time className="tfc-time" dateTime={createdAt}>{formatCalendarDay(createdAt, { withTime: true })}</time> : null}
           </div>
-          <Button variant="ghost" size="sm" className="tfc-reason block h-auto min-h-0 max-[719px]:min-h-0 p-0" aria-label={cause} onClick={() => setDetailOpen(true)}>
-            {cause}
-          </Button>
+          {cause ? (
+            <Button variant="ghost" size="sm" className="tfc-reason block h-auto min-h-0 max-[719px]:min-h-0 p-0" aria-label={cause} onClick={() => setDetailOpen(true)}>
+              {cause}
+            </Button>
+          ) : null}
           {placement === 'composer' ? (
             <div className="tfc-actions">
               {presentation.actions.map(action => action === 'retry' ? onRetry && (
@@ -82,7 +85,7 @@ export function TurnFailureCard({ reason, detail, displayName: name, agentId, av
       ) : null}
       {detailOpen ? (
         <Sheet onClose={() => setDetailOpen(false)} ariaLabel={title} mobileFitContent>
-          <div className="tfc-detail"><strong>{displayName} : {title}</strong><p>{cause}</p></div>
+          <div className="tfc-detail"><strong>{displayName} : {title}</strong><p>{detail || cause}</p></div>
         </Sheet>
       ) : null}
     </div>

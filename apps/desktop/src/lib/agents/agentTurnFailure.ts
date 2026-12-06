@@ -17,13 +17,13 @@ export interface AgentTurnFailure {
   at: number
 }
 
-/** A failure row's line in the viewer's language (the chat row, the quick chat, the chat-list preview, the notification). */
+/** A failure row's line in the viewer's language (the quick chat, the chat-list preview, the notification): a reply failure says its approved sentence; any other says its card title. */
 export function agentFailureText(reason: AgentFailureReason): string {
   if (isReplyFailure(reason)) {
     const text = agentReplyFailureParts(reason)
     return text.lead + text.cause + text.tail
   }
-  return i18n.t(turnFailurePresentation(reason).bodyKey, { ns: 'messaging' })
+  return i18n.t(turnFailurePresentation(reason).titleKey, { ns: 'messaging' })
 }
 
 /** The bubble and list preview use the same approved sentence and locale keys. */

@@ -47,3 +47,19 @@ export function turnFailureDetail(content: string | null | undefined): string | 
   const at = content?.indexOf(DETAIL_LINE) ?? -1
   return at < 0 ? null : content!.slice(at + DETAIL_LINE.length) || null
 }
+
+/** The card's one line for an agent's own error: a leading JSON object's `error.message` (or `message`), else the first line. */
+export function turnFailureSummary(detail: string): string {
+  const text = detail.trim()
+  if (text.startsWith('{')) {
+    for (let end = text.indexOf('}'); end >= 0; end = text.indexOf('}', end + 1)) {
+      let value: unknown
+      try { value = JSON.parse(text.slice(0, end + 1)) } catch { continue }
+      const body = value as { error?: { message?: unknown }, message?: unknown }
+      const message = body.error?.message ?? body.message
+      if (typeof message === 'string' && message.trim()) return message.trim()
+      break
+    }
+  }
+  return text.split('\n', 1)[0]!
+}
