@@ -1098,6 +1098,7 @@ export default {
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "Pinned", "open": "Open in window", "fold": "Collapse", "close": "Don't show again (only you)" },
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
     "widgetUnavailable": enUSWidgetUnavailable
   },

@@ -1,7 +1,8 @@
 import { action, makeObservable, observable } from 'mobx'
 
 interface WidgetSlotGeometry { visible: boolean; ratio: number; bottom: number; nearby?: boolean }
-interface Slot extends WidgetSlotGeometry { widgetId: string; element: HTMLElement }
+/** `reveal`: the slot is the chat's floating window (a pinned widget): it holds the live page whenever it is shown. */
+interface Slot extends WidgetSlotGeometry { widgetId: string; element: HTMLElement; reveal?: () => void }
 
 /** One chat's widget slots, wherever that chat is shown (two panels of one chat share them). It owns no App pages. */
 export class WidgetPresence {
@@ -13,9 +14,9 @@ export class WidgetPresence {
   /** `emptied` runs when the last slot is released: nothing of this chat is shown, so nothing is kept for it. */
   constructor(private readonly emptied?: () => void) { makeObservable(this, { register: action, update: action, release: action }) }
 
-  register(widgetId: string, element: HTMLElement): number {
+  register(widgetId: string, element: HTMLElement, reveal?: () => void): number {
     const token = ++this.nextToken
-    this.slots.set(token, { widgetId, element, visible: false, ratio: 0, bottom: 0 })
+    this.slots.set(token, { widgetId, element, visible: false, ratio: 0, bottom: 0, reveal })
     return token
   }
 
@@ -34,12 +35,16 @@ export class WidgetPresence {
     if (!this.slots.size) this.emptied?.()
   }
 
-  locate(widgetId: string): void { this.slots.get(this.owners.get(widgetId) ?? -1)?.element.scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+  locate(widgetId: string): void {
+    const slot = this.slots.get(this.owners.get(widgetId) ?? -1)
+    if (slot?.reveal) slot.reveal()
+    else slot?.element.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
 
   private choose(widgetId: string): void {
     const lowest = (pick: (slot: Slot) => boolean | undefined) => [...this.slots].filter(([, slot]) => slot.widgetId === widgetId && pick(slot))
       .sort(([a, x], [b, y]) => y.bottom - x.bottom || a - b)[0]
-    const candidate = lowest(slot => slot.visible)
+    const candidate = lowest(slot => slot.visible && !!slot.reveal) ?? lowest(slot => slot.visible)
     const ownerId = this.owners.get(widgetId)
     const current = ownerId === undefined ? undefined : this.slots.get(ownerId)
     if (!candidate) {
@@ -50,7 +55,7 @@ export class WidgetPresence {
       return
     }
     this.preloads.delete(widgetId)
-    if (!current?.visible || candidate[0] === ownerId || candidate[1].ratio >= 0.5) this.owners.set(widgetId, candidate[0])
+    if (!current?.visible || candidate[0] === ownerId || candidate[1].reveal || candidate[1].ratio >= 0.5) this.owners.set(widgetId, candidate[0])
   }
 }
 
