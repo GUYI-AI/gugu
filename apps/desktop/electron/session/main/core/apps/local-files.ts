@@ -182,7 +182,8 @@ export function workingCopyFolder(place: WorkspacePlace, rel: string): AppFileEn
 }
 
 export function workingCopyEntry(place: WorkspacePlace, rel: string, stat: fs.Stats | null, contentType = localContentType(rel)): AppFileEntry {
-  const name = path.posix.basename(rel);
+  // A file outside the copy is named by the machine's own path (`C:\Users\…` on Windows): the platform's basename reads both.
+  const name = path.basename(rel);
   const kind = /^text\//.test(contentType) || isJson(contentType) ? 'document' : 'file';
   return {
     id: rel,
