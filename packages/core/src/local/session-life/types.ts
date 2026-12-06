@@ -54,8 +54,9 @@ export type Admission =
 type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
 type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
 /**
- * awaitsPerson: the leg said only the person can resolve it (e.g. the engine no longer has the session's record): new
- * input waits in the queue instead of starting it again; their explicit retry or a new configuration starts it.
+ * awaitsPerson: the leg said only the person can resolve it: nothing starts it again on its own, and new input waits in
+ * the queue; their explicit retry or a new configuration starts it. One cause is checked again on new input: the engine
+ * no longer having the session's record (step.ts recordMissing), since the record can come back.
  */
 export type StartFailedHold = Readonly<{ reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true }>
 /** v3.1 #9: an effect threw. Like start-failed, its barrier keeps the failed batch from retrying on its own. */

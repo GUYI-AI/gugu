@@ -289,8 +289,8 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   });
   // The runtime's typed reason travels whole (in `data`): the task page turns it back into its specific
   // remedies (sign in, install, update, pick another model), the same as when a page started the runtime itself.
-  // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
-  // waits for the person (a new engine session, or their retry once the record is back).
+  // The engine no longer has the session's record: nothing retries this start on its own; new input checks again
+  // whether the record is back (session-life recordMissing).
   if (!result.success) {
     throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${acpFailureReason(result.error)}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),

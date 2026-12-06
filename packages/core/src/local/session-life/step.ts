@@ -52,9 +52,21 @@ function hasStartableRow(hold: Hold | null, q: PendingView): boolean {
   return hold?.reason !== 'sign-out' && !awaitsPerson(hold) && afterBarrier(q, hold?.barrier ?? null)
 }
 
-/** A failure only the person resolves: no input starts the session again on its own (hydrate, settle, deliver). */
+/** A failure only the person resolves: nothing starts the session again on its own (hydrate, settle, an outage ending). */
 function awaitsPerson(hold: Hold | null): boolean {
   return hold?.reason === 'start-failed' && hold.awaitsPerson === true
+}
+
+/**
+ * The engine no longer had the session's record. That can stop being true without Gugu doing anything (the person
+ * copies the file back, or an upgrade carries it over), so new input checks again by starting: the start succeeds if
+ * the record is back, and fails the same way, telling that input, if it is not. Read from the cause so holds written by
+ * earlier versions are covered too (ACP puts the runtime's typed reason in `data`; the terminal leg names it).
+ */
+function recordMissing(hold: Hold | null): boolean {
+  if (hold?.reason !== 'start-failed') return false
+  const { name, data } = hold.cause
+  return name === 'ProviderSessionMissing' || (typeof data === 'string' && data.includes('"type":"provider_session_missing"'))
 }
 
 /** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
@@ -241,7 +253,7 @@ function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEv
 function stepFailed(state: Extract<Life, { kind: 'failed' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
     case 'deliver': case 'start': {
-      if (event.k === 'deliver' && awaitsPerson(state.hold)) return unchanged(state)
+      if (event.k === 'deliver' && awaitsPerson(state.hold) && !recordMissing(state.hold)) return unchanged(state)
       const told = state.hold.reason === 'start-failed' ? state.hold.barrier : null
       return start(ctx, true, told, residueTeardown(state))
     }

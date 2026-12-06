@@ -24,16 +24,15 @@ export async function hydrateSession(
 
 /**
  * The terminal leg's process mechanism: spawn (or reattach) this session's PTY. Returns false when there is nothing to
- * spawn because the engine no longer has the session's record (only the person can resolve that).
+ * spawn because the engine no longer has the session's record.
  */
 export async function spawnPtySession(
   projectId: string,
   sessionId: string
 ): Promise<boolean> {
   const row = await sessionRowInProject(projectId, sessionId);
-  const session = mapSessionRowToSession(row);
-  if (session.providerSessionState === 'missing') return false;
-
+  // A session marked missing is still tried: session-life starts it again only on new input to check whether the
+  // record is back, and a failed resume below marks it missing again.
   const mount = resolveSession(projectId, sessionId);
   if (!mount) throw new Error('Session not found');
 
