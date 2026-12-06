@@ -40,9 +40,6 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
   );
 }
 
-/** 分区里什么都没有时那一行字。 */
-export const innerSectionEmptyClass = 'pe-2 ps-[26px] py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-muted';
-
 /**
  * 头一行:这个群 / 项目自己 —— 头像 + 名字(+ 标签,示例的「示例」),点它做什么由调用方给(群 / 项目 = 回到它的主群聊)。
  * 群 / 项目的两行头部共用一块悬停底，创建按钮和行尾按钮是独立入口。标题用 aria-current 表示当前页。

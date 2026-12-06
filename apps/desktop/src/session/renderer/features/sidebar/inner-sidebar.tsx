@@ -34,7 +34,6 @@ import {
   InnerHeadRowLayout,
   InnerModuleStack,
   InnerSidebarFoldButton,
-  innerSectionEmptyClass,
 } from './inner-sidebar-parts';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
 import { SidebarUnreadCount } from './sidebar-unread-count';
@@ -227,7 +226,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
             onToggle={() => setSidebarFold('inner:topics', !collapsed)}
             ariaLabel={translate(collapsed ? 'sidebar.expandTopics' : 'sidebar.collapseTopics')}
           />
-          {/* An empty section says so on its own line (noTopics); its title carries no 「0」 (design review 12-06). */}
+          {/* An empty section is its title alone, with no 「0」 and no line saying it is empty (owner 12-06). */}
           {view && view.total > 0 ? <span className={sidebarCountClass}>{view.total}</span> : null}
           {/* 收起时标题旁挂里面叫到你的(同「对话」分区头那个未读数)。 */}
           {collapsed ? <SidebarUnreadCount count={view?.calling ?? 0} /> : null}
@@ -253,9 +252,6 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
           <div ref={slot} data-region="inner-sidebar-topics" className="min-h-0" />
         </TopicViewport>
       )}
-      {!collapsed && !levelTwo && view?.total === 0 ? (
-        <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>
-      ) : null}
     </SidebarGroup>
   );
 });
@@ -299,9 +295,7 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
           {collapsed ? <SidebarUnreadCount count={chatAgentNeedsYou(agents)} /> : null}
         </span>
       </div>
-      {collapsed ? null : total === 0 ? (
-        <div className={innerSectionEmptyClass}>{translate('sidebar.noAgents')}</div>
-      ) : (
+      {collapsed || total === 0 ? null : (
         <SidebarMenu className="pb-1" data-inner-rows="">
           {list.rows.map((row) => (
             <SidebarSessionItem
@@ -321,7 +315,7 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
           {list.overflow > 0 ? <SidebarMoreRow foldKey={foldKey} expanded={showAll} hiddenCount={list.overflow} /> : null}
         </SidebarMenu>
       )}
-      {collapsed || joined.length === 0 ? null : <JoinedAgentsBlock chatId={anchor.chatId} agents={joined} open={open} />}
+      {collapsed || joined.length === 0 ? null : <JoinedAgentsBlock chatId={anchor.chatId} agents={joined} open={open} titled={total > 0} />}
     </SidebarGroup>
   );
 });
@@ -329,17 +323,20 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
 /**
  * 「其他群加入」(owner 12-05 稿):「我的智能体」下面单独一块,行同上面那块。点一行停在这个群(joined):主区开它的会话,
  * 侧栏仍是这个群 —— 只有这一行这样开;别的入口照旧回到建它的那个群。行尾是去它的群、移出本群(owner 12-06)。
+ * 这里没有我建的智能体时，这块就是整个分区：不挂「其他群加入」小标题(它们同样是我的;owner 12-06)。
  */
-const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, open }: { chatId: string; agents: readonly ChatAgentEntry[]; open: string | null }) {
+const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, open, titled }: { chatId: string; agents: readonly ChatAgentEntry[]; open: string | null; titled: boolean }) {
   const { translate } = useSessionMessages();
   const summaries = useChatSummaries();
   const bornIn = new Map(agents.map((agent) => [agent.id, agent.bornInChatId]));
   const list = chatAgentSection(agents, { expanded: sidebarStore.expandedSessionIds, showAll: true, open });
   return (
     <div data-inner-joined-agents="">
-      <div className={sidebarGroupHeaderClass}>
-        <MicroLabel className={sidebarGroupTitleClass}>{translate('sidebar.joinedAgents')}</MicroLabel>
-      </div>
+      {titled ? (
+        <div className={sidebarGroupHeaderClass}>
+          <MicroLabel className={sidebarGroupTitleClass}>{translate('sidebar.joinedAgents')}</MicroLabel>
+        </div>
+      ) : null}
       <SidebarMenu className="pb-1" data-inner-rows="">
         {list.rows.map((row) => (
           <SidebarSessionItem

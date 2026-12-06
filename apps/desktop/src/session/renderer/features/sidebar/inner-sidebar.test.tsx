@@ -296,6 +296,9 @@ describe('inner sidebar', () => {
     await render();
     // An agent created in Planning and pulled into Shop is joined in Shop.
     expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
+    // Nothing of mine was created in Shop: the joined rows are the whole section, with no sub-title and no empty line above them.
+    expect(sessionRows()).toEqual([]);
+    expect(host.querySelector('[data-inner-sidebar-section="agents"]')?.textContent).not.toContain('sidebar.joinedAgents');
     // Each row knows the group it is in here and the group it lives in: Planning for mine-in-group; none for member-only
     // (created in a DM, not a group).
     const rowOf = (id: string) => host.querySelector<HTMLElement>(`[data-inner-joined-agents] [data-session-row="${id}"]`)!;

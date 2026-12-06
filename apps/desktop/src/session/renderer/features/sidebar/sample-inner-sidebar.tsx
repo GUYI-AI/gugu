@@ -9,7 +9,6 @@ import {
   InnerHeadRowLayout,
   InnerModuleStack,
   InnerSidebarFoldButton,
-  innerSectionEmptyClass,
 } from './inner-sidebar-parts';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
@@ -117,7 +116,6 @@ const SampleTopicsSection = observer(function SampleTopicsSection() {
           />
         </span>
       </div>
-      {collapsed ? null : <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>}
     </SidebarGroup>
   );
 });
