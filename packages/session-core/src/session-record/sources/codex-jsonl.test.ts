@@ -698,6 +698,24 @@ describe('codex rollout 记录源', () => {
         await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
       });
 
+      it('a picture recorded by the older image_generation_begin/_end events takes the same path', async () => {
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+        const event = (type: string, more = {}) => line('event_msg', { type, call_id: 'call_draw', ...more });
+        const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+        const started = [
+          line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id: 'call_draw' }),
+          event('image_generation_begin'),
+        ];
+        const ended = event('image_generation_end', { status: 'completed', result: pixel });
+        const runtime = runtimeTurn(await recordedItem([...started, ended], (item) => item.title === 'image_gen.imagegen'));
+        const { timeline, file } = await build(started);
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await appendFile(file, ended + '\n');
+        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: pixel.length }]), { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: pixel });
+      });
+
       it('a browser screenshot takes the same path', async () => {
         const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-06T09:19:00.000Z', type: 'response_item', payload });
         const call = line({ type: 'function_call', name: 'browser_take_screenshot', namespace: 'mcp__browser_use', arguments: '{}', call_id: 'call_shot' });
