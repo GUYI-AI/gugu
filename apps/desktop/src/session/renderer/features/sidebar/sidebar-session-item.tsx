@@ -361,7 +361,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     <SessionRowShell
       rowRef={rowRef}
       sessionId={sessionId}
-      rowVariant={rowVariant}
       depth={depth}
       hasChildren={hasChildren}
       expanded={expanded}

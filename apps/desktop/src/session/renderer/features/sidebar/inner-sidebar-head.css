@@ -120,15 +120,8 @@
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child { position: relative; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child > svg { position: absolute; inset-inline-start: -17px; }
 [data-region='inner-sidebar'] [data-inner-rows] { padding-inline: 8px 6px; }
-/*
- * Rows (design .lrow: 9px in, padding 0 8, 7px between icon and text, 18px agent face). A row with no sub-sessions has
- * no expand arrow, so its arrow lane is dropped and it sits flush like the design; a row that can expand keeps the
- * arrow and its indent.
- */
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id]:not([aria-expanded]) > :first-child { display: none; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id][data-depth='0']:not([aria-expanded]) { padding-inline-start: 8px !important; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id] > button { gap: 7px; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-row-agent-avatar] > * { width: 18px !important; height: 18px !important; }
+/* Rows (design .lrow): 8px in, 18px face, 7px to the name — set by the row itself (sidebar-row-metrics, SessionRowShell's
+   LeadingCell), not overridden here. */
 [data-region='inner-sidebar'] [data-topic-row] { gap: 7px; }
 /* The design's row (.lrow): radius 9 and 8px on both sides, for agent and topic rows alike (the shared row is a pill). */
 [data-region='inner-sidebar'] [data-inner-rows] :is([data-session-id], [role='listitem']) { border-radius: 9px; padding-inline-end: 8px; }

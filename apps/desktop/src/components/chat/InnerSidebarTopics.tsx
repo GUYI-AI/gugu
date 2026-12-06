@@ -21,6 +21,7 @@ import { blockKey } from '../../lib/sidebarJoinedGroups'
 import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
 import { TopicAttention } from './GroupTopicsRows'
+import { PinnedMark } from '../ui/PinnedMark'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -232,7 +233,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
               <Archive />
             </SidebarRowQuickAction>}
           </span>
-          <span className={cn(sidebarRowRestActionsClass, 'mr-1')}>{unread}</span>
+          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{topic.is_pinned ? <PinnedMark /> : null}{unread}</span>
         </span>
       </SidebarMenuRow>
       {preview.card}
