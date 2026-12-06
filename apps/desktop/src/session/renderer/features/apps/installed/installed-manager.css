@@ -16,11 +16,15 @@
 }
 .gg-installed-tools { margin-inline-start: auto; }
 .gg-installed-toggle {
+  /* As tall as the bar's other controls and the Market/Installed switch: 32 overall, 2 inside the border, so each
+     button is the 26 that is left, kept square. */
+  height: var(--control-h-md);
   gap: 0;
-  padding: var(--spacing-xs);
+  padding: 2px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
+.gg-installed-toggle .gg-icon-btn { width: auto; height: 100%; aspect-ratio: 1; }
 .gg-installed-toggle [aria-pressed="true"] { background: var(--hover); }
 .gg-installed-grid {
   display: grid;
