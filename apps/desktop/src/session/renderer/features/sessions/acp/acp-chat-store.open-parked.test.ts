@@ -354,7 +354,7 @@ describe('a session this page created, before the host has prepared it', () => {
 
     // The runtime reports the same words still queued, under an id it minted itself.
     live.sessionState.push({ ...readyState, queuedPrompts: [
-      { id: 'runtime-queued', text: 'Build the release notes', queueEdit: null, clientMessageId: 'client-of-its-own' },
+      { id: 'runtime-queued', text: 'Build the release notes', clientMessageId: 'client-of-its-own' },
     ] });
     life.pend(store.sessionId, 'starting', []);
 
