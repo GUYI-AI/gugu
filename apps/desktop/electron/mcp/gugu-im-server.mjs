@@ -2709,8 +2709,10 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
+  // Hashing reads the whole file on this computer: a failure there is the file's (file_unreadable), never the upload's.
+  const sha256 = await readUploadFile(local.target, () => blobSha256(bytes instanceof Blob ? bytes : new Blob([bytes])))
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
-  return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
+  return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
       ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
       : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,

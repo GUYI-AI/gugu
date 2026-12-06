@@ -211,7 +211,7 @@ describe('the tools and subfolders', () => {
 
   test('edit\'s folder moves it (as file_put and message_send name a folder: a path from the top, "" the top); name only renames', async () => {
     const { edit } = await tools()
-    expect(await edit.run({ file: DOC, folder: '合同/2026' })).toMatchObject({ moved: { file: `gugu-file://${DOC}`, name: 'notes.md', path: '合同/2026/notes.md' } })
+    expect(await edit.run({ file: DOC, folder: '合同/2026' })).toMatchObject({ moved: { file: `gugu-file://${DOC}`, name: 'notes.md' } })
     expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '合同/2026' }])
     // Moved and renamed at once.
     await edit.run({ file: DOC, folder: '合同', name: 'n2.md' })

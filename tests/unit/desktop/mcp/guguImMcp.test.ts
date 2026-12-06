@@ -173,7 +173,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   const shareBodies: Array<Record<string, unknown>> = []
   let shareError: Error | null = null
   // What place made, as share reads it back to write the message's envelope.
-  const placed = new Map<string, { name: string; type: string; size: number }>()
+  const placed = new Map<string, { name: string; type: string; size: number; staging?: string }>()
   let staged = 0
   const stagedBytes = new Map<string, Uint8Array>()
   const attachmentRequests: string[] = []
@@ -216,7 +216,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       placeBodies.push(args)
       if (placeError) return new Response(JSON.stringify({ error: placeError.error, message: placeError.message }), { status: placeError.status })
       const name = String(args.file_name ?? 'brief.md')
-      placed.set(String(args.item_id ?? W_NEW), { name, type: String(args.content_type), size: (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length })
+      placed.set(String(args.item_id ?? W_NEW), { name, type: String(args.content_type), size: (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length, staging: String(args.staging_key) })
       return new Response(JSON.stringify({ item: {
         id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
         kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type, created_by: args.as_user_id,
@@ -315,7 +315,9 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     attachmentsEndpoint: async () => ({ supabaseUrl: 'https://db.test', anonKey: 'anon', token: 'token', fetch: attachmentsFetch }),
     resolveFile: async (ref: { message_id: string }) => {
       const message = calls.inserts.map(([, row]) => row as Record<string, unknown>).find(row => row.id === ref.message_id)
-      const bytes = stagedBytes.get(String(message?.file_item_id).slice('item:'.length))
+      // A message names a folder file: its bytes are what was placed there (a declared whisper's, its staging key).
+      const item = String(message?.file_item_id)
+      const bytes = stagedBytes.get(placed.get(item)?.staging ?? item.slice('item:'.length))
       return bytes ? verifiedFileHandle(bytes) : { status: 'gone', sha256: null }
     },
   }

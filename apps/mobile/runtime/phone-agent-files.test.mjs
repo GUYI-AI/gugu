@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
-import { receivePhoneArtifact, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
+import { receivePhoneArtifact, phoneFileSender, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
+import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
 // agent.mjs registers the phone's preview drawer at start; this one never finishes a preview, so only the send's own requests are seen.
@@ -18,6 +19,13 @@ const proof = { permissions: ['READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image',
 const bytes = Buffer.from('phone media bytes must not become model text')
 const chunk = { phone_file_chunk: { offset: 0, total_size: bytes.length, version: 'v1', name: 'image.jpg', mime_type: 'image/jpeg', data_base64: bytes.toString('base64'), eof: true } }
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
+const placedId = '7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e'
+/** message_send's file_path, as the phone's message_send runs it. */
+const sender = (fx, authorize, emit = () => undefined) => {
+  const send = phoneFileSender({ access: createPhoneChatAccess({ agent, cloud: fx.cloud, store: fx.store }), agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize, emit })
+  return { execute: (_callId, args) => send(args) }
+}
+const route = (url) => url.endsWith('/place') ? 'place' : url.endsWith('/share') ? 'share' : url.includes('/put') ? 'bytes' : null
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))
@@ -31,8 +39,8 @@ async function fixture() {
       requests.push([String(url), options])
       if (String(url).endsWith('/attachments/upload')) return json({ staging_key: 'staged', url: 'https://storage.invalid/put', fields: {}, max_bytes: 1024 })
       if (String(url).includes('/put')) return new Response('', { status: 200 })
-      if (String(url).endsWith('/attachments/commit')) return json({ message: { id: JSON.parse(options.body).message_id } })
-      if (String(url).endsWith('/attachments/finish')) return json({ status: 'ready' })
+      if (String(url).endsWith('/attachments/place')) return json({ item: { id: placedId, chat_id: JSON.parse(options.body).chat_id, filename: JSON.parse(options.body).file_name } })
+      if (String(url).endsWith('/attachments/share')) return json({ message: { id: JSON.parse(options.body).message_id, file_item_id: JSON.parse(options.body).item_id } })
       throw new Error('unexpected endpoint')
     } }),
   }
@@ -53,66 +61,65 @@ test('native chunks become an owner-scoped complete artifact and private permiss
   } finally { await fx.close() }
 })
 
-test('file sending declares the file in its commit (agent sender, stable message id), then uploads the real bytes and finishes them', async () => {
+test('a file is put in the attachments folder (agent sender), then sent by reference under a stable message id', async () => {
   const fx = await fixture()
   const checked = []
   try {
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, artifact) => { checked.push([groups, artifact.permissionRequirements]) }, emit: () => undefined }).find((item) => item.name === 'message_send_file')
+    const tool = sender(fx, async (groups, artifact) => { checked.push([groups, artifact.permissionRequirements]) })
     const args = { chat_id: chatId, file_path: fx.artifact.data.file_path, to_user_ids: [`user:${ownerId}`] }
     const sent = await tool.execute('first', args)
     await tool.execute('retry', args)
-    assert.equal(fx.requests.filter(([url]) => url.endsWith('/commit')).length, 1)
     const permit = JSON.parse(fx.requests.find(([url]) => url.endsWith('/upload'))[1].body)
     assert.deepEqual({ size_bytes: permit.size_bytes, as: permit.as, chat_id: permit.chat_id }, { size_bytes: bytes.length, as: agent.agentUserId, chat_id: chatId })
     assert.match(permit.request_id, /^[0-9a-f-]{36}$/i)
     const upload = fx.requests.find(([url]) => url.includes('/put'))[1].body.get('file')
     assert.deepEqual(Buffer.from(await upload.arrayBuffer()), bytes)
-    const commit = JSON.parse(fx.requests.find(([url]) => url.endsWith('/commit'))[1].body)
-    assert.equal(commit.sender_user_id, agent.agentUserId)
-    // One path for every sender (owner 11-15): the message goes with the file's index, its bytes follow it.
-    assert.deepEqual({ sha256: commit.sha256, size_bytes: commit.size_bytes }, { sha256: createHash('sha256').update(bytes).digest('hex'), size_bytes: bytes.length })
-    const order = fx.requests.map(([url]) => url.endsWith('/commit') ? 'commit' : url.includes('/put') ? 'bytes' : url.endsWith('/finish') ? 'finish' : null).filter(Boolean)
-    assert.deepEqual(order, ['commit', 'bytes', 'finish'])
-    assert.equal(JSON.parse(fx.requests.find(([url]) => url.endsWith('/finish'))[1].body).message_id, commit.message_id)
-    assert.equal(sent.details.message_id, `msg:${commit.message_id}`)
+    // The desktop's placement (file_put's): into 附件 unless folder says otherwise; then the message names that file.
+    const place = JSON.parse(fx.requests.find(([url]) => url.endsWith('/place'))[1].body)
+    assert.deepEqual({ chat_id: place.chat_id, folder: place.folder, as_user_id: place.as_user_id }, { chat_id: chatId, folder: '附件', as_user_id: agent.agentUserId })
+    assert.equal('read_only' in place, false)
+    const share = JSON.parse(fx.requests.find(([url]) => url.endsWith('/share'))[1].body)
+    assert.deepEqual({ item_id: share.item_id, sender_user_id: share.sender_user_id }, { item_id: placedId, sender_user_id: agent.agentUserId })
+    assert.deepEqual(fx.requests.map(([url]) => route(url)).filter(Boolean), ['bytes', 'place', 'share'])
+    assert.equal(sent.details.message_id, `msg:${share.message_id}`)
+    assert.equal(sent.details.file, `gugu-file://${placedId}`)
     assert.equal(checked.length >= 2, true)
     assert.deepEqual(checked[0][1], [proof])
-    assert.equal('read_only' in commit, false)
+    assert.equal(fx.requests.some(([url]) => url.endsWith('/commit')), false)
   } finally { await fx.close() }
 })
 
-test('file sending with read_only commits a read-only new file', async () => {
+test('file sending with folder or read_only places it so', async () => {
   const fx = await fixture()
   try {
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((item) => item.name === 'message_send_file')
-    await tool.execute('frozen', { chat_id: chatId, file_path: fx.artifact.data.file_path, read_only: true })
-    assert.equal(JSON.parse(fx.requests.find(([url]) => url.endsWith('/commit'))[1].body).read_only, true)
+    await sender(fx, async () => undefined).execute('frozen', { chat_id: chatId, file_path: fx.artifact.data.file_path, folder: '照片/12月', read_only: true })
+    const place = JSON.parse(fx.requests.find(([url]) => url.endsWith('/place'))[1].body)
+    assert.deepEqual({ folder: place.folder, read_only: place.read_only }, { folder: '照片/12月', read_only: true })
   } finally { await fx.close() }
 })
 
-test('retry finishes a committed attachment after a finish refusal without a second commit or event', async () => {
+test('a retry after a refused send names the file already placed: no second placement, one event', async () => {
   const fx = await fixture()
   try {
     const endpoint = await fx.cloud.attachmentEndpoint()
     let refused = 0
     fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => {
-      if (String(url).endsWith('/attachments/finish') && refused === 0) {
+      if (String(url).endsWith('/attachments/share') && refused === 0) {
         refused++
-        return new Response(JSON.stringify({ error: 'fixture finish refusal' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+        return new Response(JSON.stringify({ error: 'fixture share refusal' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
       }
       return endpoint.fetch(url, options)
     } })
     const events = []
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: { GUGU_HOME: fx.root }, authorize: async () => undefined, emit: event => events.push(event) })
-      .find(item => item.name === 'message_send_file')
+    const tool = sender(fx, async () => undefined, event => events.push(event))
     const args = { chat_id: chatId, file_path: fx.artifact.data.file_path }
-    await assert.rejects(tool.execute('first', args), /fixture finish refusal|403/)
+    await assert.rejects(tool.execute('first', args), /fixture share refusal|403/)
     const [entry] = Object.values(fx.store.state.fileOutbox)
-    assert.equal(entry.status, 'committed')
+    assert.equal(entry.status, 'placed')
     const sent = await tool.execute('retry', args)
     assert.equal(sent.details.message_id, `msg:${entry.id}`)
     assert.equal(entry.status, 'sent')
-    assert.equal(fx.requests.filter(([url]) => url.endsWith('/commit')).length, 1)
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/place')).length, 1)
     assert.equal(events.length, 1)
     assert.equal(events[0].messageId, entry.id)
     assert.deepEqual(fx.job.sent, [entry.id])
@@ -136,11 +143,10 @@ test('unregistered paths, changed bytes and permission revocation before commit 
   const fx = await fixture()
   try {
     let checks = 0
-    const tools = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked'), { code: 'os_permission' }) }, emit: () => undefined })
-    const send = tools.find((item) => item.name === 'message_send_file')
+    const send = sender(fx, async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked'), { code: 'os_permission' }) })
     await assert.rejects(send.execute('unknown', { chat_id: chatId, file_path: '/etc/hosts' }), /registered/)
     await assert.rejects(send.execute('revoked', { chat_id: chatId, file_path: fx.artifact.data.file_path }), /permission revoked/)
-    assert.equal(fx.requests.some(([url]) => url.endsWith('/commit')), false)
+    assert.equal(fx.requests.some(([url]) => url.endsWith('/place') || url.endsWith('/share')), false)
     await writeFile(fx.artifact.data.file_path, Buffer.alloc(bytes.length, 0))
     await assert.rejects(send.execute('modified', { chat_id: chatId, file_path: fx.artifact.data.file_path }), /content changed/)
   } finally { await fx.close() }
@@ -169,13 +175,13 @@ test('download_file reads the folder file as the agent, an old ?v= link as that 
     const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'download_file')
     const saved = (await tool.execute('old link', { file: `gugu-file://${id}?v=3` })).details
     assert.deepEqual(await readFile(saved.file_path), bytes)
-    assert.equal(saved.link, `gugu-file://${id}`)
-    assert.equal(saved.file, `gugu-file://${id}?stamp=${encodeURIComponent(stamp)}`)
-    assert.match(saved.next, /file_put \{file: "gugu-file:\/\/[^"]+\?stamp=/)
+    assert.equal(saved.file, `gugu-file://${id}`)
+    assert.equal(saved.stamp, stamp)
+    assert.match(saved.next, /file_put \{file: "gugu-file:\/\/[^"]+", stamp: "/)
     readOnly = true
     const frozen = (await tool.execute('read-only', { file: `gugu-file://${id}` })).details
-    assert.equal(frozen.link, `gugu-file://${id}`)
-    assert.equal('file' in frozen, false)
+    assert.equal(frozen.file, `gugu-file://${id}`)
+    assert.equal('stamp' in frozen, false)
     assert.match(frozen.next, /read-only: nobody can change it\. To work on it, download it \(download_file\), then file_put your copy as a new file/)
   } finally { await fx.close() }
 })
@@ -205,8 +211,8 @@ test('download_file reads a text document through the resolver: its inline text,
     const saved = (await tool.execute('document', { file: `gugu-file://${id}` })).details
     assert.equal(await readFile(saved.file_path, 'utf8'), text)
     assert.deepEqual(routes, ['file-resolve', 'file-download'])
-    assert.equal(saved.link, `gugu-file://${id}`)
-    assert.equal(saved.file, `gugu-file://${id}?stamp=${encodeURIComponent(stamp)}`)
+    assert.equal(saved.file, `gugu-file://${id}`)
+    assert.equal(saved.stamp, stamp)
   } finally { await fx.close() }
 })
 
