@@ -197,9 +197,9 @@ describe('createSessionCommandProvider', () => {
     // Provide a minimal document global for DOM-querying commands.
     // The node test environment does not have a DOM; we stub querySelector
     // to return null by default (commands gracefully no-op).
-    (globalThis as Record<string, unknown>).document = {
+    vi.stubGlobal('document', {
       querySelector: vi.fn(() => null),
-    };
+    });
     mocks.getGitRepositoryStore.mockReturnValue(undefined);
     mocks.getSessionPageStore.mockReturnValue({
       state: 'provisioned',
@@ -466,7 +466,7 @@ describe('createSessionCommandProvider', () => {
 
   describe('focus & accessibility commands', () => {
     function mockDocument(querySelector: (...args: unknown[]) => unknown) {
-      (globalThis as Record<string, unknown>).document = { querySelector };
+      vi.stubGlobal('document', { querySelector });
     }
 
     it('does nothing when left sidebar is not in the DOM', () => {
