@@ -97,6 +97,14 @@ describe('incoming delivery custody', () => {
     expect(late.active).toBe(running)
   })
 
+  it('holds a failure older than the first held turn until its page is read', () => {
+    const failed = { ...row('old', 1, 'failed'), kind: 'inbox-batch' as const, failure: 'refused', sentAt: 1000 }
+    const held = [turn('held', 'question')]
+    expect(projectSessionPendingDeliveries([], view([failed]), held, undefined, true)).toEqual([])
+    expect(projectSessionPendingDeliveries([], view([failed]), held, undefined, false).map(input => input.id)).toEqual(['old'])
+    expect(projectSessionPendingDeliveries([], view([{ ...failed, sentAt: 9000 }]), held, undefined, true).map(input => input.id)).toEqual(['old'])
+  })
+
   it('keeps simultaneous deliveries in queue order at the same captured boundary', () => {
     const initial: TranscriptTurn = { ...turn('running', 'question'), startedAt: 1000, items: [work('before', 2000)] }
     const a = { ...row('a', 1), sentAt: 4000 }, b = { ...row('b', 2), sentAt: 4500 }
