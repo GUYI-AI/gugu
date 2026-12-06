@@ -2323,6 +2323,81 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.patches[0][1]).toEqual({ bio: 'new bio' })
     await client.close()
   })
+  describe('profile_update avatar_path: the agent sets its own face from a picture on this computer', () => {
+    const OWNER = '55555555-5555-4555-8555-555555555555'
+    const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
+    // A 1024×1024 PNG's header: imagePixelSize reads IHDR, the scaler (a stub here) does the decoding.
+    const png1024 = () => {
+      const bytes = Buffer.alloc(64)
+      Buffer.from('\x89PNG\r\n\x1a\n', 'latin1').copy(bytes, 0)
+      bytes.writeUInt32BE(13, 8); bytes.write('IHDR', 12, 'latin1'); bytes.writeInt32BE(1024, 16); bytes.writeInt32BE(1024, 20)
+      return bytes
+    }
+    const PREVIOUS = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.agent-1-old.webp`
+    function avatarServer() {
+      const h = harness()
+      const uploads: Array<[string, string, string]> = []
+      const removes: Array<[string, string]> = []
+      const scales: unknown[] = []
+      let row: Record<string, unknown> = { avatar: PREVIOUS }
+      const injected = {
+        ...h.deps,
+        restGet: async (path: string) => path.startsWith('users?id=eq.agent-1&select=avatar') ? [row] : h.deps.restGet(path),
+        restPatchReturning: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body }; return [row] },
+        uploadPublicObject: async (bucket: string, path: string, file: File) => { uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
+        removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
+        scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
+          scales.push({ contentType, ...options })
+          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 512, height: 512 }
+        },
+      }
+      const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }), { trackRequest: passThrough, ...injected })
+      return { h, uploads, removes, scales, server }
+    }
+    async function clientOf(server: ReturnType<typeof createGuguImServerImpl>) {
+      const [ct, st] = InMemoryTransport.createLinkedPair()
+      const client = new Client({ name: 'test', version: '1.0.0' })
+      await Promise.all([server.connect(st), client.connect(ct)])
+      return client
+    }
+
+    test('a 1024 px PNG is scaled to 512 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
+      const { h, uploads, removes, scales, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()), bio: 'new bio' } })
+      expect(text(result)).toBe('profile updated (bio, avatar)')
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 512, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toHaveLength(1)
+      expect(uploads[0][0]).toBe('avatars')
+      expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
+      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1&select=avatar', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
+      expect(h.calls.patches[1]).toEqual(['users?id=eq.agent-1', { bio: 'new bio' }])
+      expect(removes).toEqual([['avatars', `${OWNER}.agent-1-old.webp`]])
+      await client.close()
+    })
+
+    test('a file that is not a picture is refused before anything goes up', async () => {
+      const { h, uploads, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', 'not a picture'), display_name: 'New' } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/face\.png is not a picture\. avatar_path takes a PNG, JPEG, GIF or WebP file/)
+      expect(uploads).toEqual([])
+      expect(h.calls.patches).toEqual([])
+      await client.close()
+    })
+
+    test('a file over 5 MB is refused without being read', async () => {
+      const { uploads, scales, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: sparseFixture('huge.png', 6 * 1024 * 1024) } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/huge\.png is 6\.0 MB; an avatar file is at most 5 MB/)
+      expect(scales).toEqual([])
+      expect(uploads).toEqual([])
+      await client.close()
+    })
+  })
   test('profile_whoami 带主人、所在的群与每个群里的角色/监听档;群按 agent 自己的成员行读(list_my_chats_as),❌ 直读 chat_members', async () => {
     const h = harness()
     // 主人退了 g-1 这个群、agent 还在:用主人令牌直读 chat_members 看不到它(读 RLS 按主人判),只有按 agent 判的 RPC 列得出来。
