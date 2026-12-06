@@ -4,8 +4,6 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
-import { queryClient } from '@/lib/replica';
-import { agentIcons } from '../stores/agent-replicas';
 import { AgentIcon } from './agent-icon';
 
 // 图标读的是主题真值那份存储(host-theme;ThemeProvider 读的也是它),不经会话页的 ThemeContext。
@@ -15,10 +13,10 @@ vi.mock('@renderer/lib/theme/host-theme', async (importOriginal) => ({
   subscribeToHostTheme: () => () => {},
 }));
 
-// 图标表经 `agents.listIcons` 从主进程来(useAgentIcon);这里直接放进 query 缓存,❌ 起 RPC。
+// 图标表随页面打包(agentIconOf 查 `@gugu/session-plugins/agent-icons`);这里换成两枚样本。
 // 两枚样本按行为命名,❌ 借真家的图:哪家有暗色原图、哪家靠反色,随插件的图改
 // (grok 就从「反色」换成了自带暗色原图,这个文件从前按 grok 判反色)。
-const ICONS: Record<string, AgentIconAsset> = {
+const ICONS = vi.hoisted((): Record<string, AgentIconAsset> => ({
   'invert-mark': {
     kind: 'svg',
     invertInDark: true,
@@ -28,11 +26,11 @@ const ICONS: Record<string, AgentIconAsset> = {
     kind: 'svg',
     variants: [{ minSize: 0, light: '<svg data-art="light"></svg>', dark: '<svg data-art="dark"></svg>' }],
   },
-};
+}));
 
-function render(node: ReactElement, icons: Record<string, AgentIconAsset> | null = ICONS): string {
-  queryClient.clear();
-  if (icons) agentIcons.set([null], icons);
+vi.mock('@gugu/session-plugins/agent-icons', () => ({ agentIcons: ICONS }));
+
+function render(node: ReactElement): string {
   const container = document.createElement('div');
   const root = createRoot(container);
   act(() => root.render(node));
@@ -47,12 +45,6 @@ describe('AgentIcon', () => {
   it('renders nothing for an unknown agent id', () => {
     const html = render(<AgentIcon id="unknown-agent-xyz" />);
     expect(html).toBe('');
-  });
-
-  it('holds the icon\'s place while the icon table is not read (❌ nothing, then an icon that moves the label)', () => {
-    const html = render(<AgentIcon id="invert-mark" size={16} />, null);
-    expect(html).toContain('data-unknown');
-    expect(html).toContain('width: 16px');
   });
 
   it('renders a light-only mark in dark mode with invert filter applied', () => {
