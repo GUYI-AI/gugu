@@ -41,7 +41,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
     <Tabs.Root value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-1 flex-col">
       <div data-slot="dialog-header" className="flex shrink-0 items-start gap-4 px-6 pt-6">
         <div className="size-[68px] shrink-0 overflow-hidden rounded-2xl [&>*]:!size-full">
-          <AppIcon id={agentId} asset={agent?.icon} size={68} dimmed={installation?.installed === false} />
+          <AppIcon id={agentId} size={68} dimmed={installation?.installed === false} />
         </div>
         <div className="min-w-0 pt-1">
           <DialogTitle id={titleId} className="mr-16 break-words text-xl font-semibold">{agent?.name ?? agentId}</DialogTitle>
