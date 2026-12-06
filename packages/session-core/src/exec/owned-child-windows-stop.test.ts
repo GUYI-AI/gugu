@@ -8,15 +8,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 type Taskkill = (pid: number) => { error: (Error & { code?: unknown; killed?: boolean; signal?: unknown }) | null; stdout: string; stderr: string };
 const h = vi.hoisted(() => ({ taskkill: [] as Taskkill[], calls: [] as number[] }));
 
-vi.mock('../../../core/src/local/childProcess.ts', async (original) => ({
-  ...(await original<object>()),
-  execFile: (_file: string, args: string[], _options: unknown, callback: (error: unknown, stdout: string, stderr: string) => void) => {
-    const pid = Number(args[args.indexOf('/PID') + 1]);
-    h.calls.push(pid);
-    const outcome = (h.taskkill.shift() ?? killRoot)(pid);
-    setImmediate(() => callback(outcome.error, outcome.stdout, outcome.stderr));
-  },
-}));
+// Only the scripted first failures are fake. Every other taskkill is the real one on Windows; elsewhere it ends the
+// root the way taskkill would.
+vi.mock('../../../core/src/local/childProcess.ts', async (original) => {
+  const real = await original<typeof import('../../../core/src/local/childProcess.ts')>();
+  return {
+    ...real,
+    execFile: (file: string, args: string[], options: object, callback: (error: unknown, stdout: string, stderr: string) => void) => {
+      const pid = Number(args[args.indexOf('/PID') + 1]);
+      h.calls.push(pid);
+      const scripted = h.taskkill.shift();
+      if (!scripted && process.platform === 'win32') return real.execFile(file, args, options, callback);
+      const outcome = (scripted ?? killRoot)(pid);
+      setImmediate(() => callback(outcome.error, outcome.stdout, outcome.stderr));
+    },
+  };
+});
 
 import { spawnOwnedChild } from './owned-child';
 
@@ -50,7 +57,7 @@ function spawnRoot(): Root {
 }
 
 afterEach(() => {
-  for (const { owned } of roots.splice(0)) if (owned.child.exitCode === null && owned.child.signalCode === null) owned.child.kill('SIGKILL');
+  for (const { owned } of roots.splice(0)) if (owned.child.exitCode === null && owned.child.signalCode === null) owned.child.kill();
   h.taskkill = [];
   h.calls = [];
 });
@@ -58,7 +65,7 @@ afterEach(() => {
 const STOP = { graceMs: 200, killMs: 200 };
 
 describe.each(FIRST_FAILURES)('the first taskkill failed (%s) and the root lived on', (_name, firstFailure, reason) => {
-  it.skipIf(process.platform === 'win32')('a later kill runs taskkill again and the root ends', async () => {
+  it('a later kill runs taskkill again and the root ends', async () => {
     const root = spawnRoot();
     await once(root.owned.child, 'spawn');
     h.taskkill = [firstFailure];
@@ -73,7 +80,7 @@ describe.each(FIRST_FAILURES)('the first taskkill failed (%s) and the root lived
     await root.exited;
   });
 
-  it.skipIf(process.platform === 'win32')('stop reports that taskkill failure, and a later stop tries again', async () => {
+  it('stop reports that taskkill failure, and a later stop tries again', async () => {
     const root = spawnRoot();
     await once(root.owned.child, 'spawn');
     h.taskkill = [firstFailure];
@@ -85,7 +92,7 @@ describe.each(FIRST_FAILURES)('the first taskkill failed (%s) and the root lived
   });
 });
 
-it.skipIf(process.platform === 'win32')('a stop already running is shared, not doubled', async () => {
+it('a stop already running is shared, not doubled', async () => {
   const root = spawnRoot();
   await once(root.owned.child, 'spawn');
   root.owned.kill();
