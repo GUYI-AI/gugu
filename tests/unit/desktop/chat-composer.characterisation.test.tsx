@@ -27,7 +27,6 @@ vi.mock('../../../packages/session-ui/src/react/components/prompt-editor/prompt-
       prependMention: vi.fn(),
       removeMention: vi.fn(),
       setMentionPending: vi.fn(),
-      setMenusHidden: vi.fn(),
       inlineImageIds: () => [],
       insertInlineImages: vi.fn(),
       updateInlineImages: vi.fn(),

@@ -77,4 +77,22 @@ describe('@ mention picker dismissal', () => {
     await until('picker back with the composer', () => picker() !== null)
     expect((textarea.element() as HTMLElement).innerText).toBe('@')
   })
+
+  // A session page switched away from keeps its composer mounted inside a container that is no longer laid out, and
+  // nothing tells the composer: its open / list stayed over the next session's page (owner 12-06). The menus show only
+  // while the editor itself is laid out, whoever hides it.
+  it('hides when whatever contains the composer stops being laid out', async () => {
+    const textarea = page.getByTestId('chat-composer')
+    await textarea.click()
+    await userEvent.keyboard('@')
+    await until('mention picker opens', () => picker() !== null)
+
+    host!.style.display = 'none'
+    await until('picker hidden with its container', () => picker() === null)
+    await nextFrames()
+    expect(picker()).toBeNull()
+
+    host!.style.display = ''
+    await until('picker back with its container', () => picker() !== null)
+  })
 })

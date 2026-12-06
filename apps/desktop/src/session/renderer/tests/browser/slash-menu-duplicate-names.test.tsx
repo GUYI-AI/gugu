@@ -1,7 +1,7 @@
 /**
- * The `/` menu keys its rows by command name. An agent that reports one name twice (agy can list the same skill from
- * two places) gave two rows one React key: as the list was filtered, rows of the earlier list stayed drawn over the
- * new one, the owner's "stacked" menu with a second `/grill-with-docs`.
+ * The `/` menu keys its rows by command name. A list that reports one name twice (the owner's menu once showed a second
+ * `/grill-with-docs`) gives two rows one React key, and as the query narrows rows of the earlier list stay drawn over the
+ * new one.
  */
 import { ComboboxPopup, type ComboboxPopupItem } from '@gugu/session-ui/react/primitives'
 import { act } from 'react'

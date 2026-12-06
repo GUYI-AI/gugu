@@ -48,8 +48,8 @@ export function filterSlashCommands(commands: readonly CommandItem[], query: str
 
 /**
  * An agent's advertised commands as the `/` menu offers them (`commandToken`: the text the agent has to receive).
- * One row per name, the agent's first: the name is the row's key, and an agent may report a name twice (agy, one skill
- * found in two places). Two rows under one key left the earlier list's rows drawn over the new one as the query narrowed.
+ * One row per name, the agent's first: the name is the row's key, and two rows under one key leave the earlier list's
+ * rows drawn over the new one as the query narrows. The owner's menu once showed `/grill-with-docs` twice.
  */
 export function advertisedCommandItems(commands: readonly { name: string; description: string; inputHint?: string }[]): CommandItem[] {
   const seen = new Set<string>();

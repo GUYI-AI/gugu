@@ -333,7 +333,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const [mentionActiveOptionId, setMentionActiveOptionId] = useState<string | null>(null);
   const [commandActiveOptionId, setCommandActiveOptionId] = useState<string | null>(null);
   const portalContainer = useUiPortalContainerOrBody();
-  // The host hides the composer (a phone chat page it left stays mounted): the portaled menus go with it.
+  // The menus are portaled out of the composer, so whatever hides the composer (a session switched away from, a phone
+  // chat page it left, both of which stay mounted) never reaches them: they show only while the editor is laid out.
   const [menusHidden, setMenusHidden] = useState(false);
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
@@ -522,6 +523,16 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     return () => inputRef?.(null);
   }, [editorDom, inputRef]);
 
+  useEffect(() => {
+    if (!editorDom) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      setMenusHidden(width === 0 && height === 0);
+    });
+    observer.observe(editorDom);
+    return () => observer.disconnect();
+  }, [editorDom]);
+
   // Keep stable ref to editor.
   editorRef.current = editor;
 
@@ -609,9 +620,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       });
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
       if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
-    },
-    setMenusHidden(hidden) {
-      setMenusHidden(hidden);
     },
     setMentionPending(id, pending) {
       if (!editor) return;
