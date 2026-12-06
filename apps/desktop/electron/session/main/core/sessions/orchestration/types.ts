@@ -72,7 +72,9 @@ export type SessionAction =
   | { action: 'set_parent'; session_id: string; parent_session_id: string | null }
   /** #7221 schedule_*:建只给自己;看与取消可指名主人的另一条会话(agent-schedules.ts)。 */
   | AgentScheduleAction
-  | ActivityAction;
+  | ActivityAction
+  /** session_search: what was said in this machine's sessions, as the search panel finds it. */
+  | { action: 'session_search'; query: string; limit?: number };
 
 export type SessionSnapshot = {
   session_id: string;
