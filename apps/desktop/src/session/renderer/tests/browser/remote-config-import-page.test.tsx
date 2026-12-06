@@ -102,7 +102,7 @@ it('shows a machine as This computer shows itself: one row per app, its terminal
   await expect.poll(() => document.querySelectorAll('.gg-import-source').length).toBe(2)
   expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group-title, h2, h3'))).toHaveLength(0)
   await unfold('Codex')
-  expect([...configurationRow()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map(box => [box.value, box.checked]))
+  expect([...configurationRow()!.querySelectorAll<HTMLElement>('[role="checkbox"]')].map(box => [box.dataset.group, box.getAttribute('aria-checked') === 'true']))
     .toEqual([['settings', true], ['skills', true], ['hooks', false]])
 })
 it('imports and reopens the diff on A, then switches the same rows to B without importing on mount', async () => {
