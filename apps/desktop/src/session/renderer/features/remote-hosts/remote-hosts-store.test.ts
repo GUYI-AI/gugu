@@ -571,6 +571,19 @@ describe('SSH observations across the device list, task and notice', () => {
     }
   );
 
+  it('offers Open Settings when an update failed and says the draft is kept only when there is one', () => {
+    const base = { deviceId: 'box', label: 'Box', dials: 0, translate: (key: string, values?: Record<string, unknown>) => values?.reason ? `${values.reason}+${key}` : key };
+    const failed = machineNotice({ ...base, connection: 'update-failed' });
+    expect(failed?.title).toBe('session.remoteDeviceUpdateFailed');
+    expect(failed?.action?.label).toBe('remoteHost.openSettings');
+    expect(machineNotice({ ...base, connection: 'update-failed', hasDraft: true })?.title)
+      .toBe('session.remoteDeviceUpdateFailed+session.remoteDeviceDraftKept');
+    expect(machineNotice({ ...base, connection: 'updating' })?.title).toBe('session.remoteDeviceUpdating');
+    expect(machineNotice({ ...base, connection: 'updating', hasDraft: true })?.title)
+      .toBe('session.remoteDeviceUpdating+session.remoteDeviceDraftKept');
+    expect(machineNotice({ ...base, connection: 'updating' })?.action).toBeUndefined();
+  });
+
   it('assigns service and identity failures to the shared device notice', async () => {
     const { sshLinkNoticeReason } = await import('@/lib/sshLinkNotice');
     expect(sshLinkNoticeReason('hostKeyChanged')).toBe('hostKeyChanged');

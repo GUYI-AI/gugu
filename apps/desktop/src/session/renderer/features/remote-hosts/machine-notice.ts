@@ -32,6 +32,8 @@ export function machineNotice(input: {
   /** 要先登录时提示条上那一段「登录」(登录的提问浮在窗口顶上那张卡片里)。 */
   signIn?: () => void;
   deviceId?: string;
+  /** The composer holds unsent words or files: the notice says they are kept, ❌ when there is nothing to keep. */
+  hasDraft?: boolean;
   translate: Translate;
 }): MachineNoticeSpec | null {
   const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
@@ -44,8 +46,10 @@ export function machineNotice(input: {
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
   const retries = connection === 'connecting' ? dials - 1 : dials;
+  const reason = machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt);
+  const updating = connection === 'updating' || connection === 'update-failed';
   return {
-    title: machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt),
+    title: updating && input.hasDraft ? translate('session.remoteDeviceDraftKept', { reason }) : reason,
     description: trying && retries >= 1 ? translate('remoteHost.status.attempt', { count: retries }) : undefined,
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
@@ -53,6 +57,9 @@ export function machineNotice(input: {
     action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
       : deviceId && isSshAttention(connection) ? {
           label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
+        }
+      : deviceId && connection === 'update-failed' ? {
+          label: translate('remoteHost.openSettings'), onClick: () => openDeviceRecovery(deviceId),
         } : undefined,
     delayed: trying,
   };
