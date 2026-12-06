@@ -6,8 +6,8 @@ export function sameFolder(a: Remembered, b: Remembered): boolean {
   return Boolean(a?.path && a.deviceId === b?.deviceId && a.path === b.path);
 }
 
-/** The mount list is already in creation order. Only a confirmed, available mount can win the default. */
-export function defaultGroupMount(
+/** The folders are already in the order offered. Only an available one can win the default; the remembered one first. */
+export function defaultFolder(
   mounts: readonly ComposerFolderPlace[],
   remembered: Remembered,
   available: (mount: ComposerFolderPlace) => boolean,
