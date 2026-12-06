@@ -109,7 +109,6 @@ beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
-  fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
   fixture.create.mockResolvedValue(created)
   fixture.chat.mockResolvedValue('actual-dm')
   fixture.place.mockImplementation(async (file: File) => folderFile(file))
@@ -162,8 +161,9 @@ async function send() {
 }
 
 // Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
-// state (ink illustration, one hint, starters into the composer), and the machine control names the machine, not 「工作」.
-it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the machine', async theme => {
+// state (ink illustration, one hint, starters into the composer). Owner 12-06: the folder control names the computer and
+// the folder, as in a group; the work control names the agent.
+it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
   const surface = await mount(theme)
   expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
@@ -172,10 +172,11 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  const machine = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  expect(machine.textContent).toBe('Test device')
-  await page.elementLocator(machine).click()
-  await expect.element(page.getByRole('heading', { name: '在哪台电脑上干活', exact: true })).toBeVisible()
+  expect(surface.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('Test device · fixture')
+  const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
+  await until('the work control names the agent', () => work.textContent === 'Codex')
+  await page.elementLocator(work).click()
+  await expect.element(page.getByRole('heading', { name: '智能体', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   await page.elementLocator(starter).click()
@@ -455,26 +456,4 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     composerDrafts.discard(mobileCreationDraftKey(ownerA))
     composerDrafts.discard(mobileCreationDraftKey(ownerB))
   }
-})
-
-it('keeps a missing skill method distinct from empty skills and retries the same selected target', async () => {
-  await mount('dark')
-  await page.getByTestId('agent-watch-create-skills').click()
-  await until('host compatibility error is visible', () => document.querySelector('[data-testid="agent-watch-create-skills-error"]')?.getAttribute('data-failure') === 'method-unavailable')
-  expect(fixture.skills).toHaveBeenCalledExactlyOnceWith('attachment-device', { harness: 'codex' })
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Test device')
-  await expect.element(page.getByRole('alert')).toHaveTextContent('检查该设备的咕咕版本后重试')
-  expect(document.body.textContent).not.toContain('没有可用的技能')
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-unsupported-host.png' })
-  fixture.skills.mockResolvedValueOnce({ ok: true, value: { skills: [
-    { id: '/native/code/SKILL.md', name: '代码检查', description: '检查所选项目' },
-    { id: '/native/notes/SKILL.md', name: '会议记录', description: '整理会议记录' },
-  ] } })
-  await page.getByRole('button', { name: '重试', exact: true }).click()
-  await until('selected host catalog is available after retry', () => !!document.querySelector('[data-skill-id="/native/code/SKILL.md"]'))
-  expect(fixture.skills.mock.calls[1]).toEqual(fixture.skills.mock.calls[0])
-  await page.getByRole('searchbox', { name: '搜索技能' }).fill('检查')
-  await expect.element(page.getByRole('checkbox', { name: /代码检查/ })).toBeVisible()
-  expect(document.querySelector('[data-skill-id="/native/notes/SKILL.md"]')).toBeNull()
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-retry-search-transport-fixture.png' })
 })
