@@ -1290,9 +1290,6 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   min-width: 0;
   flex-direction: column;
   gap: var(--spacing-md);
-  align-self: start;
-  position: sticky;
-  top: calc(var(--mk-head-h, 56px) + 1px);
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }

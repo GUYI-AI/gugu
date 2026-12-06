@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { IconComponent } from '@/lib/icons';
 
@@ -30,20 +30,10 @@ export function MarketShell({ tabs, scope, search, add, children }: {
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const head = useRef<HTMLDivElement>(null);
-  // The bar and the rail stay under the tabs row while the page scrolls: they are stuck at its height.
-  useLayoutEffect(() => {
-    const header = head.current;
-    if (!header) return;
-    const observer = new ResizeObserver(() => root.current?.style.setProperty('--mk-head-h', `${header.offsetHeight}px`));
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
   return (
     <MarketShellContext.Provider value={{ places: { rail, search: searchPlace, tools } }}>
-      <div className="mk-shell" ref={root} data-testid="market-shell">
-        <div className="mk-bar mk-market-header" ref={head}>{tabs}</div>
+      <div className="mk-shell" data-testid="market-shell">
+        <div className="mk-bar mk-market-header">{tabs}</div>
         <div className="mk-shell-body">
           <aside className="mk-rail">
             <div className="mk-rail-scope">{scope}</div>
