@@ -356,9 +356,12 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
   );
 });
 
-/** My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 34 face + 6 around it expanded, its 36 + 4 on the rail. */
-const ME_TRIGGER_OPEN_PX = 46;
-const ME_TRIGGER_RAIL_PX = 44;
+/**
+ * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 36 face + 4 around it, open and on the rail. Its centre
+ * is 12 + 4 + 18 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
+ * move or resize where the layout flips; ❌ a size per layout (it jumped there).
+ */
+const ME_TRIGGER_PX = 44;
 /** The foot's bottom padding (pb-3) and its gap on the rail (gap-2). */
 const FOOT_BOTTOM_PX = 12;
 const FOOT_RAIL_GAP_PX = 8;
@@ -372,7 +375,7 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
     x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_RAIL_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_OPEN_PX - control.offsetHeight) / 2)),
+    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
   }));
 }
 
