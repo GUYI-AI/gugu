@@ -40,7 +40,13 @@
   padding-top: 4px;
   gap: 0;
   line-height: 23px;
+  flex-wrap: wrap;
+  overflow: hidden;
 }
+/* The name gives way before its chip (「Week… Sample」, design 12-06); once it would keep fewer than three letters, the chip
+   wraps onto a second line the fixed height hides and the name takes the row. */
+.gg-inner-head-double [data-inner-head-open] > span > .truncate { flex: 1 0 0; min-width: 3em; max-width: max-content; }
+.gg-inner-head-double [data-inner-head-open] > span > .gg-chip { flex-shrink: 0; }
 .gg-inner-head-double [data-inner-head-open] > span > span:first-child {
   position: absolute;
   inset-inline-start: 6px;
