@@ -2,7 +2,7 @@ import { Button } from '@session-ui/react/primitives/button';
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ChevronUp, Clock, Ellipsis, GripVertical, Pencil, Trash2 } from '../../../icons';
+import { ArrowRight, ChevronUp, Clock, Ellipsis, GripVertical, Pencil, Trash2 } from '../../../icons';
 import * as React from 'react';
 import * as styles from './queued-prompts-band.css';
 import { useMessages } from '../../localization/message-provider';
@@ -107,7 +107,7 @@ export function QueuedPromptsBand({
       <div className={styles.body} inert={!open || undefined}>
         <div className={styles.list} role="list">
           {prompts.map((prompt, index) => (
-            <QueuedRow key={prompt.id} prompt={prompt} label={labels(index, !!prompt.sendNowSteers)} content={content(prompt)}
+            <QueuedRow key={prompt.id} prompt={prompt} count={prompts.length} label={labels(index, !!prompt.sendNowSteers)} content={content(prompt)}
               editingId={editingId} drag={drag} onEdit={onEdit} onDelete={onDelete} onSendNow={onSendNow}
               onCancelAndSendNow={prompt.sendNowSteers ? onCancelAndSendNow : undefined} />
           ))}
@@ -201,8 +201,8 @@ function useQueueDrag(prompts: ComposerQueuedPrompt[], onReorder: (ids: string[]
   };
 }
 
-function QueuedRow({ prompt, label, content, editingId, drag, onEdit, onDelete, onSendNow, onCancelAndSendNow }: {
-  prompt: ComposerQueuedPrompt; label: QueuedRowLabels; content: React.ReactNode; editingId?: string | null; drag: QueueDrag;
+function QueuedRow({ prompt, count, label, content, editingId, drag, onEdit, onDelete, onSendNow, onCancelAndSendNow }: {
+  prompt: ComposerQueuedPrompt; count: number; label: QueuedRowLabels; content: React.ReactNode; editingId?: string | null; drag: QueueDrag;
   onEdit: (id: string, text: string) => void; onDelete: (id: string) => void; onSendNow: (id: string) => void;
   onCancelAndSendNow?: (id: string) => void;
 }) {
@@ -224,9 +224,10 @@ function QueuedRow({ prompt, label, content, editingId, drag, onEdit, onDelete, 
       onDragLeave={() => drag.leave(prompt.id)}
       onDrop={(event) => drag.drop(event, prompt.id)}
     >
+      {/* One prompt has nothing to be ordered against: no grip. A locked row among several keeps the grip's place. */}
       {canMove ? <button type="button" className={styles.grip} aria-label={label.reorder} onKeyDown={(event) => drag.step(event, prompt.id)}>
         <GripVertical className={styles.gripIcon} aria-hidden />
-      </button> : <span className={styles.grip} aria-hidden><GripVertical className={styles.gripIcon} /></span>}
+      </button> : count > 1 ? <span className={styles.grip} aria-hidden><GripVertical className={styles.gripIcon} /></span> : null}
 
       {prompt.locked ? (
         <span className={textClass} data-locked="true">{content}</span>
@@ -261,6 +262,7 @@ function RowMenu({ prompt, label, disabled, onEdit, onDelete, onCancelAndSendNow
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" side="top" width="content">
         {onCancelAndSendNow && <DropdownMenu.Item onClick={() => onCancelAndSendNow(prompt.id)}>
+          <span className={menu.menuRowIcon}><ArrowRight /></span>
           <span className={cx(menu.menuRowLabel, styles.menuLabel)}>
             {label.cancelAndSend}
             <span className={styles.menuNote}>{label.cancelAndSendNote}</span>

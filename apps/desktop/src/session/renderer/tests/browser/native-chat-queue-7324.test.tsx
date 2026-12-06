@@ -117,7 +117,7 @@ it('cancel and IME Enter never commit; blank edits cannot be saved', async () =>
 });
 
 it.each([
-  { locale: 'zh-CN', steer: '现在插入第 1 条排队消息', send: '立即发送第 2 条排队消息', steerTitle: '不中断智能体，它会在下一步看到此消息', sendTitle: '会取消正在进行的回复;队列里能与它合并的条目会随它同发' },
+  { locale: 'zh-CN', steer: '现在插入第 1 条排队消息', send: '立即发送第 2 条排队消息', steerTitle: '不中断智能体，它会在下一步看到此消息', sendTitle: '会取消正在进行的回复；队列里能与它合并的条目会随它同发' },
   { locale: 'en-US', steer: 'Insert queued message 1 now', send: 'Send now: queued message 2', steerTitle: 'Does not stop the agent; it sees this at its next step', sendTitle: 'Cancels the reply in progress; queued entries that can merge with this one go in the same message' },
 ])('triggers each real action by its accessible name and queue position in $locale', async ({ locale, steer, send, steerTitle, sendTitle }) => {
   const h = await mount(PROMPTS, 640, locale);
@@ -287,6 +287,8 @@ it('never opens by itself; once opened it stays open until the queue is empty', 
   expect(h.tab().textContent).toBe('3 条待发送 · 拖动排序');
   h.replace([PROMPTS[0]]);
   await until('one left', () => h.tab().textContent === '1 条待发送');
+  // One prompt has nothing to be ordered against: its row starts with its words, no grip.
+  expect(h.row('q1').firstElementChild?.getAttribute('title')).toBe('编辑第 1 条提示');
   expect(h.tab().getAttribute('aria-expanded')).toBe('true');
   h.replace([]);
   await until('the tray goes with the queue', () => host!.querySelector('[data-slot="composer-queued-prompts"]') == null);
@@ -299,7 +301,7 @@ it('offers send-now in the menu only where the hover button inserts', async () =
   await page.getByRole('button', { name: '第 1 条排队消息的操作' }).click();
   const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
   await until('first menu open', () => items().length === 3);
-  expect(items()).toEqual(['立即发送会取消正在进行的回复;队列里能与它合并的条目会随它同发', '编辑', '删除']);
+  expect(items()).toEqual(['立即发送会取消正在进行的回复；队列里能与它合并的条目会随它同发', '编辑', '删除']);
   await page.getByRole('menuitem', { name: /^立即发送/ }).click();
   expect(h.onCancelAndSend).toHaveBeenCalledExactlyOnceWith('q1');
   expect(h.onSendNow).not.toHaveBeenCalled();

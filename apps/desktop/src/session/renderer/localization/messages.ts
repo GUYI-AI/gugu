@@ -2363,7 +2363,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.imageOnlyPrompt': '仅图片提示',
   'composer.steerQueuedPromptNow': '现在插入第 {index} 条排队消息',
   'composer.sendQueuedPromptNow': '立即发送第 {index} 条排队消息',
-  'composer.sendNowCancelsTurn': '会取消正在进行的回复;队列里能与它合并的条目会随它同发',
+  'composer.sendNowCancelsTurn': '会取消正在进行的回复；队列里能与它合并的条目会随它同发',
   'composer.sendNowSteersTurn': '不中断智能体，它会在下一步看到此消息',
   'composer.deleteQueuedPrompt': '删除排队提示',
   'transcript.failed': '失败',
