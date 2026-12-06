@@ -9,7 +9,10 @@ import { ReimportDialog } from '@renderer/features/settings/subscriptions/Reimpo
 import { AgentHomeSkippedFiles } from './AgentHomeSkippedFiles'
 import { SettingsGroup, SettingsRow } from '../SettingsPrimitives'
 import type { AgentHomeDiff, AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
+import { importSourceCounts } from './import-replicas'
+import { pickGroups, pickedGroups } from './terminal-configuration-provider'
 
+/** The Terminal configuration section of a terminal that has no app row of its own (Qwen). */
 export function AgentConfigImport({ providerId, machine = null }: { providerId: string; machine?: string | null }) {
   // A changed target owns a fresh form: selections, errors and an open diff never cross machines.
   return <AgentConfigImportForm key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} />
@@ -60,8 +63,8 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
     void agentHome.refresh(machine, providerId).catch(() => setFailed(true))
   }
 
-  return <SettingsGroup title={t('agentHome.local')} data-testid={`${providerId}-config-import`}>
-    <form onSubmit={(event) => void apply(event)}>
+  const row = <>
+    <form data-testid={`${providerId}-config-import`} onSubmit={(event) => void apply(event)}>
       <SettingsRow title={home.name}
         description={<>
           {home.needsImport && <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" disabled={busy} aria-label={t('agentHome.local')}>
@@ -91,5 +94,63 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
       <ReimportDialog providerId={home.providerId} machine={machine} diff={diff} titleId={titleId}
         onClose={() => setDiff(null)} onSuccess={finishReimport} />
     </Sheet>}
-  </SettingsGroup>
+  </>
+  return <SettingsGroup title={t('agentHome.local')}>{row}</SettingsGroup>
+}
+
+/**
+ * The Terminal configuration category inside a CLI's app row. Before the first import: the groups to take in (the app's
+ * Import or Import all takes them). After it: files the import left out.
+ */
+export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli: string; providerId: string; machine: string | null }) {
+  const { t } = useTranslation('main')
+  const reading = useReplica(agentHome, [machine, cli])
+  const [, picked] = useState(0)
+  if (reading.state !== 'value' || !reading.value?.sourceReadable) return null
+  const home = reading.value
+  if (!home.needsImport) return <AgentHomeSkippedFiles issues={home.issues} />
+  const groups = home.groups.filter(({ count }) => count > 0)
+  const ticked = pickedGroups(machine, cli, groups.map(({ id }) => id))
+  return <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
+    {groups.map(({ id }) => <label className="flex items-center gap-2" key={id}>
+      <input type="checkbox" value={id} checked={ticked.includes(id)} onChange={(event) => {
+        pickGroups(machine, cli, event.target.checked ? [...ticked, id] : ticked.filter((group) => group !== id))
+        picked((count) => count + 1)
+        void importSourceCounts.refresh(providerId, machine)
+      }} />
+      {t(`agentHome.groups.${id}`)}
+    </label>)}
+  </fieldset>
+}
+
+/** After a CLI's first import: the review of every difference between the terminal and Gugu, decided one by one. */
+export function TerminalConfigurationReview({ cli, providerId, machine }: { cli: string; providerId: string; machine: string | null }) {
+  const { t } = useTranslation('main')
+  const titleId = useId()
+  const reading = useReplica(agentHome, [machine, cli])
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [diff, setDiff] = useState<AgentHomeDiff | null>(null)
+  if (reading.state !== 'value' || !reading.value?.sourceReadable || reading.value.needsImport) return null
+  async function open() {
+    setBusy(true)
+    setFailed(false)
+    try { setDiff(await readAgentHomeDiff(cli, machine)) }
+    catch { setFailed(true) }
+    finally { setBusy(false) }
+  }
+  function finish() {
+    setDiff(null)
+    void agentHome.refresh(machine, cli).catch(() => setFailed(true))
+    void importSourceCounts.refresh(providerId, machine)
+  }
+  return <>
+    {failed && <span role="alert" className="gg-import-meta text-[var(--danger-fg)]">{t('agentHome.configurationImportFailed')}</span>}
+    <Button variant="secondary" size="sm" disabled={busy} onClick={() => void open()}>{t('agentHome.reimport')}</Button>
+    {diff && <Sheet onClose={() => setDiff(null)} titleId={titleId} desktopWidth="min(672px, 100%)"
+      desktopMaxHeight="calc(100dvh - 32px)" dimNested zIndex="var(--z-settings-modal)">
+      <ReimportDialog providerId={cli} machine={machine} diff={diff} titleId={titleId}
+        onClose={() => setDiff(null)} onSuccess={finish} />
+    </Sheet>}
+  </>
 }

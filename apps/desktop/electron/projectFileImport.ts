@@ -1,32 +1,10 @@
 import { requireAgentFileAccess, requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { createReadStream, constants } from 'node:fs'
-import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { promisify } from 'node:util'
-import { execFile } from '@gugu/core/local/childProcess'
-import { coreLogger } from '@gugu/core/log'
+import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 import { etagOf, inWorkspace } from './sessionpage/host-api/project-files'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
-
-const clone = promisify(execFile)
-/** `source` at `target`, where nothing is yet: an APFS clone when the filesystem can, else a copy. */
-export async function copySnapshot(source: string, target: string) {
-  source = await requireAgentFileAccess(source)
-  target = await requireAgentFileAccess(target)
-  if (process.platform === 'darwin') {
-    try { await clone('/bin/cp', ['-c', '-n', source, target]); return }
-    catch (error) {
-      const failure = error as { code?: string | number; stderr?: string }
-      if (failure.code !== 1) throw error
-      // cp cannot distinguish unsupported cloning from ordinary I/O errors. The exclusive copy below still throws
-      // for missing/unreadable sources or a full disk; it succeeds when only cloning was unavailable.
-      coreLogger('project-file-import').warn({ err: error, stderr: failure.stderr }, 'Could not clone the file; copying it')
-      await rm(target, { force: true })
-    }
-  }
-  // Node's FICLONE silently copies on macOS; use cp above for APFS clones. Other platforms keep the existing behavior.
-  await copyFile(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
-}
 
 const digest = async (file: string) => {
   const hash = createHash('sha256')
@@ -35,8 +13,8 @@ const digest = async (file: string) => {
 }
 const imports = new Map<string, Promise<void>>()
 /**
- * Every send is a copy in this device's store (`root`), so a version's bytes never change when its original is edited and
- * nothing is written into the person's folders. Copies are kept by content (`.gugu/attachments/<sha256>/<name>`): an
+ * A file this device keeps is a copy in its store (`root`): the device is then its only holder, so the file's bytes must
+ * not change when its original is edited, and nothing is written into the person's folders. Copies are kept by content (`.gugu/attachments/<sha256>/<name>`): an
  * earlier send of the same bytes, or an attempt whose publication failed, is found there and reused after re-verification.
  */
 export async function importProjectFile(root: string, file: { path: string; name: string; size: number }) {

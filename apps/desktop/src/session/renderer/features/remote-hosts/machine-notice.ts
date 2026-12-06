@@ -37,8 +37,8 @@ export function machineNotice(input: {
   const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
   if (versionNotice) {
-    const updateNotice = input.notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
-    return { title: versionNotice, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
+    const updateReady = update?.state === 'ready' && !input.notices?.some(notice => notice.kind === 'desktop-too-old');
+    return { title: versionNotice, tier: updateReady ? 'info' : 'error', waiting: false, delayed: false };
   }
   if (connection === 'connected' || connection === 'disconnected') return null;
   const trying = connection === 'connecting' || connection === 'reconnecting';

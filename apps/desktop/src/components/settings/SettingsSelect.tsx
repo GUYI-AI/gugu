@@ -1,7 +1,7 @@
 import type { ComponentProps as ReactComponentProps } from 'react'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { OpenLayer, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
-import { menuOptionClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu'
+import { menuRowClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 import { CheckIcon, ChevronDown, ChevronUpIcon } from '@/lib/icons'
@@ -109,7 +109,7 @@ export function SelectItem({ className, children, ...props }: SelectPrimitive.It
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        menuOptionClassName, 'data-[selected]:bg-[var(--selected)]',
+        menuRowClassName, 'data-[selected]:bg-[var(--selected)]',
         className
       )}
       {...props}

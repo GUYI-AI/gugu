@@ -6,7 +6,7 @@ import type { ComposerCard, QuestionCard, AgentCard } from '@gugu/core/shared/ui
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
-import { readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
+import { readFileLinkLines, type FileLinkLine } from '@gugu/core/shared/ui/fileLinkLines'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
@@ -88,7 +88,7 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
       links={!!onOpenFile}
     >
-      {agentCardFiles(session ? words.files : [], onOpenFile)}
+      {agentCardFiles(session ? words.lines : [], t, onOpenFile)}
       {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
     </ComposerCardFrame>
   )
@@ -133,18 +133,22 @@ function agentCardOpenAction(session: AgentCard | null, owned: boolean, local: b
 }
 
 // One line a file: its type mark (a file card's), then its name cut at the end, whole on hover. A name cut short still
-// says what kind of file it is, and the lines read apart from the words above.
-function agentCardFiles(files: readonly LinkedFolderFile[], onOpenFile?: (file: ParsedAttachment) => void) {
+// says what kind of file it is, and the lines read apart from the words above. A line with no file (one that did not
+// come along when the card was forwarded) says so and opens nothing.
+function agentCardFiles(files: readonly FileLinkLine[], t: TFunction<'messaging'>, onOpenFile?: (file: ParsedAttachment) => void) {
   return files.length ? (
     <span className="flex flex-col text-[length:var(--font-caption)] text-[var(--muted-fg)]">
-      {files.map(file => {
+      {files.map((file, index) => {
         const mimeType = resolveFileMimeType({ name: file.name })
-        const open = onOpenFile && (() => onOpenFile({ kind: attachmentKind({ fileName: file.name, mimeType }), fileName: file.name, mimeType, sizeBytes: 0, source: { kind: 'item', itemId: file.itemId } }))
-        const line = <><FileMark name={file.name} mime={mimeType} size={14} className="shrink-0" /><span className="min-w-0 truncate">{file.name}</span></>
+        const itemId = file.itemId
+        const open = onOpenFile && itemId !== null && (() => onOpenFile({ kind: attachmentKind({ fileName: file.name, mimeType }), fileName: file.name, mimeType, sizeBytes: 0, source: { kind: 'item', itemId } }))
+        const line = <><FileMark name={file.name} mime={mimeType} size={14} className="shrink-0" /><span className="min-w-0 truncate">{file.name}</span>
+          {itemId === null && <span data-testid="agent-card-file-gone" className="shrink-0">· {t('attachmentView.fileGone')}</span>}</>
+        const key = itemId ?? `gone:${index}`
         return open
-          ? <span key={file.itemId} role="link" tabIndex={0} data-testid="agent-card-file" title={file.name} className="flex min-w-0 cursor-pointer items-center gap-1 hover:underline"
+          ? <span key={key} role="link" tabIndex={0} data-testid="agent-card-file" title={file.name} className="flex min-w-0 cursor-pointer items-center gap-1 hover:underline"
             onClick={event => { event.stopPropagation(); open() }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); open() } }}>{line}</span>
-          : <span key={file.itemId} title={file.name} className="flex min-w-0 items-center gap-1">{line}</span>
+          : <span key={key} title={file.name} className="flex min-w-0 items-center gap-1">{line}</span>
       })}
     </span>
   ) : null

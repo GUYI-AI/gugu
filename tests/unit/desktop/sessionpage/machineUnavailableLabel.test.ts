@@ -61,7 +61,8 @@ describe('machineUnavailableLabel', () => {
         ['unreachable', 'reconnecting', 'remoteHost.status.reconnecting'],
         ['updating', 'updating', 'remoteHost.status.updating'],
         ['updateFailed', 'update-failed', 'remoteHost.status.updateFailed'],
-        [null, 'outdated', 'remoteHost.status.updateFailed'],
+        [null, 'update-failed', 'remoteHost.status.updateFailed'],
+        [null, 'updating', 'remoteHost.status.updating'],
       ] as const) {
         state.sshLink = sshLink
         state.connection = connection

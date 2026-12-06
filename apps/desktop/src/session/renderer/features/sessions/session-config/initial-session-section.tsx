@@ -1895,7 +1895,7 @@ function useInitialSessionAgentOptions(
         .map((a) => ({
           id: a.id,
           name: a.name,
-          icon: <AgentIcon id={a.id} size={14} className="rounded-sm" />,
+          icon: <AgentIcon id={a.id} size={16} className="rounded-sm" />,
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);

@@ -21,7 +21,8 @@ export const agentHomeScanSchema = z.object({
   migrationSpace: z.object({ requiredBytes: z.number(), availableBytes: z.number(), shortfallBytes: z.number() }).optional(),
   upgraded: z.boolean().optional(), upgradeSignIn: z.enum(['copied', 'relogin', 'reference']).optional(),
   terminalNeedsSignIn: z.boolean().optional(), oldSessionsSkipped: z.number().optional(), upgradeIssues: z.array(agentHomeIssueSchema).optional(),
-  groups: z.array(z.object({ id: agentHomeGroupIdSchema, count: z.number(), mcpCount: z.number().optional() })),
+  /** `imported`: the person took this group in (ticked it at the import); only such a group follows the terminal by itself. */
+  groups: z.array(z.object({ id: agentHomeGroupIdSchema, count: z.number(), mcpCount: z.number().optional(), imported: z.boolean().optional() })),
   issues: z.array(agentHomeIssueSchema),
   mcpSecrets: z.array(z.string()), projectMcpCount: z.number(), unmarkedMcp: z.array(z.string()).optional(),
 });

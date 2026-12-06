@@ -255,6 +255,23 @@ describe('起名', () => {
     expect(applyTitle).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['Payment webhook retries', 'named'],
+    ['CSV export quoted commas in fields', 'named'], // 34 wide
+    ['Payment webhook retry double charge flow', 'named'], // 40 wide
+    ['Payment webhook retry double charge fixes', 'unusable'], // 41 wide
+    ['登录跳转', 'named'],
+    ['登录页反复跳回自己的问题排查与修复方案', 'named'], // 19 字 = 38 wide
+    ['登录页反复跳回自己的问题排查与修复方案说明', 'unusable'], // 21 字 = 42 wide
+  ])('起出来的名按显示宽度量(汉字 2、其余 1,上限 40):%j → %s,❌ 截成半句', async (title, outcome) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: JSON.stringify({ title }) } }] }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe(outcome)
+    if (outcome === 'named') expect(applyTitle).toHaveBeenCalledWith('s1', title)
+    else expect(applyTitle).not.toHaveBeenCalled()
+  })
+
   it('5 秒预算到了还没回:放弃,票结掉,标题不动', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_, reject) => {
