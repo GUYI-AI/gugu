@@ -1285,13 +1285,18 @@ input {
   to { transform: translateY(0); }
 }
 
-/* @@@scan (#537-A) - while a native QR scan runs, ML Kit renders the camera BEHIND the WebView.
-   Make the app transparent and hide its content so the camera shows; only the scan overlay stays. */
-body.barcode-scanner-active {
-  background: transparent !important;
-}
+/* @@@scan (#537-A) - while a QR scan runs, the overlay plays the camera full screen and hides the app under it. */
 body.barcode-scanner-active #root {
   visibility: hidden;
+}
+.gugu-scan-video {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
 }
 .gugu-scan-overlay {
   position: fixed;
