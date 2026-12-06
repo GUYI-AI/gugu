@@ -130,8 +130,11 @@ export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; 
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileDigest').FileSink): Promise<FileBytes>
-  /** This machine's own bytes of a sha (its store, a file it holds, its file cache), verified, without the network. */
-  here?(sha256: string, context: FileContext): Promise<FileBytes | null>
+  /**
+   * This machine's own bytes of a sha (its store, a file it holds, its file cache), verified, without the network. `path`:
+   * where they are, for a copy to clone them rather than write them again.
+   */
+  here?(sha256: string, context: FileContext): Promise<FileBytes & { path?: string } | null>
   /** Local records check account, device and project binding, including against a supplied authorized revision. */
   local(context: FileContext, authorized?: FileRevision): Promise<{ revision: FileRevision; open(): Promise<FileBytes> } | null>
   metadata(context: FileContext): Promise<FileMetadata>
