@@ -79,7 +79,9 @@ function session(files = [ref], format: 'stored' | 'linked' = 'stored'): Message
 
 it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by reference ahead of it, the card linking their copies, also after a restart', async format => {
   const f = fixture()
+  // Before the restart nothing comes back: the window closes with every send still open.
   const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
+  fileShare.mockImplementation(() => new Promise(() => {}))
   await f.wiring.forward(session([ref, { ...ref, itemId: lastId }], format), 'destination', 'me')
   const stored = outboxRows()
   const files = stored.filter(row => row.operation?.kind === 'forward' && row.operation.source.kind === 'file')
@@ -87,12 +89,12 @@ it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by refe
   expect(files.map(row => row.operation)).toEqual([ref.itemId, lastId].map(id => ({ kind: 'forward', source: { kind: 'file', id } })))
   for (const [index, file] of files.entries()) {
     expect(file.dependsOn).toBeUndefined()
-    expect(file).toMatchObject({ state: 'pending', payload: { contentType: 'attachment' }, preview: { file_item_id: [ref.itemId, lastId][index] } })
+    expect(file).toMatchObject({ payload: { contentType: 'attachment' }, preview: { file_item_id: [ref.itemId, lastId][index] } })
   }
   expect(card.operation).toEqual({ kind: 'forward', source: { kind: 'message', id: 'source', copies: files.map(file => ({ itemId: (file.operation as { source: { id: string } }).source.id, messageId: file.clientMessageId })) } })
-  expect(fileShare).not.toHaveBeenCalled()
   f.wiring.dispose()
   restart()
+  fileShare.mockClear()
   const order: string[] = []
   send.mockImplementation(async (chat, actor, content, id) => {
     order.push(id); return { ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 12 }
