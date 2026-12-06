@@ -17,6 +17,7 @@ import { useMessages } from '../../localization/message-provider';
 import { contextTierChoice, modelContextLengths } from '@gugu/session-core/models/context-threshold';
 import * as styles from './chat-composer.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
+import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 import { cx } from '@session-ui/styles/utilities/cx';
 // 圆钮直径的**唯一真源** —— 填充末端要落在圆心上,这里跟着它算,❌ 别再写一遍字面量。
 import { ComposerFastMode, type RenderFastModeHint } from './composer-fast-mode';
@@ -771,7 +772,8 @@ export function ComposerModelMenu({
           )}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
           {panel.modelRow === 'list' && <>
-            <ModelSearchField value={search} onChange={setSearch} label={translate('composer.searchModels')} />
+            {/* The search also finds a model by its provider, which the rows do not show (@@@menu-long-list): at any length. */}
+            {menuShowsSearch(visibleModels.length, { matchesHidden: true }) && <ModelSearchField value={search} onChange={setSearch} label={translate('composer.searchModels')} />}
             <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>
             <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
               {renderComposerModelRow}

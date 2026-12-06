@@ -19,7 +19,7 @@ import { Check, ChevronRight, Search } from '@/lib/icons'
 import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
-import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives'
+import { useUiPortalContainer, useUiPopupZIndex, OpenLayer, menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 
 // @@@menu-variants - The look of a menu is one recipe, shared with the composer's menus in session-ui (@@@one-menu-look):
@@ -258,8 +258,8 @@ export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string
   const words = { placeholder: t('menu.search'), noResults: t('menu.noResults') }
   const [value, onChange] = useState('')
   const needle = value.trim().toLowerCase()
-  // From the 11th choice up (@@@menu-long-list).
-  const searchable = rows.filter(row => labelOf(row)).length >= menu.MENU_SEARCH_FROM
+  // It matches the labels the rows show, so the row count decides (@@@menu-long-list).
+  const searchable = menuShowsSearch(rows.filter(row => labelOf(row)).length)
   const shown = searchable && needle ? rows.filter(row => labelOf(row).toLowerCase().includes(needle)) : rows
   return { search: searchable ? { value, onChange, ...words, empty: !shown.length } : undefined, shown }
 }

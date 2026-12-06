@@ -45,14 +45,10 @@ export const menuSurface = style(inRecipes({
 }));
 
 /**
- * @@@menu-long-list - What every long menu shares (designer 2, 12-06). Ten 36px rows and the surface's 4px padding are 368px
- * and show without scrolling, so a menu of ten choices or fewer has no search field; from the 11th choice (MENU_SEARCH_FROM)
- * the rows scroll, and a search field goes over them. A menu that scrolls stops at 420px even in a tall window: the half
- * row the cap cuts tells there is more below.
+ * @@@menu-long-list - A menu that scrolls stops at 420px even in a tall window: the half row the cap cuts tells there is
+ * more below. When it gets a search field is `menuShowsSearch` (react/primitives/menu-search-rule.ts).
+ * Goes on the popup of a menu that can be long (after `menuSurface`, so this cap wins).
  */
-export const MENU_SEARCH_FROM = 11;
-
-/** Goes on the popup of a menu that can be long (after `menuSurface`, so this cap wins). */
 export const menuLongList = style(inRecipes({ maxHeight: 'min(var(--available-height), 420px)' }));
 
 /**

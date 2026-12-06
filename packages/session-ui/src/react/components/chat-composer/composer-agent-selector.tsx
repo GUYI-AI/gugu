@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 import * as styles from './chat-composer.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
+import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 import type { ComposerAgentOption } from './composer-options';
 
 /**
@@ -159,7 +160,7 @@ export function ComposerAgentSelector({
         positionerStyle={popupZIndex === undefined ? undefined : { zIndex: popupZIndex }}
       >
         {/* The menu's search field, with its magnifier (@@@one-menu-look), from the 11th choice up (@@@menu-long-list). */}
-        {options.length >= menu.MENU_SEARCH_FROM && <Combobox.Input
+        {menuShowsSearch(options.length) && <Combobox.Input
           aria-label={searchPlaceholder}
           data-testid={searchTestId}
           placeholder={searchPlaceholder}

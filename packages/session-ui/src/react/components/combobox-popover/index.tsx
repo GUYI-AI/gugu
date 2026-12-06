@@ -9,7 +9,7 @@ import {
   useHoverCard,
 } from '@session-ui/react/primitives/hover-card';
 import * as styles from './combobox-popover.css';
-import { MENU_SEARCH_FROM } from '@session-ui/styles/recipes/menu.css';
+import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 
 export interface ComboboxPopoverProps<T> {
   items: T[];
@@ -172,7 +172,7 @@ export function ComboboxPopover<T>({
         style={contentStyle}
       >
         {/* A search field from the 11th choice up (@@@menu-long-list): the permission modes' four have none. */}
-        {items.length >= MENU_SEARCH_FROM && <Combobox.Input placeholder={searchPlaceholder} />}
+        {menuShowsSearch(items.length) && <Combobox.Input placeholder={searchPlaceholder} />}
         <Combobox.List>
           {(item: T) => {
             const key = itemToKey(item);
