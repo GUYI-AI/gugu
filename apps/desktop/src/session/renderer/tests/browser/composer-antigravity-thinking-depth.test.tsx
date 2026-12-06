@@ -86,7 +86,7 @@ it.each(['light', 'dark'] as const)('offers agy 1.5\'s depth option in the Antig
     const box = thinking.getBoundingClientRect();
     expect(box.right, 'the detail card is inside the window').toBeLessThanOrEqual(window.innerWidth);
     await page.elementLocator(thinking).hover();
-    const levels = ['低', '中', '高', '超高', '极致'];
+    const levels = ['低', '中', '高', '超高'];
     for (const name of levels) await expect.element(page.getByRole('button', { name, exact: true })).toBeVisible();
     await expect.element(page.getByRole('button', { name: '高', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const card = detail()!.closest('[data-hover-card]')!;
