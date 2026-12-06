@@ -12,3 +12,20 @@ export async function nodeImagePreview(original: Blob, contentType: string): Pro
   const bytes = await (png ? image.png() : image.jpeg({ quality: 80 })).toBuffer()
   return new Blob([new Uint8Array(bytes)], { type: png ? 'image/png' : 'image/jpeg' })
 }
+
+/**
+ * An image scaled down in a plain-Node process, by the same libvips as its previews: upright, no wider (`fit: 'width'`) or
+ * no longer on its long edge (`fit: 'edge'`) than `max` px, never enlarged. Electron's counterpart is its window's canvas
+ * (electron/imagePreview.ts rendererScaleImage), with the same arguments and answer.
+ */
+export async function nodeScaleImage(
+  bytes: Uint8Array,
+  _contentType: string,
+  { fit, max, type, quality = 0.8 }: { fit: 'width' | 'edge'; max: number; type: 'image/webp' | 'image/jpeg'; quality?: number },
+): Promise<{ bytes: Uint8Array; type: string; width: number; height: number }> {
+  const { default: sharp } = await import('sharp')
+  const image = sharp(bytes).rotate().resize(fit === 'width' ? { width: max, withoutEnlargement: true } : { width: max, height: max, fit: 'inside', withoutEnlargement: true })
+  const encoded = type === 'image/webp' ? image.webp({ quality: Math.round(quality * 100) }) : image.jpeg({ quality: Math.round(quality * 100) })
+  const { data, info } = await encoded.toBuffer({ resolveWithObject: true })
+  return { bytes: new Uint8Array(data), type, width: info.width, height: info.height }
+}

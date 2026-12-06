@@ -419,3 +419,25 @@ div.gg-settings-identity {
 .gg-settings-device-list { display: flex; flex-direction: column; }
 .gg-settings-device-list > .gg-settings-device-row + .gg-settings-device-row,
 .gg-settings-device-list:not(.hidden) + section { border-top: 1px solid var(--border-color); }
+
+/* About: one centred column (design review 12-06). Gaps follow the column top to bottom: page title → icon 32 (the page
+   already sits 20 below its title) → name 12 → tagline 4 →
+   version line 4 → actions 20 → status 8 → icon credit 32. */
+.gg-about { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.gg-about-icon { display: block; object-fit: cover; margin-top: var(--spacing-md); }
+.gg-about-brand {
+  margin-top: var(--spacing-md);
+  font-size: var(--font-heading);
+  line-height: var(--lh-heading);
+  font-weight: var(--font-weight-semibold);
+  color: var(--fg);
+}
+.gg-about-text { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); }
+.gg-about .gg-about-text { margin-top: var(--spacing-xs); }
+.gg-about-version { display: flex; align-items: center; gap: var(--spacing-md); margin-top: var(--spacing-xs); }
+.gg-about-version > .gg-about-text { margin-top: 0; }
+.gg-about-version > .gg-about-link { min-height: 0; padding-inline: 0; gap: 2px; color: var(--fg); }
+.gg-about-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-sm); margin-top: var(--spacing-xl); }
+.gg-about-status { margin-top: var(--spacing-sm); }
+.gg-about-credit { margin-top: calc(var(--spacing-2xl) + var(--spacing-sm)); }
+.gg-about-credit-link { color: inherit; text-decoration: underline; }

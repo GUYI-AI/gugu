@@ -639,7 +639,6 @@
   --topic-mark-bg: var(--muted);
   --topic-mark-fg: var(--muted-fg);
   --press: color-mix(in oklab, var(--fg) 6%, transparent); /* @@@1787 按压反馈,比 hover 深一档才可感知 */
-  --pinned: color-mix(in oklab, var(--fg) 1%, transparent); /* #2598 置顶行常驻底色(飞书式):静息态可辨,压在 hover/selected 之下 */
   /* @@@state-ladder-mix (#2322) 上面三档的「实色配方」。--hover/--press/--selected 是半透明叠色,
      叠在任何面上都成立;而会话页的设计系统(vanilla-extract 生成的 --em-surface-* 契约)只吃**实色**,
      没有叠色这一层。于是把同一条阶梯拆成「叠什么色 + 叠多少」,让皮肤桥能对每个面 color-mix 出
@@ -857,7 +856,6 @@
   --topic-mark-bg: #f4ece4; /* 设计稿:话题的圆底消息图标 */
   --topic-mark-fg: #8a6a5a;
   --press: color-mix(in oklab, var(--fg) 6%, transparent); /* @@@1787 按压反馈,比 hover 深一档才可感知 */
-  --pinned: color-mix(in oklab, var(--fg) 1%, transparent); /* #2598 置顶行常驻底色(飞书式):静息态可辨,压在 hover/selected 之下 */
   /* @@@state-ladder-mix 浅色配方(说明见 :root),#7333 起与暗色侧同一组数。 */
   --state-tint: var(--fg); /* 浅色下 --fg 近黑 = 叠黑;与暗色侧同一条式子 */
   --state-tint-selected: var(--fg); /* @@@selected-neutral-7333 */
@@ -1623,9 +1621,6 @@ body.barcode-scanner-active #root {
 }
 /* 此刻选不了的行(如联系人多选态下的「新的请求」):与菜单项的禁用态(.gg-mi[data-disabled])同一个淡法,不接指针。 */
 .gg-row[aria-disabled='true'] { opacity: 0.4; pointer-events: none; }
-/* #2598 置顶行常驻底色(飞书式:靠底色辨识,❌ 另起分隔条/标题栏——见 #1323/#1331 做减法先例)。
-   刻意排在交互态之前:同特异度下后写的赢,hover/press/selected 照常盖过常驻态。 */
-.gg-row[data-pinned] { background: var(--pinned); }
 @media (hover: hover) { .gg-row:hover { background: var(--hover); } }
 .gg-row:active { background: var(--press); }
 .gg-row:is([data-selected], [data-popup-open]) { background: var(--selected); }
@@ -1637,8 +1632,8 @@ body.barcode-scanner-active #root {
 .gg-row:is([data-selected], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
 /* #3253 行内 hover 动作钮（删除）是行的 DOM 同级 —— 行本身是 <button>，按钮不能嵌按钮。
    指针一移到钮上，行自身的 :hover 就假掉、底色闪一下；由外层 host 接管补上。
-   pinned/selected 用 :not() 显式让开，别靠特异度赛跑去猜谁赢。 */
-@media (hover: hover) { .gg-row-host:hover > .gg-row:not([data-selected]):not([data-popup-open]):not([data-pinned]) { background: var(--hover); } }
+   selected 用 :not() 显式让开，别靠特异度赛跑去猜谁赢。 */
+@media (hover: hover) { .gg-row-host:hover > .gg-row:not([data-selected]):not([data-popup-open]) { background: var(--hover); } }
 /* @@@contacts-offscreen-rows 通讯录分组页(ContactsSectionPane)里的人行 / 群行:屏幕外的跳过布局与绘制(content-visibility)。
    auto 记住画过的实际高度,没画过的按 48px(头像 32 + 上下内距 8,通讯录行一律单行)占位。paint containment 会裁掉框外的东西:
    键盘焦点环画在框外 4px(outline 2 + offset 2),用 overflow-clip-margin 让出来,外观不变。 */
@@ -1951,11 +1946,23 @@ body.barcode-scanner-active #root {
   animation-timing-function: var(--mobile-motion-ease);
 }
 /* The phone tab bar sits outside the page: unnamed, the opaque page group above covered it until the transition ended,
-   so it appeared late on every return to the list (owner 11-22). Its own group is drawn above the page and never animates:
-   it is there from the first frame when it arrives, and gone at once when it leaves. */
-:root[data-mobile-direction] [data-phone-tabbar] { view-transition-name: phone-tabbar; }
-::view-transition-group(phone-tabbar), ::view-transition-new(phone-tabbar) { animation: none; }
-::view-transition-old(phone-tabbar) { display: none; }
+   so it appeared late on every return to the list (owner 11-22). Its two glass capsules get their own groups, drawn above
+   the page and never animated: there from the first frame when they arrive, gone at once when they leave.
+   A named element is its own backdrop root, so a capsule's backdrop-filter blurs nothing inside its snapshot and the rows
+   behind showed through sharp for the whole transition (owner 12-06). The blur goes on the group instead, which is drawn
+   over the page snapshots: 20px = --ta-glass-blur, written out because the transition pseudo-elements inherit from :root,
+   where the phone shell's tokens do not reach. Under an open conversation the bar is inert and stays unnamed: named, it
+   would be drawn over that conversation. */
+:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
+:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
+  animation: none;
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+::view-transition-new(phone-tabbar-destinations), ::view-transition-new(phone-tabbar-search) { animation: none; }
+::view-transition-old(phone-tabbar-destinations), ::view-transition-old(phone-tabbar-search) { display: none; }
 ::view-transition-old(mobile-page) { animation-name: gg-mobile-leave; }
 ::view-transition-new(mobile-page) { animation-name: gg-mobile-enter; }
 :root[data-mobile-direction='pop'] { --mobile-motion-distance: calc(-1 * var(--spacing-xl)); }
@@ -2005,7 +2012,7 @@ body.barcode-scanner-active #root {
    ⋯ 就会紧贴在标题后面。 */
 .gg-pane-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-left: auto; -webkit-app-region: no-drag; }
 
-/* 列表行:会话行/联系人行/设置导航行/成员行。状态(hover/press/selected/pinned)由 .gg-row 供给,这里只管几何。 */
+/* 列表行:会话行/联系人行/设置导航行/成员行。状态(hover/press/selected)由 .gg-row 供给,置顶由 .gg-pinned-mark 说,这里只管几何。 */
 .gg-list-row {
   display: flex;
   align-items: center;
@@ -2069,6 +2076,10 @@ body.barcode-scanner-active #root {
   font-variant-numeric: tabular-nums;
 }
 .gg-list-row-trailing { flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
+/* @@@pinned-mark (PinnedMark): a pinned row's mark, at the end of its name line before the time; muted like the time. */
+.gg-pinned-mark { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--muted-fg); }
+.gg-list-row-line > .gg-pinned-mark { margin-inline-start: auto; }
+.gg-pinned-mark + .gg-list-row-meta { margin-inline-start: 4px; }
 
 /* ── theme batch B:用量页(components/usage)的图表色,原值搬来,❌ 改色 ────────────────────────────
    --usage-heat-*:热力图四档暖色(owner 2026-09-23 看过设计稿拍的),随主题;第 0 档是 --fg 的淡色,留在 usage.css。
