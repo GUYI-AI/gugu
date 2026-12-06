@@ -15,9 +15,7 @@ export interface FileRevision {
   file_name: string
   content_type: string
   size_bytes: number
-  sha256: string | null
-  /** Only server-identified historical chat-media messages lack a stored digest. */
-  legacy_object?: { bucket_id: 'chat-media'; object_name: string; message_id: string }
+  sha256: string
   width?: number | null
   height?: number | null
   /** An image's small copy, uploaded by its sender and kept in the cloud for as long as the file is. */
@@ -71,12 +69,6 @@ export function requireFileRange(size: number, offset: number, length: number): 
     length > FILE_CHUNK_BYTES || offset > size || length > size - offset) throw new Error('Invalid file range')
 }
 
-function hasLegacyFileReference(revision: FileRevision): boolean {
-  return revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id &&
-    revision.legacy_object?.bucket_id === 'chat-media' && typeof revision.legacy_object.object_name === 'string' && !!revision.legacy_object.object_name &&
-    typeof revision.legacy_object.message_id === 'string' && !!revision.legacy_object.message_id
-}
-
 function requireLocalFileRevision(revision: FileRevision): void {
   if (!revision.item_id ||
     !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
@@ -88,8 +80,7 @@ function requireLocalFileRevision(revision: FileRevision): void {
 
 export function requireFileRevision(revision: FileRevision): void {
   requireFileRange(revision.size_bytes, 0, 0)
-  const legacy = hasLegacyFileReference(revision)
-  if (!(typeof revision.sha256 === 'string' && /^[0-9a-f]{64}$/.test(revision.sha256) || legacy) || revision.legacy_object && !legacy || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
+  if (typeof revision.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(revision.sha256) || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
     !['local', 'managed-object', 'live-document'].includes(revision.source) || revision.source === 'live-document' && !revision.item_id) throw new Error('Invalid file revision')
   if (revision.source === 'local') requireLocalFileRevision(revision)
 }

@@ -11,14 +11,11 @@ import { isTransientFileReadError, retryFileDownload } from './fileDownloadRetry
 import { createFileDownloadTransport, fileDownloadSession, type FileDownloadSession } from './fileDownloadRouting'
 
 export type { FileChunkCache } from '../shared/fileCache'
-type Download = { status: string; code?: string; source?: string; url: string; expires_at?: string; origin_available?: boolean; download_id: string; sha256: string | null; size_bytes: number; bucket_id?: string; object_name?: string; message_id?: string }
+type Download = { status: string; code?: string; source?: string; url: string; expires_at?: string; origin_available?: boolean; download_id: string; sha256: string | null; size_bytes: number }
 type SignedDownload = { lease: Download; direct: boolean }
 const missingObject = (row: { status: string; code?: string }) => row.status === 'missing' && row.code === 'object_not_found'
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 const cacheKey = (context: FileContext, digest: string) => hex(sha256(new TextEncoder().encode(JSON.stringify([context.actor, fileRefKey(context.ref), digest]))))
-const sameLegacyObject = (revision: FileRevision, row: { bucket_id?: string; object_name?: string; message_id?: string }) =>
-  !revision.legacy_object || row.bucket_id === revision.legacy_object.bucket_id && row.object_name === revision.legacy_object.object_name && row.message_id === revision.legacy_object.message_id
-// An unhashed historical object cannot authenticate persistent cached chunks between opens.
 /** Where a preview's verified bytes are kept for this reader and reference (`imageCache`). */
 export const filePreviewCacheKey = (context: FileContext, sha256: string) => `https://attachments.gugu.invalid/preview/${cacheKey(context, sha256)}`
 const uncached: FileChunkCache = { get: async () => null, put: async () => {}, clear: async () => {} }
@@ -205,11 +202,11 @@ export function cloudFileProviders(deps: {
     context.signal?.throwIfAborted()
     return attachmentRequest(endpoint, route, body, context.signal)
   }
-  const download = async (context: FileContext, body: Record<string, unknown>, prefer: boolean) => {
+  const download = async (context: FileContext, body: Record<string, unknown>) => {
     context.signal?.throwIfAborted()
     const endpoint = await deps.endpoint(context)
     context.signal?.throwIfAborted()
-    const direct = body.origin === true || prefer !== false && session.prefersOrigin(endpoint.supabaseUrl)
+    const direct = body.origin === true || session.prefersOrigin(endpoint.supabaseUrl)
     const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal) as Download
     return { lease, direct, scope: endpoint.supabaseUrl }
   }
@@ -250,26 +247,26 @@ export function cloudFileProviders(deps: {
       if (missingObject(row)) throw new MissingFileObjectError()
       // A file kept on a device has no object to sign until its device uploads it.
       if (row.status === 'pending' && row.source === 'local') throw new FileNotUploadedError()
-      if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== revision.size_bytes || row.sha256 !== revision.sha256 || !sameLegacyObject(revision, row) ||
+      if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== revision.size_bytes || row.sha256 !== revision.sha256 ||
         row.origin_available !== undefined && typeof row.origin_available !== 'boolean') throw new Error('File download commitment changed')
       lease = row
     }
     const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
-      const signed = await download(context, leaseRequest(ref, context, lease, renew, origin), !revision.legacy_object)
+      const signed = await download(context, leaseRequest(ref, context, lease, renew, origin))
       accept(signed.lease); advertised(signed); direct = signed.direct
       return { lease: signed.lease, direct }
     }
-    const key = cacheKey(context, revision.sha256 ?? crypto.randomUUID())
-    const openSource = () => remoteSource(revision.size_bytes, key, revision.legacy_object ? uncached : deps.cache,
+    const key = cacheKey(context, revision.sha256)
+    const openSource = () => remoteSource(revision.size_bytes, key, deps.cache,
       async (renew, origin) => !renew && !origin && lease ? { lease, direct } : sign(renew, origin),
-      () => objectTransport(context), session, context.signal, context.progress, revision.legacy_object ? 1 : DOWNLOAD_LANES)
+      () => objectTransport(context), session, context.signal, context.progress, DOWNLOAD_LANES)
     const source = openSource()
     // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
     // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
     const adoptStagedRead = (sink: FileSink, writing: FileSink): FileSink | undefined => {
       // @@@adopt-staged-file A checked staging file can move into the sink without another write.
       const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES)), staging = deps.cache
-      return !revision.legacy_object && staging.take && sink.adopt ? {
+      return staging.take && sink.adopt ? {
         write: async () => {}, abort: () => writing.abort(),
         async commit() {
           const staged = await staging.take!(key, chunks)
@@ -309,7 +306,7 @@ export function cloudFileProviders(deps: {
     if (hit) return hit.blob()
     let lease: Download | undefined
     const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
-      const signed = await download(context, { ...leaseRequest(ref, context, lease, renew, origin), preview: true }, true)
+      const signed = await download(context, { ...leaseRequest(ref, context, lease, renew, origin), preview: true })
       if (signed.lease.status !== 'ready' || signed.lease.sha256 !== preview.sha256) throw new Error('File preview changed')
       advertised(signed); lease = signed.lease
       return { lease, direct: signed.direct }
@@ -340,10 +337,10 @@ export function cloudFileProviders(deps: {
       if (revision.content_type.startsWith('video/')) {
         // A video kept on a machine has no preview of its own: it is read whole, like the file it is.
         if (revision.source !== 'managed-object') throw new Error('Local media preview is unavailable')
-        const signed = await download(context, { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
+        const signed = await download(context, { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() })
         const lease = signed.lease
         if (missingObject(lease)) throw new MissingFileObjectError()
-        if (lease.status !== 'ready' || lease.sha256 !== revision.sha256 || lease.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, lease)) throw new Error('File preview commitment changed')
+        if (lease.status !== 'ready' || lease.sha256 !== revision.sha256 || lease.size_bytes !== revision.size_bytes) throw new Error('File preview commitment changed')
         advertised(signed)
         const expiresAt = Date.parse(lease.expires_at ?? '')
         if (typeof lease.url !== 'string' || !lease.url || !Number.isFinite(expiresAt) || expiresAt <= serverNow()) throw new Error('Invalid video preview lease')
