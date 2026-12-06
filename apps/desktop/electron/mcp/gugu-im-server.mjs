@@ -3715,12 +3715,17 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
 
 /**
  * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
- * already names the statement; where an agent reads that chat's rules goes with it. Any other error as it is.
+ * already names the statement; where an agent reads that chat's rules goes with it, and for a new file, how to put it
+ * where they allow. The refusal comes from the attachments service, the REST API, or a device publication (its hint).
+ * Any other error as it is.
  */
-export function withFolderRulesPointer(error) {
+export function withFolderRulesPointer(error, tool) {
   const code = 'workspace_rule_denied'
-  if (error instanceof AttachmentsError ? error.code === code : error instanceof RpcHttpError && error.detail?.endsWith(code)) {
+  const refused = error instanceof AttachmentsError ? error.code === code
+    : error instanceof RpcHttpError ? error.detail?.endsWith(code) : error?.hint === code
+  if (refused) {
     error.message += ' — workspace__rules (in the catalog) reads them.'
+    if (tool === 'file_put' || tool === 'message_send') error.message += ' Nothing was written: give folder, a path from the top the rules allow (合同/2026).'
   }
   return error
 }
@@ -3747,7 +3752,7 @@ export function createGuguImServer(getContext, deps = {}) {
         ...deps,
         signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
-      }, state).catch((error) => { throw withFolderRulesPointer(error) })
+      }, state).catch((error) => { throw withFolderRulesPointer(error, def.name) })
       if (def.structuredOutput) {
         const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
         return { content: [{ type: 'text', text }], structuredContent: out }
