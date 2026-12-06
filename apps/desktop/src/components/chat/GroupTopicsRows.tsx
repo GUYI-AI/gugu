@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Chip } from '../ui/Chip'
-import { MenuItem } from '../ui/Menu'
+import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
 import { ListRowContent } from '../ui/ListRow'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { useGroupTopics } from './useGroupTopics'
@@ -20,10 +20,6 @@ import './group-topics.css'
  * over the topic list should not pull at the reader, owner 11-30). */
 const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined, { modifier: true })
 
-/** 行几何是 ListRow 的(会话列表同一把尺),这里只把菜单行的上下内距换成列表行的。 */
-const topicRowStyle = { padding: 'var(--row-pad) 10px' }
-
-
 /** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
 export function TopicAttention({ calls, unread, latest }: { calls: number; unread: boolean; latest?: ChatItem['latest_call'] }) {
   const { t } = useTranslation('messaging')
@@ -34,10 +30,12 @@ export function TopicAttention({ calls, unread, latest }: { calls: number; unrea
 export function GroupTopicsRows({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const topics = useGroupTopics(chatId)
-  return <div className="gg-topic-list">
-    {topics.map(topic => <TopicMenuRow key={topic.id} topic={topic} topics={topics} />)}
+  const { search, shown } = useMenuSearch(topics, topic => topic.name)
+  return <>
+    {search && <MenuSearch {...search} />}
+    {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} topics={topics} />)}
     {topics.length === 0 && <MenuItem disabled><span className="gg-topic-empty">{t('history.empty.topics')}<small>{t('topic.menu.emptyHint')}</small></span></MenuItem>}
-  </div>
+  </>
 }
 
 function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }) {
@@ -49,7 +47,7 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
       state={{ kind: 'topic', hasUnread: hasUnreadInRows([topic]), hasTopicsUnread: hasUnreadInRows(topics) }}
       run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
-    <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={chatHasUnread(topic) || undefined} />} onClick={() => openTopicChat(topic.id)}>
+    <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" render={<div data-emphasis={chatHasUnread(topic) || undefined} />} onClick={() => openTopicChat(topic.id)}>
       <ListRowContent title={topic.name}
         meta={<TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />} />
     </MenuItem>

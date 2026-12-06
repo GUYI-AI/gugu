@@ -1218,7 +1218,7 @@ button, [role="button"] {
    session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
    16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
    softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Phones end the stream at the
-   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven like .gg-topic-list:
+   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven (animation-timeline):
    no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }

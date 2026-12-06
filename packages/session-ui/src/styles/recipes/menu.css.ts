@@ -45,6 +45,13 @@ export const menuSurface = style(inRecipes({
 }));
 
 /**
+ * @@@menu-long-list - A menu that scrolls stops at 420px even in a tall window: the half row the cap cuts tells there is
+ * more below. When it gets a search field is `menuShowsSearch` (react/primitives/menu-search-rule.ts).
+ * Goes on the popup of a menu that can be long (after `menuSurface`, so this cap wins).
+ */
+export const menuLongList = style(inRecipes({ maxHeight: 'min(var(--available-height), 420px)' }));
+
+/**
  * The same look over a Popover or HoverCard of this package (the model card's thinking / context lists): their own
  * surface is unlayered and loads in no fixed order against this file, so this one wins by specificity, not by order.
  * The popover keeps its own entry motion.

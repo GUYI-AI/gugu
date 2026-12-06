@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
@@ -25,7 +26,6 @@ export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspac
 
 const folderName = (path: string) => basenameFromAnyPath(path) || path;
 
-const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
   'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
@@ -73,8 +73,8 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
         <span className="truncate">{labelOf(deviceId)}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="w-60 max-w-[calc(100vw-2rem)]">
-        <div className="px-3 pb-1 pt-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('groupAgent.chooseDevice')}</div>
+      <DropdownMenu.Content side="top" align="start" className={`w-60 max-w-[calc(100vw-2rem)] ${searchableMenuClassName}`}>
+        <div className={menuGroupLabel}>{translate('groupAgent.chooseDevice')}</div>
         <ComposerMachineRows ids={ids} picked={deviceId} onPick={(id) => { if (id !== deviceId) onPick(id); }} onAdd={() => { addingFrom.current = new Set(ids); }} />
       </DropdownMenu.Content>
     </DropdownMenu.Root>
@@ -98,12 +98,14 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, picked,
   const labelOf = useComposerDeviceLabel();
   const localDeviceId = useThisDeviceId();
   const offline = (id: string | null) => Boolean(id && id !== localDeviceId && remoteHostsStore.device(id)?.isOnline === false);
+  const { search, shown } = useMenuSearch(ids, labelOf);
   return (
     <>
-      {ids.map((id) => (
+      {search ? <MenuSearch {...search} /> : null}
+      {shown.map((id) => (
         <MenuItem
           key={id ?? 'local'}
-          className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
+          className={offline(id) ? 'text-(--em-foreground-muted)' : undefined}
           icon={<Monitor size={14} />}
           shortcut={offline(id) ? translate('session.deviceOffline') : undefined}
           checked={picked === undefined ? undefined : id === picked}
@@ -163,7 +165,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         <span className="truncate">{choice ? (required ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}` : folderName(choice.path)) : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]")}>
+      <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]", searchableMenuClassName)}>
         <MenuSearch
           value={search}
           onChange={setSearch}
@@ -176,7 +178,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         {visible.map((folder) => (
           <MenuItem
             key={JSON.stringify([folder.deviceId, folder.path])}
-            className={cn(selectedMenuRow, required && 'items-start [&>svg]:h-5')}
+            className={cn(required && 'items-start [&>svg]:h-5')}
             icon={<Folder size={14} />}
             title={folder.path}
             checked={sameFolder(choice, folder)}
