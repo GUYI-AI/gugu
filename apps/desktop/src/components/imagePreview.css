@@ -218,7 +218,7 @@
   border: 2px solid transparent;
   border-radius: var(--radius-control);
 }
-.gg-image-viewer__gallery button[aria-current] { border-color: var(--accent); }
+.gg-image-viewer__gallery button[aria-current] { border-color: var(--primary); }
 .gg-image-viewer__gallery img { width: 100%; height: 100%; object-fit: cover; }
 
 

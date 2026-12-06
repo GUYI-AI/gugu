@@ -21,17 +21,16 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
   return (
     <aside
       data-sample-task-pane=""
-      style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg-primary)' }}
+      style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg)' }}
     >
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-        <strong style={{ color: 'var(--text-primary)', fontSize: 'var(--font-title)' }}>{translate('projects.sample.taskDetail')}</strong>
+        <strong style={{ color: 'var(--fg)', fontSize: 'var(--font-title)' }}>{translate('projects.sample.taskDetail')}</strong>
         <IconButton size="md" aria-label={close} title={close} onClick={onClose}><X size={18} /></IconButton>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] py-4">
         {session ? <p className="m-0 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
         <AgentCardHandedTo
           agentName={content.agent.name}
-          agentAvatar={null}
           agentUserId={SAMPLE_AGENT_SEED}
           note={`${translate('projects.sample.taskDone')} ${content.task.startedAt}–${content.task.endedAt}`}
           mark={<SessionStatusMark status="idle" />}

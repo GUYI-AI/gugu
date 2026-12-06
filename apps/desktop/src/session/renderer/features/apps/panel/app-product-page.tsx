@@ -307,7 +307,7 @@ export function AppProductPage({
     if (givesAgentTools(manifest)) {
       adds.push(
         <AddsEntry key="tools" icon={<Wrench className="size-4" />} label={translate('apps.addsTools')} testId="app-product-tools">
-          <i>{translate(programs.length === 0 ? 'apps.addsToolsSkillsOnly' : 'apps.addsToolsAfterInstall', { programs: listOf(programs, locale) })}</i>
+          <i>{translate(programs.length === 0 ? 'apps.addsToolsSkillsOnly' : 'apps.addsToolsAfterInstall')}</i>
           {programs.length > 0 && manifest.contributes.skills ? <i>{translate('apps.addsSkillsText')}</i> : null}
           {manifest.contributes.instructions ? (
             <span className="mk-instructions" data-testid="app-product-instructions">

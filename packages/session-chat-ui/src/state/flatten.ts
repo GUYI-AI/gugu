@@ -44,7 +44,7 @@ export function isDeliveredFromAgent(item: ChatItem): boolean {
   if (item.kind !== 'message' || (item as ChatMessage).role !== 'user') return false;
   const message = item as ChatMessage;
   // The message presenter replaces the envelope with its body; the authenticated source remains here.
-  return !!message.guguDelivery || message._meta?.guguOwnerInput === false || isDeliveryEnvelope(message.text);
+  return !!message.guguDelivery || isDeliveryEnvelope(message.text);
 }
 
 /**

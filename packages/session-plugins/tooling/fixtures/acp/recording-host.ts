@@ -59,6 +59,14 @@ class RecordingProcessHandle implements AcpProcessHandle {
     this.child.kill(signal ?? 'SIGTERM');
   }
 
+  /** The recorded agent ends on SIGTERM; a fixture has no tree to escalate against. */
+  async stop(): Promise<void> {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    const exited = new Promise<void>(resolve => this.child.once('exit', () => resolve()));
+    this.child.kill('SIGTERM');
+    await exited;
+  }
+
   /** @@@5405 录制夹具不建自己的进程组 ⇒ 没有树可收,如实报 0。 */
   async reap(): Promise<{ reaped: number; pids: number[] }> {
     return { reaped: 0, pids: [] };

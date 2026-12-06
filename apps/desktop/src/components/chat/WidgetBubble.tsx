@@ -96,7 +96,7 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
   const kind = `${widget.app}.${widget.view}`
   // The live page is drawn in this frame, in the list's own flow: it scrolls and clips with the bubble in the same frame.
   const [painted, setPainted] = useState(false)
-  const link = 'inline h-auto min-h-0 cursor-pointer border-0 p-0 align-baseline text-[length:inherit] font-normal leading-[inherit] underline underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent hover:text-[var(--text-primary)] max-[719px]:min-h-0'
+  const link = 'inline h-auto min-h-0 cursor-pointer border-0 p-0 align-baseline text-[length:inherit] font-normal leading-[inherit] underline underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent hover:text-[var(--fg)] max-[719px]:min-h-0'
   return <div className={reveal ? 'w-full min-w-0' : 'w-[420px] max-w-full min-w-0'} data-widget-bubble={slotMessageId} data-widget-id={widgetId}>
     <WidgetFrame height={height} element={ref}>
       {phone ? null : <WidgetSnapshot widgetId={widgetId} text={widget.text} visible={!active || !painted} inactive={!active} />}

@@ -16,7 +16,7 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
   return /model access HTTP 503|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
 }
 
-/** Provider diagnostics are classified here; user-facing surfaces never display the raw error. */
+/** Provider diagnostics are classified here; only an unclassified (`generic`) failure shows the raw error. */
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
   if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b/i.test(text)) return 'exhausted'

@@ -1095,7 +1095,7 @@ export async function runDeviceRuntimeTick(
         if (agentUserId) {
           recordDeliverOutcomeBestEffort({ agentUserId, ok: false })
         }
-        // The failure's surfaces read the command row (reply_notice + reason, `deviceCommands`); the raw error is for the log.
+        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',

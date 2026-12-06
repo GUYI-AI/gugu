@@ -323,7 +323,7 @@
 .gg-md .gg-md-html-render[data-height] { min-height: attr(data-height px); }
 .gg-md .gg-md-html-render__expand {
   position: absolute; top: 6px; right: 6px;
-  background: var(--bg-primary, Canvas);
+  background: var(--bg, Canvas);
   opacity: 0; transition: opacity 150ms;
 }
 .gg-md .gg-md-html-render:is(:hover, :focus-within) .gg-md-html-render__expand { opacity: 1; }

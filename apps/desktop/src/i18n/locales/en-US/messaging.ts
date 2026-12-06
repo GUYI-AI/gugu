@@ -130,7 +130,6 @@ export default {
       "modelUnavailable": "The model service is unavailable. Retry later or choose another model.",
       "changeModel": "Change model",
       "close": "Close",
-      "generic": "This Agent could not complete the reply",
       "deliveryRejected": "This message did not reach the assistant and will not be resent automatically.",
       "notAdmitted": "Messages retained. Your assistant will reply when ready.",
       "outcomeUnknown": "Failed to send this message.",

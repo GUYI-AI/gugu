@@ -1,3 +1,4 @@
+import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { join } from 'node:path';
 import {
@@ -704,7 +705,7 @@ export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'clie
   const [result] = await Promise.all([
     worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
   if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
-    throw new Error(`ACP session ${sessionId} did not stop: ${result.error.message ?? result.error.type}`);
+    throw new Error(`ACP session ${sessionId} did not stop: ${acpFailureReason(result.error)}`);
   }
   await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
   await releaseEmdashPlatformSession(sessionId);
@@ -718,7 +719,7 @@ export async function forgetLostAcpSession(sessionId: string): Promise<void> {
   const client = await peekAcpWorkerClient();
   if (!client) return;
   const result = await stopAcpWorkerSession(client, { sessionId, forgetLost: true });
-  if (!result.success) throw new Error(`ACP session ${sessionId} kept its lost record: ${result.error.message ?? result.error.type}`);
+  if (!result.success) throw new Error(`ACP session ${sessionId} kept its lost record: ${acpFailureReason(result.error)}`);
 }
 
 /**

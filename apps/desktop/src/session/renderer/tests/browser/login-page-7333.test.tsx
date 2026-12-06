@@ -124,7 +124,7 @@ describe('the login page in the master\'s roles (#7333)', () => {
       await untilStable(`disabled primary settles (${theme})`, () => [css(button, 'background-color'), css(button, 'color'), css(button, 'opacity')]);
       expect({ background: css(button, 'background-color'), color: css(button, 'color'), opacity: css(button, 'opacity') }).toEqual({ ...ink, opacity: '0.58' });
       if (theme === 'dark') {
-        // The old label was --surface-white = the card face; the master's is the inverse ink (the page surface).
+        // The old label was --card = the card face; the master's is the inverse ink (the page surface).
         expect(ink.color, 'dark --primary-fg and the card face are one colour: this reading cannot tell them apart').not.toBe(token('--card'));
       }
       await userEvent.fill(email(), 'lin@example.com');

@@ -72,7 +72,7 @@
 :root .gg-titlebar-menu-trigger:hover,
 :root .gg-titlebar-menu-trigger[data-popup-open] {
   background: var(--press);
-  color: var(--text-primary);
+  color: var(--fg);
 }
 
 /* 下拉菜单的弹层(ui/Menu 的同一张浮层),只多给一个最小宽度,让快捷键列对齐。 */
