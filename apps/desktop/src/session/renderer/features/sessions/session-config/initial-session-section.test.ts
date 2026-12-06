@@ -2634,6 +2634,7 @@ describe('InitialSessionField', () => {
       endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }],
       models: [{ id: 'own-model', label: 'Own model' }],
     }];
+    modalStore.closeModal(); // 单例:上一条用例开的窗会留到这里。
     await renderField({ provider: 'kimi' });
     await guguCatalogAnswers();
     expect(noticeText()).not.toContain('harnessCatalog.authRequiredWith');
