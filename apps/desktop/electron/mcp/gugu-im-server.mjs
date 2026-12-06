@@ -2624,7 +2624,8 @@ async function ownAvatarPicture(filePath, deps) {
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
   // Literal `users?…` paths: the direct-access gate (check-im-server-direct-access.mts) reads the table from each call.
-  const savedAvatar = async () => (await deps.restGet(`users?id=eq.${enc(agentId)}&select=avatar`, 'identity'))[0]?.avatar
+  const row = `users?id=eq.${enc(agentId)}`
+  const savedAvatar = async () => (await deps.restGet(`${row}&select=avatar`, 'identity'))[0]?.avatar
   return setOwnedAgentAvatar({
     upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
     remove: (path) => deps.removePublicObject('avatars', path),
