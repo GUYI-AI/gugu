@@ -15,8 +15,6 @@ export const CHAT_LIST_SLOT_KEY = 'chat-list'
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
-  /** 群引导(lib/groupTour):列表里有没有我当群主的群(话题不算);null = 列表还没读完。 */
-  readonly ownsGroup: boolean | null
   /** 群引导「群导览」重走:最近有动静的那个群(会话列表的排序键 chatActivityAt);null = 没有群或列表还没读完。 */
   readonly latestGroup: string | null
 }
@@ -81,7 +79,6 @@ const TOUR_EVENT = 'gugu:tour-on-screen'
 export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): SidebarChatSignals {
   return {
     listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null,
-    ownsGroup: loaded ? chats.some((chat) => chat.kind === 'group' && chat.my_role === 'owner') : null,
     latestGroup: loaded ? latestGroupOf(chats) : null,
   }
 }
@@ -153,7 +150,6 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   if (
     current &&
     sameIds(current.listedGroups, next.listedGroups) &&
-    current.ownsGroup === next.ownsGroup &&
     current.latestGroup === next.latestGroup
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)

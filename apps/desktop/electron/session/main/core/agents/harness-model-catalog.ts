@@ -61,7 +61,7 @@ import type {
 import { describe } from './harness-model-catalog-options';
 import { suppressBrowserLaunch } from './harness-model-catalog-browser';
 import { AcpRpcError } from './harness-model-catalog-auth';
-import { ProbeFailure, failureKind, watchForInactivity } from './harness-model-catalog-watchdog';
+import { ProbeFailure, failureKind, outdatedRuntime, watchForInactivity } from './harness-model-catalog-watchdog';
 import { resolveInputsHash } from './harness-model-catalog-identity';
 import { isFresh, persistableEntries, type CachedCatalog, type CatalogStore } from './harness-model-catalog-cache-policy';
 import { AcpProbeClient } from './harness-model-catalog-probe-client';
@@ -472,9 +472,12 @@ async function probeOnce(
     // 界面把「坏了」说成「去装一个」，用户照做也修不好。
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     const reasonCode = failureKind(error);
+    const upgrade = outdatedRuntime(error);
     const state: HarnessCatalogState = code === 'ENOENT'
       ? { kind: 'not-installed' }
-      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}), ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
+      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}),
+        ...(upgrade ? { upgrade } : {}),
+        ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
     // ⚠️ 把**协议错误码**单独带出来:logger 序列化 Error 只留 name/message/stack,
     //    而码住在 AcpRpcError 私有的 payload 里 —— 2026-08-26 查 kimi 为什么被判成
     //    「读取失败」时,日志里一个码都看不到,只能靠猜。判错分类的下一步永远是「它到底回了几」。
