@@ -13,12 +13,13 @@ type RealtimeAuthPushedListener = () => void
 
 const authListeners = new Set<RealtimeAuthListener>()
 const authPushedListeners = new Set<RealtimeAuthPushedListener>()
-let realtimeSessionInitialized = false
+let listenerInstalled = false
+let rejoinInstalled = false
 let pushed: { token: string | null; expiresAt: number | null } | undefined
 let authQueue: Promise<void> = Promise.resolve()
 
 export function observeRealtimeAuth(listener: RealtimeAuthListener): () => void {
-  initRealtimeSession()
+  installAuthListener()
   authListeners.add(listener)
   return () => authListeners.delete(listener)
 }
@@ -58,14 +59,18 @@ function pushedTokenExpired(): boolean {
 }
 
 export async function ensureRealtimeAuth(): Promise<void> {
-  initRealtimeSession()
+  installAuthListener()
+  // Every channel subscribes through here (subscribeRegistryEntry), so the hook is in place before the first join.
+  if (!rejoinInstalled) {
+    rejoinInstalled = true
+    rejoinStaleChannelsOnOpen(dataClient.realtime)
+  }
   await pushRealtimeAuth(getRendererSession())
 }
 
-function initRealtimeSession(): void {
-  if (realtimeSessionInitialized) return
-  realtimeSessionInitialized = true
-  rejoinStaleChannelsOnOpen(dataClient.realtime)
+function installAuthListener(): void {
+  if (listenerInstalled) return
+  listenerInstalled = true
   observeRendererSession(({ event, session }) => {
     void pushRealtimeAuth(session).catch((error) => {
       console.error('[Realtime] auth sync error', error)
