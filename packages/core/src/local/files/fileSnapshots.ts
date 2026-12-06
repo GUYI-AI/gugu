@@ -305,12 +305,11 @@ export function createNodeFileResolver(root: string, endpoint: (context: FileCon
 /** Downloads consume the authorized source into one final file. Random-read consumers keep snapshots. */
 export function createFileSaver(providers: FileProviders): NonNullable<FileProviders['saveTo']> {
   return async (revision, context, directory, name, store = false) => {
-    const path = join(directory, revision.sha256 ?? `legacy-${randomUUID()}`, attachmentDownloadName(name))
+    const path = join(directory, revision.sha256, attachmentDownloadName(name))
     await requireAgentFileAccess(path)
-    const saved: SavedFile = { file_path: path, file_name: name, size_bytes: revision.size_bytes, sha256: revision.sha256!, content_type: revision.content_type, ...(store ? { read_only: true as const } : {}) }
+    const saved: SavedFile = { file_path: path, file_name: name, size_bytes: revision.size_bytes, sha256: revision.sha256, content_type: revision.content_type, ...(store ? { read_only: true as const } : {}) }
     const target = dirname(path)
     const holds = async (file: string) => {
-      if (!revision.sha256) return false
       const existing = await stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error })
       if (!existing?.isFile() || existing.size !== revision.size_bytes) return false
       const hash = createHash('sha256')
@@ -330,7 +329,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
       if (store) await chmod(path, STORED_FILE_MODE)
       return saved
     }
-    if (store && revision.sha256) {
+    if (store) {
       // Under this sha, every name that no longer holds it (someone cleared the flag and edited it; hard-linked names change
       // together) is moved aside, not deleted: it may be an agent's work. One that still holds it gives this name its bytes.
       let good: string | null = null
@@ -382,11 +381,6 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
         await rm(written, { force: true })
         await chmod(path, STORED_FILE_MODE)
       }
-      if (!revision.sha256) {
-        const hash = createHash('sha256')
-        for await (const bytes of createReadStream(path)) hash.update(bytes)
-        saved.sha256 = hash.digest('hex')
-      }
       return saved
     } catch (error) {
       await sink?.abort()
@@ -401,7 +395,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
 
 /** Export only complete original bytes, with the existing portable filename and atomic replacement. */
 export async function saveFileHandle(file: FileHandle, directory: string, name = file.revision.file_name, store = false): Promise<SavedFile> {
-  const destination = join(directory, file.revision.sha256 ?? `legacy-${randomUUID()}`, attachmentDownloadName(name))
+  const destination = join(directory, file.revision.sha256, attachmentDownloadName(name))
   await requireAgentFileAccess(destination)
   if (file.saveTo) return file.saveTo(directory, name, store)
   if (store) await rm(destination, { force: true })
@@ -455,7 +449,7 @@ export async function writeFileHandle(file: FileHandle, path: string, mode = 0o6
       // Checked before it is given its name: bytes that are not the pinned ones never appear at `path`.
       observedSha = hash.digest('hex')
       const { size_bytes: expected, sha256: pinned } = file.revision
-      if (size !== expected || pinned !== null && observedSha !== pinned) throw new FileIntegrityError('File export')
+      if (size !== expected || observedSha !== pinned) throw new FileIntegrityError('File export')
     })
     return { file_path: path, file_name: basename(path), size_bytes: size, sha256: observedSha, content_type: file.revision.content_type }
   }

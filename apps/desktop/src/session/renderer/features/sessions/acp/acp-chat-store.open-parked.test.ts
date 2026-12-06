@@ -19,7 +19,7 @@
  * (请宿主起了它:`lifeStart` 被调了)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { observable, reaction, runInAction } from 'mobx';
+import { reaction, runInAction } from 'mobx';
 import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
@@ -28,8 +28,6 @@ import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
 const records = vi.hoisted(() => new Map<string, Partial<Session>>());
-/** Session page stores by id (only the sessions a case says are being created have one). */
-const pages = vi.hoisted(() => new Map<string, { state: string; phase: string | null; bornHere: boolean; data: Partial<Session> }>());
 const link = vi.hoisted(() => ({
   state: 'open' as 'open' | 'closed',
   reconnected: new Set<() => void>(),
@@ -52,10 +50,6 @@ vi.mock('../stores/session-registry', () => ({
     get: (id: string) =>
       records.has(id) ? { sessions: new Map([[id, { data: records.get(id) }]]) } : undefined,
   },
-}));
-vi.mock('../stores/session-selectors', async (original) => ({
-  ...(await original<typeof import('../stores/session-selectors')>()),
-  getSessionPageStore: (_projectId: string, sessionId: string) => pages.get(sessionId),
 }));
 // session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
 vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
@@ -243,11 +237,6 @@ function liveSession() {
   };
 }
 
-/** An observable page store stand-in: the chat store watches its state and phase. */
-function observableStub<T extends object>(value: T): T {
-  return observable(value);
-}
-
 let n = 0;
 /** 一条已经开起来过的会话(有 provider 会话 id):打开它就是这一组要问的。 */
 function storeFor(record: Partial<Session> = { providerId: 'claude', providerSessionId: 'prov-1' }) {
@@ -262,73 +251,6 @@ const committedIds = (store: Store) => store.chatState.transcript.state.committe
 const parked = (store: Store) => vi.waitFor(() => {
   expect(store.historyLoading).toBe(false);
   expect(store.starting).toBe(false);
-});
-
-// @@@creation-before-the-host: a session this page created is drawn from the send, before the host has prepared it.
-describe('a session this page created, before the host has prepared it', () => {
-  const creating = (text = 'Build the release notes') => {
-    const { store } = storeFor({ providerId: 'claude', firstUtterance: text, createdAt: '2026-12-05T10:00:00.000Z' });
-    const data = records.get(store.sessionId)!;
-    pages.set(store.sessionId, runInAction(() => observableStub({ state: 'unregistered', phase: 'creating', bornHere: true, data: { ...data, id: store.sessionId } })));
-    return store;
-  };
-
-  it('draws its first message, starting, under the id the host will give it, and opens no timeline and no start', async () => {
-    const store = creating();
-    host.storedReads = 0; life.reads = 0; life.start.mockClear();
-    store.bootstrap();
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({
-      id: `${store.sessionId}:creation:0`, text: 'Build the release notes', starting: 'starting', held: true,
-    });
-    expect(host.storedReads).toBe(0);
-    expect(life.reads).toBe(0);
-    expect(life.start).not.toHaveBeenCalled();
-    expect(life.viewed.has(store.sessionId)).toBe(false);
-    store.dispose();
-  });
-
-  it('opens as any session once prepared, not at registration; the host\'s row takes the drawn message over by its id, drawn once', async () => {
-    const store = creating();
-    host.storedPages = [page()]; host.storedReads = 0; life.reads = 0; life.start.mockClear();
-    store.bootstrap();
-    // Registered, the host is still preparing it (its session is not mounted yet): still nothing is opened.
-    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(host.storedReads).toBe(0);
-    expect(life.reads).toBe(0);
-    expect(life.start).not.toHaveBeenCalled();
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe(`${store.sessionId}:creation:0`);
-    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
-    await vi.waitFor(() => expect(host.storedReads).toBe(1));
-    const id = `${store.sessionId}:creation:0`;
-    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes', text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe(id));
-    expect(store.chatState.session.state.pendingMessages).toEqual([]);
-    store.dispose();
-  });
-
-  it('a creation or a preparation that fails opens nothing; a preparation retried opens once prepared', async () => {
-    const store = creating();
-    host.storedReads = 0;
-    store.bootstrap();
-    runInAction(() => { pages.get(store.sessionId)!.phase = 'create-error'; });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(host.storedReads).toBe(0);
-    store.dispose();
-
-    const prepared = creating();
-    prepared.bootstrap();
-    host.storedPages = [page()];
-    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision-error'; });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(host.storedReads).toBe(0);
-    // Its retry prepares it: then it opens.
-    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.phase = 'provision'; });
-    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'provisioned'; p.phase = null; });
-    await vi.waitFor(() => expect(host.storedReads).toBe(1));
-    prepared.dispose();
-  });
 });
 
 describe('sender custody uses the ordinary transcript row', () => {

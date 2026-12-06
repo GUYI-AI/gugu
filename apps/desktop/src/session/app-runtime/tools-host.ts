@@ -18,7 +18,7 @@ import { programCall } from './program-call';
  *   when the gateway did not stamp it.
  * - `model` is the model gugu runs that session on (`gugu/model`, as `listAgents()` gives it), absent when it never chose one;
  *   `modelLabel` its name in the model menu (`gugu/modelLabel`), absent for an engine's own model.
- * - `agentFace` (69) is the calling agent's face at a public image address (`gugu/agentFace`), absent on an older host.
+ * - `agentFace` (69) is the calling agent's face at a public image address (`gugu/agentFace`), absent on an older host and off the production backend.
  * - `run` runs inside its call (`_meta['gugu/call']`, minted by main for this one call): every `gugu.*` verb made from
  *   it, awaited or not, says that call, and is answered as its agent while the call runs (program-call.ts).
  * - What `run` returns is the answer: a string as it is, anything else as its JSON. A throw is an error answer with

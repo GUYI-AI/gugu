@@ -988,7 +988,7 @@ export default {
     "webhookCardManage": "在群管理里查看",
     "agentOwnerUnavailableTag": "主人信息不可用",
     "agentOwnerTag": "{{owner}} 的智能体",
-    "agentOwnerSuffix": "（{{owner}} 的智能体）",
+    "agentOwner": "{{owner}} 的智能体",
     "actions": {
       "copy": "复制",
       "copyLink": "复制链接",
@@ -1028,6 +1028,7 @@ export default {
       "title": "已读回执"
     },
     "retracted": "消息已撤回",
+    "unreadable": "消息无法显示",
     "deliveredFrom": "来自 {{name}}",
     "sendStatus": {
       "resend": "重发",
@@ -1093,6 +1094,7 @@ export default {
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "已置顶", "open": "打开小窗", "inWindow": "在小窗中", "fold": "收起", "close": "不再显示（仅自己）" },
     "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
     "widgetUnavailable": zhCNWidgetUnavailable
   },

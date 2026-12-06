@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import { foldRecord } from './fold';
 import { createTurnStore } from './turn-store';
@@ -46,6 +46,15 @@ describe('fold off the main thread', () => {
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });
 
+  it('follows nothing: its readers start no poll or watch after they read', async () => {
+    const { locator, checkpoint, turns } = await stage();
+    const polls = vi.spyOn(globalThis, 'setInterval');
+    try {
+      await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
+      expect(polls).not.toHaveBeenCalled();
+    } finally { polls.mockRestore(); }
+  });
+
   it('writes the archive as the checkpoint, rewrites it only after the record grew, and goes on from it', async () => {
     const { record, locator, checkpoint, turns } = await stage();
     await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
@@ -70,6 +79,19 @@ describe('fold off the main thread', () => {
     const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
+  });
+
+  it('removes a checkpoint an earlier version wrote, reads the record whole and writes it in this version', async () => {
+    const { locator, checkpoint, turns } = await stage();
+    await mkdir(join(checkpoint, '..'), { recursive: true });
+    // What a build before the turn store wrote: no `stored`.
+    await writeFile(checkpoint, JSON.stringify({ version: 10, sourceBytes: 10, resume: null, epoch: 'old-epoch', seq: 3, turns: [] }));
+    const folded = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
+    expect(shown(await open(locator, folded.archive))).toEqual(shown(await open(locator)));
+    await folded.write();
+    const written = JSON.parse(await readFile(checkpoint, 'utf8'));
+    expect(written.version).toBe(folded.archive?.version);
+    expect(written.stored.generation).toBe(folded.archive?.stored.generation);
   });
 
   it('a checkpoint whose stored turns are gone is reported, rewritten by the next fold, and gone on from after that', async () => {

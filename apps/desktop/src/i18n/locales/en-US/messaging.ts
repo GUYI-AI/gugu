@@ -993,7 +993,7 @@ export default {
     "webhookCardManage": "View in group management",
     "agentOwnerUnavailableTag": "owner unavailable",
     "agentOwnerTag": "{{owner}}'s agent",
-    "agentOwnerSuffix": " ({{owner}}'s agent)",
+    "agentOwner": "{{owner}}'s agent",
     "actions": {
       "copy": "Copy",
       "copyLink": "Copy link",
@@ -1033,6 +1033,7 @@ export default {
       "title": "Read receipt"
     },
     "retracted": "Message retracted",
+    "unreadable": "Message can't be shown",
     "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
@@ -1098,6 +1099,7 @@ export default {
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "Pinned", "open": "Open in window", "inWindow": "In the window", "fold": "Collapse", "close": "Don't show again (only you)" },
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
     "widgetUnavailable": enUSWidgetUnavailable
   },

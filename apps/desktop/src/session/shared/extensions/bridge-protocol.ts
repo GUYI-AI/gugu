@@ -193,7 +193,7 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 68 (app-context-menu.ts): `showContextMenu` with `file`, `selection?` and `place?` is the host's file menu, the App's `items`
 // after it (@@@file-content-menu). An older host draws the App's rows alone.
 // 69 (extension-programs.ts): an agent's tool call to a program carries `_meta['gugu/agentFace']`, that agent's face at a public
-// address (the backend's `face` function). An older host sends no such key.
+// address (the backend's `face` function). An older host sends no such key, nor does a host on a non-production backend.
 // 70 (project-public-id.ts): a project's id is its project group's chat id in the App API too, the `project:<id>` agents say:
 // `gugu.projects.list()`'s `id` and `workspace`, `{ workspace: 'project:<id>' }` in `gugu.files`, `getContext().workspace.projectId`,
 // `listAgents()[].projectId` (null: in no project), `appState.activeProjectId`, `sessions.index({ project })`. This computer's
