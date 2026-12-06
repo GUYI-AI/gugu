@@ -3425,11 +3425,13 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search', 'message_members', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules', 'message_send']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search 不带 chat_id = 搜 agent 自己在的全部会话。
+    expect(toolRequiresChatId(tools.find((candidate) => candidate.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
     await client.close()
   })
   test('route provenance names the delivery envelope, without restating the discipline', async () => {
