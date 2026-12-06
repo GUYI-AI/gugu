@@ -10,7 +10,7 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 const spec: AgentConfigRoot = {
-  envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture CLI configuration root.',
+  env: { TEST_HOME: '.test' }, userPath: '.test', evidence: 'Fixture CLI configuration root.',
   carryExclusions: [], credentialPaths: [],
   importGroups: [{ id: 'settings', paths: ['settings.json'], evidence: 'Fixture settings.' }],
 };

@@ -39,12 +39,18 @@ export type ResolvedAgentHome = {
   importGroups: readonly AgentHomeImportGroup[];
   credentialPaths: readonly string[];
   providerId: string;
-  /** 把配置根挪过去的环境变量名 —— 递进子进程的就是它。 */
-  envVar: string;
+  /** The variables that move the harness into Gugu's home, as absolute paths (`HOME` only when it swaps HOME). */
+  env: Readonly<Record<string, string>>;
+  /** `configRoot.signIn` resolved against the person's own root; applied only when they bring their sign-in. */
+  signIn?: {
+    links: readonly { source: string; target: string }[];
+    env: Readonly<Record<string, string>>;
+    keys: readonly { path: string; keys: readonly string[] }[];
+  };
   injectEnv?: boolean;
   /** 扮演「OS home」的那一层 —— 这一家的 `PluginFs` 锚在这里。 */
   shadowHome: string;
-  /** 咕咕这一份配置根 —— `envVar` 的值。 */
+  /** 咕咕这一份配置根(`userPath` 在影子 home 下的位置)。 */
   configRoot: string;
   /** 用户那一份 —— 仅供显式导入、重新导入与以前会话读取。 */
   userConfigRoot: string;

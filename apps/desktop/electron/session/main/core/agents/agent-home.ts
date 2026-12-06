@@ -1,8 +1,11 @@
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import {
   applyAgentFirstRunState,
   createLocalPluginFs,
   ensureAgentHome,
+  readAgentHomeMarker,
   resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -27,14 +30,21 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 const cache = new Map<string, Promise<Resolved>>();
 let prepareUpgrade: ((providerId: string) => Promise<void>) | undefined;
 
-type Resolved = { env: Record<string, string>; root: string };
+type Resolved = { env: Record<string, string>; root: string; home?: ResolvedAgentHome };
 
 export function setAgentHomeUpgradePreparation(prepare: (providerId: string) => Promise<void>): void {
   prepareUpgrade = prepare;
 }
 
 export async function resolveAgentHomeEnv(providerId: string, purpose?: 'version-probe'): Promise<Record<string, string>> {
-  return (await (purpose ? compute(providerId, purpose) : resolveOnce(providerId))).env;
+  const resolved = await (purpose ? compute(providerId, purpose) : resolveOnce(providerId));
+  return { ...resolved.env, ...await signInEnv(resolved.home) };
+}
+
+/** `signIn.env` points at the person's own files only once they brought their sign-in (read per call: it can change). */
+async function signInEnv(home: ResolvedAgentHome | undefined): Promise<Record<string, string>> {
+  if (!home?.signIn || !Object.keys(home.signIn.env).length) return {};
+  return (await readAgentHomeMarker(home))?.upgradeSignIn === 'reference' ? { ...home.signIn.env } : {};
 }
 
 /**
@@ -111,9 +121,9 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   if (!purpose) await prepareUpgrade?.(providerId);
   // Gugu always runs a managed harness in its own root; importing only decides what is copied in first.
   if (!purpose) await ensureAgentHome(home);
-  const spec = configRoot;
-  return {
-    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot },
-    root: home.shadowHome,
-  };
+  // `HOME` is swapped by the launcher in the harness's own command, never in the spawn environment (the outer shells
+  // would read the shadow home's startup files); a version probe runs the program directly, so it gets it here.
+  const env = Object.fromEntries(Object.entries(home.env).filter(([name]) => name !== 'HOME' || purpose));
+  if (env.HOME) await mkdir(home.shadowHome, { recursive: true, mode: 0o700 });
+  return { env: configRoot?.injectEnv === false ? {} : env, root: home.shadowHome, home };
 }

@@ -5,7 +5,7 @@ export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills'
 
 /**
  * Top-level field selection separates hooks from other settings in the same file.
- * A ../file source is beside the default root. When the person sets envVar, that CLI
+ * A ../file source is beside the default root. When the person sets the root variable, that CLI
  * reads it inside the relocated root, so the source becomes file (target unchanged).
  * A harness must verify that relocation behavior before declaring a sibling source.
  */
@@ -30,12 +30,27 @@ export interface AgentConfigRoot {
   /** Never read, copied, hashed or returned to the renderer. */
   credentialPaths: readonly { path: string; evidence: string }[];
   /**
-   * 把这家的配置根挪走的环境变量名(如 `KIMI_CODE_HOME` / `CODEX_HOME` / `CLAUDE_CONFIG_DIR`)。
-   *
-   * ⚠️ 它必须同时在透传白名单里(这一家的 `shellEnv.passThrough`),否则咕咕算出来的路径**递不到**子进程 ——
-   * 登录会写用户那份、会话读咕咕那份,两者永不相遇。有元测试盯着这条。
+   * What moves this harness into Gugu's home: each variable and its path relative to the shadow home (`''` = the shadow
+   * home itself), e.g. `{ KIMI_CODE_HOME: '.kimi-code' }`, `{ XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share' }`.
+   * The variable whose path is `userPath` or a parent of it also locates the person's own root when they set it.
+   * `HOME` means the harness has no variable and runs with `HOME` swapped (the launcher in its command does it, never
+   * the spawn environment; probes get it directly). Every name but `HOME` must be in `shellEnv.passThrough`.
    */
-  envVar: string;
+  env: Readonly<Record<string, string>>;
+  /**
+   * What "Sign-in" (bring my sign-in) references from the person's own install, never copying a credential:
+   *  · `link`: stores linked into Gugu's root (relative to the person's root, or to their home with `~/`); a file or a
+   *    directory as it is on disk. A directory when the harness saves by rename (a file link would be replaced).
+   *  · `env`: variables pointed at the person's files (relative to the person's root, or `~/…`) at every start.
+   *  · `keys`: keys copied once at import from a file of the person's root into the same file of Gugu's root —
+   *    pointers, never credentials (Copilot's account pointer; its token stays in the shared keychain).
+   */
+  signIn?: {
+    link?: readonly string[];
+    env?: Readonly<Record<string, string>>;
+    keys?: readonly { path: string; keys: readonly string[] }[];
+    evidence: string;
+  };
   /** Whether the host should override the child process environment with this root. */
   injectEnv?: boolean;
   /** 用户默认那份的位置,**相对 OS home**(如 `.kimi-code`)。❌ 不写绝对路径。 */
@@ -86,17 +101,6 @@ export interface AgentConfigRoot {
   seedFiles?: readonly AgentConfigRootSeedFile[];
   /** Dynamic first-run/trust state applied by the shared host write port per spawn. */
   firstRunState?: readonly AgentFirstRunState[];
-}
-
-/**
- * 用户自己那份配置根(配置、登录态、会话记录都在下面)。与托管的 `configRoot` 无关:runtime 的家也有它。
- * `envVar` 覆盖默认的 `~/<userPath>`;候选只经 `nativeHomeRoots`(helpers)算,❌ 各处自己拼。
- */
-export interface NativeHome {
-  envVar: string;
-  /** 相对 OS home,如 `.codex`。 */
-  userPath: string;
-  evidence: string;
 }
 
 /**

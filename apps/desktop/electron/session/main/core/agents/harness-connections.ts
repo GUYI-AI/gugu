@@ -4,7 +4,8 @@ import { realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { eq } from 'drizzle-orm';
-import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents';
+import { pluginRegistry, requireConfigRoot } from '@gugu/session-plugins/agents';
+import { rootVariable } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import type {
   CreateHarnessConnection,
@@ -431,7 +432,7 @@ function connectionHome(providerId: Provider, id: string): string {
 
 /** 连接的保管目录:布局与用户根相同(`<连接 home>/.claude` / `.codex`),登录与用量读取以它为配置根。 */
 function vaultRoot(providerId: Provider, id: string): string {
-  return join(connectionHome(providerId, id), requireNativeHome(providerId).userPath);
+  return join(connectionHome(providerId, id), requireConfigRoot(providerId).userPath);
 }
 
 /**
@@ -599,7 +600,7 @@ async function resolveClaudeConnection(
   await ensureClaudeVault(vaultRoot('claude', id));
   return {
     connectionId: id, credentialHome: connectionHome('claude', id),
-    configRootEnv: { [requireNativeHome('claude').envVar]: vaultRoot('claude', id) }, ...unset,
+    configRootEnv: { [rootVariable(requireConfigRoot('claude'))!.name]: vaultRoot('claude', id) }, ...unset,
   };
 }
 
@@ -722,7 +723,7 @@ export async function migrateOwnedHarnessAccounts(
   const owned = account?.meta?.harnessConnection?.kind === 'account';
   const formerRoot = nativeConfigRoot(providerId, env);
   const stateDir = join(app.getPath('userData'), 'harness-connections', providerId);
-  const oldNativeVault = join(stateDir, 'native', requireNativeHome(providerId).userPath);
+  const oldNativeVault = join(stateDir, 'native', requireConfigRoot(providerId).userPath);
   const previousVaultRoot = (id: string) => id === 'native' ? oldNativeVault : vaultRoot(providerId, id);
   const liveStateFile = join(stateDir, 'live-account.json');
   const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: CopyUpgradeSignIn) => {

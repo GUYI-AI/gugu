@@ -14,7 +14,7 @@ beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'codex-memory-import-')));
   const shadowHome = join(root, 'managed', 'codex');
   home = {
-    providerId: 'codex', envVar: 'CODEX_HOME', shadowHome, configRoot: join(shadowHome, '.codex'),
+    providerId: 'codex', env: { CODEX_HOME: join(shadowHome, '.codex') }, shadowHome, configRoot: join(shadowHome, '.codex'),
     userConfigRoot: join(root, 'user', '.codex'), osHomeDir: join(root, 'user'),
     credentialPaths: ['auth.json'], carryExclusions: [], seedFiles: [],
     importGroups: [{ id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'Native rules fixture.' }],

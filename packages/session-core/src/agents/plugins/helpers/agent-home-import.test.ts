@@ -13,7 +13,7 @@ async function fixture(extraSettings: string[] = [], userPath = '.test') {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-import-'));
   roots.push(root);
   const spec: AgentConfigRoot = {
-    envVar: 'TEST_HOME', userPath, evidence: 'Fixture CLI configuration root.',
+    env: { TEST_HOME: userPath }, userPath, evidence: 'Fixture CLI configuration root.',
     carryExclusions: [{ path: 'sessions', evidence: 'Session history is separate.' }],
     credentialPaths: [{ path: 'secret-store', evidence: 'Fixture credential store.' }],
     importGroups: [

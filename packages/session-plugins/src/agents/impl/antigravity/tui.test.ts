@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -188,9 +188,9 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
     expect(env.HOME).toBe('/gugu/agent-homes/antigravity');
     expect(env.ZDOTDIR).toBe('/gugu/agent-homes/antigravity');
     expect(env.BASH_ENV).toBe('/gugu/agent-homes/antigravity/.gugu-restore-home.sh');
-    expect(env.GUGU_AGY_REAL_HOME).toBe('/real/home');
+    expect(env.GUGU_REAL_HOME).toBe('/real/home');
     // 用户本来没设 ZDOTDIR / BASH_ENV ⇒ 不造一个「原值」出来(还原时 unset)
-    expect(env).not.toHaveProperty('GUGU_AGY_REAL_ZDOTDIR');
+    expect(env).not.toHaveProperty('GUGU_REAL_ZDOTDIR');
     // 变异:GEMINI_HOME 不是托管那份 ⇒ 拒绝起,❌ 回落用户真 HOME
     expect(() =>
       execFileSync('/bin/sh', ['-c', ANTIGRAVITY_LAUNCH_SCRIPT, '/usr/bin/env'], {
@@ -198,43 +198,6 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
         stdio: 'pipe',
       })
     ).toThrow();
-  });
-
-  it('启动器在影子 home 里放 Library/Keychains → 真 home 的软链(security 找钥匙串跟着 HOME 走),幂等且不动实体目录', () => {
-    const root = mkdtempSync(join(tmpdir(), 'agy-keychain-'));
-    const realHome = join(root, 'real');
-    const shadow = join(root, 'shadow');
-    mkdirSync(join(realHome, 'Library', 'Keychains'), { recursive: true });
-    mkdirSync(join(shadow, '.gemini'), { recursive: true });
-    const run = () =>
-      execFileSync('/bin/sh', ['-c', ANTIGRAVITY_LAUNCH_SCRIPT, '/bin/sh', '-c', 'echo "$HOME"'], {
-        env: { PATH: '/usr/bin:/bin', HOME: realHome, GEMINI_HOME: join(shadow, '.gemini') },
-        encoding: 'utf8',
-      }).trim();
-    expect(run()).toBe(shadow);
-    const link = join(shadow, 'Library', 'Keychains');
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(readlinkSync(link)).toBe(join(realHome, 'Library', 'Keychains'));
-    // 再起一次:照旧是那条软链(ln -sfn 覆盖,不报错、不嵌套)
-    expect(run()).toBe(shadow);
-    expect(readlinkSync(link)).toBe(join(realHome, 'Library', 'Keychains'));
-
-    // 真 home 下没有 Library/Keychains(非 macOS)⇒ 什么都不做
-    const otherShadow = join(root, 'shadow2');
-    mkdirSync(join(otherShadow, '.gemini'), { recursive: true });
-    execFileSync('/bin/sh', ['-c', ANTIGRAVITY_LAUNCH_SCRIPT, '/usr/bin/true'], {
-      env: { PATH: '/usr/bin:/bin', HOME: join(root, 'no-library'), GEMINI_HOME: join(otherShadow, '.gemini') },
-    });
-    expect(() => lstatSync(join(otherShadow, 'Library'))).toThrow();
-
-    // 影子 home 里已经是个实体目录 ⇒ 不替别人删目录
-    const thirdShadow = join(root, 'shadow3');
-    mkdirSync(join(thirdShadow, '.gemini'), { recursive: true });
-    mkdirSync(join(thirdShadow, 'Library', 'Keychains'), { recursive: true });
-    execFileSync('/bin/sh', ['-c', ANTIGRAVITY_LAUNCH_SCRIPT, '/usr/bin/true'], {
-      env: { PATH: '/usr/bin:/bin', HOME: realHome, GEMINI_HOME: join(thirdShadow, '.gemini') },
-    });
-    expect(lstatSync(join(thirdShadow, 'Library', 'Keychains')).isSymbolicLink()).toBe(false);
   });
 
   it('signs the selected agy account in through its explicit ACP login command', () => {
@@ -274,8 +237,8 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
         SHLVL: '1',
         HOME: dir,
         BASH_ENV: scriptPath,
-        GUGU_AGY_REAL_HOME: '/real/home',
-        GUGU_AGY_REAL_BASH_ENV: userEnv,
+        GUGU_REAL_HOME: '/real/home',
+        GUGU_REAL_BASH_ENV: userEnv,
       },
       encoding: 'utf8',
     });

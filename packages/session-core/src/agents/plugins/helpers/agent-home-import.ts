@@ -19,7 +19,7 @@ export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
 import {
-  AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
+  AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
@@ -28,11 +28,10 @@ export const AGENT_HOME_PENDING = '.gugu-agent-home.pending.json';
 const FILE_LIMIT = 50 * 1024 * 1024;
 
 export class AgentHomeNotImported extends Error {
-  readonly code: typeof AGENT_HOME_NOT_IMPORTED | typeof AGENT_HOME_IMPORT_REQUIRED;
-  constructor(readonly providerId: string, options?: ErrorOptions & { choiceRequired?: boolean }) {
-    super(`In Settings → Subscriptions, import local configuration or sign in to ${providerId}. On a server, run gugu-server agent-home import ${providerId} to import, or use its sign-in flow if you chose Skip.`, options);
+  readonly code = AGENT_HOME_NOT_IMPORTED;
+  constructor(readonly providerId: string, options?: ErrorOptions) {
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions.`, options);
     this.name = 'AgentHomeNotImported';
-    this.code = options?.choiceRequired ? AGENT_HOME_IMPORT_REQUIRED : AGENT_HOME_NOT_IMPORTED;
   }
 }
 export type AgentHomeImportStage = 'configuration' | 'history' | 'sign-in' | 'marker';
@@ -437,6 +436,39 @@ async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = 
   await disk.writeFile(temporary, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   try { await disk.rename(temporary, destination); }
   finally { await disk.rm(temporary, { force: true }); }
+}
+
+/**
+ * "Sign-in": reference the person's own sign-in, never copy a credential (`configRoot.signIn`). Links each declared
+ * store (a path ending in `/` is a directory, created when the person has none yet, so the harness saves into theirs);
+ * an empty managed directory the harness made itself gives way, anything else there is kept and reported. Copies the
+ * declared pointer keys once into Gugu's file of the same name. `signIn.env` is applied at every start, not here.
+ */
+export async function referenceSignIn(home: ResolvedAgentHome): Promise<void> {
+  for (const { source, target } of home.signIn?.links ?? []) {
+    const directory = source.endsWith('/');
+    const [from, to] = [source.replace(/\/$/, ''), target.replace(/\/$/, '')];
+    const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) continue;
+    if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) {
+      throw new Error(`Managed configuration already has its own ${basename(to)}; it is not replaced by a link to the person's sign-in`);
+    }
+    if (existing) await disk.rmdir(to);
+    if (directory) await disk.mkdir(from, { recursive: true, mode: 0o700 });
+    await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
+    await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
+  }
+  for (const { path, keys } of home.signIn?.keys ?? []) {
+    const read = (root: string) => disk.readFile(join(root, localPath(path))).then((bytes) => parseDocument(bytes, path), (error: unknown) => {
+      if (missing(error)) return null; throw error;
+    });
+    const source = await read(home.userConfigRoot);
+    if (!source) continue;
+    const next = { ...await read(home.configRoot) };
+    for (const key of keys) if (Object.hasOwn(source, key)) next[key] = source[key];
+    await disk.mkdir(dirname(join(home.configRoot, localPath(path))), { recursive: true, mode: 0o700 });
+    await disk.writeFile(join(home.configRoot, localPath(path)), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  }
 }
 
 function linkType(source: string, target: string) {

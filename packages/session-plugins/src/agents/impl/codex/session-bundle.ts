@@ -100,7 +100,6 @@ import {
   extensionSkillFolderName,
   type GeneratedSymlink,
   type HarnessSessionSurface,
-  type NativeHome,
   resolveSessionCredentialLifecycle,
   type SessionBundleDescriptor,
   type SessionCapabilityBundle,
@@ -160,10 +159,10 @@ export const CODEX_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 };
 
 const CODEX_NATIVE_HOME = {
-  envVar: 'CODEX_HOME',
+  env: { CODEX_HOME: '.codex' },
   userPath: '.codex',
   evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
-} as const satisfies NativeHome;
+};
 
 /**
  * Where Codex reads skills. `builtIn` is the one rule for "Codex's own, not the person's": the skill library skips it, the
@@ -180,7 +179,6 @@ const CODEX_SKILLS = {
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
   skills: CODEX_SKILLS,
-  nativeHome: CODEX_NATIVE_HOME,
   configRoot: {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],

@@ -17,8 +17,8 @@
 import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
-import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { personConfigRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { requireConfigRoot } from '@gugu/session-plugins/agents';
 
 const PROBE_DIR_NAME = /^gugu-model-probe-codex-[A-Za-z0-9]{6}$/;
 const TABLE_HEADER = /^[ \t]*\[/;
@@ -76,7 +76,7 @@ function stripGuguProbeTrustEntries(text: string): { text: string; removed: numb
 /** 读出这台机器上 codex 的配置文件,摘掉探针漏进去的信任条目。文件不存在 ⇒ 什么都不做。 */
 export async function scrubCodexProbeTrustEntries(env: Record<string, string | undefined>): Promise<number> {
   // codex 现在读的那一份配置根 = 候选的第一个。
-  const [codexHome] = nativeHomeRoots(requireNativeHome('codex'), env, homedir());
+  const [codexHome] = personConfigRoots(requireConfigRoot('codex'), env, homedir());
   const configPath = join(codexHome, 'config.toml');
   let original: string;
   let mode: number;

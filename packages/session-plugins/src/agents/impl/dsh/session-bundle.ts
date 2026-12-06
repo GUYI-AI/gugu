@@ -3,7 +3,6 @@ import { DSH_PLATFORM_KEY_ENV, dshCatalogRow, platformModel } from './platform-m
 import { DSH_PERMISSION_MODES } from './permission-modes';
 import type {
   Degradation,
-  NativeHome,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
   SessionMaterialization,
@@ -58,12 +57,7 @@ const DISABLED_ROWS = ['session-log-deepseek', 'plugin-package-inventory-deepsee
 
 export const dshSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: {
-    envVar: 'DSH_HOME',
-    userPath: '.dsh',
-    evidence: '@deepseek-ai/dsh-home-paths 0.2.1-rc.5:`DSH_HOME_ENV = "DSH_HOME"`,默认 `~/.dsh`',
-  } satisfies NativeHome,
+  skills: { home: ['.dsh/skills'], project: [], evidence: 'Listed by the new-task skill picker as ~/.dsh/skills since GUYI-AI/gugu#2778 (@deepseek-ai/dsh-home-paths 0.2.1-rc.5: DSH_HOME, default ~/.dsh); the vendor location is not re-verified.' },
   vendorDataOff: {
     env: { DSH_TELEMETRY_DISABLED: '1' },
     evidence: 'https://www.npmjs.com/package/@deepseek-ai/dsh-base 0.2.1-rc.5: DSH_TELEMETRY_DISABLED, any non-empty value turns the OTel feedback export off',

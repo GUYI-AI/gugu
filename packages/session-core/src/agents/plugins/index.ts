@@ -210,7 +210,6 @@ export type {
   AgentHomeGroupId,
   AgentHomeImportPath,
   AgentHomeImportGroup,
-  NativeHome,
   HarnessSkills,
   ShellEnv,
   AgentFirstRunState,

@@ -11,7 +11,6 @@ import type {
   CapabilityPackage,
   GeneratedArtifact,
   GeneratedSymlink,
-  NativeHome,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
   SessionMaterialization,
@@ -83,15 +82,14 @@ export const CLAUDE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 };
 
 export const CLAUDE_NATIVE_HOME = {
-  envVar: 'CLAUDE_CONFIG_DIR',
+  env: { CLAUDE_CONFIG_DIR: '.claude' },
   userPath: '.claude',
   evidence: 'code.claude.com/docs/en/settings 环境变量表 CLAUDE_CONFIG_DIR;默认 ~/.claude',
-} as const satisfies NativeHome;
+};
 
 export const claudeSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: ['.claude/skills'], evidence: 'Claude Code reads <CLAUDE_CONFIG_DIR>/skills and <project>/.claude/skills (code.claude.com/docs skills).' },
-  nativeHome: CLAUDE_NATIVE_HOME,
   configRoot: {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],

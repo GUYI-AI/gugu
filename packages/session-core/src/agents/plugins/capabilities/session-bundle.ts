@@ -24,7 +24,6 @@ export type {
   AgentHomeImportPath,
   AgentInjectionMode,
   HarnessSkills,
-  NativeHome,
   ShellEnv,
 } from './session-bundle-agent-home';
 export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
@@ -235,8 +234,11 @@ const sessionTuiInterruptSchema = z.object({
   }
 });
 
+const relativePathSchema = z.string().refine((path) => !path.startsWith('/') && !/^[A-Za-z]:/.test(path)
+  && !path.includes('\\') && !path.split('/').includes('..'), { message: 'A relative path, no `..`' });
+
 /**
- * ⚠️ `envVar` 与 `userPath` 都不许为空:两者缺一,独立 home 要么算不出路径、
+ * ⚠️ `env` 与 `userPath` 都不许为空:两者缺一,独立 home 要么算不出路径、
  * 要么递不进子进程,而两种失败都是**静默**的(会话照常起,只是读了错的那份配置)。
  */
 const importPathSchema = (sibling: boolean) => z.string().min(1).refine((path) =>
@@ -246,7 +248,14 @@ const importPathSchema = (sibling: boolean) => z.string().min(1).refine((path) =
 
 const agentConfigRootSchema = z
   .object({
-    envVar: z.string().min(1),
+    env: z.record(z.string().min(1), relativePathSchema).refine((env) => Object.keys(env).length > 0,
+      { message: 'configRoot.env names at least one variable that moves the harness' }),
+    signIn: z.object({
+      link: z.array(z.string().min(1).refine((path) => relativePathSchema.safeParse(path.replace(/^~\//, '')).success)).optional(),
+      env: z.record(z.string().min(1), z.string().min(1).refine((path) => relativePathSchema.safeParse(path.replace(/^~\//, '')).success)).optional(),
+      keys: z.array(z.object({ path: relativePathSchema.pipe(z.string().min(1)), keys: z.array(z.string().min(1)).min(1) }).strict()).optional(),
+      evidence: z.string().min(1),
+    }).strict().optional(),
     injectEnv: z.boolean().optional(),
     // ⚠️ 必须是 **home 相对**:绝对路径会让影子 home 那一层失效(`join` 直接跳到根),
     //    `..` 会让复制的目标落到影子 home 外面 —— 两种都是往用户机器上乱写。
@@ -566,8 +575,6 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   sessionTuiQuestionAnswer: sessionTuiQuestionAnswerSchema.optional(),
   /** ⚠️ 同上:少了这一条,`configRoot` 会被 zod 静默剥掉,独立 home 会**静默**退回用户那份。 */
   configRoot: agentConfigRootSchema.optional(),
-  /** ⚠️ 同上:少了这一条,`nativeHome` 会被 zod 静默剥掉,读记录的宿主就找不到这一家的配置根。 */
-  nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), evidence: z.string().min(1) }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`skills` 会被 zod 静默剥掉,技能目录就只剩各处自己猜。 */
   skills: z.object({
     configRoot: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),

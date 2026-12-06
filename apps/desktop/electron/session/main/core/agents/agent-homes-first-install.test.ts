@@ -34,7 +34,10 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
+vi.mock('@main/db/client', () => {
+  const rows = () => state.oldSessions ? [{ id: 'old' }] : [];
+  return { db: { select: () => ({ from: () => ({ where: () => ({ all: rows, limit: () => ({ all: rows }) }) }) }) } };
+});
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/db/kv', () => ({ KV: class {
   async get(key: string) { return state.kv.get(key) ?? null; }

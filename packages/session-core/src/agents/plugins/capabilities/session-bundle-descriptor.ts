@@ -3,7 +3,6 @@ import type {
   AgentConfigRoot,
   AgentInjectionMode,
   HarnessSkills,
-  NativeHome,
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
@@ -206,8 +205,6 @@ export interface SessionBundleDescriptor {
    * 不声明 = 这家沿用用户的配置根,咕咕不为它另持一份。
    */
   configRoot?: AgentConfigRoot;
-  /** 见 `NativeHome`。 */
-  nativeHome?: NativeHome;
   /** 见 `HarnessSkills`。 */
   skills?: HarnessSkills;
   /** 见 `ShellEnv`。 */
