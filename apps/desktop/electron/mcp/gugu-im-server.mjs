@@ -2614,7 +2614,9 @@ async function ownAvatarPicture(filePath, deps) {
   if (!deps.scaleImage) throw new Error('profile_update: this host cannot scale pictures, so it cannot set an avatar')
   for (const quality of [0.9, 0.7, 0.5]) {
     const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
-      .catch((error) => { throw new Error(`${notPicture} (${error instanceof Error ? error.message : String(error)})`) })
+      // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
+      // in time): say what it said, not that the file is no picture.
+      .catch((error) => { throw new Error(`profile_update: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
     if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
   }
   throw new Error(`profile_update: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
