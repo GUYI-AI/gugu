@@ -5,6 +5,7 @@ import type { BlockLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { Block } from '@session-chat/core/markdown/document';
 import { collapse } from '@session-chat/core/spacing';
 import { BLOCK_REGISTRY } from './block-registry';
+import { fileReadingsKey } from '@session-chat/core/markdown/file-readings';
 
 // ── Per-block memo ────────────────────────────────────────────────────────────
 //
@@ -17,7 +18,9 @@ const blockMemo = new WeakMap<Block, { fingerprint: string; result: Measured<Blo
 export function measureBlockCached(block: Block, ctx: MeasureCtx): Measured<BlockLeafLayout> {
   // A page's height is its own report (a signal read in measure), so its measure is never memoized; it is one lookup.
   if (block.kind === 'html-render') return BLOCK_REGISTRY['html-render'].measure(block, ctx);
-  const fingerprint = `${ctx.measureEpoch ?? 0}|${ctx.width}|${ctx.isCollapsed(block.id)}`;
+  // A block's file pills are laid out with what the host read of them: a reading arriving measures it again.
+  const readings = block.kind === 'html' ? fileReadingsKey(block.html, ctx.fileReading) : '';
+  const fingerprint = `${ctx.measureEpoch ?? 0}|${ctx.width}|${ctx.isCollapsed(block.id)}${readings}`;
   const cached = blockMemo.get(block);
   if (cached?.fingerprint === fingerprint) return cached.result;
 
