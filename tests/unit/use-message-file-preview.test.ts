@@ -12,7 +12,7 @@ const bytesMocks = vi.hoisted(() => ({
   attachmentBytes: vi.fn(), downloadAttachment: vi.fn(),
   videoAddress: vi.fn(),
   openAttachmentInSystemApp: vi.fn(),
-  openAttachmentImage: vi.fn(),
+  openAttachmentImage: vi.fn(), openViewerFromClick: vi.fn(), workingCopyImageItem: vi.fn(),
   sourceKeyOf: (source: { kind: string; url?: string }) => `${source.kind}:${source.url ?? ''}`,
 }))
 const bytesOf = (text: () => Promise<string>) => ({ status: 'ready', blob: { text, arrayBuffer: async () => new ArrayBuffer(0) } })
@@ -31,9 +31,10 @@ vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }))
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
 vi.mock('@/lib/download', () => downloadMocks)
 vi.mock('@/components/chat/MessageFilePreviewPanel', () => ({
-  MessageFilePreviewPanel: ({ content, actions, onClose, onOpenExternal }: { content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void }) =>
-    React.createElement('div', null,
+  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void; unreadableAction?: React.ReactNode }) =>
+    React.createElement('div', { 'data-kind': kind },
       React.createElement('output', { 'data-testid': 'preview-content' }, typeof content === 'string' ? content : ''),
+      unreadableAction,
       ...actions.map((item) => React.createElement('button', { key: item.key, 'data-testid': `preview-${item.key}`, disabled: item.disabled, onClick: item.onSelect })),
       React.createElement('button', { 'data-testid': 'preview-close', onClick: onClose }),
       React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal })),
@@ -43,6 +44,7 @@ const previewToast = vi.hoisted(() => vi.fn())
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: previewToast }) }))
 
 const { useMessageFilePreview } = await import('@/components/chat/useMessageFilePreview')
+const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -273,6 +275,15 @@ describe('useMessageFilePreview', () => {
   })
 
   // Its bytes may be read once to see whether they are text (messageFilePreviewUnknownText.test.tsx); it is never run.
+  it('an image tab (an older layout kept it, or the session page shows one) reads nothing: its next step is the image viewer', async () => {
+    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'url', url: 'https://files.test/photo.png' } }
+    await act(async () => { root.render(React.createElement(MessageFilePreview, { file: image, onClose() {} })) })
+    expect(container.querySelector('[data-kind]')?.getAttribute('data-kind')).toBe('image')
+    expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="message-file-preview-open-viewer"]')!.click())
+    expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, 'photo.png', undefined)
+  })
+
   it('shows unsupported file details without executing it', async () => {
     bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
     const unsupported: PreviewFile = {

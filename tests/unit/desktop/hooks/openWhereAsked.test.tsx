@@ -22,7 +22,9 @@ const state = vi.hoisted(() => ({
   fileChat: '',
   fileLookup: vi.fn(),
   fileLookupPending: null as Promise<void> | null,
+  metadata: new Map<string, unknown>(),
 }));
+vi.mock('@/lib/fileMetadataReplica', () => ({ chatFileMetadata: { peekValue: (itemId: string) => state.metadata.get(itemId) } }));
 vi.mock('@/components/appSlot/appsHere', () => ({
   appsHere: {
     groupFileOpener: async (request: { itemId: string }) => {
@@ -118,6 +120,7 @@ describe('opening links in the chat shell', () => {
   beforeEach(async () => {
     state.fileChat = GROUP;
     state.fileLookupPending = null;
+    state.metadata.clear();
     for (const mock of [state.fileLookup, opened, openedSource, openedAs, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
@@ -206,16 +209,22 @@ describe('opening links in the chat shell', () => {
     } finally { lookup.mockRestore(); }
   });
 
-  it('hands a click in a message body to the chat as such, in its topic and in the group; other asks are not marked', async () => {
-    for (const chat of [TOPIC, GROUP]) {
-      openedAs.mockReset();
-      await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: chat } as never, via: 'message-body' }); });
-      expect(opened).toHaveBeenLastCalledWith(chat);
-      expect(openedAs).toHaveBeenCalledWith(expect.objectContaining({ via: 'message-body' }));
-    }
+  it('puts up a waiting page for a link in a message only when the file is known not to be a picture (no flash before the viewer)', async () => {
+    const message = { id: 'm', chat_id: GROUP } as never;
+    // The pill read it as a picture: the viewer opens over the chat, nothing waits in the panel first.
+    state.metadata.set(ITEM, { status: 'ready', revision: { file_name: 'gradient.png', content_type: 'image/png' } });
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message }); });
+    expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('wait');
+    // Not read yet: not known to be anything but a picture, so nothing waits either.
+    state.metadata.clear();
     openedAs.mockReset();
-    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: TOPIC } as never }); });
-    expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('via');
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message }); });
+    expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('wait');
+    // A document: its waiting page, titled with the name its pill read.
+    state.metadata.set(ITEM, { status: 'ready', revision: { file_name: 'plan.pdf', content_type: 'application/pdf' } });
+    openedAs.mockReset();
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message }); });
+    expect(openedAs.mock.calls[0]?.[0]).toHaveProperty('wait');
   });
 
   it("hands a click on an agent's session page to the shell with that page, in the file's own chat, with no chat's waiting tab", async () => {
