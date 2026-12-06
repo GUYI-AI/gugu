@@ -48,7 +48,7 @@ beforeEach(async () => {
   plus = el('button', box(280, 52, 32, 32), { 'data-testid': 'sidebar-create-menu' })
   sidebar.append(plus)
   document.body.append(sidebar)
-  publishSidebarChatSignals({ listedGroups: new Set(['other']), ownsGroup: false, latestGroup: 'other' })
+  publishSidebarChatSignals({ listedGroups: new Set(['other']), latestGroup: 'other' })
   publishSidebarChatView({ focusedChatId: null, groups: [] })
 })
 afterEach(() => {
@@ -81,7 +81,7 @@ function openSheet(page: 'name' | 'members') {
 }
 
 describe('group onboarding: build the first group (3 steps), then inside it (4 steps)', () => {
-  it('with no group of my own, starts on the 「+」 with only 结束引导, and follows the real UI through the three steps', async () => {
+  it('starts on the 「+」 with only 结束引导, recorded as seen the moment it shows, and follows the real UI through the three steps', async () => {
     const h = await mount()
     try {
       await waitForCondition(() => !!card(), 'build card shown')
@@ -90,6 +90,8 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
       expect(card()!.textContent).toContain('先建一个群')
       const buttons = [...card()!.querySelectorAll('button')].map((button) => button.textContent)
       expect(buttons).toEqual(['结束引导'])
+      // Shown = seen: recorded at once, and the steps stay on screen (dev mgmt 12-06: it auto-shows once per account).
+      expect(io.save).toHaveBeenCalledExactlyOnceWith('owner-1', { buildEnded: true })
 
       // The menu open: the step points at 新建群聊 in it.
       const item = el('div', box(200, 90, 160, 32), { 'data-testid': 'sidebar-create-create-group' })
@@ -117,7 +119,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
       document.querySelector('[data-testid="create-group-modal"]')!.remove()
       await frames()
       expect(card()!.dataset.testid).toBe('group-tour-build-step-menu')
-      expect(io.save).not.toHaveBeenCalled()
+      expect(io.save).toHaveBeenCalledOnce()
     } finally { h.cleanup() }
   })
 
@@ -131,18 +133,23 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     } finally { h.cleanup() }
   })
 
-  it('does not show the build steps when I own a group, nor before the list or the progress is read', async () => {
-    publishSidebarChatSignals({ listedGroups: new Set(['mine']), ownsGroup: true, latestGroup: 'mine' })
+  it('auto-shows once per account on no other condition: groups owned or not, once shown it never comes back', async () => {
+    // Owning a group does not hold it back…
+    publishSidebarChatSignals({ listedGroups: new Set(['mine']), latestGroup: 'mine' })
     let h = await mount()
-    expect(card()).toBeNull()
+    await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
     h.cleanup()
-    publishSidebarChatSignals({ listedGroups: null, ownsGroup: null, latestGroup: null })
+    // …and after it showed, having no group at all (every group deleted) does not bring it back.
+    expect(io.state).toEqual({ buildEnded: true, insideSeen: false })
+    publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })
     h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
-    publishSidebarChatSignals({ listedGroups: new Set(), ownsGroup: false, latestGroup: null })
+  })
+
+  it('does not show before the progress is read', async () => {
     io.state = null
-    h = await mount()
+    const h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
   })
@@ -156,7 +163,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     try {
       await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
       await act(async () => {
-        publishSidebarChatSignals({ listedGroups: new Set(['other', 'new']), ownsGroup: true, latestGroup: 'new' })
+        publishSidebarChatSignals({ listedGroups: new Set(['other', 'new']), latestGroup: 'new' })
         publishSidebarChatView({ focusedChatId: 'new', groups: [] })
       })
       await frames(6)
@@ -184,7 +191,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
 
   it('a group I was added to counts: its first time on screen shows the four steps; once seen, not again', async () => {
     document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
-    publishSidebarChatSignals({ listedGroups: new Set(['theirs']), ownsGroup: false, latestGroup: 'theirs' })
+    publishSidebarChatSignals({ listedGroups: new Set(['theirs']), latestGroup: 'theirs' })
     publishSidebarChatView({ focusedChatId: 'theirs', groups: [] })
     let h = await mount()
     try {
@@ -200,7 +207,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
   it('群导览 from outside a group: opens the latest group and starts there on 在群里建智能体; with no group, builds one', async () => {
     document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
     io.state = { buildEnded: true, insideSeen: true }
-    publishSidebarChatSignals({ listedGroups: new Set(['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2']), ownsGroup: true, latestGroup: '00000000-0000-4000-8000-0000000000a2' })
+    publishSidebarChatSignals({ listedGroups: new Set(['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2']), latestGroup: '00000000-0000-4000-8000-0000000000a2' })
     const harness = createReactHarness()
     await harness.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } }))
     try {
@@ -214,7 +221,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     } finally { harness.cleanup() }
     io.follow.mockClear()
     publishSidebarChatView({ focusedChatId: null, groups: [] })
-    publishSidebarChatSignals({ listedGroups: new Set(), ownsGroup: false, latestGroup: null })
+    publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })
     const again = createReactHarness()
     await again.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 2 } }))
     try {

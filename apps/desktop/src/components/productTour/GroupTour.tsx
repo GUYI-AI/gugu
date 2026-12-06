@@ -38,7 +38,7 @@ type Running = { kind: 'build' } | { kind: 'inside'; chatId: string }
 /**
  * 群引导(lib/groupTour)。首次引导走完以后才挂上(FirstRunGate),所以不会和功能栏导览同时出。
  * - 屏幕上是一个群、进群那段还没出过 → 进群四步。
- * - 屏幕上不是群、我当群主的群一个都没有、没点过「结束引导」→ 建群三步;建好落到新群里,接着进群四步。
+ * - 屏幕上不是群、建群那段还没出过 → 建群三步(出来就记下,只自动出这一次);建好落到新群里,接着进群四步。
  * - 「群导览」:在群里就重走进群四步;不在群里先去最近的那个群再走;一个群都没有,从建群走起。
  * 进度读不到时不出(❌ 当成没看过再弹一遍)。
  */
@@ -66,7 +66,7 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
   }
 
   const latestGroup = signals?.latestGroup ?? null
-  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, ownsGroup: signals?.ownsGroup ?? null, latestGroup })
+  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, latestGroup })
   if (next?.kind !== running?.kind) setRunning(next)
   useOpenLatestGroup(!!asked && !focusedGroup && running?.kind !== 'inside' ? latestGroup : null)
 
@@ -87,7 +87,7 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
       }} />
   }
   if (running?.kind === 'build') {
-    return <GroupBuildSteps error={error} onEnd={() => {
+    return <GroupBuildSteps error={error} onShown={() => { if (!stored?.buildEnded) save({ buildEnded: true }) }} onEnd={() => {
       setAsked(null)
       setRunning(null)
       save({ buildEnded: true })
@@ -104,20 +104,20 @@ function useOpenLatestGroup(chatId: string | null) {
 }
 
 /**
- * 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。
+ * 两段一旦开始都钉住,走完 / 结束才放下(出来那一刻已经记成看过了);建群那段建好了、落到新群里,就换成进群四步。
  * 「群导览」:在群里重走进群四步;不在群里、有群,先去最近的那个群(useOpenLatestGroup);一个群都没有,才从建群走起。
  */
-function nextRunning(running: Running | null, { focusedGroup, asked, stored, ownsGroup, latestGroup }: {
+function nextRunning(running: Running | null, { focusedGroup, asked, stored, latestGroup }: {
   focusedGroup: string | null
   asked: boolean
   stored: GroupTourState | null
-  ownsGroup: boolean | null
   latestGroup: string | null
 }): Running | null {
   if (running?.kind === 'inside') return running
   if (focusedGroup) return asked || (stored !== null && !stored.insideSeen) ? { kind: 'inside', chatId: focusedGroup } : null
+  if (running?.kind === 'build') return running
   if (asked && latestGroup) return null
-  return asked || (stored !== null && !stored.buildEnded && ownsGroup === false) ? { kind: 'build' } : null
+  return asked || (stored !== null && !stored.buildEnded) ? { kind: 'build' } : null
 }
 
 /**
@@ -170,9 +170,11 @@ function useInsideTarget(step: GroupInsideStep) {
  * 建群三步:只有「结束引导」,点真按钮才往下走(界面换了,目标跟着换)。每一步换一张卡(`key`):新的一层画在当时开着的弹窗之后,
  * 弹窗不把它当成外面的点击关掉自己。焦点留在界面上(群名框要直接打字),❌ 抢到卡片上。
  */
-function GroupBuildSteps({ error, onEnd }: { error: string | null; onEnd: () => void }) {
+function GroupBuildSteps({ error, onShown, onEnd }: { error: string | null; onShown: () => void; onEnd: () => void }) {
   const { t } = useTranslation('productTour')
   const { target, rect } = useElementTarget('group-build', findGroupBuildTarget)
+  const shown = !!target && !!rect
+  useEffect(() => { if (shown) onShown() }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps -- once it is on screen
   if (!target || !rect) return null
   const { step } = target
   return <div key={step} className="contents">
