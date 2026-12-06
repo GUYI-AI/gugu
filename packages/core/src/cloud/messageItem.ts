@@ -70,6 +70,24 @@ function messageContentType(value: unknown): MessageContentType {
 }
 
 /**
+ * The fields of a row that can fail to read. A field the client cannot read makes the message `unreadable` with the
+ * reason instead of dropping it.
+ */
+function readableFields(raw: RawMessageRow, id: string): { senderUserId: string | null; fileMetadata: FileMetadata | null; unreadable?: string } {
+  // @@@2051 注销用户:只有显式 null(ON DELETE SET NULL)= 合法注销 → 作者匿名为「已注销用户」。
+  // undefined/空串/错误类型 = 缺 select 字段/脏 payload → 这一行读不出来(带原因),❌ 当成注销者。
+  const rawSender = raw.sender_user_id
+  const senderUserId: string | null = rawSender === null ? null : text(rawSender) || null
+  const unreadable = rawSender !== null && !senderUserId ? 'sender_user_id is missing' : undefined
+  if (raw.file_metadata == null) return { senderUserId, fileMetadata: null, unreadable }
+  try {
+    return { senderUserId, fileMetadata: parseFileMetadata(raw.file_metadata, { message_id: id }), unreadable }
+  } catch (error) {
+    return { senderUserId, fileMetadata: null, unreadable: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
  * A messages_view row as a message. Null only for a row without an id or a chat, which has no place to show. Any other
  * field the client cannot read makes the message `unreadable` with the reason: one bad row never takes the page with it,
  * and it is never dropped or shown as a normal message.
@@ -78,18 +96,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
   const id = text(raw.id)
   const chatId = text(raw.chat_id)
   if (!id || !chatId) return null
-  // @@@2051 注销用户:只有显式 null(ON DELETE SET NULL)= 合法注销 → 作者匿名为「已注销用户」。
-  // undefined/空串/错误类型 = 缺 select 字段/脏 payload → 这一行读不出来(带原因),❌ 当成注销者。
-  const rawSender = raw.sender_user_id
-  const senderUserId: string | null = rawSender === null ? null : text(rawSender) || null
-  let unreadable: string | undefined
-  if (rawSender !== null && !senderUserId) unreadable = 'sender_user_id is missing'
-  let fileMetadata: FileMetadata | null = null
-  if (raw.file_metadata != null) {
-    try { fileMetadata = parseFileMetadata(raw.file_metadata, { message_id: id }) } catch (error) {
-      unreadable = error instanceof Error ? error.message : String(error)
-    }
-  }
+  const { senderUserId, fileMetadata, unreadable } = readableFields(raw, id)
   return {
     id,
     chat_id: chatId,
