@@ -993,7 +993,9 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.cause.exited': '{name} exited before it answered.',
   'harnessCatalog.cause.spawn': 'Could not start {name}.',
   'harnessCatalog.cause.protocol': '{name} answered with an error.',
-  'harnessCatalog.cause.runtime-version': "{name}'s version check failed.",
+  'harnessCatalog.cause.runtime-version': "Could not read {name}'s version.",
+  'harnessCatalog.cause.runtime-outdated': '{name} is older than Gugu supports.',
+  'harnessCatalog.runtimeOutdated': '{name} {installed} is too old: update it to {floor} or newer',
   'harnessCatalog.causeDetail': 'Details',
   // 咕咕那一组为什么不在(宿主报原因码,见 session-core `GuguCatalogReason`)。说出了什么事 + 接下来能做什么;
   // 服务端原文只在日志里。
@@ -1970,7 +1972,9 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.cause.exited': '{name} 还没应答就退出了。',
   'harnessCatalog.cause.spawn': '无法启动 {name}。',
   'harnessCatalog.cause.protocol': '{name} 返回了错误。',
-  'harnessCatalog.cause.runtime-version': '{name} 的版本检查没有通过。',
+  'harnessCatalog.cause.runtime-version': '读不出 {name} 的版本。',
+  'harnessCatalog.cause.runtime-outdated': '{name} 的版本低于咕咕支持的最低版本。',
+  'harnessCatalog.runtimeOutdated': '{name} {installed} 版本太旧，请升级到 {floor} 或更新的版本',
   'harnessCatalog.causeDetail': '详情',
   'guguCatalog.reason.not-routable': '咕咕模型尚未对此智能体开放',
   'guguCatalog.reason.no-identity-chat': '咕咕模型暂不支持 Chat UI 形态的智能体',

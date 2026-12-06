@@ -2629,6 +2629,22 @@ describe('InitialSessionField', () => {
     expect(toolbarText()).not.toContain('harnessCatalog.');
   });
 
+  it('keeps an outdated engine said and blocks the start, a Gugu model or not (owner 12-06: Kilo 7.5.6)', async () => {
+    // A Gugu model still runs on this computer's harness: one below its floor fails to start either way.
+    harnessCatalog({
+      kind: 'unavailable', reason: 'kilocode acp requires harness runtime 7.8.27 or newer; found 7.5.6.',
+      reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    });
+    platformCatalog({ models: [GLM], agentDefault: null });
+
+    await renderField();
+    await selectModel('platform:glm-5.2');
+
+    expect(latestState?.platformModel).toBe('glm-5.2');
+    expect(latestState?.harnessNotice).toBe('harnessCatalog.runtimeOutdated|Claude Code|7.5.6|7.8.27');
+    expect(latestState?.engineOutdated).toBe(true);
+  });
+
   it('holds the model trigger while the Gugu catalog is on its way (❌ the harness default, then a Gugu model)', async () => {
     mocks.invoke.mockImplementation(() => new Promise(() => {}));
     await renderField();
