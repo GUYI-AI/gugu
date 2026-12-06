@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
@@ -315,7 +315,8 @@ function CardArrival({ id }: { id?: string }) {
   })
   if (elapsed === null || elapsed >= ARRIVAL_MS) return null
   return (
-    <span aria-hidden className="gg-card-arrival" style={{ '--gg-arrival-elapsed': `${elapsed}ms` } as CSSProperties}>
+    // The offset is set on the element as it is attached, before its first style is computed (❌ an inline style block).
+    <span aria-hidden className="gg-card-arrival" ref={(node) => { node?.style.setProperty('--gg-arrival-elapsed', `${elapsed}ms`) }}>
       <span className="gg-card-arrival-halo" />
       <span className="gg-card-arrival-sheen"><i /></span>
       <svg className="gg-card-arrival-trace"><rect pathLength={1} /></svg>

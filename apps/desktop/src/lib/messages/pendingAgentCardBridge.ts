@@ -21,7 +21,7 @@ const state = (): State => {
 const publish = (next: Partial<State>) => {
   const current = state()
   ;(window as unknown as Record<string, State>)[KEY] = { ...current, ...next }
-  window.dispatchEvent(new Event(EVENT))
+  window.dispatchEvent(new window.Event(EVENT))
 }
 
 /** The card is on its way: drawn in its chat now; its card and its session are born now. */
@@ -63,7 +63,7 @@ const LAUNCH = 'gugu:agent-card-launch'
 
 /** Send was pressed on a chat's Create Agent page: said before the page's draft is taken (it still shows what was sent). */
 export function announceAgentCardLaunch(chatId: string): void {
-  window.dispatchEvent(new CustomEvent<string>(LAUNCH, { detail: chatId }))
+  window.dispatchEvent(new window.CustomEvent<string>(LAUNCH, { detail: chatId }))
 }
 
 /** Hear a chat's launches, synchronously, while its page still shows what was sent. */
