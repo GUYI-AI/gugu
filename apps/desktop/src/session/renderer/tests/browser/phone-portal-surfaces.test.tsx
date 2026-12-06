@@ -37,7 +37,7 @@ it.each(['light', 'dark'] as const)('%s: an actual portalled menu keeps phone sp
   expect(getComputedStyle(probe).backgroundColor).toBe(theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 15, 15)')
 })
 
-it('desktop portalled menus preserve their original density', async () => {
+it('desktop portalled menus keep the desktop row, not the phone touch row', async () => {
   await harness.render(<button data-anchor>Open menu</button>)
   const anchor = harness.container.querySelector('[data-anchor]')!
   await harness.render(<><button data-anchor>Open menu</button><Menu anchor={anchor}><MenuItem>Desktop item</MenuItem></Menu></>)
