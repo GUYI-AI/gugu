@@ -14,7 +14,6 @@ const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile,
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({ attachmentsEndpoint: async () => ({ token: 'fixture' }), prepareChatAttachment: prepare, commitPreparedChatAttachment: nativeSend, diskFileOf: () => undefined }))
 vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), forwardAttachment: attachmentForward, shareAttachment: fileShare, commitAttachment: commit }))
 vi.mock('../../../../apps/desktop/src/lib/fileAccess', () => ({ resolveFile, fileReader: (actorId: string) => ({ accountId: 'me', actorId }), fileReadSignal: () => new AbortController().signal }))
-vi.mock('@gugu/core/shared/fileResolver', async original => ({ ...await original<typeof import('@gugu/core/shared/fileResolver')>(), snapshotBlob: async () => new Blob(['abc']) }))
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async original => ({ ...await original<typeof import('../../../../apps/desktop/src/lib/readWriter')>(), writeRead: vi.fn(async () => {}) }))
 // The window's one outbox, real, over memory that outlives a restart (`restart` makes the next run's outbox).
 let storage = memoryStorage()
@@ -66,7 +65,6 @@ it('queues the selected body and forwards text with one stable id, without a sou
   f.wiring.dispose()
 })
 
-const deniedId = 'b42c859e-0422-4446-b219-b812edae541b'
 const lastId = '42006792-f8a6-4a13-9b41-b03d00a7f849'
 const ref = { itemId: '06654938-aaba-4518-864e-8fba02ecaaab', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }
 function session(files = [ref], format: 'stored' | 'linked' = 'stored'): MessageItem {
@@ -76,124 +74,39 @@ function session(files = [ref], format: 'stored' | 'linked' = 'stored'): Message
     : { ...card, text: card.text + '\n\n' + files.map(file => `[${file.name}](gugu-file://${file.itemId})`).join('\n') }
   return { ...source('card'), content: JSON.stringify(content) }
 }
-function acknowledgeCard() {
-  return vi.spyOn(chatService, 'sendMessage').mockImplementation(async (chat, actor, content, id) => ({ ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 10 }))
-}
 
-it.each(['stored', 'linked'] as const)('persists the file dependency from a %s task card and replays it after restart', async format => {
+it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by reference after the card, also after a restart', async format => {
   const f = fixture()
   const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
-  const { forward } = f.wiring
-  await forward(session([ref], format), 'destination', 'me')
+  await f.wiring.forward(session([ref, { ...ref, itemId: lastId }], format), 'destination', 'me')
   const stored = outboxRows()
   const card = stored.find(row => row.payload.contentType === 'card')!
-  const attachment = stored.find(row => row.operation?.kind === 'attachment')!
-  expect(attachment).toMatchObject({ dependsOn: card.clientMessageId, state: 'pending', operation: { commit: { message_id: attachment.clientMessageId } } })
-  expect(commit).not.toHaveBeenCalled()
+  const files = stored.filter(row => row.operation?.kind === 'forward' && row.operation.source.kind === 'file')
+  expect(files.map(row => row.operation)).toEqual([ref.itemId, lastId].map(id => ({ kind: 'forward', source: { kind: 'file', id } })))
+  for (const file of files) expect(file).toMatchObject({ dependsOn: card.clientMessageId, state: 'pending' })
+  expect(fileShare).not.toHaveBeenCalled()
   f.wiring.dispose()
   restart()
   const order: string[] = []
   send.mockImplementation(async (chat, actor, content, id) => {
     order.push(id); return { ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 10 }
   })
-  commit.mockImplementation(async (_endpoint, args) => {
+  fileShare.mockImplementation(async (_endpoint, args) => {
     order.push(args.message_id)
     return { ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 11 }
   })
   const recovered = fixture(f.adapter)
   await recovered.wiring.outbox.restore()
-  await recovered.wiring.outbox.delivered(attachment.clientMessageId)
-  expect(order).toEqual([card.clientMessageId, attachment.clientMessageId])
-  expect(resolveFile).toHaveBeenCalledOnce()
-  expect(prepare).toHaveBeenCalledOnce()
+  await Promise.all(files.map(file => recovered.wiring.outbox.delivered(file.clientMessageId)))
+  expect(order[0]).toBe(card.clientMessageId)
+  expect(fileShare.mock.calls.map(([, args]) => args.item_id).sort()).toEqual([ref.itemId, lastId].sort())
+  // No bytes move: nothing is read or uploaded again.
+  expect(resolveFile).not.toHaveBeenCalled()
+  expect(prepare).not.toHaveBeenCalled()
   expect(outboxRows()).toEqual([])
   recovered.wiring.dispose()
 })
 
-it('forwards the original media type of an extensionless task attachment', async () => {
-  const f = fixture()
-  acknowledgeCard()
-  resolveFile.mockResolvedValue({ status: 'ready', revision: { size_bytes: 3, content_type: 'text/markdown' }, dispose: disposeFile })
-  await f.wiring.forward(session([{ ...ref, name: 'README', mimeType: 'text/markdown' }]), 'destination', 'me')
-  const forwarded = f.rows().find(row => row.content_type === 'attachment')!
-  await f.wiring.outbox.delivered(forwarded.id)
-  expect(prepare.mock.calls[0]![1]).toMatchObject({ name: 'README', type: 'text/markdown' })
-  expect(commit.mock.calls[0]![1]).toMatchObject({ file_name: 'README', content_type: 'text/markdown' })
-  f.wiring.dispose()
-})
-
-it('resolves as the forwarding person, skips unreadable files, warns by name and retains the card and readable files', async () => {
-  const f = fixture()
-  acknowledgeCard()
-  resolveFile.mockImplementation(async (reference, reader) => {
-    expect(reader).toEqual({ accountId: 'me', actorId: 'me' })
-    return reference.item_id === deniedId ? { status: 'gone' } : { status: 'ready', revision: { size_bytes: 3, content_type: 'text/plain' }, dispose: disposeFile }
-  })
-  await f.wiring.forward(session([ref, { ...ref, itemId: deniedId, name: 'private.txt' }, { ...ref, itemId: lastId }]), 'destination', 'me')
-  await Promise.all(f.rows().filter(row => row.content_type === 'attachment').map(row => f.wiring.outbox.delivered(row.id)))
-  expect(f.rows().filter(row => row.content_type === 'card')).toHaveLength(1)
-  expect(prepare).toHaveBeenCalledTimes(2)
-  expect(commit).toHaveBeenCalledTimes(2)
-  expect(disposeFile).toHaveBeenCalledTimes(2)
-  expect(resolveFile).toHaveBeenNthCalledWith(2, { item_id: deniedId }, { accountId: 'me', actorId: 'me' }, expect.anything())
-  expect(f.io.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('private.txt'), 'warning')
-  f.wiring.dispose()
-})
-
-it('keeps the same card and file UUID through lost responses and retries without resolving or staging the file again', async () => {
-  vi.useFakeTimers()
-  const f = fixture()
-  const send = acknowledgeCard()
-  send.mockRejectedValueOnce(new TypeError('card response lost'))
-  commit.mockRejectedValueOnce(new TypeError('file response lost'))
-  await f.wiring.forward(session(), 'destination', 'me')
-  const ids = f.rows().map(row => row.id)
-  let settled = false
-  const delivered = f.wiring.outbox.delivered(ids[1]).finally(() => { settled = true })
-  // Each acknowledgement also lands in the message store (IndexedDB steps off the faked clock): step the retry clock
-  // until the second item is delivered rather than one fixed jump.
-  for (let step = 0; step < 40 && !settled; step++) await vi.advanceTimersByTimeAsync(500)
-  await delivered
-  expect(send.mock.calls.map(args => args[3])).toEqual([ids[0], ids[0]])
-  expect(commit.mock.calls.map(([, args]) => args.message_id)).toEqual([ids[1], ids[1]])
-  expect(resolveFile).toHaveBeenCalledOnce()
-  expect(prepare).toHaveBeenCalledOnce()
-  expect(outboxRows()).toEqual([])
-  f.wiring.dispose()
-})
-
-it('preserves the native storage decision and publishes only after its card is acknowledged', async () => {
-  const f = fixture()
-  let confirmCard!: (message: MessageItem) => void
-  vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(resolve => { confirmCard = resolve }))
-  prepare.mockImplementation(async (_endpoint, file) => ({ local: file }))
-  nativeSend.mockImplementation(async (_endpoint, _prepared, args) => ({ ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 11 }))
-  const forwarding = f.wiring.forward(session(), 'destination', 'me')
-  await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce())
-  expect(nativeSend).not.toHaveBeenCalled()
-  const card = f.rows().find(row => row.content_type === 'card')!
-  confirmCard({ ...card, seq: 10, delivered: true })
-  await forwarding
-  await f.wiring.outbox.delivered(f.rows().find(row => row.content_type === 'attachment')!.id)
-  expect(nativeSend).toHaveBeenCalledOnce()
-  expect(commit).not.toHaveBeenCalled()
-  f.wiring.dispose()
-})
-
-it('keeps a failed prepared-file intent visible and continues other files without the batch discard catch', async () => {
-  const f = fixture()
-  acknowledgeCard()
-  prepare.mockRejectedValueOnce(new Error('upload unavailable'))
-  await f.wiring.forward(session([ref, { ...ref, itemId: lastId }]), 'destination', 'me')
-  await f.wiring.outbox.delivered(f.rows().filter(row => row.content_type === 'attachment')[1].id)
-  const failed = outboxRows()
-  expect(failed).toHaveLength(1)
-  expect(failed[0]).toMatchObject({ state: 'failed', operation: { kind: 'upload' } })
-  expect(f.rows().some(row => row.id === failed[0].clientMessageId)).toBe(true)
-  expect(commit).toHaveBeenCalledOnce()
-  expect(f.io.toast).toHaveBeenCalledOnce()
-  f.wiring.dispose()
-})
 it('attachment forwarding uses the server operation with the same queued id', async () => {
   const f = fixture()
   attachmentForward.mockImplementation(async (_endpoint, args) => ({ ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 10 }))

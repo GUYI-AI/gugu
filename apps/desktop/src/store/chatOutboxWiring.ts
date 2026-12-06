@@ -4,7 +4,7 @@ import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, prepareChatAttachment, publishDiskFile, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, publishDiskFile, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
@@ -507,56 +507,27 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       await outbox.failUpload(messageId, error, reason)
     },
     async forward(source, targetChatId, senderUserId, opts) {
-      const { stageAttachment, commitAttachment } = wiring
-      const file = 'itemId' in source
-      const message: MessageItem = { ...(file ? { content: source.name, content_type: 'system' as const } : source),
-        id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
-        to_user_ids: opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
-        seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
-        retracted_at: null, delivered: false, delivery_status: null, send_group_id: opts?.sendGroup?.id ?? null, send_group_size: opts?.sendGroup?.size ?? null }
-      const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-        ? { kind: 'file', id: source.itemId }
-        : { kind: 'message', id: source.id } })
       const target = io.chats().find(chat => chat.id === targetChatId)
-      record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
-      await outbox.enqueue(record)
-      io.appendMessage(outboxRecordToMessage(record, io.user()!))
-      const card = !file && source.content_type === 'card' ? parseComposerCard(source.content) : null
-      // A task's files are folder files linked after its words: each goes along as a copy, like a forwarded file.
-      const cardFiles = card?.type === 'task' ? readFileLinkLines(card.text).files : []
-      if (!cardFiles.length) return
-      const [{ resolveFile, fileReader, fileReadSignal }, { snapshotBlob }, { placeholderRow }] = await Promise.all([
-        import('../lib/fileAccess'), import('@gugu/core/shared/fileResolver'), import('../components/chat/sendAttachmentBatch'),
-      ])
-      for (const ref of cardFiles) {
-        let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
-        try {
-          const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
-          if (resolved.status !== 'ready') throw new Error('File is no longer available')
-          const mimeType = resolved.revision.content_type
-          let attachment: File
-          try {
-            attachment = new File([await snapshotBlob({ ...resolved, size: resolved.revision.size_bytes }, mimeType)], ref.name, { type: mimeType })
-          } finally { await resolved.dispose() }
-          row = await placeholderRow(attachment, undefined, { chatId: targetChatId, senderId: senderUserId, toUserIds: null })
-          // Persist the file intent while forwarding, including its dependency. Replay
-          // must not rely on an onSent callback from this renderer's lifetime.
-          await stageAttachment(row.message, message.id)
-          io.appendMessage(row.message)
-          const prepared = await prepareChatAttachment(await attachmentsEndpoint(), attachment, {
-            chat_id: targetChatId, as: senderUserId, message_id: row.message.id,
-          })
-          await commitAttachment(row.message, prepared, {
-            message_id: row.message.id, chat_id: targetChatId, sender_user_id: senderUserId,
-            file_name: ref.name, content_type: mimeType, to_user_ids: [],
-          }, undefined, message.id)
-        } catch (error) {
-          if (row) {
-            await outbox.failUpload(row.message.id, error)
-            row.release()
-          }
-          io.toast(i18n.t('forward.fileFailed', { ns: 'messaging', name: ref.name }), 'warning')
-        }
+      const send = async (source: Parameters<OutboxWiring['forward']>[0], dependsOn?: string) => {
+        const file = 'itemId' in source
+        const message: MessageItem = { ...(file ? { content: source.name, content_type: 'system' as const } : source),
+          id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
+          to_user_ids: !dependsOn && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
+          seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
+          retracted_at: null, delivered: false, delivery_status: null, send_group_id: dependsOn ? null : opts?.sendGroup?.id ?? null, send_group_size: dependsOn ? null : opts?.sendGroup?.size ?? null }
+        const record = outboxRecordForMessage(message, { kind: 'forward', source: file
+          ? { kind: 'file', id: source.itemId }
+          : { kind: 'message', id: source.id } }, dependsOn)
+        record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
+        await outbox.enqueue(record)
+        io.appendMessage(outboxRecordToMessage(record, io.user()!))
+        return message.id
+      }
+      const sent = await send(source)
+      const card = !('itemId' in source) && source.content_type === 'card' ? parseComposerCard(source.content) : null
+      // A task's files are folder files linked after its words: each follows them as any forwarded file goes, by reference.
+      for (const ref of card?.type === 'task' ? readFileLinkLines(card.text).files : []) {
+        await send({ itemId: ref.itemId, name: ref.name, document: false }, sent)
       }
     },
     async createTopic(input, senderUserId) {
