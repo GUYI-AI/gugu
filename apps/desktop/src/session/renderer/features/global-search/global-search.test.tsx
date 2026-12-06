@@ -364,7 +364,7 @@ describe('global search panel', () => {
   it('keeps unscoped cloud search paused while offline', async () => {
     setNetwork(false)
     await render('orchid', false)
-    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null] })?.state.fetchStatus).toBe('paused')
+    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false] })?.state.fetchStatus).toBe('paused')
     expect(remote.messages).not.toHaveBeenCalled()
     // Said, ❌ three placeholder rows for as long as the network is away.
     expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
@@ -762,6 +762,9 @@ describe('picking a sender or a conversation', () => {
   })
 
   it('typing after from: narrows the list; picking a person makes a sender chip that filters the results', async () => {
+    // The database filters by sender (p_from).
+    remote.messages.mockImplementation(async (_name: string, body: { p_from: string[] | null }) =>
+      ({ data: rows.filter((row) => !body.p_from || body.p_from.includes(row.sender_user_id)), error: null }))
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('from:阿')
     expect(names()).toEqual(['阿威'])
