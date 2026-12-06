@@ -11,7 +11,7 @@
  * 桌面(`flatten.ts`)与手机(`thread-messages.ts`)读的都是这一份:挂在哪、同一个只挂一张。
  * 哪一条调用算产出在 session-core(`openedOutputOf`),机器核对手机要读的文件时也用它。纯函数,不碰 Solid / React。
  */
-import { openedOutputKey, openedOutputOf, openedFilePath } from '@gugu/session-core/acp/client';
+import { openedOutputKey, openedOutputOf, openedFilePath, sentFileKeys } from '@gugu/session-core/acp/client';
 import type { ChatItem, OpenedOutput, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 
 export type { OpenedOutput };
@@ -41,14 +41,16 @@ export function dedupeOpenedOutputs(entries: readonly OpenedEntry[]): OpenedEntr
  * 卡是这一轮**交出来**的东西:跑完或被停下才挂(#7305,owner 10-16「本来应该是 agent 运行完或者被中断了
  * 才有的显示,怎么运行中就显示了」)。`live` = 传进来的是还没结算的那一层(在跑、等审批 / 提问都算),一张不挂:
  * 桌面是活动层,手机是「最后一轮还没结算」(thread-messages `unsettledLastTurnId`)。
+ * 同一轮里已经作为消息附件发出去的文件也不挂(`sentFileKeys`):它已经在那条消息里了,再挂一张是重复。
  */
 export function collectOpenedOutputs(turns: readonly TranscriptTurn[], { live = false }: { live?: boolean } = {}): OpenedEntry[][] {
   return turns.map((turn) => {
     if (live) return [];
     const found: OpenedEntry[] = [];
+    const sent = sentFileKeys(turn.items as readonly TranscriptItem[]);
     for (const item of turn.items as readonly ChatItem[]) {
       const output = isSubagentChild(item) ? null : openedOutputOf(item as TranscriptItem);
-      if (output) found.push({ output, item });
+      if (output && !sent.has(openedOutputKey(output))) found.push({ output, item });
     }
     return found;
   });
