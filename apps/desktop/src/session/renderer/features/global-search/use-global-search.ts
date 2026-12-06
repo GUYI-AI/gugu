@@ -185,7 +185,8 @@ function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
     title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at }
 }
 
-const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
+/** Which tab shows a result: every tab is All filtered by kind, for hits and names alike. */
+export const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
   facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
 const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
 

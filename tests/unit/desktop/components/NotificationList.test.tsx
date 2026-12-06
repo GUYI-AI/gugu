@@ -317,3 +317,22 @@ it.each([false, true])('a long notification list mounts only a window of its row
   expect(rows().length).toBeGreaterThan(first.length)
   expect(rows().length).toBeLessThanOrEqual(GROW_CAP)
 })
+
+it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'closed-card', title: 'Test server update failed', tier: 'error', ongoing: true })
+  notify({ key: 'later-card', title: 'Tour finished', ongoing: true, action: { label: 'Star on GitHub', onClick() {} } })
+  persistentNotices.close('closed-card')
+  persistentNotices.defer('later-card')
+  try {
+    await mount()
+    expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+    await open()
+    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-testid="notification-notices"] [data-notice-key="${key}"]`)
+    expect(card('closed-card')?.getAttribute('data-read')).toBe('true')
+    expect(card('later-card')?.getAttribute('data-read')).not.toBe('true')
+  } finally {
+    dismissNotice('closed-card'); dismissNotice('later-card')
+  }
+})

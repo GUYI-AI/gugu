@@ -42,7 +42,7 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
     return { agent, identity, name: identity?.display_name ?? row?.session.title ?? '' }
   }) : []
   return <div className="gg-phone-room-controls" data-testid="phone-session-sidebar-controls" data-anchor-kind={anchor?.kind} data-anchor-chat={anchor?.chatId}>
-    <CreateTarget machines={machine ? [machine] : []} machine={machine} onMachine={() => {}} machineLabel={one => one.label ?? one.hostname ?? ''} busy={false}
+    <CreateTarget machine={machine} machineLabel={one => one.label ?? one.hostname ?? ''} busy={false}
       existingSession={{ agentName: harness ? engineLabel(harness) : '', model }}
       configuration={{ options: null, selection: { harness, model: null, effort: null, permissionMode: null }, onChange: () => {}, models: null, modelsState: 'ready', skills: skillDraft?.skills ?? [], onSkills: next => skillDraft?.update(next) }}
       controlsExtra={<>

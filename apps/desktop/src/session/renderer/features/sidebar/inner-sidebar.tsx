@@ -227,8 +227,8 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
             onToggle={() => setSidebarFold('inner:topics', !collapsed)}
             ariaLabel={translate(collapsed ? 'sidebar.expandTopics' : 'sidebar.collapseTopics')}
           />
-          {/* 稿子上没有话题也写「0」。 */}
-          {view ? <span className={sidebarCountClass}>{view.total}</span> : null}
+          {/* An empty section says so on its own line (noTopics); its title carries no 「0」 (design review 12-06). */}
+          {view && view.total > 0 ? <span className={sidebarCountClass}>{view.total}</span> : null}
           {/* 收起时标题旁挂里面叫到你的(同「对话」分区头那个未读数)。 */}
           {collapsed ? <SidebarUnreadCount count={view?.calling ?? 0} /> : null}
         </span>
