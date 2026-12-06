@@ -93,7 +93,7 @@ export const row = style({
   fontSize: tokenVars.textSm,
   selectors: {
     '&[draggable="true"]': { cursor: 'grab' },
-    '&:hover, &:focus-within': { backgroundColor: composerBg, color: vars.foreground },
+    '&:hover, &:has(:focus-visible:not([data-pointer-focus]))': { backgroundColor: composerBg, color: vars.foreground },
     '&[data-dragging]': { opacity: 0.56, cursor: 'grabbing' },
     '&[data-editing]': { opacity: 0.6 },
     '&[data-drag-over]': { backgroundColor: vars.surfaceSelected },
@@ -130,9 +130,10 @@ export const promptText = style({
 export const emptyText = style({ color: vars.foregroundMuted });
 
 // 平时只有原文;悬停(或键盘进到这一行、或它的「⋯」开着)才露出动作。动作占自己那一列,长原文盖不到它们。
+// 只认键盘焦点:拖动时按下的把手也拿到焦点,用 :focus-within 的话,拖完那一行会一直亮着。
 export const actions = style({
   display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0, transition: `opacity ${durFast}`,
-  selectors: { [`${row}:hover &, ${row}:focus-within &, &:has([data-popup-open])`]: { opacity: 1 } },
+  selectors: { [`${row}:hover &, ${row}:has(:focus-visible:not([data-pointer-focus])) &, &:has([data-popup-open])`]: { opacity: 1 } },
 });
 export const actionIcon = style({ width: '0.875rem', height: '0.875rem', flexShrink: 0 });
 export const sendNow = style({ whiteSpace: 'nowrap' });
