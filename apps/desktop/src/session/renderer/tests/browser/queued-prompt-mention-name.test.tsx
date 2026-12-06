@@ -11,7 +11,7 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import { QueuedPromptsBand, type QueuedPromptsBandProps } from '@gugu/session-ui/react/components'
 import {
   clearLocalSessionMentions,
@@ -73,6 +73,7 @@ async function mount(text: string, {
   await until('the queue tray mounts', () => host!.querySelector('[data-slot="composer-queued-prompts"] > button') != null)
   host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!.click()
   await until('the queue tray opens', () => host!.querySelector('[data-slot="composer-queued-prompts"][data-open]') != null)
+  await untilStable('the queue tray has opened', () => host!.querySelector('[data-slot="composer-queued-prompts"]')!.getBoundingClientRect().height)
 }
 
 test('显示成名字,Agent ID 不出现在界面上', async () => {

@@ -25,7 +25,7 @@ import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { sessionLifeView } from '@renderer/features/sessions/stores/session-life-views';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { rpcOn } from '@renderer/lib/ipc';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
 import '@gugu/session-ui/theme/semantic.css';
@@ -477,4 +477,5 @@ async function openQueueTray(host: HTMLElement) {
   const tab = host.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!;
   if (tab.getAttribute('aria-expanded') !== 'true') await userEvent.click(tab);
   await until('the queue tray is open', () => tab.getAttribute('aria-expanded') === 'true');
+  await untilStable('the queue tray has opened', () => tab.parentElement!.getBoundingClientRect().height);
 }

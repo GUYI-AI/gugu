@@ -6,7 +6,7 @@ import { ChatComposer, MessageProvider, type ComposerQueuedPrompt, type PromptEd
 import { i18n } from '@/i18n';
 import { registerSessionLocaleResources } from '@renderer/localization/locale-store';
 import { nativeComposerAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
 import '@gugu/session-ui/theme/semantic.css';
@@ -28,6 +28,13 @@ async function fillEditor(text: string) {
   // 先同步 ProseMirror 的选区,避免聚焦修正覆盖 fill() 只改的 DOM 选区。
   await userEvent.keyboard(navigator.platform.includes('Mac') ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}');
   await input.fill(text);
+}
+
+/** Opens the tray and waits out its opening, so a click lands where the row comes to rest. */
+async function openTray(tab: HTMLButtonElement) {
+  tab.click();
+  await until('the tray opens', () => tab.getAttribute('aria-expanded') === 'true');
+  await untilStable('the tray has opened', () => tab.parentElement!.getBoundingClientRect().height);
 }
 
 async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = true) {
@@ -57,7 +64,7 @@ async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = tr
   await until('the real composer and queue mount', () => host!.querySelector('[data-slot="composer-bar"]') != null && host!.querySelector('[data-slot="composer-queued-prompts"]') != null);
   const row = (id: string) => host!.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
   const tab = () => host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!;
-  if (open) { tab().click(); await until('the tray opens', () => tab().getAttribute('aria-expanded') === 'true'); }
+  if (open) await openTray(tab());
   return { row, tab, replace, onEdit, onDelete, onReorder, onSendNow, onCancelAndSend, onStop, editor };
 }
 
@@ -218,7 +225,7 @@ it('keeps an asynchronous runtime edit in the main editor until acknowledgement,
   }
   host = document.createElement('div'); document.body.append(host); root = createRoot(host); root.render(<Controlled />);
   await until('controlled composer ready', () => editor.current != null);
-  host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!.click();
+  await openTray(host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!);
   editor.current!.setText('原草稿');
   await page.getByRole('button', { name: '编辑第 1 条提示', exact: true }).click();
   await until('controlled queued text loaded', () => editor.current?.getText() === PROMPTS[0].text);
