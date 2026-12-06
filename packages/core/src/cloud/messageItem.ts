@@ -2,7 +2,6 @@ import { nullableText, nullableTextArray, numberOrSentinel, text } from './paylo
 import type { MessageContentType, MessageItem } from '../shared/types/chat'
 import { parseFileMetadata, type FileMetadata } from '../shared/fileResolver'
 import { turnAnnotationSchema } from '../shared/turnAnnotations'
-import { coreLogger } from '../log'
 
 // @@@ message-item-builder — see git history for full context.
 // @@@threads (#957) thread_root_id：thread 回复指向其 root；主时间线据此过滤、thread 视图据此聚合。
@@ -70,16 +69,6 @@ function messageContentType(value: unknown): MessageContentType {
   return value === 'card' || value === 'system' || value === 'attachment' || value === 'widget' ? value : 'text'
 }
 
-const log = coreLogger('messages')
-const reported = new Set<string>()
-
-/** A row that is in the conversation but cannot be read keeps its place, says why, and is reported once. */
-function unreadableRow(id: string, chatId: string, reason: string): string {
-  const key = `${id}\n${reason}`
-  if (!reported.has(key)) { reported.add(key); log.warn({ messageId: id, chatId, reason }, 'message row unreadable') }
-  return reason
-}
-
 /**
  * A messages_view row as a message. Null only for a row without an id or a chat, which has no place to show. Any other
  * field the client cannot read makes the message `unreadable` with the reason: one bad row never takes the page with it,
@@ -94,11 +83,11 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
   const rawSender = raw.sender_user_id
   const senderUserId: string | null = rawSender === null ? null : text(rawSender) || null
   let unreadable: string | undefined
-  if (rawSender !== null && !senderUserId) unreadable = unreadableRow(id, chatId, 'sender_user_id is missing')
+  if (rawSender !== null && !senderUserId) unreadable = 'sender_user_id is missing'
   let fileMetadata: FileMetadata | null = null
   if (raw.file_metadata != null) {
     try { fileMetadata = parseFileMetadata(raw.file_metadata, { message_id: id }) } catch (error) {
-      unreadable = unreadableRow(id, chatId, error instanceof Error ? error.message : String(error))
+      unreadable = error instanceof Error ? error.message : String(error)
     }
   }
   return {
