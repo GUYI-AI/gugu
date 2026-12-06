@@ -907,12 +907,26 @@ export function ownTabChoice(typedName: string, appId: string, tab: string) {
  * reaches the session's machine as its own file panel does). Beside the page (`peek`, G1), and always for a project's file
  * (no session's pane holds it): which file in which workspace, for the window to open in the page's own slot.
  */
+/**
+ * @@@above-the-copy - a file the Folder App lists above a session's working copy, pressed by the person: it opens as their
+ * own click on it would (`person`), so the page it opens in may read it (`@@@outside-file`). Never for a page an agent works.
+ */
+async function aboveTheCopy(page: DesktopFilePage, ref: WorkspaceFileRef, name: string, ask: boolean) {
+  if (page.extensionId !== 'workspace' || page.asAgent || !path.isAbsolute(name)) return null;
+  const session = workspaceSession(ref);
+  const copy = await localFolder(page, ref);
+  const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
+  if (!session || inWorkingCopy(copy.workspaceRoot, canonicalPath(name)) !== null) return null;
+  if (!(await fs.stat(name).catch(() => null))?.isFile()) throw new AppFileError('not-found', `No file ${name} on this computer`);
+  return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ask, person: true as const } };
+}
+
 export async function openWithTarget(
   page: DesktopFilePage,
   args: { ref?: unknown; ask?: boolean; peek?: boolean },
 ): Promise<
   | { kind: 'chat'; target: { chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile } }
-  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean } }
+  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true } }
   | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> | MountedFilePeek }
 > {
   const ref = fileRefOf(args.ref);
@@ -936,6 +950,8 @@ export async function openWithTarget(
     const join = /^[A-Za-z]:\\/.test(folder) ? path.win32.join : path.posix.join;
     return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ask } };
   }
+  const above = await aboveTheCopy(page, ref, name, ask);
+  if (above) return above;
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);
   const found = await local.openTarget(copy, { ref: ref as WorkspaceFileRef });

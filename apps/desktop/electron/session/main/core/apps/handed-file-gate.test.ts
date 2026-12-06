@@ -63,7 +63,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
 }));
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));
 
-const { listAppFiles, readAppFile, readAppFileText, writeAppFileText } = await import('./app-files');
+const { listAppFiles, openWithTarget, readAppFile, readAppFileText, writeAppFileText } = await import('./app-files');
 const { answerAppCall } = await import('./app-call-from-machine');
 const { parseAgentSessionRequest } = await import('../../../../cross-machine-sessions');
 f.parse = parseAgentSessionRequest as never;
@@ -144,6 +144,14 @@ function handedCases() {
     await expect(listAppFiles(pageOn(null), { place: { workspace }, folder: outside })).rejects.toThrow(/only the Folder App/);
     // Listed is not opened: the file is read only as one a person opened there (`@@@outside-file`).
     await expect(read(folderApp, file)).rejects.toThrow(DENIED);
+  });
+
+  it('a file the person presses in the Folder App above the working copy opens as their own click; no other page opens it', async () => {
+    if (scene.sessionOn !== 'here') return;
+    expect(await openWithTarget({ pageId: 7, extensionId: 'workspace', handed: null } as never, { ref: { workspace, id: file } }))
+      .toMatchObject({ kind: 'session', target: { sessionId: SESSION, path: file, person: true } });
+    await expect(openWithTarget(pageOn(null), { ref: { workspace, id: file } })).rejects.toThrow(DENIED);
+    await expect(openWithTarget({ pageId: 7, extensionId: 'workspace', handed: null, asAgent: 'agent-1' } as never, { ref: { workspace, id: file } })).rejects.toThrow(DENIED);
   });
 
   it('a file a person opened is never written, even by an App that may write files: it stays as it was', async () => {
