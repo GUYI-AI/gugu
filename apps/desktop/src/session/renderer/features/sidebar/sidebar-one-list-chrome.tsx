@@ -70,21 +70,21 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
 
 /** The 「+」: one size open and on the rail (SidebarOneListTop). */
 const PLUS_PX = 34;
-/** The rail row's side padding: the 「+」 centred on the avatars' axis (34 of 68). */
-const TOP_ROW_RAIL_INSET_PX = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
 
 /**
  * The top row (mock v19: 「创建智能体」收窄淡出,+ 到这条竖线上). Its layout is the expanded one (side padding 12, gap 4)
- * or the rail's (TOP_ROW_RAIL_INSET_PX, 0, 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one
- * layout at each end of the fold). In between the 「+」 rides from the row's right end to where the rail row puts it, on the
- * avatars' axis (@@@onto-rail), cutting 创建智能体 as it fades. The ride ends where that layout starts, ❌ a step at the flip.
+ * or the rail's (side padding (SIDEBAR_RAIL_PX − PLUS_PX) / 2 = 17, the 「+」 centred on the avatars' axis; gap 0;
+ * 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one layout at each end of the fold). In
+ * between the 「+」 rides from the row's right end to where the rail row puts it (@@@onto-rail), cutting 创建智能体 as it
+ * fades. The ride ends where that layout starts, ❌ a step at the flip.
  */
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
-  row.style.paddingInline = `${railLayout ? TOP_ROW_RAIL_INSET_PX : 12}px`;
+  const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
+  row.style.paddingInline = `${railLayout ? railInset : 12}px`;
   row.style.gap = railLayout ? '0px' : '4px';
   row.style.paddingBottom = `${railLayout ? TOP_ROW_GAP_RAIL_PX : TOP_ROW_GAP_OPEN_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
-  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: TOP_ROW_RAIL_INSET_PX - (row.clientWidth - 12 - PLUS_PX), y: 0 }));
+  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: railInset - (row.clientWidth - 12 - PLUS_PX), y: 0 }));
 }
 
 /** What the rail hides along with the names: it takes their opacity (sidebarRailTextOpacity), on its own element. */
