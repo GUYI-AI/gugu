@@ -31,7 +31,6 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
         {session ? <p className="m-0 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
         <AgentCardHandedTo
           agentName={content.agent.name}
-          agentAvatar={null}
           agentUserId={SAMPLE_AGENT_SEED}
           note={`${translate('projects.sample.taskDone')} ${content.task.startedAt}–${content.task.endedAt}`}
           mark={<SessionStatusMark status="idle" />}

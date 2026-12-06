@@ -323,6 +323,41 @@ describe('WorkspaceViewModel default conversation tab', () => {
     viewModel.dispose();
   });
 
+  // A session this page created is drawn from the send (@@@creation-before-the-host): its conversation is there at once,
+  // ❌ an empty tab picker until the host has prepared it. Its conversation opens nothing on the host until then.
+  it('opens the conversation of a session this page created at its birth, before provision', async () => {
+    // As createSession does it: the page store (and so its view model) first, then its conversations, in one action.
+    let viewModel!: WorkspaceViewModel;
+    runInAction(() => {
+      viewModel = new WorkspaceViewModel({
+        data: makeSession({ workspaceId: 'workspace-1' }), state: 'unregistered', phase: 'creating', bornHere: true,
+      } as unknown as SessionPageStore);
+      sessionRegistry.acquire('conversation-1', 'project-1', [makeSession()]);
+    });
+
+    expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
+
+    viewModel.dispose();
+  });
+
+  it('a session opened again waits for provision as before', async () => {
+    const sessions = sessionRegistry.acquire('conversation-1', 'project-1', []);
+    vi.spyOn(sessions, 'hydrateSession').mockResolvedValue();
+    vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
+    const viewModel = new WorkspaceViewModel({
+      data: makeSession({ workspaceId: 'workspace-1' }), state: 'unprovisioned', phase: 'provision', bornHere: false,
+    } as unknown as SessionPageStore);
+
+    runInAction(() => {
+      addSession(sessions, { id: 'conversation-1' });
+    });
+    await Promise.resolve();
+
+    expect(sessionTabIds(viewModel)).toEqual([]);
+
+    viewModel.dispose();
+  });
+
   it('opens the initial conversation when it arrives after provision', async () => {
     workspaceRegistry.acquire('project-1', 'workspace-1', '/tmp/emdash-test-workspace', {
       settings: {},
