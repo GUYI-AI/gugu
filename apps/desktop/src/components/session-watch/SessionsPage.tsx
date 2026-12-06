@@ -7,11 +7,12 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { Button } from '@/components/ui/Button'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronUp, MoreHorizontal } from '@/lib/icons'
+import { ChevronDown, ChevronUp, MoreHorizontal, Settings } from '@/lib/icons'
 import { Sheet } from '@/components/ui/Sheet'
 import { confirmArchive } from '@/session/renderer/features/sessions/archive-session-flow'
 import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu'
 import { MenuTableItems } from '@/components/MenuTableItems'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { isImeComposing } from '@/lib/ime'
 
 const PHONE_MENU_ACTIONS: ReadonlySet<SessionMenuAction> = new Set(['pin', 'rename', 'archive'])
@@ -56,11 +57,14 @@ export function SessionActions({
   onArchived,
   appItems,
   canManage = true,
+  onAgentSettings,
 }: {
   menu: SessionMenuHandle
   onArchived?: () => void
   appItems?: ReactNode
   canManage?: boolean
+  /** 我自己的智能体:菜单第一项「智能体设置」,和下面的项隔一条线。 */
+  onAgentSettings?: () => void
 }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
@@ -98,6 +102,8 @@ export function SessionActions({
       <DropdownMenu.Root handle={menu} modal={false}>
         {({ payload: target }) => target ? (
           <DropdownMenu.Content aria-label={target.session.title} className="min-w-[160px]">
+            {onAgentSettings ? <MenuItem icon={<Settings size={15} />} data-testid="agent-watch-session-agent-settings" onClick={onAgentSettings}>{translateSessionMessage('details.agentSettings')}</MenuItem> : null}
+            {onAgentSettings && (appItems || canManage) ? <MenuSeparator /> : null}
             {appItems}
             {appItems && canManage ? <MenuSeparator /> : null}
             {canManage && (target.phoneHost ? (

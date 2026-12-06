@@ -1,7 +1,8 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
+import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
@@ -9,6 +10,8 @@ import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
+import { useAuth } from '@/store/auth';
+import { useOwnedAgentContact } from '@/store/contactsContext';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { log } from '@renderer/utils/logger';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
@@ -41,7 +44,7 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
 /**
  * 我的 agent 这条会话的「详情」(第 16 版设计稿,私聊详情那一页):头像 + 名字(点了直接改)+ 在哪台机器;
  * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗(在单独的窗里没有这一格,读 ScreenBlockContext.windowId;回主窗 = 关窗);置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
- * 会话那一组;最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
+ * 会话那一组(我自己的智能体,第一行是「智能体设置」:联系人页的同一个设置窗,停在第一页);最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
  * useSessionTabCommands)—— 表里有的这里一个不少(#42),❌ 另抄一份。
  */
 const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
@@ -59,6 +62,8 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
   const identity = useAvatarIdentity(agentId ?? '');
+  const ownedAgent = useOwnedAgentContact(agentId, useAuth().user?.id);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const appsAnchor = useRef<HTMLButtonElement>(null);
   const [appsOpen, setAppsOpen] = useState(false);
   // 「设备与文件夹」: the agent's one folder (出生群,否则私聊); it and 「Webhook」 open as pages of their own over this one.
@@ -128,12 +133,14 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
       </DetailsList>
       <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
+        {ownedAgent ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron onClick={() => setSettingsOpen(true)} /> : null}
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}
         {row('legacy-history', <Archive />)}
       </DetailsList>
       {row('archive', <Archive />, { danger: true })}
+      {settingsOpen && ownedAgent ? <AgentSettingsModal agent={ownedAgent} onClose={() => setSettingsOpen(false)} /> : null}
     </DetailsPage>
   );
 });
