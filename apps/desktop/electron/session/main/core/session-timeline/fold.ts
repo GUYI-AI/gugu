@@ -38,7 +38,8 @@ export type FoldReply =
  */
 export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null, at: number) => void,
   warn?: (message: string) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
-  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
+  // Read once and let go: a fold follows nothing, so its readers start no poll or watch after their read.
+  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, tailDriver: 'external' });
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint);
   let failure: unknown = null;

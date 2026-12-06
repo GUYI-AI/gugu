@@ -3711,6 +3711,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
     p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
+    ...(widget.pin ? { p_pin: true } : {}),
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')

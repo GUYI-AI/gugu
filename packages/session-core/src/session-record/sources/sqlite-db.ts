@@ -89,7 +89,10 @@ export abstract class SqlitePollSource<L extends SessionRecordLocator> implement
     this.db = opened.db;
     this.dbPath = opened.dbPath;
     this.read(true);
-    this.timer = setInterval(() => this.poll(), pollInterval(this.options));
+    // 0: the owner drives the reads (`tailDriver: 'external'`), as for a JSONL record (`TailReader.start`).
+    const interval = pollInterval(this.options);
+    if (!interval) return;
+    this.timer = setInterval(() => this.poll(), interval);
     this.timer.unref?.();
   }
 
