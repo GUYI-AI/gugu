@@ -75,7 +75,7 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     const visibleHeight = vi.spyOn(viewport, 'height', 'get').mockReturnValue(height)
     vi.spyOn(viewport, 'offsetTop', 'get').mockReturnValue(0)
     flushSync(() => root.render(<PhoneSearchFixture />))
-    flushSync(() => commands.current.find(command => command.id === 'app.globalSearch')!.execute())
+    flushSync(() => commands.current.find(command => command.id === 'app.searchPanel')!.execute())
     await until('the full-screen phone search is shown', () => document.querySelector('[data-testid=global-search]') !== null)
 
     visibleHeight.mockReturnValue(360)
