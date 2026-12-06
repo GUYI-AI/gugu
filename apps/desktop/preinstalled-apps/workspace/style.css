@@ -538,6 +538,8 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 .doc-path button { border: 0; background: none; padding: 0 2px; color: inherit; font: inherit; min-height: 0; cursor: pointer; }
 .doc-path-sep { padding-inline: var(--em-spacing-xs); opacity: .6; }
 .doc-path-more { display: inline-flex; }
+/* After a top written as its separator (`/`), 「…」 is spaced as a folder would be: `/ … /`. */
+.doc-path > button:first-child + .doc-path-more { padding-inline-start: var(--em-spacing-xs); }
 /* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
 .doc-head:has(.doc-path:not([hidden])):not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }
