@@ -488,7 +488,7 @@ async function writeItem(
     const before = await currentItemHash(home, first.target, first.spec);
     guard?.(null, before);
     if (before === first.hash) return;
-    if (before && mode !== 'reimport')
+    if (before && mode === 'repair')
       throw new Error('Managed configuration already differs at ' + first.target);
     const temporary = target + '.' + randomUUID();
     try {
@@ -506,23 +506,17 @@ async function writeItem(
   const projected = items.some((item) => item.spec.keys || item.spec.omitKeys);
   const existing = await snapshot(home.configRoot, target);
   guard?.(existing);
+  // A home without an import marker has never held the person's configuration: what is there the harness wrote itself
+  // (a version probe, a chat before the import), so the first import or upgrade replaces it. Only an import after the
+  // person skipped one ('repair') keeps what they changed in Gugu since.
   if (existing && mode !== 'reimport') {
-    const conflict = items.find((item) => {
-      const managed = project(existing, item.spec, item.group);
-      if (hash(managed) === item.hash) return false;
-      if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
-      if (mode === 'repair' || !projected) return true;
-      const incoming = parseDocument(item.bytes, item.spec.path);
-      const current = parseDocument(managed, item.spec.path);
-      return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
-    });
-    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
+    if (mode === 'repair' && items.some((item) => hash(project(existing, item.spec, item.group)) !== item.hash))
+      throw new Error(`Managed configuration already differs at ${first.target}; review the differences in Settings → Subscriptions before importing`);
     if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
-    // A CLI may have written defaults while it was being discovered. Add selected values
-    // without removing unrelated runtime settings on the first import.
+    // Add the selected values without removing settings the harness keeps under other keys.
     const current = existing ? parseDocument(existing, target) : {};
     for (const item of items) {
       const subset = parseDocument(item.bytes, item.spec.path);

@@ -23,14 +23,6 @@ const unverifiedExtension: Degradation = {
 const HERMES_USER_PATH = process.platform === 'win32' ? 'AppData/Local/hermes' : '.hermes';
 const HERMES_SOURCE = 'NousResearch/hermes-agent@2e446270 (2026-12-05)';
 
-/**
- * The SOUL.md Hermes seeds on its first start (`hermes_cli/default_soul.py` DEFAULT_SOUL_MD, the same text in
- * v2026.9.24 and on main 2e446270). Gugu may start Hermes in its own HERMES_HOME before the person imports, so the
- * import replaces this default with their own SOUL.md; any other content stays a conflict.
- */
-const HERMES_DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask — a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be happy to\"), no restating the request back, no re-summarizing what you already said, no narrating tool calls the user can see. Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because the user said it. Depth is earned — give it when the user asks for detail, teaches, or the stakes demand it, not by default.";
-const isHermesDefaultSoul = (existing: string) => existing.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').trim() === HERMES_DEFAULT_SOUL;
-
 export const hermesSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
@@ -38,7 +30,7 @@ export const hermesSessionBundleDescriptor = {
   configRoot: {
     importGroups: [
       { id: 'settings', paths: ['config.yaml'], evidence: HERMES_SOURCE },
-      { id: 'rules', paths: [{ path: 'SOUL.md', isLegacyGeneratedTarget: isHermesDefaultSoul }, 'memories/'], evidence: HERMES_SOURCE },
+      { id: 'rules', paths: ['SOUL.md', 'memories/'], evidence: HERMES_SOURCE },
       { id: 'skills', paths: ['skills/'], evidence: HERMES_SOURCE },
     ],
     credentialPaths: ['auth.json', '.env', '.op.env', 'vault.key', 'vault.json.enc', 'shared', 'bws_cache.json', 'bws_cache.enc.json',

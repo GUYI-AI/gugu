@@ -164,6 +164,16 @@ it('combines first-import settings with unrelated defaults already initialized b
   });
 });
 
+it('replaces a whole file the harness wrote in its managed root before the first import', async () => {
+  const { home, source } = await fixture();
+  await source('config.toml', 'model = "mine"\n');
+  await mkdir(home.configRoot, { recursive: true });
+  await writeFile(join(home.configRoot, 'config.toml'), 'model = "cli-default"\n');
+
+  await importAgentHome(home, { groups: new Set(['settings']) });
+  expect(await readFile(join(home.configRoot, 'config.toml'), 'utf8')).toBe('model = "mine"\n');
+});
+
 it('requires an explicit conflict decision after Skip', async () => {
   const { home, source } = await fixture();
   await source('settings.json', '{"theme":"terminal","hooks":{"Stop":[]}}');

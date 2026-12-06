@@ -14,8 +14,6 @@ export type AgentHomeImportPath = string | {
   keys?: readonly string[];
   omitKeys?: readonly string[];
   target?: string;
-  /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
-  isLegacyGeneratedTarget?: (existing: string) => boolean;
 };
 
 export type AgentHomeImportGroup = {
