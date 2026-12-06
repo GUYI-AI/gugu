@@ -541,5 +541,5 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 /* After a top written as its separator (`/`), 「…」 is spaced as a folder would be: `/ … /`. */
 .doc-path > button:first-child + .doc-path-more { padding-inline-start: var(--em-spacing-xs); }
 /* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
-.doc-head:has(.doc-path:not([hidden])):not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
+.doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }

@@ -4369,6 +4369,7 @@ async function showDocPath(entry) {
   const nav = $('doc-path')
   nav.hidden = true
   nav.replaceChildren()
+  fitDocPath()
   if (!entry.workspace || !document.body.classList.contains('host-opened')) return
   const root = await workingCopyRoot(entry.workspace)
   const path = absolutePathOf(entry)
@@ -4397,6 +4398,7 @@ function fitDocPath() {
   const head = nav.closest('.doc-head')
   nav.querySelector('.doc-path-more')?.remove()
   head.classList.remove('doc-name-cut')
+  head.classList.toggle('doc-path-shown', !nav.hidden)
   const folders = []
   for (const el of nav.children) {
     el.hidden = false
