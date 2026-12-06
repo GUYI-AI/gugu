@@ -73,7 +73,7 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
     await expect.element(page.elementLocator(row(apiId))).toBeVisible();
     // owner 11-25 (confirmed): one flat list, no headings; Gugu models first and untagged, then the person's own.
-    expect(panel.querySelectorAll('[role="group"]')).toHaveLength(0);
+    expect(panel.querySelectorAll('[data-slot="combobox-group"]')).toHaveLength(0);
     const rows = [...panel.querySelectorAll<HTMLElement>('[data-model-option-id]')];
     const tag = (element: HTMLElement) => element.querySelector('[data-slot="composer-model-tag"]')?.textContent ?? null;
     expect(rows.map(element => [element.dataset.modelOptionId, tag(element)])).toEqual([

@@ -696,11 +696,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/hover-owner.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/chat/MessageBubble.tsx",
     "count": 1
   },

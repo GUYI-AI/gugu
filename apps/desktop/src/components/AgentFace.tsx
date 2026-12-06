@@ -46,14 +46,19 @@ export function AgentFace({ agentUserId, name, size }: {
     return () => node.removeEventListener('animationend', done)
   }, [shown])
 
+  // The face sizes the box, in flow, and the placeholder covers it — the geometry is classes, ❌ inline style (@@@ui-ruler).
+  // Both are positioned, so they paint in source order: the placeholder first, the face fading in over it.
+  // Until the face can be painted its box is held open but nothing of it is drawn (`invisible`): Avatar draws a face
+  // from the seed alone, and that face is not this agent's — it must never be what the placeholder gives way to.
   return (
-    <span style={{ position: 'relative', display: 'inline-block', width: size, height: size }}>
-      {arrived ? null : <Unknown className="rounded-full" style={{ position: 'absolute', inset: 0, height: size, width: size }} />}
-      {shown ? (
-        <span ref={fading} className="gg-face-in" style={{ position: 'absolute', inset: 0 }}>
-          <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent />
-        </span>
-      ) : null}
+    <span className="relative inline-flex">
+      {arrived ? null : <Unknown className="absolute inset-0 h-full w-full rounded-full" />}
+      {/* `flex`: the face is an inline image, and a line box around it is ~5px taller than the face. That height
+          reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
+          bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
+      <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative flex gg-face-in' : 'flex invisible'}>
+        <Avatar name={name} avatarUrl={picture} seed={agentUserId ?? name} size={size} isAgent />
+      </span>
     </span>
   )
 }

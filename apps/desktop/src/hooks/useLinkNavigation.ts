@@ -10,6 +10,7 @@ import type { ExtensionAppDetailLink, GuguLinkTarget, LinkPlace } from '@gugu/co
 import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
+import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
@@ -192,11 +193,17 @@ type LinkFileContext = ReturnType<typeof linkFileContext>
 function waitForLinkFile(
   request: LinkNavigation, target: LinkFileTarget, { here, from, intent }: Pick<LinkFileContext, 'here' | 'from' | 'intent'>,
 ): ReturnType<typeof beginWait> | null {
-  // An image viewer opens over the chat. Other files get a waiting page in the chat where they were requested.
-  if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent))) return null
+  // A picture opens over the chat in the image viewer, so only a file known not to be one gets a waiting page in the
+  // chat where it was requested — ❌ a page put up before the answer says it is a picture, then taken down (a flash).
+  // A click that does not name its file (a link in a message) is named by what its pill already read.
+  if (!here) return null
+  const read = chatFileMetadata.peekValue(target.itemId)
+  const known = read?.status === 'ready' ? read.revision : null
+  const fileName = request.fileName ?? known?.file_name
+  if (!fileName || opensInImageViewer(fileName, known?.content_type)) return null
   return beginWait(here, {
     itemId: target.itemId,
-    ...(request.fileName ? { fileName: request.fileName } : {}),
+    fileName,
     ...(request.message ? { message: request.message } : {}),
     ...(from?.tabId ? { from: from.tabId } : {}),
     ...(intent ? { intent } : {}),
@@ -222,7 +229,6 @@ function linkFilePlacement(
     ...(intent ? { intent } : {}),
     ...(from?.tabId && from.chatId === chatId ? { from: from.tabId } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
-    ...(request.via ? { via: request.via } : {}),
   }
 }
 

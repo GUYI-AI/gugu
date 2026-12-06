@@ -72,3 +72,13 @@ it('combines connection and model env removals and keeps launch args when versio
   expect(context).not.toHaveProperty('cliVersion');
   expect(context).not.toHaveProperty('programs');
 });
+
+it('marks a CLI the resolver proved absent as missing, and any other resolution failure as not', async () => {
+  const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
+  io.resolveCli.mockRejectedValue(new HarnessNotInstalledError('antigravity', 'agy', 'Could not resolve harness "agy" before spawn.'));
+  expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({
+    kind: 'unresolved', message: 'antigravity not installed: Could not resolve harness "agy" before spawn.', missing: true,
+  });
+  io.resolveCli.mockRejectedValue(new Error('runtime too old'));
+  expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({ kind: 'unresolved', message: 'runtime too old' });
+});
