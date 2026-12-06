@@ -31,12 +31,18 @@ export function activityInputOf(turn: TranscriptTurn | null): { source_link: str
 }
 
 export async function readCurrentActivityInput(sessionId: string): Promise<ReturnType<typeof activityInputOf>> {
+  const turn = await readActiveTurn(sessionId);
+  return turn === undefined ? undefined : activityInputOf(turn);
+}
+
+/** The session's running turn as the runtime holds it (null: none running); undefined when the runtime is not up. */
+export async function readActiveTurn(sessionId: string): Promise<TranscriptTurn | null | undefined> {
   const client = await peekAcpRuntimeClient();
   if (!client) return undefined;
   const replica = new ReplicaState<TranscriptTurn | null>(client.session.state({ sessionId }, 'activeTurn'), { schema: transcriptTurnSchema.nullable() });
   try {
     await replica.ready;
-    return activityInputOf(replica.current());
+    return replica.current();
   } finally { await replica.dispose(); }
 }
 

@@ -5,6 +5,7 @@ import { QUICK_REACTIONS, REACTIONS, reactionLabel } from '@gugu/core/shared/ui/
 import { Plus } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
+import { menuSurfaceClassName } from '../ui/Menu'
 
 const FREQUENCY_KEY = 'gugu.reaction-frequency'
 
@@ -77,7 +78,7 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   return popover ? (
     <Popover.Portal>
       <Popover.Positioner positionMethod="fixed" side="bottom" align="start" sideOffset={6} collisionPadding={8} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}>
-        <Popover.Popup className="box-border w-[min(366px,calc(100vw-16px))] overflow-hidden rounded-[var(--radius-surface)] bg-[var(--menu-bg)] p-2 text-[var(--menu-fg)] shadow-[var(--shadow-menu)]">{body}</Popover.Popup>
+        <Popover.Popup className={`${menuSurfaceClassName} w-[min(366px,calc(100vw-16px))] p-2`}>{body}</Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
   ) : body
@@ -86,7 +87,8 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
 function QuickReactionButton({ menu, label, title, onClick, children }: {
   menu: boolean; label: string; title?: string; onClick: () => void; children: ReactNode
 }) {
-  const props = { 'aria-label': label, title, onClick, className: 'text-[length:var(--font-size-xl)] data-[highlighted]:bg-[var(--menu-item-hover)]' }
+  // A cell shows keyboard focus as a menu row does, with the highlight: ❌ the global focus ring around one emoji.
+  const props = { 'aria-label': label, title, onClick, className: 'text-[length:var(--font-size-xl)] outline-none data-[highlighted]:bg-[var(--menu-item-hover)] focus-visible:bg-[var(--menu-item-hover)]' }
   return menu
     ? <MenuPrimitive.Item {...props} nativeButton closeOnClick={false} render={<Button variant="ghost" size="icon">{children}</Button>}>{children}</MenuPrimitive.Item>
     : <Button {...props} variant="ghost" size="icon">{children}</Button>

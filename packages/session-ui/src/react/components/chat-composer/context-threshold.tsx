@@ -3,6 +3,8 @@ import { Check } from '../../../icons';
 import { Popover } from '@session-ui/react/primitives/popover';
 import { formatTokenCount } from '@gugu/session-shared/format';
 import { useMessages } from '../../localization/message-provider';
+import { cx } from '@session-ui/styles/utilities/cx';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import * as styles from './chat-composer.css';
 
 export interface ContextThreshold {
@@ -95,7 +97,7 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
 
   return (
     <>
-        {lengths && <div className={styles.contextThresholdHeading}>{translate('composer.contextWindowThreshold')}</div>}
+        {lengths && <div className={menu.menuGroupLabel}>{translate('composer.contextWindowThreshold')}</div>}
         {(inputMaximum === undefined || inputMinimum <= inputMaximum) && <input className={styles.contextThresholdInput} aria-label={inputLabel}
           placeholder={inputLabel} value={text} aria-invalid={error ? true : undefined}
           onChange={event => { setText(event.target.value); setError(null); }}
@@ -114,18 +116,18 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
         </div>}
         {error === 'save' && <div role="alert" className={styles.contextThresholdError}>{translate('sessionError.settingFailedRetry')}</div>}
         {options.map(value => (
-          <button type="button" key={value} disabled={saving} className={styles.contextThresholdOption}
+          <button type="button" key={value} disabled={saving} className={styles.plainMenuRow}
             aria-pressed={current === value} onClick={() => void commit(value)}>
-            {lengths ? (value === largest && lengths.length > 1
+            <span className={menu.menuRowLabel}>{lengths ? (value === largest && lengths.length > 1
               ? translate('composer.contextMaxOption', { value: formatModelContextLength(value) }) : formatModelContextLength(value))
-              : formatAutoCompactThreshold(value)}
-            {current === value && <Check className={styles.modelSelectedCheck} size={14} aria-hidden />}
+              : formatAutoCompactThreshold(value)}</span>
+            {current === value && <Check className={menu.menuRowCheck} size={16} aria-hidden />}
           </button>
         ))}
-        {!lengths && <button type="button" disabled={saving} className={styles.contextThresholdOption}
+        {!lengths && <button type="button" disabled={saving} className={styles.plainMenuRow}
           aria-pressed={current === defaultValue} onClick={() => void commit(null)}>
-          {formatAutoCompactThreshold(defaultValue) ?? translate('composer.clearAutoCompactThreshold')}
-          {current === defaultValue && <Check className={styles.modelSelectedCheck} size={14} aria-hidden />}
+          <span className={menu.menuRowLabel}>{formatAutoCompactThreshold(defaultValue) ?? translate('composer.clearAutoCompactThreshold')}</span>
+          {current === defaultValue && <Check className={menu.menuRowCheck} size={16} aria-hidden />}
         </button>}
     </>
   );
@@ -143,10 +145,12 @@ export function ContextThresholdMenu({ threshold, label, autoCompact }: { thresh
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger disabled={!threshold.set} className={styles.contextThresholdTrigger}>
+      <Popover.Trigger disabled={!threshold.set} className={styles.plainSubmenuRow}>
         {label}
       </Popover.Trigger>
-      <Popover.Content side="left" align="start" sideOffset={12} className={styles.modelDetailSubmenu}
+      {/* The usage panel opens up from the composer's right end, so this list opens on its left, outside it (the
+          sideOffset clears the panel's own padding); it flips only when that side has no room. */}
+      <Popover.Content side="left" align="start" sideOffset={12} className={cx(menu.menuSurfaceOnPopover, styles.detailSubmenu)}
         collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}>
         {open && <ContextThresholdChoices threshold={threshold} autoCompact={autoCompact} onCommit={() => setOpen(false)} />}
       </Popover.Content>
