@@ -54,7 +54,7 @@ async function mount(rows: Row[], extra: (row: Row) => object = () => ({})) {
           presentation={row.presentation ?? presentAgentStatus({ reading: { status: 'idle', detail: null } })}
           lastInteractedAt={new Date(Date.now() - 3 * 3600_000).toISOString()}
           doneUnread={false} isActive={false} isCursor={false} isPendingArchive={false}
-          quickActions={{ isPinned: false, onSetPinned: () => {}, archiveLabel: 'Archive', onArchive: () => {} }}
+          quickActions={{ isPinned: false, onSetPinned: () => {}, end: { label: 'Archive', icon: null, onClick: () => {} } }}
           onOpen={() => {}}
           {...extra(row)}
         />
