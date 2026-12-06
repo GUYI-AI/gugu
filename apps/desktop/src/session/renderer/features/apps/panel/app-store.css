@@ -1354,11 +1354,14 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   .mk-shell-search { width: 200px; }
 }
 @container market-shell (width < 888px) {
-  .mk-shell-body { grid-template-columns: minmax(0, 1fr); }
+  /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
+     child, so making the column relative never governed it. */
+  .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
   .mk-rail {
     position: absolute;
     z-index: 4;
-    top: calc(var(--control-h-md) + var(--spacing-lg) + var(--spacing-xs));
+    /* Under the button: the bar's top padding, the bar itself, then 4. Its start edge is the button's. */
+    top: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
     inset-inline-start: var(--spacing-2xl);
     width: var(--mk-rail-w, 272px);
     max-height: 60vh;
@@ -1370,7 +1373,6 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
     padding: var(--spacing-md);
   }
   .mk-rail:not([data-open]) { display: none; }
-  .mk-shell-main { position: relative; }
   .mk-rail-button {
     display: flex;
     width: 200px;
