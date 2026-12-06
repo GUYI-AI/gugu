@@ -3,7 +3,8 @@ import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 import { durFast } from '@session-ui/styles/effects/animations.css';
 
-// @@@queue-tray 的外形:贴在输入框上沿、左右各收进 12px 的一块托盘,顶部圆角、没有下边,下沿压进输入框 1px
+// @@@queue-tray 的外形:贴在输入框上沿、左右各收进输入框的圆角半径(落在它平直的上边上,圆角处不留缝)的一块托盘,
+// 顶部圆角、没有下边,下沿压进输入框 1px
 // (输入框在 DOM 里排在后面,它的上边画在托盘之上)。底色是输入框底色压一层前景:亮色略深、暗色略浅,两边都不透明。
 const composerBg = `var(--composer-bg, ${vars.surfaceBaseEmphasis})`;
 const trayBg = `color-mix(in oklab, ${vars.foreground} 4%, ${composerBg})`;
@@ -12,7 +13,7 @@ const ease = `${durFast} ease-in-out`;
 export const tray = style({
   display: 'grid',
   gridTemplateRows: 'auto 0fr',
-  margin: '0 12px -1px',
+  margin: `0 ${tokenVars.radiusThread} -1px`,
   border: `1px solid ${vars.border}`,
   borderBottom: 0,
   borderRadius: `${tokenVars.radiusSurface} ${tokenVars.radiusSurface} 0 0`,
@@ -22,7 +23,7 @@ export const tray = style({
   overflow: 'hidden',
   transition: `grid-template-rows ${ease}`,
   selectors: {
-    '&:not([data-open])': { alignSelf: 'flex-start', width: 'max-content', maxWidth: 'calc(100% - 24px)' },
+    '&:not([data-open])': { alignSelf: 'flex-start', width: 'max-content', maxWidth: `calc(100% - 2 * ${tokenVars.radiusThread})` },
     '&[data-open]': { gridTemplateRows: 'auto 1fr' },
   },
 });
