@@ -459,8 +459,10 @@ function useComposerModelListFocus(
  * @@@model-search-field — a plain field, ❌ `Combobox.Input`: base-ui sends any focus inside the list back to an
  * input placed in the popup (`ComboboxPopup` onFocus), while this menu keeps real focus on its rows (arrow keys,
  * → into the detail card). The field narrows the items handed to the combobox; ArrowDown steps into the rows.
+ * It also finds a model by its provider, which the rows do not show, so it is there at any length (@@@menu-long-list).
  */
-function ModelSearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+function ModelSearchField({ models, value, onChange, label }: { models: number; value: string; onChange: (value: string) => void; label: string }) {
+  if (!menuShowsSearch(models, { matchesHidden: true })) return null;
   return (
     <div data-slot="composer-model-search-row" className={cx(menu.menuSearch, styles.modelSearchField)}>
       <Search size={14} aria-hidden />
@@ -772,8 +774,7 @@ export function ComposerModelMenu({
           )}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
           {panel.modelRow === 'list' && <>
-            {/* The search also finds a model by its provider, which the rows do not show (@@@menu-long-list): at any length. */}
-            {menuShowsSearch(visibleModels.length, { matchesHidden: true }) && <ModelSearchField value={search} onChange={setSearch} label={translate('composer.searchModels')} />}
+            <ModelSearchField models={visibleModels.length} value={search} onChange={setSearch} label={translate('composer.searchModels')} />
             <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>
             <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
               {renderComposerModelRow}
