@@ -2,19 +2,20 @@ import { build } from 'esbuild'
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
 import { copyMobileRuntimeNotices } from './mobile-runtime-notices.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const piRoot = await realpath(join(root, 'apps/mobile/node_modules/@earendil-works/pi-coding-agent'))
 const out = join(root, 'apps/mobile/android/app/src/main/assets/agent-runtime')
+// Pi modules the phone reuses but Pi does not export (runtime/image-preview.mjs); vitest.config.ts maps the same names.
+const piInternals = { '@earendil-works/pi-coding-agent/exif-orientation': join(piRoot, 'dist/utils/exif-orientation.js') }
 await mkdir(out, { recursive: true })
 const built = await build({
   entryPoints: [join(root, 'apps/mobile/runtime/agent.mjs')], outfile: join(out, 'agent.mjs'), bundle: true,
   platform: 'node', target: 'node24', format: 'esm', minify: true,
   banner: { js: "import { createRequire as __guguCreateRequire } from 'node:module'; const require = __guguCreateRequire(import.meta.url);" },
-  external: ['@earendil-works/clipboard', 'quickjs-wasi', '@silvia-odwyer/photon-node', 'sharp'],
-  alias: { '@capacitor/core': join(root, 'apps/mobile/runtime/phone-capacitor.mjs') }, metafile: true,
+  external: ['@earendil-works/clipboard', 'quickjs-wasi', '@silvia-odwyer/photon-node'],
+  alias: { '@capacitor/core': join(root, 'apps/mobile/runtime/phone-capacitor.mjs'), ...piInternals }, metafile: true,
 })
 // Keep the license and notice files of every npm package actually included in the embedded bundle.
 const packages = new Map()
@@ -37,27 +38,8 @@ for (const name of ['quickjs-wasi', '@silvia-odwyer/photon-node']) {
   externalPackages.set(name, directory)
   packages.set(directory, metadata)
 }
-// sharp draws image previews (core local/files/nodeImagePreview). There is no native build for Android, so sharp loads its
-// wasm32 one: ship both with every package they require, resolved the way Node resolves them.
-// A package's directory the way Node finds it from `from` (sharp exports no ./package.json, so it is not resolved).
-const packageDir = async (name, from) => {
-  for (const base of createRequire(join(from, 'package.json')).resolve.paths(name) ?? []) {
-    const directory = join(base, name)
-    if (await readFile(join(directory, 'package.json'), 'utf8').then(() => true, () => false)) return realpath(directory)
-  }
-  throw new Error(`${name}: not installed (from ${from})`)
-}
-const previewPackages = [['sharp', root], ['@img/sharp-wasm32', join(root, 'apps/mobile')]]
-for (const [name, from] of previewPackages) {
-  const directory = await packageDir(name, from)
-  const metadata = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
-  if (metadata.name !== name) throw new Error(`${name}: resolved ${directory} instead`)
-  externalPackages.set(name, directory)
-  packages.set(directory, metadata)
-  for (const dependency of Object.keys(metadata.dependencies ?? {})) {
-    if (!previewPackages.some(([known]) => known === dependency)) previewPackages.push([dependency, directory])
-  }
-}
+// Source maps and type declarations are for editors, not for the phone.
+const runtimeFile = (path) => !/\.map$|\.d\.[cm]?ts$/.test(path)
 const notices = []
 await rm(join(out, 'licenses/npm'), { recursive: true, force: true })
 for (const [directory, metadata] of packages) {
@@ -80,9 +62,9 @@ await cp(join(piRoot, 'package.json'), join(out, 'package.json'))
 const aiRoot = await realpath(join(piRoot, '../pi-ai'))
 await cp(join(aiRoot, 'dist/providers/data'), join(out, 'data'), { recursive: true })
 for (const [name, source] of externalPackages) {
-  await cp(source, join(out, 'node_modules', name), { recursive: true, filter: (path) => !path.endsWith('.map') })
+  await cp(source, join(out, 'node_modules', name), { recursive: true, filter: runtimeFile })
 }
-await cp(join(piRoot, 'dist/modes/interactive/theme'), join(out, 'dist/modes/interactive/theme'), { recursive: true })
+await cp(join(piRoot, 'dist/modes/interactive/theme'), join(out, 'dist/modes/interactive/theme'), { recursive: true, filter: runtimeFile })
 const pkg = JSON.parse(await readFile(join(piRoot, 'package.json'), 'utf8'))
 await writeFile(join(out, 'pi-version.json'), JSON.stringify({ version: pkg.version }))
 console.log(`[mobile-agent] Pi ${pkg.version}, SDK bundled`)
