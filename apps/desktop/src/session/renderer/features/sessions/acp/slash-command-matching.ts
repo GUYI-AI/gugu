@@ -46,9 +46,14 @@ export function filterSlashCommands(commands: readonly CommandItem[], query: str
     .map(({ command }) => command);
 }
 
-/** An agent's advertised commands as the `/` menu offers them (`commandToken`: the text the agent has to receive). */
+/**
+ * An agent's advertised commands as the `/` menu offers them (`commandToken`: the text the agent has to receive).
+ * One row per name, the agent's first: the name is the row's key, and an agent may report a name twice (agy, one skill
+ * found in two places). Two rows under one key left the earlier list's rows drawn over the new one as the query narrowed.
+ */
 export function advertisedCommandItems(commands: readonly { name: string; description: string; inputHint?: string }[]): CommandItem[] {
-  return commands.map((command) => ({
+  const seen = new Set<string>();
+  return commands.filter((command) => !seen.has(command.name) && !!seen.add(command.name)).map((command) => ({
     id: command.name,
     name: command.name,
     // 发出去的原文由 ACP 领域规则算:裸名配 `/`,自带 sigil 的(codex 的 `$skill`)原样。
