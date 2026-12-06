@@ -56,13 +56,13 @@ it.each([
   { name: 'chat_members_changed', change: {}, expected: [entityKey('membership', membershipId(chatId, viewer))] },
   { name: 'chat_meta_changed', change: {}, expected: [entityKey('override', 'group/' + chatId)] },
   { name: 'group_collab_changed', change: {}, expected: [] },
+  { name: 'presence_changed', change: {}, expected: [] },
 ])('keeps $name scoped to its named keys ($change)', ({ name, change, expected }) => {
   expect(keysFor(event(name, change))).toEqual(expected)
 })
 
 it.each([
   { name: 'chat_members_changed', change: { chatId: null }, error: 'chat_members_changed revision requires chat_id' },
-  { name: 'presence_changed', change: { entityId: null }, error: 'presence_changed revision requires entity_id' },
   { name: 'constructor', change: {}, error: 'unknown account revision event: constructor' },
 ])('retains the exact rejection for $name', ({ name, change, error }) => {
   expect(() => keysFor(event(name, change))).toThrow(error)

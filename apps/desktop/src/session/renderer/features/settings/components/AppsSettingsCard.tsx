@@ -58,6 +58,7 @@ import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
+import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller';
 import type { AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/apps/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page';
@@ -190,12 +191,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', execute: () => searchRef.current?.focus() }],
   });
 
-  const scroller = () => {
-    let node = rootRef.current?.parentElement ?? null;
-    // 这一页所在那扇窗自己的 getComputedStyle(单独成窗时不是主窗那一个)。
-    while (node && !/(auto|scroll)/.test(node.ownerDocument.defaultView?.getComputedStyle(node).overflowY ?? '')) node = node.parentElement;
-    return node;
-  };
+  const scroller = () => scrollingAncestor(rootRef.current);
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);

@@ -23,7 +23,7 @@ it('back leaves the chat the frame its page is out of sight, not when the spring
   Object.defineProperty(page, 'offsetWidth', { value: 400 })
   document.body.append(page, underlay, dim)
   const onBack = vi.fn()
-  const controller = installPhoneChatMotion(page, underlay, dim, () => ({ shown: true, enabled: true, place: 'chat-1', onBack }), false)
+  const controller = installPhoneChatMotion(page, () => [underlay], dim, () => ({ shown: true, enabled: true, place: 'chat-1', onBack }), false)
   expect(controller.back()).toBe(true)
   spring.onUpdate(250)
   spring.onUpdate(398.9)

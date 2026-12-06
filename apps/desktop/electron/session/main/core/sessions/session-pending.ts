@@ -106,7 +106,8 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
     const pending = tx.insert(sessionPending).values({ sessionId: input.sessionId, messageId, kind: input.kind,
       ...outcome, enqueuedAt: new Date().toISOString() }).returning().get();
     for (const source of input.sources ?? []) tx.insert(sessionPendingSource).values({ seq: pending.seq, sessionId: input.sessionId, sourceMessageId: source.row.id }).run();
-    if (input.personalPublication && (input.kind === 'ordinary' || input.kind === 'session-direct' && input.delivery?.origin === 'manual') && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
+    // The caller already judged the input personal (nativePersonalInputContext, creation turns): its context is the one judgement.
+    if (input.personalPublication && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
     return { inserted: true, seq: pending.seq as Seq, state: pending.state };
   }, { behavior: 'immediate' });
 }
@@ -122,9 +123,8 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/** Legs move into Life one by one (②: ACP). Other runtimes keep their own queue until their PR. */
 export function lifeSessions(): readonly string[] {
-  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.runtime, 'acp')).all().map(row => row.id);
+  return db.select({ id: sessions.id }).from(sessions).all().map(row => row.id);
 }
 
 /** Queued and dispatching seqs of Life sessions that hold any (of one session when given), in one read: idle sessions cost nothing (#3340). */
@@ -132,7 +132,7 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   const pending = new Map<string, { queued: Seq[]; dispatching: Seq[] }>();
   for (const row of db.select({ sessionId: sessionPending.sessionId, seq: sessionPending.seq, state: sessionPending.state }).from(sessionPending)
     .innerJoin(sessions, eq(sessions.id, sessionPending.sessionId))
-    .where(and(sessionId === undefined ? eq(sessions.runtime, 'acp') : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+    .where(and(sessionId === undefined ? undefined : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
     .orderBy(asc(sessionPending.seq)).all()) {
     const entry = pending.get(row.sessionId) ?? pending.set(row.sessionId, { queued: [], dispatching: [] }).get(row.sessionId)!;
     (row.state === 'queued' ? entry.queued : entry.dispatching).push(row.seq as Seq);
@@ -140,8 +140,15 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
+export function sessionRuntimeOf(sessionId: string): string | null {
+  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (!row) throw new Error(`Session ${sessionId} not found`);
+  return row.runtime;
+}
+
+/** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
-  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime === 'acp';
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
 export const lifeStore: LifeStore = {

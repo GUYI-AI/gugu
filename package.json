@@ -129,7 +129,6 @@
   "devDependencies": {
     "@anuradev/capacitor-background-mode": "^8.1.0",
     "@base-ui/react": "^1.6.0",
-    "@capacitor-mlkit/barcode-scanning": "^8.1.0",
     "@capacitor/android": "^8.3.3",
     "@capacitor/app": "^8.1.1",
     "@capacitor/browser": "8.0.5",
@@ -246,6 +245,7 @@
     "javascript-obfuscator": "5.9.0",
     "jsdom": "^29.0.2",
     "jsonc-parser": "^3.3.1",
+    "jsqr": "1.4.0",
     "jszip": "3.10.1",
     "katex": "^0.16.47",
     "lib0": "0.2.117",

@@ -13,9 +13,10 @@ import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
 import { InstalledSkills } from './InstalledSkills'
-import { InstalledItems, pageScroller, type InstalledItemsState, type InventoryView } from './InstalledItems'
+import { InstalledItems, type InstalledItemsState, type InventoryView } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
+import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
 import './installed-manager.css'
 
 type InstalledPlace = NonNullable<AppsLocation['installed']>
@@ -60,7 +61,7 @@ export const InstalledManager = observer(function InstalledManager({
       searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
   )
   // Opening one is a step away from this page: it keeps how far down the list was, for coming back.
-  const leave = (focusId: string) => onPlace({ ...place, focusId, scroll: pageScroller(itemsRef.current)?.scrollTop ?? 0 })
+  const leave = (focusId: string) => onPlace({ ...place, focusId, scroll: scrollingAncestor(itemsRef.current)?.scrollTop ?? 0 })
   const openApp = (id: string) => { leave(id); onOpenApp(id, deviceId) }
   const openAgent = (id: string) => { leave(id); onOpenAgent(id, deviceId) }
 

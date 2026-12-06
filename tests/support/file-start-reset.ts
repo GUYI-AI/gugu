@@ -73,6 +73,13 @@ if (globals && jsdom) {
   document.documentElement.replaceWith(root)
 }
 
+// What repo code leaves behind is undone by the next file; what code under node_modules leaves behind stays. That is the
+// line vi.resetModules() below draws: repo modules are evaluated anew per file, packages under node_modules once per
+// worker, and a package keeps its own state across files. React's scheduler is one: it captured setImmediate when it
+// loaded, and while a render is in flight it keeps exactly one setImmediate pending and schedules no other. Cancelling that
+// one left it waiting forever, and every React update outside act() in the rest of the worker never rendered.
+const fromNodeModules = () => new Error().stack!.split('\n')[3]?.includes('/node_modules/')
+
 // Record what this file schedules, for the next file to cancel.
 const schedulers = [['setTimeout', 'clearTimeout'], ['setInterval', 'clearInterval'], ['setImmediate', 'clearImmediate'],
   ['requestAnimationFrame', 'cancelAnimationFrame'], ['requestIdleCallback', 'cancelIdleCallback']] as const
@@ -82,7 +89,7 @@ for (const [name, cancelName] of schedulers) {
   if (typeof schedule !== 'function' || schedule[tracked]) continue
   const recording = function (this: unknown, ...args: unknown[]) {
     const handle = schedule.apply(this, args)
-    start.pending.add(() => cancel.call(globalThis, handle))
+    if (!fromNodeModules()) start.pending.add(() => cancel.call(globalThis, handle))
     return handle
   }
   // Keeps what hangs off the original, util.promisify.custom included.
@@ -93,10 +100,9 @@ for (const [name, cancelName] of schedulers) {
 // Record the listeners repo code puts on window and document, for the next file to remove. vi.resetModules() below drops
 // the module instances that added them, but the window outlives them: a module that listens from its top level
 // (realtimeChannel's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
-// code under node_modules adds stays: those packages are loaded once per worker and are not reset (Solid's click
-// delegation on document). The window's functions are made anew per file (populateGlobal above), so wrap them every time.
+// code under node_modules adds stays (Solid's click delegation on document). The window's functions are made anew per file
+// (populateGlobal above), so wrap them every time.
 if (jsdom) {
-  const fromNodeModules = () => new Error().stack!.split('\n')[3]?.includes('/node_modules/')
   for (const target of [globalThis as unknown as EventTarget, document]) {
     const add = target.addEventListener as EventTarget['addEventListener'] & { [tracked]?: true }, remove = target.removeEventListener
     if (add[tracked]) continue

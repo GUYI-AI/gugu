@@ -47,7 +47,8 @@ it('stores input and publication atomically once through the real lifecycle admi
   expect(enqueuePending(input).inserted).toBe(false);
   expect(pendingNativePublications()).toEqual([original]);
   expect(nativeInputPublication('s', 'input-a')?.id).toBe(original.id);
-  enqueuePending({ ...input, messageId: 'background', kind: 'session-direct' });
+  // Whether an input is personal is the caller's one judgement (nativePersonalInputContext): a background input has no context.
+  enqueuePending({ sessionId: 's', messageId: 'background', text: 'hello', kind: 'session-direct' });
   expect(pendingNativePublications()).toHaveLength(1);
 });
 

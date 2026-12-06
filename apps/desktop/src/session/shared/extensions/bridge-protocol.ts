@@ -215,7 +215,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 75 (framed-host, agent-view): an App's program has `listAgents`, scoped by the same `agents:read` words as a page; every
 // row carries `presentation` `{ tone, label }`, the status as gugu draws it (agentStatusPresentation). An older host has
 // neither: `typeof gugu.listAgents` in a program, `row.presentation === undefined`.
-export const EXTENSION_API_VERSION = 75;
+// 76 (gugu-im-server, the Files App's tools): an agent names a chat file one way in every tool — `file`, its gugu-file://
+// link, with `stamp` (when it was read) its own field for a replacement; a place is `folder`, a path from the top.
+// download_file and file_put answer `file` and `stamp`; workspace__edit / delete take `file` / `files` and `folder`;
+// message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
+export const EXTENSION_API_VERSION = 76;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

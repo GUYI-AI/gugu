@@ -51,6 +51,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
   private readonly bindings = new Map<string, Binding>()
   private readonly daemons = new Map<string, Daemon>()
   private nextRpcId = 1
+  private liveHooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null = null
 
   /**
    * Publish this conversation's claim — only from inside `promoteSessionpageDeliveryOwner`, the synchronous
@@ -60,6 +61,12 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
    */
   register(binding: Binding): void {
     this.bindings.set(binding.sessionId, binding)
+    this.liveHooks?.onLive({ guguAgentUserId: binding.agentUserId, sessionId: binding.sessionId })
+  }
+
+  /** The claim is published once the channel takes messages, so registering is this channel's live edge. */
+  setLiveHooks(hooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null): void {
+    this.liveHooks = hooks
   }
 
   async startSession(binding: Binding): Promise<Record<string, string>> {

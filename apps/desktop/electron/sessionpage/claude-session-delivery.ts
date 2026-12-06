@@ -219,7 +219,7 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 class ClaudeSessionUnavailableError extends Error {}
 /**
  * 就绪预算到点仍无 tools/list:与「不可用」不同,这是要响亮抛到每个入口的失败(spec delivery-routing #4896)。
- * `deliveryRejectedBeforeAdmission` 是给 outbox drain 看的结构标记:provider 一个字节都没收到,行该落 failed
+ * `deliveryRejectedBeforeAdmission` 是给投递方看的结构标记:provider 一个字节都没收到,行该落 failed
  * 而不是停在 dispatching(❌ instanceof:会话页 bundle 与宿主 bundle 各自求值同一份源)。
  */
 class ClaudeSessionNotReadyError extends Error {
@@ -252,7 +252,7 @@ export function toolsListedReadySource(
 }
 type ClaudeSessionReadiness = 'awaiting' | 'ready' | 'overdue'
 interface ClaudeSessionLiveHooks {
-  /** 会话转为可投递就绪(spec delivery-routing「session-live 的产地」):宿主在这里踢读者 + 排 outbox。 */
+  /** 会话转为可投递就绪(spec delivery-routing「session-live 的产地」):宿主在这里踢读者,并标记投递通道已起。 */
   onLive: (registration: ClaudeSessionRegistration) => void
   /** 预算到点仍未就绪:宿主在这里让两份账本上在等的消息响亮失败。 */
   onOverdue: (registration: ClaudeSessionRegistration, detail: { budgetMs: number }) => void
@@ -384,7 +384,7 @@ class ClaudeSessionDeliveryRegistry {
   /**
    * 就绪门(#4896):登记 ≠ 可投递。登记发生在 claude 进程 spawn 之前,socket 出现也早于它连上 gugu MCP;
    * 只有该会话的 gugu MCP 送出 tools/list 才是 live 转换。在这之前每次注入判 not-live(读者游标不动,
-   * `session_message` 得 SESSION_DIRECT_NOT_LIVE,outbox 行保持 pending),❌ 不写 socket、❌ 不排队等。
+   * session-life 的队列行保持排队),❌ 不写 socket、❌ 不排队等。
    */
   private readonly readiness = new Map<string, ReadinessEntry>()
   private liveHooks: ClaudeSessionLiveHooks | null = null

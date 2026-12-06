@@ -31,7 +31,7 @@ const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
 
 /**
- * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、outbox 里排着的、用户刚发的)都先等着。
+ * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、排队的消息、用户刚发的)都先等着。
  *
  * 用于「进程起来了、但它要用的东西还没就绪」的家:Antigravity `agy` 在 gugu MCP 送出 `tools/list` 之前
  * 收到的那一轮,模型请求里没有咕咕的工具(2026-09-24 实测)。门由宿主给(sessionpage override 的
