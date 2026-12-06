@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { Checkbox } from '@renderer/lib/ui/checkbox'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
+import { useTheme } from '@/store/theme'
 import { useReplica } from '@/lib/replica'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
@@ -100,6 +102,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
  */
 export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli: string; providerId: string; machine: string | null }) {
   const { t } = useTranslation('main')
+  const { theme } = useTheme()
   const reading = useReplica(agentHome, [machine, cli])
   const [, picked] = useState(0)
   if (reading.state !== 'value' || !reading.value?.sourceReadable) return null
@@ -112,7 +115,8 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
     picked((count) => count + 1)
     void importSourceCounts.refresh(providerId, machine)
   }
-  return <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
+  // The checkbox is the session page's: its ink comes from the session theme, as in Custom models.
+  return <SessionUiTheme theme={theme}><fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
     {groups.map(({ id }) => <label className="flex items-center gap-2" key={id}>
       <Checkbox data-group={id} checked={ticked.includes(id)} onCheckedChange={(checked) =>
         choose(() => pickGroups(machine, cli, checked ? [...ticked, id] : ticked.filter((group) => group !== id)))} />
@@ -122,7 +126,7 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
       <Checkbox data-group="sign-in" checked={pickedSignIn(machine, cli)} onCheckedChange={(checked) => choose(() => pickSignIn(machine, cli, checked))} />
       {t('agentHome.signIn')}
     </label>}
-  </fieldset>
+  </fieldset></SessionUiTheme>
 }
 
 /** After a CLI's first import: the review of every difference between the terminal and Gugu, decided one by one. */
