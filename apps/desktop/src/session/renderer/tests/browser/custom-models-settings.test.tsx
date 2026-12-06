@@ -1215,12 +1215,16 @@ it('applies advanced changes to all selected models and preserves their other se
   const protocol = advanced.getByTestId('custom-model-custom-protocol');
   await expect.element(protocol).toBeVisible();
   const protocolRow = protocol.element().parentElement!;
-  // The same order as one model's form: the thinking options, Fast, then Custom protocol with its routes under it.
-  expect(protocolRow.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.fast'));
+  // As one model's form: the connection's own setting, Custom protocol with its routes under it, comes before the
+  // settings of the models it applies to (the applicable model, then Tool calling and the rest).
+  expect(protocolRow.parentElement!.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.advancedConfig'));
+  const scope = advanced.getByTestId('custom-model-scope');
+  await expect.element(scope).toHaveTextContent('All models');
   await userEvent.click(protocol);
   const routes = advanced.getByTestId('custom-model-routes');
   await expect.element(routes).toBeVisible();
-  expect(protocolRow.nextElementSibling).toBe(routes.element());
+  expect(protocolRow.parentElement!.nextElementSibling).toBe(routes.element());
+  expect(routes.element().compareDocumentPosition(scope.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await userEvent.click(protocol);
   expect(routes.query()).toBeNull();
   const image = advanced.getByRole('checkbox', { name: 'Image input', exact: true });

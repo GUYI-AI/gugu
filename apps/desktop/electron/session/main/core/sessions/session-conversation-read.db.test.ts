@@ -54,9 +54,9 @@ describe('native personal conversation unread', () => {
     const record: TranscriptTurn = { id: 'mixed', seq: 4, initiator: 'user', trigger: { kind: 'delivery' }, startedAt: 1000, endedAt: 5000, items: [
       { kind: 'message', id: 'delegation', seq: 0, role: 'user', text: 'A raw delegated task', at: 1000 },
       { kind: 'message', id: 'background', seq: 1, role: 'assistant', text: 'Background reply', at: 2000 },
-      { kind: 'message', id: 'owner', seq: 2, role: 'user', text: 'Owner input', at: 3000, _meta: { guguOwnerInput: true } },
+      { kind: 'message', id: 'owner', seq: 2, role: 'user', text: 'Owner input', at: 3000, _meta: { guguOrigin: 'manual' } },
       { kind: 'message', id: 'personal', seq: 3, role: 'assistant', text: 'Personal reply', at: 3500 },
-      { kind: 'message', id: 'later', seq: 4, role: 'user', text: 'Another raw delegation', at: 4000, _meta: { guguOwnerInput: false } },
+      { kind: 'message', id: 'later', seq: 4, role: 'user', text: 'Another raw delegation', at: 4000, _meta: { guguOrigin: 'typed' } },
       { kind: 'message', id: 'later-reply', seq: 5, role: 'assistant', text: 'Later background reply', at: 5000 },
     ] };
     noteNativeConversationReplies('s', record)?.();

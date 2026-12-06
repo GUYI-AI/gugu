@@ -34,7 +34,7 @@ const LIT_VAR = '--gg-tab-lit'
  * 位置变量还没写过(tab 栏刚挂上、分页器还没滚过)就按当前 tab 的整数位置算。|x| 写成 max(x, -x):WebView 113 没有 CSS abs()。
  * ❌ 这里不挂 transition:值本来就跟着手指走,再加过渡就拖在手指后面;点按切换也立刻到位(owner 11-22)。
  */
-export function tabItemStyle(index: number, activeIndex: number, selectedColor = 'var(--text-primary)', idleColor = 'var(--text-tertiary)'): CSSProperties {
+export function tabItemStyle(index: number, activeIndex: number, selectedColor = 'var(--fg)', idleColor = 'var(--text-tertiary)'): CSSProperties {
   const position = `var(${TAB_POSITION_VAR}, ${activeIndex})`
   return {
     [LIT_VAR]: `max(0, 1 - max(${position} - ${index}, ${index} - ${position}))`,
@@ -48,6 +48,6 @@ export function tabItemStyle(index: number, activeIndex: number, selectedColor =
  * 整个颜色就退成 currentColor(实测;color / outline-color 里同一写法正常),没选中的头像也会圈一道灰环。
  */
 export const TAB_AVATAR_STYLE: CSSProperties = {
-  boxShadow: `0 0 0 calc(1.5px * var(${LIT_VAR})) var(--text-primary)`,
+  boxShadow: `0 0 0 calc(1.5px * var(${LIT_VAR})) var(--fg)`,
   opacity: `calc(0.72 + 0.28 * var(${LIT_VAR}))`,
 }

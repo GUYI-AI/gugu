@@ -129,7 +129,6 @@ export default {
       "modelUnavailable": "模型服务暂时不可用，请稍后重试或切换模型。",
       "changeModel": "切换模型",
       "close": "关闭",
-      "generic": "智能体本次回复出错，未能完成",
       "deliveryRejected": "该消息未送达助理，且不会自动重新发送。",
       "notAdmitted": "消息已保留，助理就绪后回复。",
       "outcomeUnknown": "消息发送失败。",

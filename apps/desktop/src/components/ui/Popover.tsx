@@ -92,7 +92,7 @@ export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bott
   return (
     <Portal>
       <Positioner align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset} anchor={anchor}>
-        <Popup data-slot="popover-content" className={cn(menu ? cn('flex flex-col', menuSurface) : 'flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', className)} {...props} />
+        <Popup data-slot="popover-content" className={cn(menu ? cn('flex flex-col', menuSurface) : 'flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow-lift)]', className)} {...props} />
       </Positioner>
     </Portal>
   )

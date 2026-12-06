@@ -68,18 +68,23 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
   if (passed) passed.style.clipPath = rest > 0 && x < 0 ? `inset(0 ${-x * rest}px 0 0)` : '';
 }
 
+/** The 「+」: one size open and on the rail (SidebarOneListTop). */
+const PLUS_PX = 34;
+
 /**
  * The top row (mock v19: 「创建智能体」收窄淡出,+ 到这条竖线上). Its layout is the expanded one (side padding 12, gap 4)
- * or the rail's (18, 0, 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one layout at each end
- * of the fold). In between the 「+」 rides from the row's right end to the rail row's (18 from it, on the avatars' axis)
- * (@@@onto-rail), cutting 创建智能体 as it fades.
+ * or the rail's (side padding (SIDEBAR_RAIL_PX − PLUS_PX) / 2 = 17, the 「+」 centred on the avatars' axis; gap 0;
+ * 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one layout at each end of the fold). In
+ * between the 「+」 rides from the row's right end to where the rail row puts it (@@@onto-rail), cutting 创建智能体 as it
+ * fades. The ride ends where that layout starts, ❌ a step at the flip.
  */
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
-  row.style.paddingInline = railLayout ? '18px' : '12px';
+  const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
+  row.style.paddingInline = `${railLayout ? railInset : 12}px`;
   row.style.gap = railLayout ? '0px' : '4px';
   row.style.paddingBottom = `${railLayout ? TOP_ROW_GAP_RAIL_PX : TOP_ROW_GAP_OPEN_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
-  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: SIDEBAR_RAIL_PX - 18 - (row.clientWidth - 12), y: 0 }));
+  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: railInset - (row.clientWidth - 12 - PLUS_PX), y: 0 }));
 }
 
 /** What the rail hides along with the names: it takes their opacity (sidebarRailTextOpacity), on its own element. */
@@ -123,8 +128,9 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
             had no trigger to give focus back to. The tooltip closes on the press by itself. */}
         <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
           <DropdownMenu.Trigger
-            // Design v16: 28 (radius 8) on the rail, 34 (radius 10) beside 创建智能体.
-            className={cn('gg-icon-btn gg-ghost window-no-drag-region', collapsed ? '!size-7 !rounded-lg' : '!size-[34px] !rounded-[10px]')}
+            // PLUS_PX (34, radius 10, as beside 创建智能体) open and on the rail: it rides onto the rail (@@@onto-rail), so a
+            // size per state moved its icon sideways the moment a fold started.
+            className="gg-icon-btn gg-ghost window-no-drag-region !size-[34px] !rounded-[10px]"
             data-size="md"
             data-on={menuOpen || undefined}
             aria-label={menuLabel}
@@ -356,23 +362,30 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
   );
 });
 
-/** My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 34 face + 6 around it expanded, its 36 + 4 on the rail. */
-const ME_TRIGGER_OPEN_PX = 46;
-const ME_TRIGGER_RAIL_PX = 44;
+/**
+ * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 36 face + 4 around it, open and on the rail. Its centre
+ * is 12 + 4 + 18 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
+ * move or resize where the layout flips; ❌ a size per layout (it jumped there).
+ */
+const ME_TRIGGER_PX = 44;
 /** The foot's bottom padding (pb-3) and its gap on the rail (gap-2). */
 const FOOT_BOTTOM_PX = 12;
 const FOOT_RAIL_GAP_PX = 8;
 
 /**
  * The bell rides from the foot row's right end to its place on the rail, above my avatar on the avatars' axis
- * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade.
+ * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade. My name fades with the names (followNames, on its own element):
+ * the shell draws it into MeSlot from its own tree, so it is found here, ❌ left opaque until the flip drops it, and ❌ a
+ * custom property on the foot (inherited by everything under it: a restyle of the subtree each frame).
  */
 function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
+  const name = foot.querySelector<HTMLElement>('.gg-me-trigger-name');
+  if (name) followNames(name, progress);
   const bell = foot.lastElementChild as HTMLElement | null;
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
     x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_RAIL_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_OPEN_PX - control.offsetHeight) / 2)),
+    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
   }));
 }
 

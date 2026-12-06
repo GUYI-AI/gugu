@@ -139,7 +139,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
           {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{props.title}</h3>
+          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
           {props.headerAction}
           {mobile ? (single ? null : action) : close}
         </div>

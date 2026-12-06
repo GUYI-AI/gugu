@@ -11,6 +11,7 @@ import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/ap
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
+import { agentCardBirth } from '@/lib/messages/pendingAgentCardBridge';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
 import { startSessionFork } from '@renderer/features/sessions/fork-session';
@@ -113,6 +114,14 @@ export function openSidebarSession(projectId: string, sessionId: string, beside 
 }
 
 /** 侧栏里的一条会话(#6264 别的机器上的会话也是这一行:同一张会话表、点开同一个任务视图)。 */
+/** The row's arrival, only within its first moment after the session's birth on this device (agentCardBirth). */
+function arrivingRowProps(sessionId: string): { 'data-arriving'?: true } {
+  const born = agentCardBirth(sessionId);
+  return born !== null && Date.now() - born < ROW_ARRIVAL_MS ? { 'data-arriving': true } : {};
+}
+/** --dur-med (tokens.css). */
+const ROW_ARRIVAL_MS = 200;
+
 export const SidebarSessionItem = observer(function SidebarSessionItem({
   projectId,
   sessionId,
@@ -389,6 +398,9 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         onPointerLeave: identityCard.onPointerLeave,
         onPointerDown: identityCard.onPointerDown,
         onContextMenu: identityCard.dismiss,
+        // @@@card-arrival - the row of an agent this device just made in a group comes in with its card: it fades in over
+        // --dur-med from that instant, ❌ grows (a row height is not animated, check-panel-motion; no transition on rows).
+        ...arrivingRowProps(sessionId),
       }}
       after={
         identityCardOpen ? (

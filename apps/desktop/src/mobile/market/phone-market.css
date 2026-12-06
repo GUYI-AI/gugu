@@ -74,7 +74,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  color: var(--text-primary);
+  color: var(--fg);
   font-size: var(--font-body);
   font-weight: var(--font-weight-semibold);
 }
@@ -113,7 +113,7 @@
 .phone-market-device select {
   width: min(100%, 16rem);
   min-height: 36px;
-  color: var(--text-primary);
+  color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-control);
@@ -173,8 +173,8 @@
 }
 
 .phone-market-check[data-checked] {
-  border-color: var(--text-primary);
-  background: var(--text-primary);
+  border-color: var(--fg);
+  background: var(--fg);
   color: var(--bg);
 }
 
@@ -196,7 +196,7 @@
 
 .phone-market-agent-description {
   margin: 0;
-  color: var(--text-primary);
+  color: var(--fg);
 }
 
 .phone-market-agent-facts {

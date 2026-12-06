@@ -12,7 +12,7 @@ import { ct } from './contactsPanelStyles'
 
 // data-pane-close: the drawer is the window's right column, so headers inside it leave the corner its room (tokens.css, next to
 // atWindowEdge). data-drawer: they also leave its back (below) its room on the left (desktop-shell.css).
-const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg-primary)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
+const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
 // 点在正文的空白处才关抽屉:点到行、卡片或任何控件是在用它们(点另一行 = 抽屉直接换成那一份)。
 const IN_USE = '.gg-row, button, a, input, textarea, select, [role=button], [role=option], [contenteditable], [data-contact-id], [data-group-id]'
 

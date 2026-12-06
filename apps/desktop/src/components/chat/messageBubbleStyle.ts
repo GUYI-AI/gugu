@@ -38,7 +38,7 @@ export function buildBubbleStyle(
       ? { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }
       : {}),
     // @@@bubble-style - 无边框的纯灰填充;own 深一档 / other 浅一档(#7333 起都是纯灰)。圆角见上。
-    background: isMine ? 'var(--bubble-mine)' : 'var(--bubble-other)',
+    background: isMine ? 'var(--bubble-own)' : 'var(--bubble-agent)',
     // A fill inside my bubble (a picture still loading, an album tile) is mixed from the bubble's own text, not the
     // page's --muted: in dark my bubble and --muted are one grey (#2902), so a placeholder would vanish into it.
     ...(isMine && !isWhisper ? { '--muted': 'color-mix(in oklab, currentColor 10%, transparent)' } : {}),

@@ -58,11 +58,11 @@
   gap: 2px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
 }
 
 .document-preview-toolbar button { width: 32px; height: 32px; }
-.document-preview-toolbar button[aria-pressed="true"] { background: var(--muted); color: var(--text-primary); }
+.document-preview-toolbar button[aria-pressed="true"] { background: var(--muted); color: var(--fg); }
 .document-preview-pdf-toolbar { justify-content: space-between; }
 .document-preview-pdf-toolbar-side { display: flex; min-width: 32px; flex: 1 1 0; gap: 2px; }
 .document-preview-pdf-toolbar-end { justify-content: flex-end; }
@@ -74,13 +74,13 @@
   padding: 0 4px;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--bg);
+  color: var(--fg);
   font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.document-preview-page-input:focus { outline: none; border-color: var(--border-focus, var(--accent)); }
+.document-preview-page-input:focus { outline: none; border-color: var(--border-focus, var(--primary)); }
 
 .document-preview-pdf-find {
   display: flex;
@@ -88,7 +88,7 @@
   gap: 2px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-primary);
+  background: var(--bg);
 }
 .document-preview-pdf-find button { width: 30px; height: 30px; }
 .document-preview-pdf-find-input {
@@ -98,11 +98,11 @@
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--bg);
+  color: var(--fg);
   font-size: var(--font-body);
 }
-.document-preview-pdf-find-input:focus { outline: none; border-color: var(--border-focus, var(--accent)); }
+.document-preview-pdf-find-input:focus { outline: none; border-color: var(--border-focus, var(--primary)); }
 .document-preview-pdf-find-count { margin: 0 4px 0 8px; color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; text-align: right; }
 
 .document-preview-pdf-body { position: relative; display: flex; min-height: 0; flex: 1; container-type: inline-size; }
@@ -114,7 +114,7 @@
   overflow: auto;
   padding: 8px 4px;
   border-right: 1px solid var(--border-subtle);
-  background: var(--bg-primary);
+  background: var(--bg);
 }
 .document-preview-pdf-outline ul { margin: 0; padding: 0; list-style: none; }
 .document-preview-pdf-outline ul ul { padding-left: 12px; }
@@ -124,7 +124,7 @@
   min-height: 0;
   overflow: hidden;
   padding: 5px 8px;
-  color: var(--text-primary);
+  color: var(--fg);
   font-size: var(--font-caption);
   font-weight: normal;
   line-height: 1.4;
@@ -233,4 +233,4 @@
 .document-preview-xlsx-shell { position: relative; display: flex; height: 100%; min-height: 360px; flex-direction: column; background: var(--bg-secondary); }
 .document-preview-xlsx-shell > .document-preview-status { position: absolute; inset: 0; z-index: 2; }
 .document-preview-xlsx { position: relative; flex: 1; min-height: 0; }
-.document-preview-notice { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-primary); color: var(--text-secondary); font-size: var(--font-caption); }
+.document-preview-notice { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg); color: var(--text-secondary); font-size: var(--font-caption); }

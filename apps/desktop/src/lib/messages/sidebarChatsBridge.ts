@@ -60,7 +60,8 @@ export type SidebarFreshAgent = {
   readonly time: number
   /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
   readonly lit: boolean
-  readonly open: () => void
+  /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
+  readonly open: (beside?: boolean) => void
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'

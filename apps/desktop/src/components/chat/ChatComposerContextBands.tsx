@@ -21,7 +21,7 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
     {/* 回复和悄悄话是同一种卡,浮在消息流上,底只给卡自己(owner 10-25)。 */}
     {(whisperTarget || quoteContent) && <ComposerContextRow>
       {whisperTarget && <ComposerContextCard className="shrink-0" lead={<EyeOff size={16} className="shrink-0 text-[var(--text-secondary)]" />}
-        title={t('composer.whisperTo', { name: whisperTarget.displayName })} titleClassName="text-[var(--text-primary)]"
+        title={t('composer.whisperTo', { name: whisperTarget.displayName })} titleClassName="text-[var(--fg)]"
         detail={t('composer.whisperOnlyYouTwo')} closeLabel={t('composer.exitWhisper')} onClose={onExitWhisper} />}
       {quoteContent && <MessageQuotePreview quote={{ ...quoteContent, senderName: shownMemberName(quoteContent.senderName, quotedRemovedAt) }} onClear={onQuoteConsumed} />}
     </ComposerContextRow>}
@@ -38,7 +38,7 @@ export function ComposerContextRow({ children }: { children: ReactNode }) {
 function ComposerContextCard({ lead, title, titleClassName, detail, closeLabel, onClose, className }: {
   lead: ReactNode; title?: string; titleClassName: string; detail: ReactNode; closeLabel: string; onClose?: () => void; className?: string
 }) {
-  return <div className={cn('flex items-center gap-2 rounded-[var(--radius-document)] bg-[var(--bg-elevated)] px-2 py-1 shadow-[var(--shadow-lift)]', className)}>
+  return <div className={cn('flex items-center gap-2 rounded-[var(--radius-document)] bg-[var(--card)] px-2 py-1 shadow-[var(--shadow-lift)]', className)}>
     {lead}
     <div className="min-w-0 max-w-60 overflow-hidden py-1">
       {title && <div className={cn('truncate text-[length:var(--font-body)] font-medium leading-[var(--lh-body)]', titleClassName)}>{title}</div>}
@@ -53,17 +53,17 @@ export function MessageQuotePreview({ quote, onClear }: { quote: { senderName: s
   const { t } = useTranslation('messaging')
   return <ComposerContextCard className="min-w-[120px] max-w-max grow basis-[120px]"
     lead={<>
-      <div className="h-6 w-1 shrink-0 rounded-[var(--radius-control)] bg-[var(--accent)]" />
+      <div className="h-6 w-1 shrink-0 rounded-[var(--radius-control)] bg-[var(--primary)]" />
       {quote.attachment?.kind === 'image' && <QuoteThumb attachment={quote.attachment} />}
     </>}
-    title={quote.senderName} titleClassName="text-[var(--accent)]"
+    title={quote.senderName} titleClassName="text-[var(--primary)]"
     detail={displayAgentReferences(quote.content, (_id, label) => `@${label}`)} closeLabel={t('composer.cancelQuote')} onClose={onClear} />
 }
 
 /** The quoted image itself, so a reply to a picture reads as that picture rather than a label. */
 function QuoteThumb({ attachment }: { attachment: ParsedAttachment }) {
   const view = useAttachmentObjectUrl(attachment.source, 'thumb', true, attachment.fileMetadata)
-  return <div data-testid="quote-thumb" className="size-8 shrink-0 overflow-hidden rounded-[var(--radius-control)] bg-[var(--bg-primary)]">
+  return <div data-testid="quote-thumb" className="size-8 shrink-0 overflow-hidden rounded-[var(--radius-control)] bg-[var(--bg)]">
     {view.status === 'ready' && <img src={view.objectUrl} alt="" className="size-full object-cover" />}
   </div>
 }
