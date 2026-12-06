@@ -159,9 +159,13 @@ function compactCommand(record: Record<string, unknown>): string | null {
   return /^\/compact(\s|$)/.test(text) ? text : null;
 }
 
-/** 首轮输入里 CodeBuddy 自己插的 `<system-reminder>` 不是人说的(咕咕的会话级背景由 `markTurn` 去掉)。 */
+/**
+ * 首轮输入里 CodeBuddy 自己插的 `<system-reminder>` 不是人说的(咕咕的会话级背景由 `markTurn` 去掉)。
+ * 收到图片块时它把图存到本地,再在那条消息里插一段 `<image_local_path>…</image_local_path>`(紧跟 `image_blob_ref`)——
+ * 也不是人说的。
+ */
 function isPersonText(text: string): boolean {
-  return !/^\s*<system-reminder\b/.test(text);
+  return !/^\s*<system-reminder\b/.test(text) && !/^\s*<image_local_path>[^<]*<\/image_local_path>\s*$/.test(text);
 }
 
 function texts(content: unknown, type: string): string[] {

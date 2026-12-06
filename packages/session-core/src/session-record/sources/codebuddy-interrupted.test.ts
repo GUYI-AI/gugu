@@ -128,6 +128,23 @@ describe('a CodeBuddy record read as what was sent', () => {
     expect(turns[0]!.outcome).toMatchObject({ kind: 'error', detail: '401 Invalid token (request id: r1)' });
   });
 
+  // A real CodeBuddy record (juma3, 12-06): sent an image block, it saves the picture and puts its own
+  // `<image_local_path>` part right after the `image_blob_ref` — not the person's words.
+  it('reads a prompt that carried a picture as the person\'s words only', async () => {
+    const said = 'what colour is this?\n\n[pic.png](gugu-file://file-1)';
+    const line = JSON.stringify({
+      id: 'u-a', parentId: null, timestamp: T0, type: 'message', role: 'user',
+      content: [
+        { type: 'image_blob_ref', blobRef: 'blob-1' },
+        { type: 'input_text', text: '<image_local_path>/tmp/workbuddy-clipboard-images/clipboard-1.png</image_local_path>' },
+        { type: 'input_text', text: said },
+      ],
+      providerData: { startsNewUserRequest: true, agent: 'cli' },
+    }) + '\n';
+    const turns = await read(line);
+    expect(texts(turns)).toEqual([[said]]);
+  });
+
   it('reads a prompt sent with the session context back by its receipt, with the person\'s @ as written', async () => {
     const said = 'ask @alice about @notes.md';
     // The receipt of the prompt as sent: its text blocks joined by line (`nativePromptText`).
