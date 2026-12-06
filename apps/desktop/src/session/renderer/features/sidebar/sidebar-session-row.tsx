@@ -227,7 +227,7 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
   </span> : harness ? <AgentIcon id={harness.id} size={14} /> : null;
   const identity = <span className={cn('flex size-full items-center justify-center', disabled && 'opacity-60', onToggle && swaps)}>{face}</span>;
   return (
-    <span className="relative me-[3px] flex size-[18px] shrink-0 items-center justify-center">
+    <span className="relative me-1 flex size-[18px] shrink-0 items-center justify-center">
       {harness ? <Tooltip>
         <TooltipTrigger render={identity} />
         <TooltipContent className="whitespace-nowrap">{harness.name}</TooltipContent>
@@ -291,7 +291,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
-    glyph = <span className="flex h-5 items-center justify-center gap-[3px] text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
+    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
       <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
       {running > 0 ? <span>{running}</span> : null}
     </span>;

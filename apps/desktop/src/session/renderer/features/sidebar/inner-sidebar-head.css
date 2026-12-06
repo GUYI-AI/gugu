@@ -120,7 +120,7 @@
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child { position: relative; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child > svg { position: absolute; inset-inline-start: -17px; }
 [data-region='inner-sidebar'] [data-inner-rows] { padding-inline: 8px 6px; }
-/* Rows (design .lrow): 8px in, 18px face, 7px to the name — set by the row itself (sidebar-row-metrics, SessionRowShell's
+/* Rows (design .lrow): 8px in, 18px face, 8px to the name — set by the row itself (sidebar-row-metrics, SessionRowShell's
    LeadingCell), not overridden here. */
 [data-region='inner-sidebar'] [data-topic-row] { gap: 7px; }
 /* The design's row (.lrow): radius 9 and 8px on both sides, for agent and topic rows alike (the shared row is a pill). */
