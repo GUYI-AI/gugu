@@ -23,7 +23,9 @@ vi.mock('./agent-payload-builder', () => ({
   toAgentInstallationStatus: vi.fn(),
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-vi.mock('@main/core/sessions/impl/resolve-agent-executable', () => ({ clearResolvedPathCache: vi.fn() }));
+vi.mock('@main/core/sessions/impl/resolve-agent-executable', () => ({
+  clearResolvedPathCache: vi.fn(), HarnessNotInstalledError: class HarnessNotInstalledError extends Error {},
+}));
 vi.mock('./session-runtime-compatibility', () => ({ clearRuntimeVersionProbeCache: vi.fn() }));
 vi.mock('../dependencies/host-dependency-store', () => ({ hostDependencyStore: { setSelection: vi.fn() } }));
 vi.mock('../settings/provider-settings-service', () => ({ providerOverrideSettings: {} }));

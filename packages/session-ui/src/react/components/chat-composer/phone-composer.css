@@ -42,7 +42,7 @@
    The taller minimum belongs to the third-line attachment/control stack. */
 [data-slot='composer'][data-phone-capsule][data-phone-multiline] [data-slot='composer-input'] { min-height: 80px; border-radius: 20px; }
 [data-slot='composer'][data-phone-capsule][data-phone-attachment-row] [data-slot='composer-input'] { min-height: 128px; }
-[data-slot='composer'][data-phone-capsule] [data-slot='composer-input'] [contenteditable] { color: var(--text-primary); }
+[data-slot='composer'][data-phone-capsule] [data-slot='composer-input'] [contenteditable] { color: var(--fg); }
 /* Compact height follows content, not the extra room reserved for the two buttons.
    Keeping flex-grow here would hold an emptied multiline editor at 72px forever. */
 [data-slot='composer'][data-phone-capsule]:not([data-phone-expanded]) :is([data-slot='composer-input'] > div, [data-slot='composer-input'] > div > div, [data-slot='composer-input'] [contenteditable]) { flex-grow: 0; }

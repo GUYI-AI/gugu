@@ -57,7 +57,7 @@
 }
 
 .gg-session-frame-error-title {
-  color: var(--text-primary);
+  color: var(--fg);
   font-size: var(--font-title);
   font-weight: var(--font-weight-semibold);
 }

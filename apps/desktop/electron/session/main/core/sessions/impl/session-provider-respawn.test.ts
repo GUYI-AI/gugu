@@ -287,6 +287,7 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
 vi.mock('./resolve-agent-executable', () => ({
   resolveAgentExecutable: vi.fn(async ({ binaryName }: { binaryName: string }) => binaryName),
   clearResolvedPathCache: vi.fn(),
+  HarnessNotInstalledError: class HarnessNotInstalledError extends Error {},
 }));
 
 vi.mock('@main/core/settings/settings-service', () => ({

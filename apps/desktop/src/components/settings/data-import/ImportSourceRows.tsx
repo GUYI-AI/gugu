@@ -14,24 +14,24 @@ import { SettingsGroup, SettingsNote, SettingsRow, type SettingsRowProps } from 
 import { SettingsSelect } from '../SettingsSelect'
 import { Collapse } from '@/components/ui/Collapse'
 import { AppIcon } from '@renderer/lib/components/app-icon'
-import { AgentIcon } from '@renderer/lib/components/agent-icon'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import type { ImportProvider } from './import-providers'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
+import { TerminalConfigurationDetail, TerminalConfigurationReview } from './AgentConfigImport'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 
 type SourceReading = ReturnType<typeof useReplicas<[string, string | null], Awaited<ReturnType<ImportProvider['scan']>>>>[number]
 
-function useSources(providers: readonly ImportProvider[], deviceId: string | null, enabled: boolean) {
-  const readings = useReplicas(importSourceCounts, enabled ? providers.map(({ id }) => [id, deviceId]) : [])
+function useSources(providers: readonly ImportProvider[], deviceId: string | null) {
+  const readings = useReplicas(importSourceCounts, providers.map(({ id }) => [id, deviceId]))
   const indexing = readings.some((reading) => reading.state === 'value' && reading.value?.pending)
   useEffect(() => {
-    if (!indexing || !enabled) return
+    if (!indexing) return
     const timer = setInterval(() => { void importSourceCounts.refresh(undefined, deviceId) }, 1200)
     return () => clearInterval(timer)
-  }, [indexing, enabled, deviceId])
+  }, [indexing, deviceId])
   return providers.map((provider, index) => {
     const reading = readings[index]
     // A failed refresh keeps the last count beside its error. That count is no longer true: show the error.
@@ -84,12 +84,6 @@ function findJob(jobs: readonly ImportJob[], providerId: string, deviceId: strin
 function sourceCount(reading?: SourceReading): number | undefined {
   const count = reading?.state === 'value' && reading.value && !reading.value.pending ? reading.value.count : undefined
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
-}
-
-function sourceDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], reading?: SourceReading) {
-  if (reading?.state === 'error') return importFailureDescription(reading.error) ?? t('settings.dataImport.readFailed')
-  const count = sourceCount(reading)
-  return count === undefined ? t('settings.dataImport.reading') : t('settings.dataImport.available', { count })
 }
 
 function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], group: {
@@ -157,7 +151,24 @@ function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
 
 export type ModelImports = { count: (source: string) => number; hasSaved?: (source: string) => boolean; open: (source: string) => void; refresh?: () => void }
 
-export function LocalImportSources({ providers, ownerId, jobs, modelImports }: RowsProps & { modelImports?: ModelImports }) {
+/** This computer's app rows, under the Apps heading. */
+export function LocalImportSources({ modelImports, ...props }: RowsProps & { modelImports?: ModelImports }) {
+  const { t } = useTranslation('main')
+  return (
+    <SettingsGroup title={t('settings.dataImport.appTab')}>
+      <AppImportRows {...props} modelImports={modelImports} deviceId={null} deviceName={t('settings.dataImport.thisComputer')} />
+    </SettingsGroup>
+  )
+}
+
+/**
+ * One row per app on a machine (null: this computer), its categories folding out beneath it: tasks, the terminal's own
+ * configuration, skills, connectors, and on this computer its model configuration. The Apps tab and a machine on the
+ * Devices tab show the same rows.
+ */
+function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, deviceName }: RowsProps & {
+  modelImports?: ModelImports; deviceId: string | null; deviceName: string
+}) {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState<string | null>(null)
   const { translate } = useSessionMessages()
@@ -168,127 +179,89 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
     setAfterImports(null)
     modelImports?.open(afterImports.source)
   }, [afterImports, jobs, modelImports, ownerId])
-  const sources = useSources(providers, null, true)
+  const sources = useSources(providers, deviceId)
   const groups = groupImportProviders(providers)
-  return (
-    <SettingsGroup title={t('settings.dataImport.appTab')}>
-      {groups.map(group => {
-        const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
-        const modelCount = modelImports?.count(group.id) ?? 0
-        if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
-        const failed = rows.some(({ reading }) => reading?.state === 'error')
-        // A source that could not be read says why (no permission, a refused file), not only that it is incomplete.
-        const warning = rows.map(({ reading }) => reading?.state === 'error' ? reading.error
-          : reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean)
-        const settled = rows.every(({ reading }) => reading?.state === 'error'
-          || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
-        const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
-        const total = ready ? modelCount + rows.reduce((sum, { reading }) => sum + (sourceCount(reading) ?? 0), 0) : undefined
-        const active = jobs.some(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id))
-        const first = group.providers[0]!
-        return (
-          <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
-            description={groupDescription(t, { settled, failed, warning, total, historyOnly: first.historyOnly })}
-            leading={<ImportSourceIcon provider={first} />} open={open === group.id}
-            onToggle={() => setOpen(open === group.id ? null : group.id)}
-            control={
-              <Button variant="secondary" size="sm" disabled={!ready || !total || active}
-                onClick={() => {
-                  rows.forEach(({ provider, reading }) => {
-                    const count = sourceCount(reading)
-                    if (count) enqueueImport(ownerId, { devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count }], provider }, t)
-                  })
-                  if (modelCount) {
-                    const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
-                    if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
-                    else modelImports?.open(group.id)
-                  }
-                }}>{t('settings.dataImport.importAll')}</Button>}>
-            {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
-            {groupCategories(group.providers).map(category => {
-              const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
-              const job = source ? findJob(jobs, source.provider.id, null) : undefined
-              const count = sourceCount(source?.reading)
-              return (
-                <ImportRow key={category} title={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}
-                  control={source ? source.reading?.state === 'error' ? (
-                    <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
-                      {t('settings.dataImport.refresh')}
-                    </Button>
-                  ) : <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
-                    deviceName={t('settings.dataImport.thisComputer')} job={job} />
-                    : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
-              )
-            })}
-            {modelImports && (group.id === 'codex' || group.id === 'claude-code') && <ImportRow title={<>{translate('customModels.modelConfiguration')}{modelCount > 0 && <span className="gg-settings-row-value">{modelCount}</span>}</>}
-              control={modelCount > 0 ? <Button variant="secondary" size="sm" disabled={active} onClick={() => modelImports.open(group.id)}>{t('settings.dataImport.action')}</Button>
-                : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}
-          </FoldingRow>
-        )
-      })}
-    </SettingsGroup>
-  )
-}
-
-function RemoteImportDevice({ machine, providers, ownerId, jobs }: RowsProps & { machine: MachineChoice }) {
-  const { t } = useTranslation('main')
-  const online = machine.isOnline && !machine.cloudComputer
-  const sources = useSources(providers, machine.id, online)
-  const visible = sources.filter(({ reading }) => reading?.state !== 'value' || reading.value !== null)
-  const targets = visible.flatMap(({ provider, reading }) => {
-    const count = sourceCount(reading)
-    return count ? [{ provider, device: { deviceId: machine.id, deviceName: machine.label, count } }] : []
+  return groups.map(group => {
+    const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
+    const modelCount = modelImports?.count(group.id) ?? 0
+    if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
+    const failed = rows.some(({ reading }) => reading?.state === 'error')
+    // A source that could not be read says why (no permission, a refused file), not only that it is incomplete.
+    const warning = rows.map(({ reading }) => reading?.state === 'error' ? reading.error
+      : reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean)
+    const settled = rows.every(({ reading }) => reading?.state === 'error'
+      || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
+    const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
+    const total = ready ? modelCount + rows.reduce((sum, { reading }) => sum + (sourceCount(reading) ?? 0), 0) : undefined
+    const active = jobs.some(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)
+      && job.devices.some(device => device.deviceId === deviceId))
+    const first = group.providers[0]!
+    return (
+      <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
+        description={groupDescription(t, { settled, failed, warning, total, historyOnly: first.historyOnly })}
+        leading={<ImportSourceIcon provider={first} />} open={open === group.id}
+        onToggle={() => setOpen(open === group.id ? null : group.id)}
+        control={
+          <Button variant="secondary" size="sm" disabled={!ready || !total || active}
+            onClick={() => {
+              rows.forEach(({ provider, reading }) => {
+                const count = sourceCount(reading)
+                if (count) enqueueImport(ownerId, { devices: [{ deviceId, deviceName, count }], provider }, t)
+              })
+              if (modelCount) {
+                const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
+                if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
+                else modelImports?.open(group.id)
+              }
+            }}>{t('settings.dataImport.importAll')}</Button>}>
+        {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
+        {groupCategories(group.providers).map(category => {
+          const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
+          // A category with nothing behind it here (a terminal with no configuration to read) has no row.
+          if (source?.reading?.state === 'value' && source.reading.value === null) return null
+          const job = source ? findJob(jobs, source.provider.id, deviceId) : undefined
+          const count = sourceCount(source?.reading)
+          const cli = source?.provider.agentHome
+          return (
+            <ImportRow key={category} title={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}
+              description={cli && <TerminalConfigurationDetail cli={cli} providerId={source.provider.id} machine={deviceId} />}
+              control={source ? source.reading?.state === 'error' ? (
+                <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
+                  {t('settings.dataImport.refresh')}
+                </Button>
+              ) : <>{cli && <TerminalConfigurationReview cli={cli} providerId={source.provider.id} machine={deviceId} />}
+                <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={deviceId}
+                  deviceName={deviceName} job={job} /></>
+                : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
+          )
+        })}
+        {modelImports && (group.id === 'codex' || group.id === 'claude-code') && <ImportRow title={<>{translate('customModels.modelConfiguration')}{modelCount > 0 && <span className="gg-settings-row-value">{modelCount}</span>}</>}
+          control={modelCount > 0 ? <Button variant="secondary" size="sm" disabled={active} onClick={() => modelImports.open(group.id)}>{t('settings.dataImport.action')}</Button>
+            : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}
+      </FoldingRow>
+    )
   })
-  const active = jobs.filter((job) => isActiveImport(job) && job.devices.some((device) => device.deviceId === machine.id))
-  const total = targets.reduce((sum, { device }) => sum + device.count, 0)
-  const activeProgress = active.reduce((progress, job) => ({
-    done: progress.done + job.done,
-    total: progress.total + (job.total || job.devices.find((device) => device.deviceId === machine.id)?.count || 0),
-  }), { done: 0, total: 0 })
-
-  const scanning = visible.some(({ reading }) => !reading || reading.state === 'unknown' || (reading.state === 'value' && reading.value?.pending))
-  if (!online) return <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />
-  return (
-    <>
-      <SettingsRow title={t('settings.dataImport.allCount', { count: total })}
-        control={active.length > 0 ? <span className="gg-import-progress" role="status">
-          {activeProgress.total > 0 ? `${activeProgress.done}/${activeProgress.total}` : t('settings.dataImport.remoteRunning')}
-          <LoadingIndicator size="inline" />
-        </span> : (
-          <Button variant="secondary" size="sm" disabled={scanning || total === 0}
-            onClick={() => targets.forEach(({ provider, device }) => enqueueImport(ownerId, { provider, devices: [device] }, t))}>
-            {t('settings.dataImport.importAll')}
-          </Button>
-        )} />
-      {visible.map(({ provider, reading }) => {
-        const job = findJob(jobs, provider.id, machine.id)
-        return (
-          <ImportRow key={provider.id} job={job} leading={<span className="gg-import-icon"><AgentIcon id={provider.iconId} size={18} /></span>}
-            title={provider.label} description={sourceDescription(t, reading)}
-            control={<SourceAction provider={provider} reading={reading} ownerId={ownerId} deviceId={machine.id} deviceName={machine.label} job={job} />} />
-        )
-      })}
-    </>
-  )
 }
 
-export function RemoteImportSources({ machines, selectedMachine, onMachineChange, machineDetails, ...props }: RowsProps & {
-  machines: readonly MachineChoice[]; selectedMachine?: string; onMachineChange?: (machine: string) => void; machineDetails?: (machine: string) => ReactNode
+/** The Devices tab: pick a machine, then that machine's app rows, the same rows as This computer. */
+export function RemoteImportSources({ machines, selectedMachine, onMachineChange, ...props }: RowsProps & {
+  machines: readonly MachineChoice[]; selectedMachine?: string; onMachineChange?: (machine: string) => void
 }) {
   const { t } = useTranslation('main')
   const [selected, setSelected] = useState<string | null>(null)
   const machine = selectedMachine === undefined ? machines.find(({ id }) => id === selected) ?? machines[0] : machines.find(({ id }) => id === selectedMachine)
   if (!machine) return <SettingsNote>{t('settings.dataImport.noDevices')}</SettingsNote>
   return (
-    <><SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
+    <SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
       <SettingsRow title={t('settings.dataImport.machineList')}
         description={machine.isOnline ? t('settings.dataImport.onlineStatus') : t('settings.dataImport.offlineStatus')}
         control={<SettingsSelect aria-label={t('settings.dataImport.machineList')} value={machine.id}
           onChange={(event) => { setSelected(event.target.value); onMachineChange?.(event.target.value) }}>
           {machines.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </SettingsSelect>} />
-      <RemoteImportDevice key={machine.id} {...props} machine={machine} />
+      {machine.isOnline && !machine.cloudComputer
+        ? <AppImportRows key={machine.id} {...props} deviceId={machine.id} deviceName={machine.label} />
+        : <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />}
     </SettingsGroup>
-    {machineDetails?.(machine.id)}</>
   )
 }

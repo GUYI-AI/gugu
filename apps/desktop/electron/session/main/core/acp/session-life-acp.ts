@@ -4,7 +4,7 @@ import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
-import type { StartSessionInput } from '@gugu/session-core/acp';
+import { acpFailureReason, type StartSessionInput } from '@gugu/session-core/acp';
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
@@ -293,7 +293,7 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
   // waits for the person (a new engine session, or their retry once the record is back).
   if (!result.success) {
-    throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${result.error.message ?? result.error.type}`),
+    throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${acpFailureReason(result.error)}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),
         ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true } : {}) });
   }

@@ -191,7 +191,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
         {only ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
-            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--text-primary)]">{name(only)}</span>
+            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -208,7 +208,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
             ? <div className="max-h-[40dvh] overflow-y-auto whitespace-pre-wrap">{detail}</div>
             : <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{line}</span>
-                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--accent)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
+                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--primary)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
               </div>}
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />

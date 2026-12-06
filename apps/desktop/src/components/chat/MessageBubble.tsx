@@ -1,5 +1,6 @@
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
+import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
@@ -149,10 +150,10 @@ export const MessageBubble = memo(function MessageBubble({
     })
   }
   const { user } = useAuth()
-  const voiceAttachment = msg.content_type === 'attachment'
+  const voiceAttachment = msg.content_type === 'attachment' && !msg.unreadable
     ? parseVoiceAttachmentContent(msg.content)
     : null
-  const mediaAttachment = msg.content_type === 'attachment' && !voiceAttachment
+  const mediaAttachment = msg.content_type === 'attachment' && !msg.unreadable && !voiceAttachment
     ? parseAttachmentContent(msg.content, msg)
     : null
   useEffect(() => {
@@ -219,6 +220,8 @@ export const MessageBubble = memo(function MessageBubble({
   const longPress = useLongPress(({ x, y }) => openMenuAt(x, y))
 
   const isRetracted = !!msg.retracted_at
+  // A retracted message and one whose row could not be read both say so in place of their body.
+  const placeholder = isRetracted ? t('message.retracted') : msg.unreadable ? t('message.unreadable') : null
 
   // @@@whisper (#820) — resolve recipient name for whisper label (my side shows name, their side generic)
   const whisperRecipientName = msg.is_whisper && msg.is_mine && msg.to_user_ids?.[0]
@@ -227,9 +230,11 @@ export const MessageBubble = memo(function MessageBubble({
 
   // @@@2017 owner 终版 — 路由真源 → 高亮名单(backedNames)+ 兜底徽标名单(fallbackLabels),单重显示(见 hook)。
   const mentionRender = useMentionRender(msg, isGroup, memberProfiles)
+  useEffect(() => { reportUnreadableMessage(msg) }, [msg])
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
-  const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
+  // A pending new-agent card (@@@pending-agent-card) is laid out as the card the host's row will be, ❌ a text bubble.
+  const card = msg.content_type === 'card' && !msg.unreadable ? msg.local_agent_card || parseComposerCard(msg.content) : null
   const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev)
 
   const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
@@ -241,11 +246,11 @@ export const MessageBubble = memo(function MessageBubble({
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   const failure = replyFailureReason(msg)
-  if (msg.content_type === 'system' && !failure) return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
+  if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己的行尾写着时间。
   const showTime = !hideTime && !card
-  const timeInline = !!failure || isRetracted || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
+  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timeRoom = `"${fmtMsgTime(msg.created_at)}"`
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
@@ -368,9 +373,9 @@ export const MessageBubble = memo(function MessageBubble({
           >
             {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);Agent 卡 自己写着是谁发的。 */}
             {showSender && <BubbleSender member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
-            {isRetracted ? (
+            {placeholder ? (
               // #1323 模块3 — 撤回文字 --text-tertiary→--muted-fg(原偏淡)
-              <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>{t('message.retracted')}</span>
+              <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>{placeholder}</span>
             ) : (
               <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>
                 {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{fmtMsgTime(msg.created_at)}</> : fmtMsgTime(msg.created_at)} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}

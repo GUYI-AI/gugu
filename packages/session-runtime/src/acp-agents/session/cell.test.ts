@@ -1191,6 +1191,34 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
+  it('records each message\'s own origin (guguOrigin) on the first and the steered message, and no second owner flag', async () => {
+    const agent = new FakeAcpAgent();
+    agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
+    const { cell } = makeCell(agent, { supportsSteering: true });
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(
+      () => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; })
+    );
+
+    const first = cell.prompt({ text: 'from a chat', origin: 'communication' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'bash-1', title: 'sleep 20', toolKind: 'execute', status: 'in_progress', parentToolCallId: null, locations: [] });
+    await expect(cell.prompt({ text: 'owner steers', origin: 'manual' }, { steerIfBusy: true })).resolves.toMatchObject({ success: true });
+
+    const active = cell.history().active;
+    const metas = active?.items.filter((item) => item.kind === 'message').map((item) => (item as { _meta?: Record<string, unknown> })._meta);
+    expect(metas).toEqual([
+      expect.objectContaining({ guguOrigin: 'communication' }),
+      expect.objectContaining({ guguOrigin: 'manual' }),
+    ]);
+    // Whether the owner typed it is read from guguOrigin alone (isOwnerTypedInput); the turn's trigger is still the first prompt's.
+    for (const meta of metas ?? []) expect(meta).not.toHaveProperty('guguOwnerInput');
+    expect(active?.trigger).toEqual({ kind: 'delivery' });
+
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
   it('falls back exactly once through standard session/prompt when steering returns promptRequired', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'promptRequired' });

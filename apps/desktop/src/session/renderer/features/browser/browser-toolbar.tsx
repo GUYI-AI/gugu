@@ -52,6 +52,8 @@ import type { BrowserWebviewAdapter } from './browser-webview-types';
 // Selection is conveyed by the checkmark alone (matching SelectItem); the base
 // radio item pins a background on the checked row and mutes unchecked rows.
 const PROFILE_RADIO_ITEM_CLASS = 'text-foreground data-checked:bg-transparent';
+/** The zoom row's buttons stand on their own in the ⋯ menu: keyboard focus is the text-colour ring (@@@focus-ring-ink). */
+const zoomButtonClassName = 'gg-focus-ring-ink size-6';
 
 export function BrowserToolbar({
   className,
@@ -285,7 +287,7 @@ export function BrowserToolbar({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6"
+                    className={zoomButtonClassName}
                     aria-label={translate('browser.zoomOut')}
                     disabled={!canZoomOut(zoomFactor)}
                     onClick={() => onSetZoomFactor?.(previousBrowserZoomFactor(zoomFactor))}
@@ -299,7 +301,7 @@ export function BrowserToolbar({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6"
+                    className={zoomButtonClassName}
                     aria-label={translate('browser.zoomIn')}
                     disabled={!canZoomIn(zoomFactor)}
                     onClick={() => onSetZoomFactor?.(nextBrowserZoomFactor(zoomFactor))}
@@ -311,7 +313,7 @@ export function BrowserToolbar({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
+                  className={zoomButtonClassName}
                   aria-label={translate('browser.resetZoom')}
                   disabled={isDefaultBrowserZoomFactor(zoomFactor)}
                   onClick={() => onSetZoomFactor?.(BROWSER_DEFAULT_ZOOM_FACTOR)}

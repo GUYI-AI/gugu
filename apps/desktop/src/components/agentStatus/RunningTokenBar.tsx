@@ -40,7 +40,7 @@ const STYLE = `
 .rtb-tok{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:default}
 .rtb-tok[data-clickable=true]{cursor:pointer}
 .rtb-tok[data-folded]{position:absolute;left:0;top:0;visibility:hidden}
-.rtb-pill{height:auto;gap:7px;padding:4px 8px;max-width:168px;min-width:0;background:var(--bg-elevated);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
+.rtb-pill{height:auto;gap:7px;padding:4px 8px;max-width:168px;min-width:0;background:var(--card);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
 .rtb-tok:focus-visible:not([data-pointer-focus]),.rtb-more:focus-visible:not([data-pointer-focus]),.rtb-otok:focus-visible:not([data-pointer-focus]){outline:none}
 .rtb-nm{color:var(--faint-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Three static 220%-wide repeats cover the original 160% → -60% sweep.
@@ -56,6 +56,10 @@ const STYLE = `
 .rtb-tok,.rtb-otok{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 /* 运行条那一行不接指针(ChatBottomDock),只有 pill 和 +N 接。 */
 .rtb-tok,.rtb-more{pointer-events:auto}
+/* @@@card-arrival - a pill that comes into a bar already on screen fades in and settles 4px (opacity + translate only). */
+@keyframes rtb-arrive{from{opacity:0;translate:0 4px}}
+.rtb-tok[data-arriving] .rtb-pill{animation:rtb-arrive var(--dur-slow) var(--ease) both}
+@media(prefers-reduced-motion:reduce){.rtb-tok[data-arriving] .rtb-pill{animation:none}}
 `
 
 /** 会话为运行条预留固定高度，显示和隐藏时内容不跳动。 */
@@ -70,6 +74,7 @@ function RunningTokenItem({
   token,
   overflow = false,
   folded = false,
+  arriving = false,
   onTokenClick,
   card,
   previewChatId,
@@ -78,6 +83,8 @@ function RunningTokenItem({
   token: RunningToken
   overflow?: boolean
   folded?: boolean
+  /** Came into a bar that was already showing (an agent starting here and now): it fades in, ❌ the ones there at open. */
+  arriving?: boolean
   onTokenClick?: (id: string) => void
   onTokenOpen?: (target: MemberProfileChatTarget) => void
   card: RowHoverCardController
@@ -117,6 +124,7 @@ function RunningTokenItem({
         className={pillStyle.className}
         // A folded pill stays only to be measured: it is hidden, so its highlight would animate where nothing can show it.
         data-folded={foldedData}
+        data-arriving={arriving || undefined}
         data-animation-off={foldedData}
         data-clickable={onTokenClick ? 'true' : 'false'}
         data-message-preview-trigger={token.id}
@@ -228,6 +236,7 @@ export function RunningTokenBar({ tokens, onTokenClick, onTokenOpen, testId, pre
   const [card] = useState(() => new RowHoverCardController('running-agent'))
   const boxRef = useRef<HTMLDivElement | null>(null)
   const ids = tokens.map(token => token.id).join(' ')
+  const arriving = useArrivingTokens(tokens, previewChatId)
   const visible = useRowFit(boxRef, { items: '.rtb-bar > [data-message-preview-trigger]', more: '.rtb-more', gap: PILL_GAP_PX }, ids)
   const empty = tokens.length === 0
   if (empty) return null
@@ -237,10 +246,23 @@ export function RunningTokenBar({ tokens, onTokenClick, onTokenOpen, testId, pre
       <style>{STYLE}</style>
       <div className="rtb-bar">
         {tokens.map((t, i) => (
-          <RunningTokenItem key={t.id} token={t} folded={i >= visible} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
+          <RunningTokenItem key={t.id} token={t} folded={i >= visible} arriving={arriving.has(t.id)} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
         ))}
         {overflow.length > 0 && <MoreOverflow anchor={boxRef} tokens={overflow} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />}
       </div>
     </div>
   )
+}
+
+/** --dur-slow (tokens.css): how long a pill that arrived stays marked arriving, so a re-render does not cut its fade. */
+const PILL_ARRIVAL_MS = 300
+
+/** Tokens that came after this bar first showed its chat (not the ones already running when the chat opened). */
+function useArrivingTokens(tokens: readonly RunningToken[], chatId: string | null): ReadonlySet<string> {
+  // id → when it came in (0 = there when the chat opened).
+  const seen = useRef<{ chatId: string | null; at: Map<string, number> } | null>(null)
+  if (!seen.current || seen.current.chatId !== chatId) seen.current = { chatId, at: new Map(tokens.map(token => [token.id, 0])) }
+  const now = Date.now()
+  for (const token of tokens) if (!seen.current.at.has(token.id)) seen.current.at.set(token.id, now)
+  return new Set(tokens.filter(token => now - (seen.current!.at.get(token.id) ?? 0) < PILL_ARRIVAL_MS).map(token => token.id))
 }

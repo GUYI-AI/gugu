@@ -65,7 +65,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
         {view.kind === 'loading' && <p className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('devices.approveServer.loading')}</p>}
         {view.kind === 'failed' && (
           <>
-            <p className="text-[length:var(--font-body)] text-[var(--text-primary)]" role="alert">{view.message}</p>
+            <p className="text-[length:var(--font-body)] text-[var(--fg)]" role="alert">{view.message}</p>
             <Button variant="secondary" size="lg" onClick={onDone}>{t('devices.approveServer.close')}</Button>
           </>
         )}
@@ -75,7 +75,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
         {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} />}
         {view.kind === 'final' && (
           <>
-            <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">{t(`devices.approveServer.final.${view.state}.title`)}</h2>
+            <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t(`devices.approveServer.final.${view.state}.title`)}</h2>
             <div className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">
               {view.state === 'refused'
                 ? <MachineLimitNotice refusal={view.refusal} />
@@ -107,14 +107,14 @@ function RequestBody({
   ]
   return (
     <>
-      <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+      <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
         {t('devices.approveServer.ask', { host })}
       </h2>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-3 text-[length:var(--font-body)]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]">
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-[var(--text-secondary)]">{label}</dt>
-            <dd className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{value}</dd>
+            <dd className="text-[var(--fg)] [overflow-wrap:anywhere]">{value}</dd>
           </div>
         ))}
       </dl>

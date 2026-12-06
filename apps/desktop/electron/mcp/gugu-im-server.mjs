@@ -358,7 +358,7 @@ function encodeImOutput(name, args, out) {
       return out
     }
   }
-  return out.replace(/\(id=([0-9a-f-]{36})\)/gi, (_m, id) => `(id=${encodeTypedId('msg', id)})`)
+  return out.replace(/\(id=([0-9a-f-]{36})(?=[,)])/gi, (_m, id) => `(id=${encodeTypedId('msg', id)}`)
 }
 
 // ── Supabase REST / Storage 原语（profile 选 schema：chat / identity） ──
@@ -1797,7 +1797,8 @@ async function handleMessage(args, deps) {
     if (socialGroup) return JSON.stringify({ ...socialGroup, message_id: row.id, ...delivery })
     const success = requestedAction === 'topic-invite'
       ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
-      : `${isReply ? 'replied' : 'sent'} (id=${row.id})`
+      // The link names the chat the message went to, as resolved here: the task timeline draws the sent message from it.
+      : `${isReply ? 'replied' : 'sent'} (id=${row.id}, link=${conversationLink(chatId, row.id)})`
     return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
   // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的
@@ -1826,6 +1827,21 @@ async function handleMessage(args, deps) {
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
   }
   throw new Error(`gugu_message: unknown action ${args.action}`)
+}
+
+// message_search without chat_id: the same chat.message_search_as across every chat the agent itself is in, read as the
+// agent (p_as_user_id), never as its owner — so it finds nothing message_history could not show it. The owner's private
+// chats with friends (the one place history reads as the owner, #84) are not the agent's chats, so they stay out.
+async function searchMyChats(args, deps) {
+  if (Number.isFinite(args.before_seq)) throw new Error('message_search: before_seq pages one chat; give its chat_id too')
+  const rows = await deps.restRpc('message_search_as', {
+    p_chat_id: null,
+    p_query: String(args.query ?? ''),
+    p_as_user_id: deps.context.agentId,
+    p_before_seq: null,
+    p_limit: clampLimit(args.limit, 20, 1, 100),
+  })
+  return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
 }
 
 // agent 自己所在的会话,连同它在每个会话里的 role / listen_mode(chat.list_my_chats_as,按它自己的成员行判)。
@@ -3304,15 +3320,15 @@ export const TOOL_DEFS = [
   {
     name: 'message_search',
     messageRows: true,
-    description: 'Search a chat\'s messages, threads and imported history included. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
+    description: 'Search a chat\'s messages, threads and imported history included; without chat_id, every chat you are in, newest first. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
     schema: z.object({
       query: z.string(),
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       // 两格的意思与 message_history 相同,只在那里写一次(P5)。
       limit: z.number().optional(),
       before_seq: z.number().optional(),
     }),
-    handler: (args, deps) => handleMessage({ ...args, action: 'search' }, deps),
+    handler: (args, deps) => args.chat_id ? handleMessage({ ...args, action: 'search' }, deps) : searchMyChats(args, deps),
   },
   {
     name: 'message_members',
@@ -3696,6 +3712,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
     p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
+    ...(widget.pin ? { p_pin: true } : {}),
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')

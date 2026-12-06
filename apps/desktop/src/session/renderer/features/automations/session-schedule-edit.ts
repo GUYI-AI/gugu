@@ -9,11 +9,11 @@ export function toLocalInputValue(at: number): string {
   return toLocalDateTimeInput(at);
 }
 
-/** 反过来;读不出 = null(输入框被清空)。 */
+/** 反过来;读不出或当地没有这一刻 = null。 */
 export function fromLocalInputValue(value: string): number | null {
   if (!value) return null;
   const at = new Date(value).getTime();
-  return Number.isNaN(at) ? null : at;
+  return Number.isNaN(at) || toLocalInputValue(at) !== value ? null : at;
 }
 
 /**

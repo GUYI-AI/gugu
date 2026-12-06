@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { Pause, Play } from '@/lib/icons'
@@ -68,6 +69,7 @@ function TerminalFilm() {
   const video = useRef<HTMLVideoElement>(null)
   const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [playing, setPlaying] = useState(!still)
+  useReleaseMediaOnUnmount(video)
   const playbackLabel = playing ? t('firstRun.terminalPause') : t('firstRun.terminalPlay')
   if (still) return <img className="first-run-terminal-film" src={poster} alt={t('firstRun.terminalTitle')} data-testid="first-run-terminal-film" />
   const toggle = () => {

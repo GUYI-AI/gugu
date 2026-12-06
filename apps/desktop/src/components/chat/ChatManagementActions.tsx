@@ -31,7 +31,7 @@ const ROW_STYLE: CSSProperties = {
   padding: '10px 14px',
   cursor: 'pointer',
   fontSize: 'var(--font-body)',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
 }
 const STATIC_ROW_STYLE: CSSProperties = { ...ROW_STYLE, cursor: 'default' }
 const COLUMN_STYLE: CSSProperties = { display: 'flex', flexDirection: 'column' }

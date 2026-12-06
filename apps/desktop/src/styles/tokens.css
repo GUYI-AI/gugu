@@ -41,7 +41,7 @@
  *
  * 两处映射不是字面对应，特此说明：
  *   accent  —— shadcn 语义是「高亮项底色」（Select/Menu/Command 的当前项），不是品牌色。
- *              gugu 的 --accent 是品牌色 #fff/#000，直接映过去会让每个高亮项变成白块。
+ *              gugu 的 --primary 是品牌色 #fff/#000，直接映过去会让每个高亮项变成白块。
  *              所以映到 --hover。要品牌色请用 primary。
  *   input   —— shadcn 里这是输入框**边框**色（border-input），不是背景，映到 --border-color。
  *   sidebar —— shadcn 的 sidebar 家族色，但这里**不是给导航侧栏用的**：Streamdown 2.5.0 拿它当
@@ -62,17 +62,17 @@
   --color-background: var(--bg);
   --color-foreground: var(--fg);
   --color-card: var(--card);
-  --color-card-foreground: var(--text-primary);
+  --color-card-foreground: var(--fg);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--text-primary);
+  --color-popover-foreground: var(--fg);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-fg);
   --color-secondary: var(--muted);
-  --color-secondary-foreground: var(--text-primary);
+  --color-secondary-foreground: var(--fg);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-fg);
   --color-accent: var(--hover);
-  --color-accent-foreground: var(--text-primary);
+  --color-accent-foreground: var(--fg);
   --color-destructive: var(--danger);
   --color-destructive-foreground: var(--color-white);
   --color-border: var(--border);
@@ -185,7 +185,6 @@
 }
 :root[data-window-titlebar='row'] {
   /* rail 顶上原来那 32px 是给「窗口顶沿」留的呼吸;现在顶沿是标题栏,rail 从标题栏下沿起。 */
-  --sidebar-rail-pad-top: 8px;
 }
 /* 选择器按结构写(壳根下的阶段容器),❌ 给 MainLayout 再加类名。 */
 :root[data-window-titlebar='row'] [data-gugu-shell-phase] {
@@ -251,23 +250,6 @@
      「画在产品表面之外/饱和色上的文字」与 @@@one-knob 管的中性族是两件事
      (同一条豁免还覆盖 danger chip 的字与扫码浮层的字,各自就地注明)。 */
   --color-white: #fff;
-  --color-bg-sidebar: var(--page);
-  --color-bg-chat-list: var(--sidebar);
-  --color-bg-chat-area: var(--bg);
-  --color-bg-window: var(--page);
-  --color-text-primary: var(--fg);
-  --color-text-secondary: var(--muted-fg);
-  --color-text-placeholder: var(--muted-fg);  /* placeholder 说明「该填什么」,是信息:可读次级字(≥4.5),❌ faint */
-  --color-text-link: var(--live-fg);   /* @@@live-accent —— 链接与「信息」走同一个蓝,写字用可读的那一档 */
-  --color-text-danger: var(--danger-fg);
-  --color-divider: var(--border);
-  --color-bubble-received: var(--bubble-agent);
-  --color-bubble-sent: var(--bubble-own);
-  --color-active-item: var(--selected);
-  --color-hover-item: var(--hover); /* @@@2322 收敛别名,新代码 ❌ 用旧名 → --hover */
-  --color-unread-badge: #fa5151;
-  --color-switch-on: var(--primary);
-  --color-switch-off: color-mix(in oklab, var(--fg) 20%, transparent);
   /* Typography */
   /* @@@system-font (#7333) — 用户 2026-10-17 批准的视觉规范:正文是**系统字体**
      (mac `-apple-system` = SF,Windows `Segoe UI`),中文落各平台自己的原生中文字体。
@@ -391,7 +373,6 @@
      :root = 深色（设计稿 [data-theme=dark] 的值）；浅色覆盖见 [data-theme=light]。容器项高 36px / 图标 20px。 */
   /* design.md shape 表:menu/popover/tooltip = surface(10px)。原值是设计稿的 --r-xl(16px),
      那一档现在只属于 composer 与用户气泡(--radius-thread)。 */
-  --radius-menu: var(--radius-surface);
   /* ❌ --menu-border 已删(Refs #6104,2026-09-22):浮层不再画描边(design.md「Do not stack a
      border, a ring, and a shadow on one edge」)⇒ 它的最后一个消费者(ui/Menu)去掉了 border,
      全仓零引用。一个没人读的边框色留着,只会让下一个人以为菜单还该有边。 */
@@ -432,21 +413,12 @@
   --shadow-dialog: 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 16px 48px rgb(0 0 0 / 0.5);
   --shadow-composer: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 
-  --shadow-dropdown: var(--shadow-lift);
   --shadow-modal: var(--shadow-dialog);
   --shadow-popover: var(--shadow-lift);
-  --shadow-popover-strong: var(--shadow-lift);
   --shadow-overlay-panel: var(--shadow-lift);
-  --shadow-floating: var(--shadow-lift);
-  --shadow-toast: var(--shadow-lift);
   --shadow-toast-card: var(--shadow-lift);
-  --shadow-call-panel: var(--shadow-lift);
-  --shadow-drawer: var(--shadow-dialog);
-  --shadow-drawer-strong: var(--shadow-dialog);
 
   /* Layout */
-  --width-sidebar: 64px;
-  --width-chat-list: 220px;
 
   /* @@@2322 动效 token —— 全产品仅 3 曲线 × 3 档时长(设计 SSOT),❌ 魔数时长/easing、❌ transition:all。
      存量 --transition-* 转为别名(时长+曲线双值,仅可用于 `transition: <属性> var(--transition-*)` 简写),旧引用自动升级。 */
@@ -467,7 +439,6 @@
   /* @@@1899 z-index 语义阶梯 — 全部层叠顺序的 SSOT，❌ 新增 zIndex 魔数（挑下面的语义层；
      不够用则在此扩阶梯）。同语义同 token；同 token 内叠序由 DOM 序裁决（后挂载者在上）。
      局部段（组件内 stacking context 用）：*/
-  --z-base: 0;             /* 默认层 */
   --z-raised: 1;           /* 内容浮起：sticky 段头、卡片压住装饰层 */
   --z-float: 10;           /* 面板内抽屉/角标/覆盖面（backdrop 与内容同层，DOM 序定上下） */
   --z-overlay-local: 50;   /* 面板内浮层：emoji picker、斜杠命令、@ 提及 */
@@ -494,9 +465,6 @@
                               （@@@window-layer），行一直点得到，从它开出来的菜单就得开在任何页面层之上（#6699） */
 
   /* ── Semantic theme tokens ───────────────────────────────────────────────── */
-  --bg-primary: var(--bg);
-  --bg-settings: var(--card);
-  --bg-elevated: var(--card);
   /* 三档文字色。⚠️ 第三档**不是正文色**，是装饰色（图标、状态点、禁用态）。
      实测（tests/unit/desktop/styles/textContrast.test.ts 会持续核）：
        档次        暗色对 --card   亮色对 --page
@@ -506,29 +474,18 @@
      而且这个色板结构上装不下三档可读文字：亮色下把 tertiary 提到刚好过 4.5 要取到
      #767676，与 secondary 的 #737373 只差 3 个色阶，肉眼无差 —— 提亮等于把三档压成两档。
      所以约定是「换用途」不是「换值」：承载信息的文字一律 primary / secondary。 */
-  --text-primary: var(--fg);
   --text-secondary: var(--muted-fg);
   --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
   /* @@@primary-ink —— 品牌色 = 墨,与 --primary 同一个值,❌ 不是第二个 accent。 */
-  --accent: var(--primary);
-  --text-on-accent: var(--primary-fg);
-  --chat-row-active: var(--selected); /* @@@2322 收敛别名 → --selected */
-  --chat-row-hover: var(--hover);     /* @@@2322 收敛别名 → --hover */
   --input-bg: color-mix(in oklab, var(--fg) 6%, transparent);
-  --input-card-bg: color-mix(in oklab, var(--fg) 6%, transparent);
-  --sidebar-bg: color-mix(in oklab, var(--page) 85%, transparent);
   --nav-rail: var(--page); /* #7333 rail 与会话列表同在窗口底层 */
-  --topbar-bg: color-mix(in oklab, var(--page) 80%, transparent);
 
   /* Overlays / scrims */
   --bg-overlay-soft: rgba(0,0,0,0.28);
   --bg-overlay-modal: rgba(0,0,0,0.56);
   --bg-overlay-strong: rgba(0,0,0,0.35);
-  --modal-bg: var(--card);
-  --modal-border: var(--border-subtle);
-  --modal-shadow: var(--shadow-modal);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
   /* #7333 开关:关 = 填充面 + 灰旋钮,开 = 墨色轨道 + 表面色旋钮(Switch.tsx 读 --primary-fg)。 */
@@ -537,10 +494,8 @@
   --switch-thumb: var(--muted-fg);
 
   /* Call status panel */
-  --bg-call-panel: rgba(17,17,20,0.94);
 
   /* Text on tinted/translucent surfaces */
-  --text-on-overlay: color-mix(in oklab, var(--fg) 72%, transparent);
   --text-on-bubble-muted: color-mix(in oklab, var(--fg) 75%, transparent);
 
   /* Quote bar (reply preview) */
@@ -551,7 +506,7 @@
   --text-link: var(--live-fg);
   --text-quote-author: #7b8ba7;
   /* @@@one-red (Refs #6104) — 「出事了」这件事只有一个红。原来同一族有四个名字各拍一个值:
-     --danger(#ef4444)/ --color-danger(#FF3B30,iOS 系统红)/ --badge-red(#FA5151)/
+     --danger(#ef4444)/ --color-danger(#FF3B30,iOS 系统红)/ --danger(#FA5151)/
      --text-error(#FF6B6B),明暗两侧还各分叉一次 —— 同屏能同时出现三种红,而它们说的是同一句话。
      ⇒ 只留 --danger 一个定义处,其余三个降为别名(名字留着:消费点与判据都按名字写,
      agent 的出错标识另有 --agent-mark-error)。
@@ -565,9 +520,6 @@
   /* @@@one-knob — 这一族原来 chroma 精确为 0,是盖在面族之上的**第二族**中性。 */
   /* 弱化文字就是第三级文字(--faint-fg),两套主题同一个值;❌ 深色上写死 #ccc(比次要文字 --muted-fg 还亮,层级颠倒)。 */
   --text-muted: var(--faint-fg);
-  --text-icon-default: oklch(0.450 0 0); /* was #555555 */
-  --text-icon-soft:    oklch(0.510 0 0); /* was #666666 */
-  --text-icon-stroke:  oklch(0.640 0 0); /* was #8C8C8C */
 
   /* ── Extended semantic tokens (D1 cleanup) ──────────────────────────────── */
 
@@ -579,50 +531,24 @@
   --bg-transparent: transparent;
 
   /* Auth / login page surfaces */
-  --bg-auth-page: var(--page); /* was #0e0d12 —— H=294,离面族 26° */
 
   /* Status / feedback text */
-  --text-error: var(--danger-fg);        /* @@@one-red 别名;报错是字 → --danger-fg */
 
   /* 浮起来的那层面(toast / modal 卡片 / switch 旋钮)。名字是历史的,值早就该跟主题走。 */
-  --surface-white: var(--card);
-  --text-on-white: var(--fg);
 
   /* Toast type accents */
-  --toast-success: #16a34a;
-  --toast-error: #FA5151;
-  --toast-info: var(--live);
   /* warning 复用 @@@3079-semantic 的 --warn —— 语义已有名字,❌ 不为 toast 另拍一个色相 */
-  --toast-warning: var(--warn);
 
   /* Notification/unread badge (sidebar/contacts), red highlight */
-  --badge-red: var(--danger);            /* @@@one-red 别名 → --danger */
 
   /* @@@chrome-is-ink (Refs #6104) — 设置页分类图标原来是四个高彩度色相
      (262.5 / 82.5 / 182.5 / 244.7),正是 design.md Reject 列表里的
      「Rainbow type badges, colored category chips, and icons dropped into tinted tiles」。
      六档现在同一个墨色:要区分靠图标字形与标签,不靠色相。
      名字保留,因为消费点在别的区(第二阶段)。 */
-  --category-account:       var(--fg);
-  --category-notifications: var(--fg);
-  --category-appearance:    var(--fg);
-  --category-keys:          var(--fg);
-  --category-storage:       var(--fg);
-  --category-about:         var(--fg);
 
   /* Group chat / light modal surfaces (locked light, even in dark theme)。
      「锁死浅色」是这组的语义;#7333 起与其余中性一样是纯灰,明度不随主题翻。 */
-  --modal-light-bg:            oklch(0.995 0 0); /* was #fff */
-  --modal-light-text:          oklch(0.213 0 0); /* was #191919 */
-  --modal-light-text-muted:    oklch(0.735 0 0); /* was #AAAAAA */
-  --modal-light-divider:       oklch(0.930 0 0); /* was #EBEBEB */
-  --modal-light-input-border:  oklch(0.900 0 0); /* was #E0E0E0 */
-  --modal-light-disabled-bg:   oklch(0.845 0 0); /* was #CCCCCC */
-  --modal-light-secondary-text: oklch(0.450 0 0); /* was #555 */
-  --modal-light-row-selected: var(--selected);
-  --modal-light-row-hover:     oklch(0.968 0 0); /* was #F5F5F5 */
-  --modal-light-shadow: var(--shadow-lift);
-  --bg-overlay-modal-light: var(--bg-overlay-modal);
 
   --border-spinner-on-dark: color-mix(in oklab, var(--fg) 50%, transparent);
 
@@ -730,8 +656,6 @@
      「The paper here is a structural register, never a texture」。
      三个名字**保留**(消费点 MainLayout.tsx 由第二阶段改),但取值已经不是玻璃了:
      实色面 + 同一条 hairline + 唯一那档 lift。❌ 别把 rgba + backdrop-filter 加回来。 */
-  --glass-bg: var(--card);
-  --glass-border: var(--border);
   --shadow-glass: var(--shadow-lift);
   /* #7333 气泡也回到纯灰:别人的一档、自己的高一档(左右位置 + 明度区分,不靠色相)。 */
   /* --r / --r-lg / --r-xl / --r-bubble / --r-pill 这批短名**已经删了**(见上方 shape 表的说明)。
@@ -740,17 +664,13 @@
   --listen-mode-bg: var(--muted);
   --listen-mode-fg: var(--muted-fg);
   --listen-mode-active-bg: oklch(0.306 0 0); /* was #2c2f38 */
-  --listen-mode-active-fg: var(--fg);
   --listen-mode-active-shadow: none; /* @@@shadow-lift —— 分段控件不是浮层 */
-  --green: #16a34a;
+  --ok: #16a34a;
   /* 图表的分类色(agent 的 ```svg 图用 var(--c1)…var(--c6)):固定顺序,按这一侧的底色取档,色觉异常可分。 */
   --chart-1: #3987e5; --chart-2: #d95926; --chart-3: #199e70; --chart-4: #c98500; --chart-5: #d55181; --chart-6: #008300;
   /* @@@chrome-is-ink (Refs #6104) — design.md 的 Reject 列表逐字点名「icons dropped into tinted tiles」。
      团队分组原来是三个色相(H=55.5 / 281.1 / 154.3)的彩底 + 彩图标;现在三组都是同一层前景密度底,
      要区分靠**名字与字重**,不靠色相。名字留着是因为消费点在别的区,取值已经不带色相了。 */
-  --team-peach: color-mix(in oklab, var(--fg) 4%, transparent);   --team-peach-ico: color-mix(in oklab, var(--fg) 8%, transparent);
-  --team-lav:   color-mix(in oklab, var(--fg) 4%, transparent);   --team-lav-ico:   color-mix(in oklab, var(--fg) 8%, transparent);
-  --team-mint:  color-mix(in oklab, var(--fg) 4%, transparent);   --team-mint-ico:  color-mix(in oklab, var(--fg) 8%, transparent);
 }
 
 /* ── theme batch C1:终端的 16 个 ANSI 基础色 ───────────────────────────────────────────────
@@ -830,29 +750,15 @@
 
 /* ── Light theme overrides ─────────────────────────────────────────────────── */
 [data-theme="light"] {
-  --bg-primary: var(--bg);
-  --bg-settings: var(--muted);
   /* @@@elevated-opaque - elevated surfaces float above message content; a translucent value
      bleeds the text underneath through pop-out menus/cards (no backdrop blur backs it). Keep
      it opaque like the dark theme so floating surfaces stay readable. */
-  --bg-elevated: var(--card);
-  --sidebar-bg: rgba(237,237,237,0.85);
   --nav-rail: var(--page); /* #7333 rail 与会话列表同在窗口底层 */
-  --topbar-bg: rgba(249,249,249,0.85);
   --input-bg: color-mix(in oklab, var(--card) 60%, transparent);
-  --input-card-bg: rgba(255,255,255,0.78);
-  --text-primary: var(--fg);
   --text-secondary: var(--muted-fg);
   --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
-  --color-text-primary: var(--fg);
-  --color-text-secondary: var(--muted-fg);
-  --color-text-placeholder: var(--muted-fg);  /* placeholder 说明「该填什么」,是信息:可读次级字(≥4.5),❌ faint */
-  --color-divider: var(--border);
-  --color-active-item: var(--selected);
-  --color-bubble-received: rgba(255,255,255,0.85);
-  --color-switch-off: rgba(0,0,0,0.15);
   /* @@@shadow-lift —— 浅色侧**只**重定义这一档,上面那一排别名跟着它走,
      ❌ 不在这里再抄一份深浅。 */
   --shadow-lift: var(--shadow-lift-light);
@@ -862,21 +768,10 @@
   --bg-overlay-soft: rgba(0,0,0,0.18);
   --bg-overlay-modal: rgba(0,0,0,0.44);
   --bg-overlay-strong: rgba(0,0,0,0.28);
-  --modal-bg: var(--card);
-  --modal-border: var(--border-subtle);
-  --modal-shadow: var(--shadow-modal);
-  --bg-call-panel: rgba(249,249,249,0.96);
   /* @@@primary-ink — 浅色品牌色 = 墨(--primary) */
-  --accent: var(--primary);       /* @@@primary-ink —— 浅色侧的品牌色 = 墨 */
-  --color-switch-on: var(--primary);
-  --text-on-accent: var(--primary-fg);
-  --text-on-overlay: rgba(0,0,0,0.6);
   --text-on-bubble-muted: rgba(0,0,0,0.55);
   --bubble-quote-bar-mine: rgba(0,0,0,0.18);
   --bubble-quote-bar-other: rgba(0,0,0,0.14);
-  --text-icon-default: color-mix(in oklab, var(--fg) 55%, var(--bg));
-  --text-icon-soft: color-mix(in oklab, var(--fg) 45%, var(--bg));
-  --text-icon-stroke: color-mix(in oklab, var(--fg) 40%, var(--bg));
 
   /* ── Extended semantic tokens (D1 cleanup) — light overrides ───────────── */
 
@@ -885,21 +780,12 @@
 
   --bg-transparent: transparent;
 
-  --bg-auth-page: var(--page);
 
-  --text-error: var(--danger-fg);        /* @@@one-red 别名;报错是字 → --danger-fg */
 
-  --surface-white: var(--card);
-  --text-on-white: var(--fg);
 
-  --toast-success: #16a34a;
-  --toast-error: #E64340;
   /* @@@live-accent (Refs #6104) — 「信息」= live,全 app 同一个蓝。暗色侧上一轮已经改了,
      浅色侧漏了 ⇒ 同一个 toast 在明暗两侧是两个不同的蓝。 */
-  --toast-info: var(--live);
-  --toast-warning: var(--warn);
 
-  --badge-red: var(--danger);            /* @@@one-red 别名 → --danger */
 
   /* Modal-light tokens stay light surfaces in both themes (modal is intentionally white) */
 
@@ -979,18 +865,12 @@
   --state-press-amount: 6%;
   --state-selected-amount: 7.5%;
   /* @@@no-glass — 见 :root 那段。实色面 + hairline + 唯一那档 lift。 */
-  --glass-bg: var(--card);
-  --glass-border: var(--border);
   --shadow-glass: var(--shadow-lift);
   --listen-mode-active-bg: var(--bg);
-  --listen-mode-active-fg: var(--fg);
   --listen-mode-active-shadow: none; /* @@@shadow-lift —— 分段控件不是浮层,浅色侧也不给 */
-  --green: #16a34a;
+  --ok: #16a34a;
   --chart-1: #2a78d6; --chart-2: #eb6834; --chart-3: #1baf7a; --chart-4: #eda100; --chart-5: #e87ba4; --chart-6: #008300;
   /* @@@chrome-is-ink — 与暗色侧同一条式子,见 :root 那段。 */
-  --team-peach: color-mix(in oklab, var(--fg) 4%, transparent);   --team-peach-ico: color-mix(in oklab, var(--fg) 8%, transparent);
-  --team-lav:   color-mix(in oklab, var(--fg) 4%, transparent);   --team-lav-ico:   color-mix(in oklab, var(--fg) 8%, transparent);
-  --team-mint:  color-mix(in oklab, var(--fg) 4%, transparent);   --team-mint-ico:  color-mix(in oklab, var(--fg) 8%, transparent);
 }
 
 /* 从种子色算出来的面和字。挂在每个 [data-theme] 上而不是只挂 :root:
@@ -1003,8 +883,6 @@
   --accent-glow-soft: color-mix(in oklab, var(--fg) 11%, transparent);
   --bubble-agent: color-mix(in oklab, var(--fg) 3%, var(--card));
   --bubble-own: color-mix(in oklab, var(--fg) 8%, var(--card));
-  --bubble-other: var(--bubble-agent);
-  --bubble-mine: var(--bubble-own);
   /* mermaid 图(packages/session-chat-ui/src/core/mermaid/render.ts,pele 画)只读 --pele-* 这些名字:图不随主题重画,跟着这一层的色走。 */
   --pele-bg: var(--bg);
   --pele-fg: var(--fg);
@@ -1130,7 +1008,6 @@
    外层圆角归这块工作区,不再只圈右侧正文;布局处方见 desktop-shell.css。
    从既有 sidebar 档取色,渐进底色开关也只改这一份真值。 */
 :root[data-window-material] {
-  --desktop-workspace-bg: var(--sidebar);
 }
 
 /* @@@reset-layer (#6699) — 全局清零住在最底的 `reset` 层(本文件第 9 行排的层序)。
@@ -1161,7 +1038,7 @@ body {
   font-family: var(--font-family-system);
   /* #7333 继承的默认字号 = 紧凑界面 14(没写字号的界面文字落在这一档;长段正文自己用 --font-prose)。 */
   font-size: var(--font-body);
-  color: var(--text-primary);
+  color: var(--fg);
   line-height: var(--line-height-base);
   -webkit-font-smoothing: antialiased;
 }
@@ -1180,6 +1057,11 @@ button, [role="button"] {
 :focus:not(:focus-visible) { outline: none; }
 @layer base {
   :focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* @@@focus-ring-ink — a button on its own in or beside a menu (the title bar's menu buttons, the browser ⋯ zoom
+     buttons, the expert picker's tabs, the account popover's app icons): the same ring in the text colour, the line
+     of the group guide's highlight. The class goes on the button or on the row holding such buttons. Options in a
+     column are menu rows instead: keyboard focus is the row highlight, no ring. */
+  :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
@@ -1221,7 +1103,7 @@ button, [role="button"] {
 
 textarea::placeholder,
 input::placeholder {
-  color: var(--color-text-placeholder);
+  color: var(--muted-fg);
 }
 
 /* A one-line field narrower than its words (a long placeholder on a phone) ends them with an ellipsis, not mid-letter. */
@@ -1352,7 +1234,7 @@ input {
   justify-content: center;
   border-radius: 50%;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
-  color: var(--text-primary);
+  color: var(--fg);
   font-size: calc(var(--av-status-size) * 1.08);
   line-height: 1;
   pointer-events: none;
@@ -1518,6 +1400,55 @@ body.barcode-scanner-active #root {
   animation: msg-src-flash 1.4s ease-out;
 }
 
+/* @@@card-arrival - a card this device just sent draws itself in place (ComposerCardView CardArrival): it does not rise, fly
+   or scale. Ink traces its edge from the top-left as one even run of 2 × --dur-slow on ease-in-out, at the bottom-right
+   corner at half time (designer 12-06: one run, ❌ two 300ms halves; ❌ --ease, which drew the top and right in 60ms and
+   crept round the left — a black frame popping up), a light crosses its words meanwhile, then over --dur-slow the ink
+   settles back into the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is
+   how long ago the card was first drawn when this one mounted: a remounted card goes on, ❌ again.
+   transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there. */
+.gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
+.gg-card-arrival-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gg-card-arrival-trace rect {
+  x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 12px;
+  fill: none; stroke: var(--fg); stroke-width: 1.5px; stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation:
+    gg-card-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
+    gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
+}
+.gg-card-arrival-sheen { position: absolute; inset: 1px; overflow: hidden; border-radius: inherit; }
+.gg-card-arrival-sheen > i {
+  position: absolute; inset-block: -20px; inset-inline-start: 0; width: 72px; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--bg) 80%, transparent) 50%, transparent);
+  animation: gg-card-sheen calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both;
+}
+.gg-card-arrival-halo {
+  position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--fg) 8%, transparent);
+  animation: gg-card-halo var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
+}
+@keyframes gg-card-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes gg-card-settle { from { opacity: 1; } to { opacity: 0; } }
+@keyframes gg-card-sheen { 0% { opacity: 1; transform: translateX(-110px) skewX(-18deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translateX(340px) skewX(-18deg); } }
+@keyframes gg-card-halo { from { opacity: 1; transform: scale(0.98); } to { opacity: 0; transform: scale(1.02); } }
+
+/* The group's new-agent page lies over its chat, which stays laid out underneath (group-agent-creation.tsx). When send is
+   pressed a still copy of it (.gg-agent-creation-leaving) fades out over --dur-slow; the page stays mounted, hidden, until
+   creating is over (failed: it is back with its words and its reason). */
+.gg-agent-creation-layer { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--bg); }
+/* Sent: the page itself is out of sight by display, ❌ visibility — under reduced motion every change is a 0.01ms transition
+   (the global reduced-motion rule further down) and a visibility one keeps the emptied page on screen for a frame or two. */
+.gg-agent-creation-layer[data-launched] { display: none; }
+.gg-agent-creation-leaving { pointer-events: none; }
+[data-agent-launching] [data-slot='prompt-editor-placeholder'] { visibility: hidden; }
+/* The row of the agent just made comes in with its card: it fades in over --dur-med, ❌ grows (sidebar-session-item). */
+[data-arriving][role='treeitem'] { animation: gg-fade-in var(--dur-med) var(--ease) both; }
+@keyframes gg-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .gg-card-arrival { display: none; }
+  [data-arriving][role='treeitem'] { animation: none; }
+}
+
 /* @@@chat-offscreen-rows 消息流里的行(MessageRow):屏幕外的跳过样式、布局与绘制,同通讯录行(@@@contacts-offscreen-rows)一套机制。
    主区宽度一变(收放侧栏的每一帧、拖窗口、开关右栏),要重排、重画的只是看得见的那几行,不随翻过的历史和公式量变多;页内查找照样搜得到。
    行挂上后先按真实内容排一次、画一帧,auto 记下真实高度,MessageRow 再打 data-laid-out 才允许跳过:跳过的行占着记下的真高,
@@ -1552,17 +1483,12 @@ body.barcode-scanner-active #root {
   --ta-glass-hover: rgba(255, 255, 255, 0.14);
   --ta-glass-edge: rgba(255, 255, 255, 0.2);
   --ta-glass-top: rgba(255, 255, 255, 0.08);
-  --ta-seg-bg: rgba(255, 255, 255, 0.08);
-  --ta-seg-active: rgba(255, 255, 255, 0.14);
   --ta-circle-bg: rgba(255, 255, 255, 0.1);
   --ta-circle-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   --ta-divider: rgba(255, 255, 255, 0.08);
-  --ta-composer-bg: rgba(255, 255, 255, 0.08);
-  --ta-composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
   --ta-bubble-mine: rgba(255, 255, 255, 0.1);
   --ta-bubble-other: rgba(255, 255, 255, 0.06);
   /* 「自定义」对话框与浮出菜单的玻璃底:深色就是 glass-strong,浅色各有一档更实的白(原来是两条 !important 规则)。 */
-  --ta-dialog-bg: var(--ta-glass-strong);
   --ta-menu-bg: var(--ta-glass-strong);
   /* 次级字与日程小按钮(深色)。深色的玻璃是往前景色提亮的叠层:展开的日程行叠了两层(卡片 + 行),行里的小按钮又叠一层
      glass-strong,底色一层层逼近次级字。全局 --muted-fg / --faint-fg 是按实色深底(--card / --muted)校准的(faint 还只是
@@ -1570,8 +1496,6 @@ body.barcode-scanner-active #root {
      浅色的玻璃往白提亮、离深色字更远,浅色段沿用全局值,样子不变。 */
   --ta-muted: color-mix(in oklab, var(--fg) 80%, var(--muted-fg));
   --ta-faint: color-mix(in oklab, var(--fg) 62%, var(--muted-fg));
-  --ta-day-chip-bg: color-mix(in oklab, var(--bg) 35%, transparent);
-  --ta-day-chip-edge: color-mix(in oklab, var(--fg) 25%, var(--muted-fg));
 }
 [data-theme='light'] .ta-app,
 [data-theme='light'] .ta-dialog,
@@ -1592,21 +1516,14 @@ body.barcode-scanner-active #root {
   --ta-glass-edge: rgba(255, 255, 255, 0.55);
   --ta-glass-top: rgba(255, 255, 255, 0.55);
   --ta-glass-fx: inset 0 0 0 1px var(--ta-glass-edge), inset 0 1px 1px var(--ta-glass-top), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --ta-seg-bg: rgba(255, 255, 255, 0.55);
-  --ta-seg-active: rgba(0, 0, 0, 0.07);
   --ta-circle-bg: #fff;
   --ta-circle-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --ta-divider: rgba(0, 0, 0, 0.07);
-  --ta-composer-bg: rgba(255, 255, 255, 0.92);
-  --ta-composer-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   --ta-bubble-mine: rgba(0, 0, 0, 0.08);
   --ta-bubble-other: #fff;
-  --ta-dialog-bg: rgba(248, 249, 251, 0.8);
   --ta-menu-bg: rgba(250, 250, 252, 0.82);
   --ta-muted: var(--muted-fg);
   --ta-faint: var(--faint-fg);
-  --ta-day-chip-bg: var(--ta-glass-strong);
-  --ta-day-chip-edge: var(--ta-divider);
 }
 
 /* #1284 手机回到中性纯色;嵌套的助理/引导页会重新声明变量,要与外壳一起覆盖。电脑的 .ta-app 不在此范围。 */
@@ -1628,31 +1545,12 @@ body.barcode-scanner-active #root {
 }
 
 .ta-app {
-  --ta-health-good: #4cc38a;
-  --ta-health-ok: var(--ta-muted);
-  --ta-health-warn: #f2b06a;
-  --ta-health-bad: #f0716b;
-  --ta-health-bar: rgba(255, 255, 255, 0.16);
-  --ta-health-bar-latest: #7cb7ff;
-  --ta-stage-deep: #5b6cf0;
-  --ta-stage-light: #7cb7ff;
-  --ta-stage-rem: #b48cf2;
-  --ta-stage-awake: #f2b06a;
-  --ta-stage-asleep: #6fa8dc;
 }
 [data-theme='light'] .ta-app {
-  --ta-health-good: #1f9d63;
-  --ta-health-warn: #c96a0c;
-  --ta-health-bad: #d4453e;
-  --ta-health-bar: rgba(0, 0, 0, 0.1);
-  --ta-health-bar-latest: #2f7de1;
 }
 
 /* 语音笔记的说话人圆点:每位说话人一种颜色,是身份色,两套主题同值。 */
 :root {
-  --vn-speaker-0: linear-gradient(135deg, #ffdcb3, #ffd099);
-  --vn-speaker-1: linear-gradient(135deg, #b8eaff, #8bdeff);
-  --vn-speaker-2: linear-gradient(135deg, #feccf2, #fbacea);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1671,14 +1569,12 @@ body.barcode-scanner-active #root {
   --danger: #ef4444;
   --danger-fg: #f87171;
   --danger-solid: #b91c1c;
-  --danger-solid-fg: var(--color-white);
   --danger-tint: #ef44441a;
   --danger-tint-press: #ef44442e;
   /* @@@3079-semantic 语义三色补齐。danger 早就有 token,而「在线」与「启动中/未响应」一直是
      组件里各写各的十六进制(#16a34a / #f59e0b 散在 ContactProfileCard、ContactsPanel…)。
      颜色表达的是**含义**,含义必须有名字 —— 硬编码色值既破暗色主题,也让「琥珀到底是警告还是激活中」
-     只能靠读注释。ok 复用既有 --green,warn 是本次唯一新增。 */
-  --ok: var(--green);
+     只能靠读注释。ok 是在线绿(定义在上方深浅两块,主题不改它),warn 是本次唯一新增。 */
   --warn: #f59e0b;
   --ok-tint: color-mix(in srgb, var(--ok) 12%, transparent);
   --warn-tint: color-mix(in srgb, var(--warn) 14%, transparent);
@@ -1804,7 +1700,7 @@ body.barcode-scanner-active #root {
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 @media (hover: hover) { .gg-seg > button:hover { color: var(--fg); } }
-.gg-seg > button[data-on] { background: var(--listen-mode-active-bg); color: var(--listen-mode-active-fg); box-shadow: var(--listen-mode-active-shadow); }
+.gg-seg > button[data-on] { background: var(--listen-mode-active-bg); color: var(--fg); box-shadow: var(--listen-mode-active-shadow); }
 
 /* 菜单项:右键/下拉菜单(容器样式归 ui/Menu)。 */
 .gg-mi {
@@ -1842,7 +1738,7 @@ body.barcode-scanner-active #root {
   cursor: default;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.gg-winctl:hover { background-color: var(--hover); color: var(--text-primary); }
+.gg-winctl:hover { background-color: var(--hover); color: var(--fg); }
 .gg-winctl--close:hover { background-color: #E81123; color: #fff; }
 
 /* 系统减弱动态:全部动效降级为即时。iteration-count 必须配对压成 1——
@@ -1876,9 +1772,8 @@ body.barcode-scanner-active #root {
     --border-color: color-mix(in oklab, var(--fg) 55%, transparent);
     --border-subtle: color-mix(in oklab, var(--fg) 45%, transparent);
     --border-strong: color-mix(in oklab, var(--fg) 72%, transparent);
-    --color-divider: color-mix(in oklab, var(--fg) 55%, transparent);
-    --text-secondary: var(--text-primary);
-    --muted-fg: var(--text-primary);
+    --text-secondary: var(--fg);
+    --muted-fg: var(--fg);
     /* 三档是装饰色（见上方文字色注释），提到二档取值即可 —— 仍比正文轻，但不再是那个过不了 AA 的值 */
     --text-tertiary: var(--muted-fg);
     --faint-fg: var(--muted-fg);
@@ -1891,8 +1786,6 @@ body.barcode-scanner-active #root {
   :root {
     --bg-secondary: var(--card);
     --input-bg: var(--card);
-    --input-card-bg: var(--card);
-    --glass-bg: var(--card);
     /* 同一条阶梯的**实色**版:把叠色就地 mix 进它所在的面,而不是另拍两个 hex。 */
     --hover: color-mix(in oklab, var(--fg) 4%, var(--bg));
     --selected: color-mix(in oklab, var(--fg) 7.5%, var(--bg));
@@ -1902,8 +1795,6 @@ body.barcode-scanner-active #root {
   [data-theme='light'] {
     --bg-secondary: var(--card);
     --input-bg: var(--card);
-    --input-card-bg: var(--card);
-    --glass-bg: var(--card);
     --hover: color-mix(in oklab, var(--fg) 4%, var(--bg));
     --selected: color-mix(in oklab, var(--fg) 7.5%, var(--bg));
     --rail-selected: color-mix(in oklab, var(--fg) 5%, var(--bg)); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
@@ -2092,8 +1983,8 @@ body.barcode-scanner-active #root {
   background: var(--border-strong);
 }
 .gg-progress::-webkit-progress-bar { background: var(--border-strong); border-radius: var(--radius-capsule); }
-.gg-progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-capsule); transition: width var(--transition-normal); }
-.gg-progress::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-capsule); }
+.gg-progress::-webkit-progress-value { background: var(--primary); border-radius: var(--radius-capsule); transition: width var(--transition-normal); }
+.gg-progress::-moz-progress-bar { background: var(--primary); border-radius: var(--radius-capsule); }
 /* 标题下面一行小字(手机文件预览的「HTML · 791 B」):标题仍是 h2,两行一起占标题那一格。 */
 .gg-pane-title-stack { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
 .gg-pane-title-stack > .gg-pane-title { flex: none; }
@@ -2189,11 +2080,8 @@ body.barcode-scanner-active #root {
   --usage-heat-2: oklch(0.55 0.13 45);
   --usage-heat-3: oklch(0.68 0.16 45);
   --usage-heat-4: oklch(0.80 0.15 55);
-  --usage-accent-1: oklch(0.76 0.14 250);
   --usage-accent-2: oklch(0.76 0.13 200);
-  --usage-accent-3: oklch(0.76 0.13 285);
   --usage-accent-4: oklch(0.75 0.16 325);
-  --usage-accent-5: oklch(0.76 0.14 155);
   --usage-accent-mint: oklch(0.82 0.04 155);
   --ok-fg: #4ade80;
   --warn-fg: #fbbf24;
@@ -2235,11 +2123,8 @@ body.barcode-scanner-active #root {
   --usage-heat-2: oklch(0.80 0.10 48);
   --usage-heat-3: oklch(0.69 0.15 45);
   --usage-heat-4: oklch(0.56 0.15 40);
-  --usage-accent-1: oklch(0.72 0.18 250);
   --usage-accent-2: oklch(0.65 0.15 200);
-  --usage-accent-3: oklch(0.7 0.12 280);
   --usage-accent-4: oklch(0.68 0.19 325);
-  --usage-accent-5: oklch(0.68 0.16 155);
   --ok-fg: #166534;
   --warn-fg: #854d0e;
 }
@@ -2307,12 +2192,11 @@ body.barcode-scanner-active #root {
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   flex: 0 1 auto;
 }
 .gg-chip[data-tone='accent'] { background: var(--primary); color: var(--primary-fg); font-weight: var(--font-weight-semibold); }
 /* danger chip 是实底红上的字:走 --danger-solid 那一对(白字 6.47),不是中性族的一员(同上)。 */
-.gg-chip[data-tone='danger'] { background: var(--danger-solid); color: var(--danger-solid-fg); font-weight: var(--font-weight-semibold); }
+.gg-chip[data-tone='danger'] { background: var(--danger-solid); color: var(--color-white); font-weight: var(--font-weight-semibold); }
 .gg-chip[data-tone='ok'] { background: var(--ok-tint); color: var(--ok-fg); }
 .gg-chip[data-tone='warn'] { background: var(--warn-tint); color: var(--warn-fg); }
 .gg-chip[data-appearance='plain'] { background: transparent; }
@@ -2353,7 +2237,7 @@ body.barcode-scanner-active #root {
   width: 16px;
   height: 16px;
   border: 2px solid var(--border-spinner-on-dark);
-  border-top-color: var(--surface-white);
+  border-top-color: var(--card);
   border-radius: var(--radius-circle);
   animation: spin 0.6s linear infinite;
 }
@@ -2459,5 +2343,17 @@ body.barcode-scanner-active #root {
 }
 @keyframes gg-placeholder-in { from { opacity: 0; } to { opacity: 1; } }
 .gg-unknown, .gg-loading-line { animation: gg-placeholder-in var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+/* A placeholder whose value cannot answer within the reveal's wait shows from its first frame (`.gg-unknown-now`): the
+   wait only leaves its place empty. A just-created agent's face (gugu-dev#2337): its identity is minted while the host
+   prepares the task, never within 150 ms, and the reveal left the row's avatar slot empty for ~0.6 s. */
+.gg-unknown.gg-unknown-now { animation: none; }
 @keyframes gg-stale-dim { from { opacity: 1; } to { opacity: 0.6; } }
 .gg-stale { animation: gg-stale-dim var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+
+/* gugu-dev#2304 — the value arriving where `.gg-unknown` stood: it fades in on the spot, ❌ growing or sliding in, so the
+   row around it does not move. A just-created agent's face (its identity is minted while the host prepares it). */
+@keyframes gg-face-in { from { opacity: 0; } to { opacity: 1; } }
+.gg-face-in { animation: gg-face-in var(--dur-fast) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gg-face-in { animation: none; }
+}

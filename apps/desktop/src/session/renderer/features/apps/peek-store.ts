@@ -7,6 +7,7 @@ import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { beginWorkspaceRead, previewReadsBytes, readWorkspaceFileBytes, type BegunRead } from '@renderer/features/sessions/workspace-backend/read-workspace-bytes';
 import { pickSessionOpener } from './open-with';
+import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path';
 
 const key = (sessionId: string | null, tabId: string) => `${sessionId ?? ''}\u0000${tabId}`;
 
@@ -61,7 +62,7 @@ class PeekStore {
   }
 
   show(sessionId: string | null, tabId: string, target: PeekTarget): void {
-    if (target.kind === 'folder' && !target.ask && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));
+    if (target.kind === 'folder' && !target.ask && !isAbsolutePath(target.path) && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));
     this.peeks.set(key(sessionId, tabId), target);
   }
 
@@ -73,7 +74,7 @@ class PeekStore {
     try {
       if ('tabKind' in await pickSessionOpener(target.path, false)) { this.show(sessionId, tabId, target); return; }
       const letGo = await holdFolderWorkspace(target);
-      const item = workingCopyImageItem(target.name, (progress) => readWorkspaceFileBytes(target.projectId, target.workspaceId, target.path, true, undefined, progress));
+      const item = workingCopyImageItem(target.name, (progress) => readWorkspaceFileBytes(target.projectId, target.workspaceId, target.path, !isAbsolutePath(target.path), undefined, progress));
       const releaseRead = item.release;
       await openViewerFromClick([{ ...item, release: () => { releaseRead?.(); letGo(); } }], 0);
     } catch (error) {

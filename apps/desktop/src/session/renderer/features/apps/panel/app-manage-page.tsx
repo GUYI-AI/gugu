@@ -31,7 +31,7 @@ import type { AppDisclosureLevel } from '../installed-apps';
 import { AppGivenSection } from './app-given-section';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { AppMoreMenu } from './app-more-menu';
-import { PermissionIcon, formatSize, listOf } from './app-product-page';
+import { PermissionIcon, formatSize } from './app-product-page';
 import { AppProductBack } from './app-product-header';
 import { AppVariantList, type AppVariantRow } from './app-variant-list';
 import { VersionHistorySection } from './app-version-history';
@@ -287,7 +287,7 @@ export function AppManagePage(props: AppManagePageProps) {
         ) : (
           // Not live, or it says none: what it adds when on (❌ 「开着时这里列出工具」, AP3).
           <Row title={translate('apps.addsTools')} note={tools.state === 'error' ? translate('apps.loadFailed')
-            : translate('apps.addsToolsWhenOn', { programs: listOf(programs, locale) })} testId="app-manage-tools" />
+            : translate('apps.addsToolsWhenOn')} testId="app-manage-tools" />
       )}
       {tools.state === 'value' ? <RefreshFailed reading={tools} /> : null}
     </>;

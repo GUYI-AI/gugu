@@ -1342,9 +1342,6 @@ export class SessionManager implements InboundRouter {
       await record.connectionLease.release();
       return ok();
     } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'stop_pending') {
-        return acpErr.stopPending();
-      }
       return acpErr.stopFailed(toSerializedError(error));
     }
   }

@@ -10,6 +10,7 @@ import {
   dropTimelineArchive,
 } from './archive-store';
 import { ensureJournal, journalLocator } from '../sessions/session-journal';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
@@ -242,6 +243,8 @@ function standInEntry(row: SessionRow): TimelineEntry {
     timeline: createStandInTimeline({
       sessionId: row.id,
       firstMessage,
+      // The same id this message has everywhere else, so a viewer drawing it already cannot draw it twice.
+      firstMessageId: creationMessageId(mapSessionRowToSession(row), 0),
       createdAt: rowCreatedAt(row),
     }),
     refs: 1,

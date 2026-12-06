@@ -130,7 +130,6 @@ export default {
       "modelUnavailable": "The model service is unavailable. Retry later or choose another model.",
       "changeModel": "Change model",
       "close": "Close",
-      "generic": "This Agent could not complete the reply",
       "deliveryRejected": "This message did not reach the assistant and will not be resent automatically.",
       "notAdmitted": "Messages retained. Your assistant will reply when ready.",
       "outcomeUnknown": "Failed to send this message.",
@@ -586,7 +585,7 @@ export default {
     "send": "Send",
     "sendTo": "Send to:",
     "several": "Select several",
-    "fileFailed": "{{name}} could not be forwarded with the task",
+    "fileGone": "That file is not in its folder any more: it was deleted",
     "batchPreview": "Forward {{count}} messages",
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",
@@ -993,7 +992,7 @@ export default {
     "webhookCardManage": "View in group management",
     "agentOwnerUnavailableTag": "owner unavailable",
     "agentOwnerTag": "{{owner}}'s agent",
-    "agentOwnerSuffix": " ({{owner}}'s agent)",
+    "agentOwner": "{{owner}}'s agent",
     "actions": {
       "copy": "Copy",
       "copyLink": "Copy link",
@@ -1033,6 +1032,7 @@ export default {
       "title": "Read receipt"
     },
     "retracted": "Message retracted",
+    "unreadable": "Message can't be shown",
     "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
@@ -1098,6 +1098,7 @@ export default {
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "Pinned", "open": "Open in window", "inWindow": "In the window", "fold": "Collapse", "close": "Don't show again (only you)" },
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
     "widgetUnavailable": enUSWidgetUnavailable
   },

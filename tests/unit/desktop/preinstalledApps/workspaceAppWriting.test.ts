@@ -16,7 +16,8 @@ import { EditorView } from '@codemirror/view'
 import * as lezerHighlight from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import * as autocomplete from '@codemirror/autocomplete'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 import { until } from '../../../support/awaitCondition'
 // @ts-expect-error — the built-in App's source-edit commands are plain ES modules.
 import { isFrontmatter, listInsertion, moveBlock, previewBlock, sourceBlocks, turnBlockChanges } from '../../../../apps/desktop/preinstalled-apps/workspace/blocks.js'
@@ -124,6 +125,8 @@ async function redraw() {
   await until('the preview is drawn again', () => md.render.mock.calls.length > 0)
 }
 
+let leavePage = () => {}
+afterAll(() => leavePage())
 beforeAll(async () => {
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList
@@ -139,10 +142,9 @@ beforeAll(async () => {
     if (type === 'pointermove' && listener) previewPointerHandlers.delete(listener)
     remove(type, listener, options)
   })
-  Object.assign(globalThis, { gugu })
-  Object.assign(window, { gugu })
+  vi.stubGlobal('gugu', gugu)
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the file is in the editor', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === TEXT)
 })
 
@@ -226,6 +228,33 @@ describe('markdown redesign: the real document page', () => {
       file.readOnly = false
       $('mode-preview').click()
     }
+  })
+
+  test('a read-only file that cannot be copied here has no edit toggle', async () => {
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(true)
+    } finally {
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').hidden).toBe(false)
+  })
+
+  test('a read-only file of a chat folder is changed by a writable copy: its pencil makes one', async () => {
+    Object.assign(entry, { readOnly: true })
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(false)
+      expect($('mode-edit').title).toBe('Make a writable copy')
+    } finally {
+      Object.assign(entry, { readOnly: false })
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').title).toBe('Edit')
   })
 
   test('M7 the open document offers the same permitted file actions in the approved order', async () => {

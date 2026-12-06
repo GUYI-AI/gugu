@@ -227,7 +227,7 @@ export function performOpenSessionFile(sessionId: string | null, tabId: string, 
     }
     // The person cancelled 「用哪个打开」: nothing opens, and nothing went wrong.
     const origin = action.origin ? boxOnPage(action.origin, pageId) : undefined;
-    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ask: action.ask, intent: action.intent, byHost: true, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
+    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ask: action.ask, intent: action.intent, byHost: !action.person, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
   })();
 }
 

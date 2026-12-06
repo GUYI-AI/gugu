@@ -4,10 +4,10 @@
 .product-tour-catcher { position: fixed; pointer-events: auto; }
 .product-tour-shade-passive { pointer-events: none; }
 .product-tour-ring { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.product-tour-ring rect { fill: none; stroke: var(--accent); stroke-width: 2px; rx: var(--radius-control); }
+.product-tour-ring rect { fill: none; stroke: var(--primary); stroke-width: 2px; rx: var(--radius-control); }
 .product-tour-positioner { z-index: calc(var(--z-settings) - 1); }
-.product-tour-bubble { width: 300px; border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--bg-elevated); color: var(--text-primary); box-shadow: var(--shadow-popover); }
-.product-tour-arrow { width: 12px; height: 12px; transform: rotate(45deg); background: var(--bg-elevated); }
+.product-tour-bubble { width: 300px; border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-popover); }
+.product-tour-arrow { width: 12px; height: 12px; transform: rotate(45deg); background: var(--card); }
 .product-tour-arrow[data-side="right"] { left: -6px; border-left: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
 .product-tour-arrow[data-side="left"] { right: -6px; border-right: 1px solid var(--border-color); border-top: 1px solid var(--border-color); }
 .product-tour-arrow[data-side="bottom"] { top: -6px; border-left: 1px solid var(--border-color); border-top: 1px solid var(--border-color); }
@@ -25,11 +25,11 @@
 .product-tour-feature-layer { position: fixed; inset: 0; z-index: calc(var(--z-settings-modal) + 1); container: product-tour / size; pointer-events: none; }
 .product-tour-feature-backdrop { position: fixed; inset: var(--window-titlebar-height) 0 0; z-index: 1; background: var(--bg-overlay-modal); pointer-events: auto; }
 .product-tour-feature-viewport { position: fixed; inset: var(--window-titlebar-height) 0 0; z-index: 2; display: grid; place-items: center; padding: 12px 18px; overflow: auto; pointer-events: none; }
-.product-tour-feature { pointer-events: auto; display: flex; flex-direction: column; width: min(1220px, 100%); max-width: none; max-height: calc(100dvh - 68px); overflow: hidden auto; border: 1px solid var(--modal-border); border-radius: 20px; background: var(--modal-bg); color: var(--text-primary); box-shadow: var(--shadow-dialog); }
+.product-tour-feature { pointer-events: auto; display: flex; flex-direction: column; width: min(1220px, 100%); max-width: none; max-height: calc(100dvh - 68px); overflow: hidden auto; border: 1px solid var(--border-subtle); border-radius: 20px; background: var(--card); color: var(--fg); box-shadow: var(--shadow-dialog); }
 .product-tour-feature-header { display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; padding: 8px 20px; border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; }
 .product-tour-feature-heading { flex-shrink: 0; padding: 10px 22px 6px; }
 .product-tour-feature-heading .product-tour-kicker { font-size: var(--font-caption); color: var(--text-tertiary); margin-bottom: 3px; }
-.product-tour-feature-heading h2 { margin: 3px 0; color: var(--text-primary); font-size: 19px; line-height: 1.4; }
+.product-tour-feature-heading h2 { margin: 3px 0; color: var(--fg); font-size: 19px; line-height: 1.4; }
 .product-tour-feature-heading p { margin: 3px 0; color: var(--text-secondary); font-size: var(--font-body); line-height: 1.5; }
 .product-tour-film { display: block; flex: 1 1 auto; width: calc(100% - 36px); height: min(66vh, calc(100dvh - 330px)); min-height: 160px; margin: 6px 18px 0; aspect-ratio: 1280 / 788; object-fit: contain; background: var(--muted); border: 1px solid var(--border); border-radius: 0; }
 .product-tour-film-controls { display: flex; align-items: center; flex-shrink: 0; gap: 12px; padding: 5px 19px; color: var(--text-secondary); font-size: var(--font-caption); }

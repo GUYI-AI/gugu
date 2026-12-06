@@ -47,6 +47,23 @@ export type SidebarPinnedAgent = {
   readonly home: { readonly kind: 'group'; readonly name: string; readonly chatId: string } | null
 }
 
+/**
+ * gugu-dev#2304 a task the task page just created whose agent has no conversation in the chat list yet.
+ * 会话页 → 壳: the task page knows the task; the chat list draws its row where the agent's conversation will land, by
+ * the order it keeps for every row (sidebarFreshLines), so the row never moves when that conversation takes its place.
+ */
+export type SidebarFreshAgent = {
+  readonly sessionId: string
+  /** null until the host has minted the agent's identity (provisioning). */
+  readonly agentUserId: string | null
+  /** When it was created (ms): placed by it as a conversation is by its activity. */
+  readonly time: number
+  /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
+  readonly lit: boolean
+  /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
+  readonly open: (beside?: boolean) => void
+}
+
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
 const SIGNALS_EVENT = 'gugu:sidebar-chat-signals'
 const VIEW_KEY = '__GUGU_SIDEBAR_CHAT_VIEW__'
@@ -55,6 +72,8 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
+const FRESH_AGENTS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
+const FRESH_AGENTS_EVENT = 'gugu:sidebar-fresh-agents'
 const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:tour-on-screen'
 
@@ -183,6 +202,26 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 /** 壳:the agents pinned to the one list, in display order; the task page has not said yet = none. */
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
+}
+
+const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
+const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
+const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
+
+/** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
+export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {
+  const current = read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+  if (freshKey(current) === freshKey(next)) return
+  write(FRESH_AGENTS_KEY, FRESH_AGENTS_EVENT, next)
+}
+
+/** 壳:those tasks; the task page has not said yet = none. */
+export function readSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+}
+
+export function useSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return useSyncExternalStore(subscribeFreshAgents, readSidebarFreshAgents, () => NO_FRESH_AGENTS)
 }
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'
