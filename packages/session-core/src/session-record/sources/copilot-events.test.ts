@@ -95,7 +95,7 @@ describe('a Copilot record of a Gugu tool call', () => {
       + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', success: true,
         result: { content: 'sent (id=msg:a6a843f7-a011-4cff-af49-b88216546767, link=gugu-chat://c/a6a843f7-a011-4cff-af49-b88216546767)' } })
       + event('assistant.message', T0 + 3_000, { content: 'done' }),
-      { toolSpelling: { kind: 'listed', prefix: 'gugu-' } });
+      { toolSpelling: { kind: 'listed', prefix: 'gugu-', evidence: 'copilot 1.0.117 events.jsonl' } });
     expect(turns.flatMap(turn => turn.items).filter(item => item.kind === 'mcp-tool-call')).toMatchObject([{ server: 'gugu', tool: 'message_send' }]);
   });
 });
