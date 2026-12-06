@@ -53,7 +53,10 @@ export function AgentFace({ agentUserId, name, size }: {
   return (
     <span className="relative inline-flex">
       {arrived ? null : <Unknown className="absolute inset-0 h-full w-full rounded-full" />}
-      <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative gg-face-in' : 'invisible'}>
+      {/* `flex`: the face is an inline image, and a line box around it is ~5px taller than the face. That height
+          reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
+          bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
+      <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative flex gg-face-in' : 'flex invisible'}>
         <Avatar name={name} avatarUrl={picture} seed={agentUserId ?? name} size={size} isAgent />
       </span>
     </span>
