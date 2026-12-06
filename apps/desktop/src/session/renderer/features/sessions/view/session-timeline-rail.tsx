@@ -59,14 +59,15 @@ export function SessionTimelineRail({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   // 轨高只有量出来才知道 —— 它跟着窗口、侧栏、工作区面板一起变,而一格代表几轮全看它。
   // ⚠️ 用 layout effect 先量一次:量到之后才知道格数,放到 useEffect 里就会先按 `MAX_TICKS`
-  // 画一帧,矮的窗口那一帧是真的溢出。依赖写 `hasTurns` —— 轨是从 0 轮长出来的,`[]` 会让
+  // 画一帧,矮的窗口那一帧是真的溢出。依赖写 `drawn` —— 轨是到第 2 轮才长出来的,`[]` 会让
   // observer 永远挂不上后来才出现的那个 nav。
   const [railHeight, setRailHeight] = useState(0);
   // A tick draws again only when what it shows changed (`TimelineTick`); the jump it calls is always the latest one.
   const latestJump = useRef(onJump);
   latestJump.current = onJump;
   const jump = useCallback((anchorItemId: string) => latestJump.current(anchorItemId), []);
-  const hasTurns = turns.length > 0;
+  // One turn is no timeline: a lone tick reads as a stray dash under the reply. The rail starts at two turns.
+  const drawn = turns.length > 1;
   useLayoutEffect(() => {
     const rail = navRef.current;
     if (!rail) return;
@@ -76,9 +77,9 @@ export function SessionTimelineRail({
     });
     observer.observe(rail);
     return () => observer.disconnect();
-  }, [navRef, hasTurns]);
+  }, [navRef, drawn]);
 
-  if (turns.length === 0) return null;
+  if (!drawn) return null;
 
   const stride = turnsPerTick(turns.length, railCapacity(railHeight));
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;

@@ -171,3 +171,39 @@ describe('minimap 长会话几何 (#4874)', () => {
     expect(getComputedStyle(tick).pointerEvents).toBe('auto');
   });
 });
+
+describe('minimap 从第 2 轮起才画', () => {
+  const nav = () => column.querySelector<HTMLElement>('nav[data-region=session-timeline]');
+  const frames = async (count: number) => {
+    for (let i = 0; i < count; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+
+  it('1 轮不画轨(孤零零一格读起来像回复下面一道蓝横);2 轮照常画两格', async () => {
+    root.render(
+      <SessionLocalizationProvider>
+        <SessionTimelineRail turns={turns(1)} currentTurnId="t0" onJump={() => {}} />
+      </SessionLocalizationProvider>
+    );
+    await frames(3);
+    expect(nav()).toBeNull();
+    expect(await render(2)).toHaveLength(2);
+  });
+
+  it('轨在第 2 轮才出现,之后改列高也量得到新高度(observer 挂回去了)', async () => {
+    root.render(
+      <SessionLocalizationProvider>
+        <SessionTimelineRail turns={turns(1)} currentTurnId="t0" onJump={() => {}} />
+      </SessionLocalizationProvider>
+    );
+    await frames(3);
+    expect(nav()).toBeNull();
+    // 860px 的列放得下:两轮两格,一格一轮。
+    expect(await render(2)).toHaveLength(2);
+    expect(nav()!.dataset.timelineStride).toBe('1');
+    // 列矮到只站得下一格:量到新高度,两轮并进一格。observer 没挂上的话,轨高还停在旧值,照旧两格。
+    column.style.height = '20px';
+    for (let frame = 0; frame < 120 && nav()!.dataset.timelineStride !== '2'; frame += 1) await frames(1);
+    expect(nav()!.dataset.timelineStride).toBe('2');
+    expect(column.querySelectorAll('[data-tick-index]')).toHaveLength(1);
+  });
+});
