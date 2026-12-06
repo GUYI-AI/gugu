@@ -25,10 +25,7 @@ vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { error: () => {}, warn: () => {}, info: () => {} } }));
 // The backend this build connects to (vite define in a build; production when absent, as in unit tests).
 const serverChannel = vi.hoisted(() => ({ value: 'stable' as 'stable' | 'beta' }));
-vi.mock('../../../../server/server-names', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../server/server-names')>()),
-  desktopServerChannel: () => serverChannel.value,
-}));
+vi.mock('../../../../foundation/server-channel', () => ({ desktopServerChannel: () => serverChannel.value }));
 /** The agent's session as main knows it: its working copy and the model gugu runs it on (`agentSessionContext`). */
 const agentSession = vi.hoisted(() => ({ sessionId: 'task-f', projectId: 'p', workspaceRoot: '/work/f', model: 'gpt-6.1-sol' }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: async (id: string) => (id === 'task-f' ? agentSession : null) }));

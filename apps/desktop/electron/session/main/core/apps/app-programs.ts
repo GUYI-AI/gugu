@@ -17,7 +17,7 @@ import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@sha
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../foundation/first-sentence';
-import { desktopServerChannel } from '../../../../server/server-names';
+import { desktopServerChannel } from '../../../../foundation/server-channel';
 import {
   attachProgramSurface,
   handedChatsAs,
