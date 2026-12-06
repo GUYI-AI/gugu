@@ -1,4 +1,4 @@
-import { agentIconOf } from '../stores/use-agents';
+import { agentIconOf } from './agent-icon-table';
 import { PluginIcon } from './plugin-icon';
 
 interface AgentIconProps {
