@@ -28,7 +28,8 @@ import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { prepareBackgroundBrowserPage } from '../../live-window/background-browser-page';
 import { opensInImageViewer } from '@/lib/imageViewer';
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
-import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
+import { beginWorkspaceRead, readWorkspaceBytes, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
+import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 
 const sessionLog = rendererLogger('gugu-session');
 
@@ -352,6 +353,23 @@ export function reopenSessionOutput(projectId: string, sessionId: string, output
     return;
   }
   viewModel.reopenOutput(output);
+}
+
+/** Above this an opened image's card keeps its icon: its whole file would be read for a 136 px tile. */
+const OUTPUT_THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The bytes of an image the agent opened, for its card's thumbnail (`readOutputImage`): read in chunks where the working
+ * copy is, as the image viewer reads it. A file outside the working copy, or larger than OUTPUT_THUMBNAIL_MAX_BYTES, has none.
+ */
+export async function readSessionOutputThumbnail(projectId: string, sessionId: string, rawFilePath: string): Promise<Blob | null> {
+  const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
+  const workspace = provisioned && workspaceRegistry.get(projectId, provisioned.workspaceId);
+  if (!provisioned || !workspace) return null;
+  const namedInside = resolveEditorFilePath(workspace.path, await expandHomeTildePath(rawFilePath));
+  if (namedInside === null) return null;
+  const parts = await readWorkspaceBytes(projectId, provisioned.workspaceId, namedInside, OUTPUT_THUMBNAIL_MAX_BYTES);
+  return new Blob(parts, { type: mimeTypeFromName(namedInside) ?? 'application/octet-stream' });
 }
 
 /**

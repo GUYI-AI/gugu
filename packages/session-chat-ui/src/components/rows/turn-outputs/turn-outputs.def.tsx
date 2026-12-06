@@ -10,6 +10,7 @@ import { openedOutputLook } from '@session-chat/state/opened-outputs';
 import { OutputRowEnd } from '../file-change-summary/file-change-controls';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
+import { useOpenedImagePreview } from './opened-image-preview';
 import { PendingOutput } from './pending-output';
 import { TranscriptionTile } from './transcription-tile';
 import { VideoTile } from './video-tile';
@@ -82,6 +83,7 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
       return null;
     }
   });
+  const preview = useOpenedImagePreview(() => (look()?.kind === 'image' ? opened() : undefined));
   const image = () => {
     const value = result();
     return value.kind === 'image' ? value.dataUrl : value.kind === 'image-ref' ? read() ?? undefined : undefined;
@@ -110,13 +112,14 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
   };
   return (
     <>
-      <button data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
+      <button ref={preview.observe} data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
         style={{ '--output-finish-delay': revealFromPaint() ? '0ms' : undefined }}
         title={reason() || status() || name()}
         aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
         <Show when={image()}>{src => <img ref={thumb} class={result().generated ? `${css.image} ${css.reveal}` : css.image} src={src()} alt={name()} />}</Show>
         <Show when={result().generated && props.animate && image()}><span class={css.finishScan} aria-hidden="true" /></Show>
-        <Show when={look()}>{file => (
+        <Show when={preview.url()}>{src => <img class={css.image} src={src()} alt={name()} onError={preview.undecodable} />}</Show>
+        <Show when={preview.url() ? undefined : look()}>{file => (
           <span class={css.document}>
             <span><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>
             <strong>{file().name}</strong>
