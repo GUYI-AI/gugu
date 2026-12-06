@@ -26,6 +26,24 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   return stopped ? { state: 'accepted' } : prior?.delivery?.state === 'accepted' ? prior.delivery : { state: 'receiving' }
 }
 
+/** Closed by its record, or by the host when the record never closed it (an engine that exited mid-turn). */
+const turnEnded = (turn: TranscriptTurn | undefined) => !!(turn?.outcome || turn?.hostEnd)
+
+function tailMark(tail: TranscriptTurn | undefined): NonNullable<PendingPrompt['taken']> {
+  return { turnId: tail?.id, turnStartedAt: tail?.startedAt, ended: turnEnded(tail) }
+}
+
+/**
+ * Whether a turn ended after the agent took the delivery: the turn running then has ended, or a later one is the tail.
+ * Its record echo is what normally settles it, but nothing guarantees one (a record not read, a line the reader drops);
+ * without this the delivery would wait at the bottom forever.
+ */
+function turnEndedSince(taken: PendingPrompt['taken'], tail: TranscriptTurn | undefined): boolean {
+  if (!taken || !tail) return false
+  const same = tail.id === taken.turnId || (taken.turnStartedAt !== undefined && tail.startedAt === taken.turnStartedAt)
+  return !same || (turnEnded(tail) && !taken.ended)
+}
+
 /** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
 function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
   return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
@@ -49,8 +67,9 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
     const stopped = view.hold === 'user-stop' && row?.state === 'queued'
     const delivery = deliveryReceipt(row, view, prior, stopped)
     const nativeEcho = pendingPromptNativeEcho(input, turns)
-    if (!stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && nativeEcho) return []
-    return [{ ...input, starting, stopped, delivery, nativeEcho }]
+    const taken = input.taken ?? (row ? undefined : tailMark(tail))
+    if (!stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && (nativeEcho || turnEndedSince(taken, tail))) return []
+    return [{ ...input, starting, stopped, delivery, nativeEcho, ...(taken ? { taken } : {}) }]
   }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 
