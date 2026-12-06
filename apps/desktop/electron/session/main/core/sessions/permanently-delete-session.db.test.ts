@@ -33,7 +33,6 @@ vi.mock('./session-life', async importOriginal => ({
   ...await importOriginal<typeof import('./session-life')>(),
   sessionLife: () => ({ interrupt: vi.fn(async () => undefined), restore: vi.fn() }),
 }));
-vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => undefined } }));
 vi.mock('@main/core/session-import/host-source', () => ({ hasLocalSessionSource: () => false }));
 vi.mock('@main/core/sessions/session-workspace-manager', () => ({

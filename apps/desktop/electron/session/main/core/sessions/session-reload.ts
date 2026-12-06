@@ -9,7 +9,7 @@ import { announceSessionModel, recordLiveModelSwitch } from '@main/core/sessions
 import { armSwitchedModelMemory } from '@main/core/sessions/switched-model-memory'
 import { readSessionOptions } from '@main/core/session-timeline/live-options'
 import { platformModelIdFromRuntimeOption } from '@shared/platform-model-id'
-import { resolveSession, resolveWorkspace } from '@main/core/projects/utils'
+import { resolveWorkspace } from '@main/core/projects/utils'
 import { getSessions } from '@main/core/sessions/getSessions'
 import { recordedSessionModelOption } from '@main/core/sessions/utils'
 import { clearProviderSessionId, setProviderSessionId } from '@main/core/sessions/set-session-id'
@@ -271,17 +271,15 @@ async function reloadEmdashSessionNow(input: {
         .set({ config: { ...current, forkOnStartProviderSessionId: providerSessionId } })
         .where(eq(sessions.id, sessionId))
     }
-    const sessionMount = resolveSession(session.projectId, sessionId)
-    if (!sessionMount) throw new Error(`session ${sessionId} session runtime is not mounted`)
+    let replacedProviderSession = false
     try {
-      await sessionMount.sessions.stopSession(sessionId)
-      const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
-      if (!fresh) throw new Error(`session ${sessionId} vanished during reload (${reason})`)
-      await sessionMount.sessions.startSession(
-        replaceProviderSession ? { ...fresh, providerSessionId: undefined } : fresh,
-        undefined,
-        true,
-      )
+      // Life rests the run and starts it again on the new settings; a replaced provider session is forgotten first.
+      await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
+      if (replaceProviderSession && providerSessionId) {
+        await clearProviderSessionId(sessionId, providerSessionId)
+        replacedProviderSession = true
+      }
+      await sessionLife().startAndAwait(sessionId, 'reconfigure')
       const resumed = (await getSessions()).find((candidate) => candidate.id === sessionId)
       // 分叉换掉 id 是本意(新 id 带着全部上下文);换掉 / 分叉之外,id 变了就是续错了。
       if (!resumed || (!replaceProviderSession && !forkProviderSession && resumed.providerSessionId !== providerSessionId)) {
@@ -301,6 +299,7 @@ async function reloadEmdashSessionNow(input: {
       }
       return { nativeSession: forkProviderSession ? 'route-switched' : resumed.providerSessionId === providerSessionId ? 'preserved' : 'replaced' }
     } catch (error) {
+      if (replacedProviderSession && providerSessionId) await setProviderSessionId(sessionId, providerSessionId)
       if (configBeforePatch) {
         const message = error instanceof Error ? error.message : String(error)
         await db.update(sessions).set({

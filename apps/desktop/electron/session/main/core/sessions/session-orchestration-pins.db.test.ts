@@ -62,7 +62,6 @@ vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: vi.fn(),
   recordDeliveredSessionDirectMessage: vi.fn(),
-  drainSessionMessageOutbox: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
     readonly code = 'SESSION_DIRECT_NOT_LIVE';
   },
