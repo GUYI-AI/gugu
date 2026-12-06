@@ -239,6 +239,23 @@ describe('SessionCell prompts', () => {
     expect(textOnly).toEqual([{ type: 'text', text: '看图 @[red.png](/r/abcdef0123456789/red.png)' }]);
   });
 
+  it('puts a picture placed in the words right after its link, only for an agent that accepts images', async () => {
+    const image = { type: 'local-file' as const, originalPath: '/r/abcdef0123456789/red.png', mimeType: 'image/png' as const, name: 'red.png', fileItemId: 'file-1' };
+    const text = 'look ![Image 1](gugu-file://file-1) is it red?';
+
+    const accepting = makeCell(undefined, { acceptsImagePrompts: true });
+    accepting.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await accepting.cell.prompt({ text, attachments: [image] });
+    const placed = (accepting.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt;
+    expect(placed.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : block.type))
+      .toEqual(['look ![Image 1](gugu-file://file-1)', 'image', ' is it red?']);
+
+    const declining = makeCell(undefined, { acceptsImagePrompts: false });
+    declining.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await declining.cell.prompt({ text, attachments: [image] });
+    expect((declining.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt).toEqual([{ type: 'text', text }]);
+  });
+
   it('leaves an ordinary prompt behind its attachments (#5137 阴控)', async () => {
     const { cell, agent } = makeCell();
     cell.push({ kind: 'commands', commands: [{ name: 'review', description: '' }] });
