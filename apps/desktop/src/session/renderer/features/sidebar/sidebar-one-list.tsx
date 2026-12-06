@@ -43,7 +43,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
     agentUserId: session.agentUserId,
     time: session.time,
     lit: oneListSessionLit(session.sessionId),
-    open: () => openSidebarSession(session.projectId, session.sessionId),
+    open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
   }));
   const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
   useEffect(() => {
