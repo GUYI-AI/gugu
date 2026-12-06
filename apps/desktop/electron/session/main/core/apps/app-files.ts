@@ -296,10 +296,10 @@ async function outsideOnlyAsOpened(page: DesktopFilePage, ref: WorkspaceFileRef)
 export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; readOnly?: boolean; deferDetails?: boolean }): Promise<AppFileOpened> {
   const ref = fileRefOf(args.ref);
   const readOnly = args.readOnly === true ? { readOnly: true } : {};
-  // Outside the working copy there is no live document: it is read and written whole (`readAppFileText`).
+  // Outside the working copy there is no live document, and it is only read (`@@@outside-file`).
   if (!isChat(ref) && path.isAbsolute('id' in ref ? ref.id : ref.name)) {
     checkAbsolute(page, ref);
-    return { entry: workingCopyEntry({ workspace: ref.workspace }, 'id' in ref ? ref.id : ref.name, null), docName: '', access: 'ro', self: await files.self(), chunked: true };
+    return { entry: { ...workingCopyEntry({ workspace: ref.workspace }, 'id' in ref ? ref.id : ref.name, null), readOnly: true }, docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   // Another machine's file is read there in pieces (`f.read`), read only, whatever it is: no live document across machines.
   if (!isChat(ref) && await elsewhereGated(page, ref)) {

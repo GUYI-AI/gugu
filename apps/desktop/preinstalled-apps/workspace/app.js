@@ -655,6 +655,8 @@ const inTaskHome = () => inWorkspace() && state.ctx?.workspace?.taskHome === tru
 const canWriteHere = (entry) => canWrite() && (!(entry ? inCopy(entry) : inWorkspace()) || (!touchPane?.matches && !!copyOf() && copyOf().thisMachine !== false))
 // A file or folder of a working copy: named by its path there, read one folder at a time.
 const inCopy = (entry) => 'workspace' in entry
+// A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
+const copiesToChange = (entry) => !!entry.readOnly && !inCopy(entry) && canWriteHere(entry)
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
 // A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
@@ -2426,7 +2428,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
-    ...(entry.readOnly && canWriteHere(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
+    ...(copiesToChange(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
     ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
@@ -4498,9 +4500,9 @@ function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
   // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
-  // read-only file is never edited: a chat's has a ✎ that makes a writable copy instead, shown in either mode; one in a
-  // working copy (named outside it, not UTF-8, another machine's) has none.
-  const copyInstead = !!state.current?.entry.readOnly && !inCopy(state.current.entry) && canWriteHere(state.current.entry)
+  // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode, where it can
+  // (`copiesToChange`); where it cannot (one outside a working copy, not UTF-8, another machine's) it has none.
+  const copyInstead = !!state.current && copiesToChange(state.current.entry)
   const edit = $('mode-edit')
   edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost() || !!state.current?.file?.readOnly
   edit.title = copyInstead ? state.t.writableCopy : state.t.edit
