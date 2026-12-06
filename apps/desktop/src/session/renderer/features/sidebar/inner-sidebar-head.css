@@ -43,9 +43,10 @@
   flex-wrap: wrap;
   overflow: hidden;
 }
-/* The name gives way before its chip (「Week… Sample」, design 12-06); once it would keep fewer than three letters, the chip
-   wraps onto a second line the fixed height hides and the name takes the row. */
-.gg-inner-head-double [data-inner-head-open] > span > .truncate { flex: 1 0 0; min-width: 3em; max-width: max-content; }
+/* The name comes first (design 12-06): it keeps at least 88px (about 「Weekend…」 or four CJK characters). The chip shows only
+   when it fits whole after that; otherwise it wraps onto a second line the fixed height hides (never half a chip). The
+   sample's own row in the list already says 「Sample」. */
+.gg-inner-head-double [data-inner-head-open] > span > .truncate { flex: 1 0 0; min-width: 88px; max-width: max-content; }
 .gg-inner-head-double [data-inner-head-open] > span > .gg-chip { flex-shrink: 0; }
 .gg-inner-head-double [data-inner-head-open] > span > span:first-child {
   position: absolute;
