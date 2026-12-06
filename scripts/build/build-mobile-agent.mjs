@@ -41,7 +41,8 @@ for (const name of ['quickjs-wasi', '@silvia-odwyer/photon-node']) {
 // Source maps and type declarations are for editors, not for the phone.
 const runtimeFile = (path) => !/\.map$|\.d\.[cm]?ts$/.test(path)
 const notices = []
-await rm(join(out, 'licenses/npm'), { recursive: true, force: true })
+// The runtime holds exactly what this build copies: a reused checkout must not ship packages an older build left here.
+for (const stale of ['licenses/npm', 'node_modules', 'dist']) await rm(join(out, stale), { recursive: true, force: true })
 for (const [directory, metadata] of packages) {
   const names = (await readdir(directory)).filter((name) => /^(?:licen[cs]e|copying|copyright|notice)(?:[.-].*)?$/i.test(name))
   const target = join(out, 'licenses/npm', `${metadata.name.replaceAll('/', '__')}-${metadata.version}`)
