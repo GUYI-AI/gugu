@@ -1,5 +1,4 @@
-import type { AcpStartProgress, AcpStartSessionError, AcpStartStage } from '@gugu/session-core/acp';
-import { errorDetail } from '@gugu/session-shared';
+import { acpFailureReason, type AcpStartProgress, type AcpStartSessionError, type AcpStartStage } from '@gugu/session-core/acp';
 
 const START_STAGE_PHRASE: Record<AcpStartStage, string> = {
   'preparing-adapter': 'preparing the ACP adapter',
@@ -18,8 +17,7 @@ export function startFailureMessage(
   abandoned: boolean,
   now: number,
 ): string {
-  const cause = 'cause' in error ? error.cause : undefined;
-  const reason = (cause ? errorDetail(cause) : undefined) ?? error.message ?? error.type;
+  const reason = acpFailureReason(error);
   if (!progress) return reason;
   const where = START_STAGE_PHRASE[progress.stage]
     + (progress.executable ? ` (${progress.executable})` : '');
