@@ -22,6 +22,8 @@ import { appsService } from '../apps/apps-root';
 const mocks = vi.hoisted(() => ({
   /** The task search the panel runs (search-service); its own index is covered by its own tests. */
   searchSessionTurns: vi.fn(),
+  /** The owner check reads the live runtime and the server; its rules are pinned in session-search-gate.test.ts. */
+  ownerAsked: vi.fn(async (_sessionId: string, _reads: unknown) => {}),
   db: undefined as AppDb | undefined,
   groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
   startSession: vi.fn(),
@@ -94,6 +96,7 @@ vi.mock('@main/core/agents/controller', async (importOriginal) => {
 });
 
 vi.mock('@main/core/search/search-service', () => ({ searchService: { searchSessionTurns: mocks.searchSessionTurns } }));
+vi.mock('./session-search-gate', () => ({ assertOwnerAsked: mocks.ownerAsked, liveOwnerAskedReads: { live: true } }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -2797,8 +2800,17 @@ describe('session orchestration', () => {
       expect(JSON.parse(text)).toEqual({ hits: [{ session_id: 'session:searched', title: 'Release notes', archived: false, role: 'user',
         excerpt: 'notes about faster search', at: '2026-12-06 00:12:00' }] });
       expect(mocks.searchSessionTurns).toHaveBeenCalledWith('faster', 5);
+      // Asked about the caller's own running turn, with the live reads (never anything the agent passed).
+      expect(mocks.ownerAsked).toHaveBeenCalledWith('caller', { live: true });
       expect(text).not.toContain('local-project');
       expect((await client.callTool({ name: 'session_search', arguments: { query: '  ' } })).isError).toBe(true);
+      // Refused: the search never runs and the agent reads why.
+      mocks.searchSessionTurns.mockClear();
+      mocks.ownerAsked.mockRejectedValueOnce(new Error('session_search: message msg:m2 of this turn was sent by someone other than your owner. It answers only when every message of this turn is your owner\'s own.'));
+      const refused = await client.callTool({ name: 'session_search', arguments: { query: 'faster' } });
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain('sent by someone other than your owner');
+      expect(mocks.searchSessionTurns).not.toHaveBeenCalled();
     } finally {
       await client.close();
       await server.close();

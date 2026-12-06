@@ -214,9 +214,9 @@ export async function runSessionAction(
 ): Promise<unknown> {
   signal?.throwIfAborted();
   if (isActivityAction(action)) return runActivityAction(action);
-  if (action.action === 'session_search') return searchSessions(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
+  if (action.action === 'session_search') return searchSessions(caller.id, action);
 
   if (needsCallerActivitySource(action, caller)) {
     const source = await readCurrentActivitySource(caller.id);
@@ -240,9 +240,12 @@ export async function runSessionAction(
 
 /**
  * What was said in this machine's sessions, newest first: the search the panel runs (search-service), so an agent finds
- * what its owner finds there. Only this machine's sessions are indexed here; the local project id stays on this machine.
+ * what its owner finds there — only when its owner asked (session-search-gate.ts). Only this machine's sessions are
+ * indexed here; the local project id stays on this machine.
  */
-async function searchSessions(action: Extract<SessionAction, { action: 'session_search' }>) {
+async function searchSessions(callerId: string, action: Extract<SessionAction, { action: 'session_search' }>) {
+  const { assertOwnerAsked, liveOwnerAskedReads } = await import('./session-search-gate');
+  await assertOwnerAsked(callerId, liveOwnerAskedReads);
   const { searchService } = await import('@main/core/search/search-service');
   const hits = await searchService.searchSessionTurns(action.query, action.limit);
   return { hits: hits.map(({ sessionId, title, archived, role, excerpt, at }) => ({ session_id: sessionId, title, archived, role, excerpt, at })) };
