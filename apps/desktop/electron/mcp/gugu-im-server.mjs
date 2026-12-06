@@ -11,7 +11,7 @@ import { readSendReceipt } from './message-delivery-blocks.mjs'
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
-import { readFile } from 'node:fs/promises'
+import { chmod, readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
@@ -2877,7 +2877,10 @@ async function generateImage({ prompt, size = '1024x1024' }, deps) {
   const { bytes, contentType } = await adapter.run({ prompt, size }, deps.signal ?? new AbortController().signal)
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const filePath = join(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`)
-  await writeFileBytes({ size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) }, filePath, 0o444)
+  // Written private, then read-only like every stored file: writeFileAt reopens the file to sync it, so it cannot be
+  // created read-only.
+  await writeFileBytes({ size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) }, filePath, 0o600)
+  await chmod(filePath, 0o444)
   return JSON.stringify({ file_path: filePath, content_type: contentType, size_bytes: bytes.byteLength,
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
