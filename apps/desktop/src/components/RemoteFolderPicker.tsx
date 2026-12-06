@@ -340,8 +340,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             placeholder={t('create.remoteFolders.pathPlaceholder')}
             data-testid="remote-folder-path-input"
             className={cn(
-              'min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--bg-primary)] px-2 py-1',
-              'font-mono text-[length:var(--font-body)] text-[var(--text-primary)] outline-none',
+              'min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--primary)] bg-[var(--bg)] px-2 py-1',
+              'font-mono text-[length:var(--font-body)] text-[var(--fg)] outline-none',
             )}
           />
         ) : (
@@ -357,7 +357,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                       size="sm"
                       onClick={() => goTo(segment.path)}
                       disabled={loading}
-                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--accent)]')}
+                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
                     >
                       {segment.label}
                     </Button>
@@ -423,11 +423,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 // mousedown 而不是 click:click 之前输入框先失焦,草稿就被收掉了。
                 onMouseDown={(event) => { event.preventDefault(); acceptSuggestion(entry) }}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-primary)]',
+                  'flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1 text-[length:var(--font-body)] text-[var(--fg)]',
                   index === highlight ? 'bg-[var(--selected)]' : 'hover:bg-[var(--hover)]',
                 )}
               >
-                <span className="inline-flex text-[var(--accent)]">{entryIcon(entry)}</span>
+                <span className="inline-flex text-[var(--primary)]">{entryIcon(entry)}</span>
                 <span className="truncate font-mono">{entry.name}</span>
               </li>
             ))}
@@ -499,7 +499,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 aria-label={t('create.remoteFolders.newFolder')}
                 placeholder={t('create.remoteFolders.newFolderPlaceholder')}
                 data-testid="remote-folder-new-name"
-                className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--bg-primary)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-primary)] outline-none"
+                className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--primary)] bg-[var(--bg)] px-2 py-1 text-[length:var(--font-body)] text-[var(--fg)] outline-none"
               />
               <Button variant="primary" size="sm" disabled={newFolder.busy} onClick={() => void submitNewFolder()}>
                 {newFolder.busy ? <LoadingIndicator size="inline" /> : null}
@@ -535,10 +535,10 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                     disabled={!enterable || loading}
                     className={cn(
                       'w-full justify-start gap-2 px-2 font-normal',
-                      enterable ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]',
+                      enterable ? 'text-[var(--fg)]' : 'text-[var(--text-tertiary)]',
                     )}
                   >
-                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>
+                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--text-tertiary)]')}>
                       {entryIcon(entry)}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
@@ -552,7 +552,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
 
       {/* 选根目录 / 主目录本身当项目:先问一句(Zed 同样提醒「别开太大的目录」)。 */}
       {confirmBroad ? (
-        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--text-primary)] dark:bg-foreground/[0.04]">
+        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--fg)] dark:bg-foreground/[0.04]">
           <span className="min-w-0 flex-1">
             {t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
           </span>

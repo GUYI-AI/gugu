@@ -251,7 +251,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
       setInstall('failed')
     }
   }
-  const strong = isMine ? 'text-[var(--text-on-bubble-strong)]' : 'text-[var(--text-primary)]'
+  const strong = isMine ? 'text-[var(--text-on-bubble-strong)]' : 'text-[var(--fg)]'
   const muted = isMine ? 'text-[var(--text-on-bubble-muted)]' : 'text-[var(--text-tertiary)]'
   const t = translateSessionMessage
   const manifest = summary?.ok ? summary.manifest : null
@@ -306,7 +306,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
       {reading.state === 'unknown' && <PackageReading card={card} muted={muted} />}
       {reading.state === 'error' && <RefreshFailed reading={reading} />}
       {summary && !summary.ok && (
-        <span data-testid="app-bundle-card-problem" className="text-[length:var(--font-body)] text-[var(--text-error)]">
+        <span data-testid="app-bundle-card-problem" className="text-[length:var(--font-body)] text-[var(--danger-fg)]">
           {summary.compat ? marketCompatText(summary.compat, t) : t('apps.bundleCardUnreadable')}
         </span>
       )}
@@ -377,17 +377,17 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
                 {updatedTo && <span className={`text-[length:var(--font-caption)] ${muted}`}>{t('apps.bundleCardUpdated', { version: updatedTo })}</span>}
                 {there.map((one) => (
                   <span key={one.id} data-testid="app-bundle-card-there" data-installed={one.installed ? 'true' : 'false'}
-                    className={`text-[length:var(--font-caption)] ${one.installed ? muted : 'text-[var(--text-error)]'}`}>
+                    className={`text-[length:var(--font-caption)] ${one.installed ? muted : 'text-[var(--danger-fg)]'}`}>
                     {one.refused ?? t(one.installed ? 'apps.bundleCardInstalledOn' : 'apps.bundleCardNotInstalledOn', { machine: one.machine })}
                   </span>
                 ))}
                 {refused && (
-                  <span data-testid="app-bundle-card-refused" className="text-[length:var(--font-caption)] text-[var(--text-error)]">
+                  <span data-testid="app-bundle-card-refused" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">
                     {refused}
                   </span>
                 )}
                 {install === 'failed' && (
-                  <span className="text-[length:var(--font-caption)] text-[var(--text-error)]">{t('apps.bundleCardInstallFailed')}</span>
+                  <span className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('apps.bundleCardInstallFailed')}</span>
                 )}
             </>
           )}

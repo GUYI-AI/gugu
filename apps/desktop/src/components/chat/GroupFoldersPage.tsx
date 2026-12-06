@@ -82,7 +82,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
             <Monitor size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
             <h3 className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</h3>
             {group.online
-              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--green)]" />
+              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" />
               : <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offline')}</span>}
             <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.folderCount', { count: group.folders.length })}</span>
           </div>

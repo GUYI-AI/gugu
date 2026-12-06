@@ -75,7 +75,7 @@ export function MessageLoadFailure({ error, onRetry, inline, newestId }: { error
   return (
     <div role="alert" data-testid="chat-load-failed"
       className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.loadFailedTitle')}</div>
+      <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.loadFailedTitle')}</div>
       <div className="max-w-[320px] text-[length:var(--font-caption)] leading-[1.5] text-[var(--text-tertiary)]">{t('chatArea.loadFailedBody')}</div>
       <div className="flex items-center gap-2">{actions}</div>
       {detail}

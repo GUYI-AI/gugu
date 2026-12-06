@@ -40,7 +40,7 @@ export function MemberProfileAvatarButton({
     <Popover.Trigger
       handle={profile.handle}
       payload={profile.payload}
-      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--accent)] data-[popup-open]:bg-[var(--accent-tint-row)]"
+      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--primary)] data-[popup-open]:bg-[var(--accent-tint-row)]"
       data-testid={testId}
       data-group-member-id={member.id}
       data-group-member-type={member.type}

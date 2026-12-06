@@ -179,7 +179,7 @@ SidebarItemMiniButton.displayName = 'SidebarItemMiniButton';
 //      选中行是蓝 tint 7%(#f1f6fe)。同一个「选中」,侧栏比主体深五倍。
 //   ② 按下 == 选中 —— active: 与 data-[active=true]: 以前同取 tertiary-2,按一下就长得像选中。
 //   ③ 明暗不一致 —— tertiary-1/2 浅色映到 neutral-4/5、暗色映到 background-1/2,而暗色下
-//      --card 与 --bg-elevated 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
+//      --card 与 --card 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
 // 叠色还顺带解决「行已选中时行内小钮要不要再深一档」——叠色天然叠加,不需要特例。
 // #7333 视觉规范:侧栏是导航 ⇒ 行是胶囊(rounded-full = --radius-capsule);键盘焦点走全局 :focus-visible 环,
 // 不再在这里压掉(outline 跟着胶囊圆角走)。

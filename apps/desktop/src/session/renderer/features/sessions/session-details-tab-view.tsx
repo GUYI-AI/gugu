@@ -93,7 +93,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
-        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--green)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
+        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
       />
       <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
       <DetailsTiles>
