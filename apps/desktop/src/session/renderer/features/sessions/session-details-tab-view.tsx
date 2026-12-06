@@ -62,8 +62,6 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
   const identity = useAvatarIdentity(agentId ?? '');
-  const ownedAgent = useOwnedAgentContact(agentId, useAuth().user?.id);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const appsAnchor = useRef<HTMLButtonElement>(null);
   const [appsOpen, setAppsOpen] = useState(false);
   // 「设备与文件夹」: the agent's one folder (出生群,否则私聊); it and 「Webhook」 open as pages of their own over this one.
@@ -133,14 +131,24 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
       </DetailsList>
       <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
-        {ownedAgent ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron onClick={() => setSettingsOpen(true)} /> : null}
+        <AgentSettingsRow agentId={agentId} label={translate('details.agentSettings')} />
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}
         {row('legacy-history', <Archive />)}
       </DetailsList>
       {row('archive', <Archive />, { danger: true })}
-      {settingsOpen && ownedAgent ? <AgentSettingsModal agent={ownedAgent} onClose={() => setSettingsOpen(false)} /> : null}
     </DetailsPage>
   );
 });
+
+/** 「智能体设置」:只给我自己的智能体(联系人页「设置」的条件),打开联系人页的同一个设置窗,停在第一页。 */
+function AgentSettingsRow({ agentId, label }: { agentId: string | undefined; label: string }) {
+  const agent = useOwnedAgentContact(agentId, useAuth().user?.id);
+  const [open, setOpen] = useState(false);
+  if (!agent) return null;
+  return <>
+    <DetailsRow icon={<Settings />} label={label} testId="session-details-agent-settings" chevron onClick={() => setOpen(true)} />
+    {open ? <AgentSettingsModal agent={agent} onClose={() => setOpen(false)} /> : null}
+  </>;
+}
