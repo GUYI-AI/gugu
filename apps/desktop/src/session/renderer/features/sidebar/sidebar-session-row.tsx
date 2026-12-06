@@ -1,4 +1,4 @@
-import { Archive, ChevronRight, Pin, PinOff } from '@/lib/icons'
+import { ChevronRight, Pin, PinOff } from '@/lib/icons'
 import React from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
@@ -27,11 +27,16 @@ import type { SessionBranchSummary } from './sidebar-session-branch';
 // (#6264,sidebar-remote-conversation-item)共用这一份 —— 行长得一模一样,只有数据来源和动作落点不同。
 // ❌ 给远端另抄一份行:两份迟早分叉(行高、浮层底色、命中区这些都是 owner 逐条实机校过的)。
 
+/** One hover button of the row: its name (aria-label and tooltip), its icon, what it does. */
+type SessionRowQuickAction = { label: string; icon: React.ReactNode; onClick: () => void };
+
 type SessionRowQuickActions = {
+  /** Before 置顶: going to the group my agent from another group lives in (「其他群加入」). */
+  lead?: SessionRowQuickAction;
   isPinned: boolean;
   onSetPinned: (pinned: boolean) => void;
-  archiveLabel: string;
-  onArchive: () => void;
+  /** After 置顶: how the row ends — archive, or taking my agent from another group out of this one. */
+  end: SessionRowQuickAction;
 };
 
 type SessionRowShellProps = {
@@ -180,6 +185,9 @@ export function SessionRowShell({
           <span data-row-hover-actions className={sidebarRowActionsSlotClass}>
             {quickActions ? <span className={sidebarRowHoverActionsClass}>
               {mark.lines.length > 0 ? <RowMarkTip mark={mark} /> : null}
+              {quickActions.lead ? (
+                <SidebarRowQuickAction label={quickActions.lead.label} onClick={quickActions.lead.onClick}>{quickActions.lead.icon}</SidebarRowQuickAction>
+              ) : null}
               <SidebarRowQuickAction
                 label={translate(quickActions.isPinned ? 'session.unpinTask' : 'session.pinTask')}
                 tooltip={translate(quickActions.isPinned ? 'session.unpin' : 'session.pinTask')}
@@ -187,9 +195,7 @@ export function SessionRowShell({
               >
                 {quickActions.isPinned ? <PinOff /> : <Pin />}
               </SidebarRowQuickAction>
-              <SidebarRowQuickAction label={quickActions.archiveLabel} onClick={quickActions.onArchive}>
-                <Archive />
-              </SidebarRowQuickAction>
+              <SidebarRowQuickAction label={quickActions.end.label} onClick={quickActions.end.onClick}>{quickActions.end.icon}</SidebarRowQuickAction>
             </span> : null}
             <span className={sidebarRowRestActionsClass}>
               {mark.glyph ?? (lastInteractedAt ? (

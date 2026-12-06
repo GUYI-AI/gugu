@@ -678,6 +678,8 @@ export default {
     },
     "memberList": {
       "agentLeave": "使智能体退出群聊",
+      "removeOwnAgentTitle": "将 {{name}} 移出本群？",
+      "removeOwnAgentConfirm": "移出",
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",

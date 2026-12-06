@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { confirmDanger } from '../../lib/confirmDanger'
+import { confirmDanger, removeOwnAgentPrompt } from '../../lib/confirmDanger'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, GroupChatSettings, GroupCollabSnapshot, GroupMemberRole, ListenMode } from '@gugu/core/shared/types/chat'
 import { MoreHorizontal } from '@/lib/icons'
@@ -121,9 +121,9 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [ask, chatId, runMutation, t])
   // Removing someone from a group or topic (or leaving it) asks first, from the member menu and the profile card alike.
   const remove = useCallback(async (profile: MemberProfileCardModel) => {
-    const title = !isGroup ? topicRemovalLabel(profile) : ownsAgent(profile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')
+    const title = !isGroup ? topicRemovalLabel(profile) : t('group.settings.removeMemberTitle')
     const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: profile.displayName })
-    if (!(await ask({ title, description, confirmLabel: title }))) return
+    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName) : { title, description, confirmLabel: title }))) return
     await runMutation(() => chatService.removeGroupMember(chatId, profile.id))
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 

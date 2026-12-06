@@ -22,6 +22,14 @@ const tm = (key: string, values?: Record<string, string>) => i18n.t(key, { ns: '
 const tc = (key: string, values?: Record<string, string>) => i18n.t(key, { ns: 'contacts', ...values })
 
 /**
+ * Taking my own agent out of a group, from the group's member list or from its row in the group's column (owner 12-06):
+ * one text, whichever entry asked.
+ */
+export function removeOwnAgentPrompt(name: string): { title: string; description: string; confirmLabel: string } {
+  return { title: tm('group.memberList.removeOwnAgentTitle', { name }), description: tm('group.settings.removeMember', { name }), confirmLabel: tm('group.memberList.removeOwnAgentConfirm') }
+}
+
+/**
  * The confirmation of a conversation's destructive action, one text per action and kind, whichever entry it was taken
  * from: the chat list, contacts, the phone, a topic's members page.
  */
