@@ -2436,8 +2436,12 @@ export class SessionCell {
     const { prompt, nativeSteer, recordUserMessage, request: { submitted: submittedMessage } } = attempt;
     // Preserve the runtime's copy in both tentative and native-receipt projections.
     // Model image support controls the wire blocks, not whether people can reopen their image.
-    if (prompt.attachments?.length) {
+    // A picture read from a file the words link to (`fileItemId`) is already shown by that link: it rides to the
+    // engine, but the message keeps showing it once.
+    const linked = (attachment: NonNullable<QueuedPrompt['attachments']>[number]) => attachment.type === 'local-file' && !!attachment.fileItemId;
+    if (prompt.attachments?.some((attachment) => !linked(attachment))) {
       submittedMessage.attachments = prompt.attachments.flatMap((attachment, index) => {
+        if (linked(attachment)) return [];
         const ref = resolvedAttachments[index]?.ref;
         return ref ? [ref] : attachment.type === 'attachment' ? [{ id: attachment.id, name: attachment.name ?? `image-${index + 1}`, mimeType: attachment.mimeType }] : [];
       });

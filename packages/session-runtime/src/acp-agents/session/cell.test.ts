@@ -242,18 +242,35 @@ describe('SessionCell prompts', () => {
   it('puts a picture placed in the words right after its link, only for an agent that accepts images', async () => {
     const image = { type: 'local-file' as const, originalPath: '/r/abcdef0123456789/red.png', mimeType: 'image/png' as const, name: 'red.png', fileItemId: 'file-1' };
     const text = 'look ![Image 1](gugu-file://file-1) is it red?';
+    // As in the app: a local picture is copied into the attachment store, so it comes back with a stored ref.
+    const resolveAttachment = () => vi.fn().mockImplementation(async (attachment: { type: string; id?: string; name?: string }) => ({
+      data: 'image-bytes', mimeType: 'image/png',
+      ref: { id: attachment.type === 'attachment' ? attachment.id : 'stored-red', name: attachment.name ?? 'image', mimeType: 'image/png' },
+    }));
 
-    const accepting = makeCell(undefined, { acceptsImagePrompts: true });
+    const accepting = makeCell(undefined, { acceptsImagePrompts: true, resolveAttachment: resolveAttachment() });
     accepting.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
     await accepting.cell.prompt({ text, attachments: [image] });
     const placed = (accepting.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt;
     expect(placed.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : block.type))
       .toEqual(['look ![Image 1](gugu-file://file-1)', 'image', ' is it red?']);
 
-    const declining = makeCell(undefined, { acceptsImagePrompts: false });
+    const declining = makeCell(undefined, { acceptsImagePrompts: false, resolveAttachment: resolveAttachment() });
     declining.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
     await declining.cell.prompt({ text, attachments: [image] });
     expect((declining.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt).toEqual([{ type: 'text', text }]);
+
+    // The link already shows the picture in the person's message: it is not listed again as an attachment.
+    for (const { cell } of [accepting, declining]) {
+      const user = cell.history().committed.at(-1)!.items.find((item) => item.kind === 'message' && item.role === 'user');
+      expect(user?.kind === 'message' ? user.attachments ?? [] : null).toEqual([]);
+    }
+    // An uploaded attachment beside it is still the message's own.
+    const mixed = makeCell(undefined, { acceptsImagePrompts: true, resolveAttachment: resolveAttachment() });
+    mixed.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await mixed.cell.prompt({ text, attachments: [image, { type: 'attachment', id: 'a1', name: 'shot.png', mimeType: 'image/png' }] });
+    const user = mixed.cell.history().committed.at(-1)!.items.find((item) => item.kind === 'message' && item.role === 'user');
+    expect(user?.kind === 'message' ? user.attachments?.map((attachment) => attachment.id) : null).toEqual(['a1']);
   });
 
   it('leaves an ordinary prompt behind its attachments (#5137 阴控)', async () => {
