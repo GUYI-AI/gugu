@@ -43,7 +43,7 @@ export async function assertOwnerAsked(sessionId: string, reads: OwnerAskedReads
     for (const { facts } of segments) {
       if (facts?.route !== 'chat' || !facts.messageId) refuse(`a message of this turn came by ${String(facts?.route ?? 'an unknown route')}, not from your owner in a chat`);
       const id = facts.messageId.replace(/^msg:/, '');
-      const sender = await reads.senderOf(owner, id).catch((error: unknown) =>
+      const sender: string | null = await reads.senderOf(owner, id).catch((error: unknown) =>
         refuse(`the sender of message msg:${id} could not be read (${error instanceof Error ? error.message : String(error)})`));
       if (sender !== owner) refuse(`message msg:${id} of this turn was sent by someone other than your owner`);
     }
