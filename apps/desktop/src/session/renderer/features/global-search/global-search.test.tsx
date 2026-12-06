@@ -268,15 +268,23 @@ describe('global search panel', () => {
     expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
-  it('keeps a real-user from chip filtering by sender id (U-from)', async () => {
-    remote.messages.mockResolvedValue({ data: [systemRow, ...rows], error: null })
+  it('a from chip asks the database for that sender\'s messages, beyond the newest 100 (U-from)', async () => {
+    remote.messages.mockResolvedValue({ data: [rows[0]], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'from', userId: 'u1', name: '阿威' }] }))
     await render('回滚')
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('阿威')
-    expect(options()[0]!.textContent).not.toContain('小林')
     expect(remote.turns).not.toHaveBeenCalled()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: ['u1'], p_starred: false })
+  })
+
+  it('the starred filter asks the database for my stars: with no words, my starred messages, newest first', async () => {
+    remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, starred: true }], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
+    await render('')
+    expect(options()).toHaveLength(1)
+    expect(options()[0]!.textContent).toContain('小林')
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true })
   })
 
   it('offline, one conversation is not searched either: it says so (no local index)', async () => {
@@ -378,7 +386,7 @@ describe('global search panel', () => {
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, id: 'never-stored', content: 'orchid only in the cloud' }], error: null })
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: 'orchid', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: 'orchid', p_limit: 100, p_from: null, p_starred: false })
     expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('orchid only in the cloud')])
   })
 
@@ -419,7 +427,7 @@ describe('global search panel', () => {
   })
   it('lists chat messages and task content, equally matched ones newest first, grouped by where they were said, the whole word highlighted', async () => {
     await render('回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
     expect(headers()).toEqual(['搜索测试群甲', '发布排查globalSearch.task', '设计组'])
     expect(options().map((option) => option.querySelector('mark')?.textContent)).toEqual(['回滚', '回滚', '回滚'])
@@ -454,7 +462,7 @@ describe('global search panel', () => {
     remote.turns.mockClear()
     await act(async () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')][0]!.click())
     await settle()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
     // The same words' task answer is the one already read (it counts toward the line below the list): ❌ asked again.
     expect(remote.turns).not.toHaveBeenCalled()
     expect(options().map((option) => option.textContent)).not.toContainEqual(expect.stringContaining('已经把回滚开关打开了'))
@@ -462,7 +470,7 @@ describe('global search panel', () => {
 
   it('typed in: resolves to a conversation by name; an unknown one finds nothing instead of searching everywhere', async () => {
     await render('in:设计 回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: OTHER, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: OTHER, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
     remote.messages.mockClear()
     await act(async () => updateSearchSession({ text: 'in:不存在的群 回滚' }))
     await settle()
@@ -484,8 +492,8 @@ describe('global search panel', () => {
   it('scoped to one conversation, a line counts the hits in every other one and widens to them', async () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100 })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
     // What the chip hides is everything dropping it adds: 设计组's message and the task turn (❌ the messages alone).
     const elsewhere = host.querySelector<HTMLElement>('[data-testid=global-search-elsewhere]')!
     expect(elsewhere.textContent).toBe('globalSearch.elsewhere {"count":"2"}')
@@ -526,7 +534,7 @@ describe('global search panel', () => {
     remote.messages.mockClear()
     await act(async () => updateSearchSession({ text: '回滚' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false })
   })
 
   it('stops the search for words that were typed on, and keeps the one for the words shown', async () => {
@@ -546,10 +554,10 @@ describe('global search panel', () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('')
     const quick = [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)
-    expect(quick).toEqual(['member', 'date', 'media', 'file', 'link', 'mention'])
+    expect(quick).toEqual(['member', 'date', 'media', 'file', 'link', 'mention', 'starred'])
     await act(async () => host.querySelector<HTMLElement>('[data-quick=file]')!.click())
     await settle()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100, p_from: null, p_starred: false })
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('回滚方案.pdf')])
     expect(host.textContent).toContain('globalSearch.kind.file')
   })
@@ -567,7 +575,7 @@ describe('global search panel', () => {
 
   it('without a conversation in scope the member and date filters are not offered', async () => {
     await render('')
-    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention'])
+    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention', 'starred'])
   })
 
   it('a date alone opens that day’s first message of the conversation', async () => {
