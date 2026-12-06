@@ -7,6 +7,8 @@ import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
+import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 
@@ -69,28 +71,28 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
 
   return (
     <div className="flex min-h-[480px] items-start gap-6 pb-14" data-testid="expert-market-panel">
-      <nav className="flex w-[152px] flex-none flex-col gap-px" aria-label={translate('apps.infoCategory')}>
-        <div className="mb-2 flex rounded-lg bg-[var(--mk-field)] p-px" role="tablist">
-          {(['expert', 'team'] as const).map((value) => (
-            <button key={value} type="button" role="tab" aria-selected={kind === value} data-testid={`expert-market-kind-${value}`}
-              className="h-7 flex-1 rounded-md text-[length:var(--font-body)] text-[var(--foreground-muted)] aria-selected:bg-[var(--background)] aria-selected:font-semibold aria-selected:text-[var(--foreground)] aria-selected:shadow-[0_1px_2px_rgb(0_0_0/.08)]"
-              onClick={() => pickKind(value)}>
-              {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}
-            </button>
-          ))}
+      {/* What narrows this section: its kinds and categories, in the rail where every section puts them. */}
+      <MarketShellSlot slot="rail">
+        <div className="mk-rail-kinds">
+          <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.infoCategory')}
+            value={[kind]} onValueChange={([value]) => { if (value === 'expert' || value === 'team') pickKind(value); }}>
+            <ToggleGroupItem value="expert" data-testid="expert-market-kind-expert">{translate('expert.tabExperts')}</ToggleGroupItem>
+            <ToggleGroupItem value="team" data-testid="expert-market-kind-team">{translate('expert.tabTeams')}</ToggleGroupItem>
+          </ToggleGroup>
         </div>
-        {(['all', ...EXPERT_CATEGORIES] as const).map((value) => {
-          const count = shown.of(kind, value).length;
-          return (
-            <button key={value} type="button" aria-current={category === value || undefined} data-testid={`expert-market-category-${value}`}
-              className="flex h-8 flex-none items-center justify-between rounded-lg px-3 text-[length:var(--font-body)] text-[var(--foreground)] hover:bg-[var(--mk-field)] aria-[current]:bg-[var(--mk-field)] aria-[current]:font-semibold"
-              onClick={() => setCategory(value)}>
-              <span className="truncate">{value === 'all' ? translate('expert.all') : categoryLabel(value)}</span>
-              <span className="text-xs font-normal text-[var(--foreground-passive)]">{count || ''}</span>
-            </button>
-          );
-        })}
-      </nav>
+        <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId="expert-market-categories">
+          {(['all', ...EXPERT_CATEGORIES] as const).map((value) => {
+            const count = shown.of(kind, value).length;
+            const label = value === 'all' ? translate('expert.all') : categoryLabel(value);
+            return (
+              <MarketRailRow key={value} selected={category === value} onSelect={() => setCategory(value)} title={label} label={label}
+                testId={`expert-market-category-${value}`} trailing={count ? <span className="mk-rail-count">{count}</span> : undefined}>
+                {label}
+              </MarketRailRow>
+            );
+          })}
+        </MarketRailList>
+      </MarketShellSlot>
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
         {cards.length === 0 ? (

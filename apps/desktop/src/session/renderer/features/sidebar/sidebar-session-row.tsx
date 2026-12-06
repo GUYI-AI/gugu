@@ -18,7 +18,6 @@ import {
 } from './sidebar-primitives';
 import { sidebarRowInsetPx } from './sidebar-row-metrics';
 import { SidebarRowQuickAction } from './sidebar-row-quick-action';
-import type { SidebarJoin } from '@/lib/sidebarJoinedGroups';
 import { SidebarSessionTitle } from './sidebar-session-title';
 import { SidebarScheduleMark, useScheduleLines } from './sidebar-schedule-badge';
 import type { SessionpageScheduleDigest } from '@gugu/session-core/session-record/contract';
@@ -83,8 +82,6 @@ type SessionRowShellProps = {
   after?: React.ReactNode;
   /** 右键菜单的条目;没有就不出菜单。 */
   menu?: React.ReactNode;
-  /** 拼在一屏的一组里:这一行是框的哪一段(spec session-page「拼在一屏的几块是一组」)。 */
-  join?: SidebarJoin;
 };
 
 export function SessionRowShell({
@@ -114,7 +111,6 @@ export function SessionRowShell({
   rowProps,
   after,
   menu,
-  join,
 }: SessionRowShellProps) {
   const { translate } = useSessionMessages();
 
@@ -144,8 +140,6 @@ export function SessionRowShell({
           isPendingArchive={isPendingArchive}
           data-session-id={sessionId}
           data-depth={depth}
-          data-join={join?.pos}
-          data-join-on={join?.onScreen || undefined}
           data-agent-tone={presentation?.tone}
           data-disabled={disabled || undefined}
           aria-disabled={disabled || undefined}

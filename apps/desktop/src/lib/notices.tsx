@@ -229,8 +229,11 @@ function dismissToast(key: string): void {
 
 // ── 常驻:右上角那一叠卡,「以后再说」收进铃铛 ─────────────────────────────────────────────────────────────
 
-/** 一条常驻通知:就是那条 Notice,外加进来的先后(翻页按先后)和它在哪 —— 卡片叠里,还是用户收进了铃铛。 */
-export type PersistentNotice = Notice & { key: string; seq: number; deferred: boolean }
+/**
+ * 一条常驻通知:就是那条 Notice,外加进来的先后(翻页按先后)和它在哪 —— 卡片叠里,还是收进了铃铛(`deferred`)。
+ * 收进铃铛有两种:点「以后再说」= 还没看完,未读、计数;点 ✕ = 看过了,已读(`read`),不计数、不用再在铃铛里叉一次。
+ */
+export type PersistentNotice = Notice & { key: string; seq: number; deferred: boolean; read: boolean }
 
 export function isInboxNotice(notice: PersistentNotice): boolean {
   return notice.deferred || notice.shownInline === true
@@ -268,18 +271,19 @@ function publish(list: readonly PersistentNotice[]): void {
 let persistentSeq = 0
 
 /**
- * 收进铃铛的 key 和当时的标题,记在 sessionStorage:窗口重载后，发通知的一方再发同一条（同标题），它还在铃铛里，
- * 不回到卡片叠上。只活到这个窗口关掉;重启 app 再提一次。
+ * 收进铃铛的 key、当时的标题和是否已读,记在 sessionStorage:窗口重载后，发通知的一方再发同一条（同标题），它还在铃铛里、
+ * 已读未读照旧，不回到卡片叠上。只活到这个窗口关掉;重启 app 再提一次。
  */
 const DEFERRED_STORAGE = 'gugu.notice.deferred'
-function deferredTitles(): Record<string, string> {
-  return JSON.parse(sessionStorage.getItem(DEFERRED_STORAGE) ?? '{}') as Record<string, string>
+type DeferredRecord = { title: string; read: boolean }
+function deferredRecords(): Record<string, DeferredRecord> {
+  return JSON.parse(sessionStorage.getItem(DEFERRED_STORAGE) ?? '{}') as Record<string, DeferredRecord>
 }
-function rememberDeferred(key: string, title: string | null): void {
-  const titles = deferredTitles()
-  if (title === null) delete titles[key]
-  else titles[key] = title
-  sessionStorage.setItem(DEFERRED_STORAGE, JSON.stringify(titles))
+function rememberDeferred(key: string, record: DeferredRecord | null): void {
+  const records = deferredRecords()
+  if (record === null) delete records[key]
+  else records[key] = record
+  sessionStorage.setItem(DEFERRED_STORAGE, JSON.stringify(records))
 }
 
 function showPersistent(notice: Notice): string {
@@ -291,11 +295,21 @@ function showPersistent(notice: Notice): string {
   if (!sameTitle || current.tier !== notice.tier) logIfRead({ ...notice, key })
   // 用户收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里;换了标题 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是一个新的决定,回到卡片叠上。
-  const deferred = current ? current.deferred && sameTitle : deferredTitles()[key] === title
+  const stored = current ? undefined : deferredRecords()[key]
+  const deferred = current ? current.deferred && sameTitle : stored?.title === title
+  const read = deferred && (current ? current.read : stored?.read === true)
   if (current?.deferred && !deferred) rememberDeferred(key, null)
-  const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred }
+  const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred, read }
   publish(current ? list.map((entry) => (entry === current ? next : entry)) : [...list, next])
   return key
+}
+
+function putInBell(key: string, read: boolean): void {
+  const { list } = persistent()
+  const current = list.find(entry => entry.key === key)
+  if (!current) return
+  publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true, read } : entry)))
+  rememberDeferred(key, { title: noticeText(current.title) ?? '', read })
 }
 
 /** 常驻通知的读口:卡片叠(NoticeHost)和铃铛列表(NeedsYouHost)读同一份。 */
@@ -306,14 +320,10 @@ export const persistentNotices = {
     return () => { listeners.delete(listener) }
   },
   read: (): readonly PersistentNotice[] => persistent().list,
-  /** 用户在卡片上点了「以后再说」/ ✕:这条离开卡片叠,收进铃铛,还在、还能处理。不算关掉(不回调 onDismiss)。 */
-  defer(key: string): void {
-    const { list } = persistent()
-    const current = list.find(entry => entry.key === key)
-    if (!current) return
-    publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true } : entry)))
-    rememberDeferred(key, noticeText(current.title) ?? '')
-  },
+  /** 用户在卡片上点了「以后再说」:这条离开卡片叠,收进铃铛,未读、计数,还能处理。不算关掉(不回调 onDismiss)。 */
+  defer(key: string): void { putInBell(key, false) },
+  /** 用户在卡片上点了 ✕:看过了。收进铃铛时已读、不计数,不用在铃铛里再叉一次;还能处理。不算清除(不回调 onDismiss)。 */
+  close(key: string): void { putInBell(key, true) },
   /** 用户在铃铛里把它清掉了:这才是「关掉」,回调 onDismiss(调用方据此记住不再提)。 */
   clear(key: string): void {
     persistent().remove(key)?.onDismiss?.()
