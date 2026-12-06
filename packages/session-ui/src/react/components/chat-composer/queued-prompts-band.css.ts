@@ -59,7 +59,8 @@ export const count = style({
   selectors: { '&[data-flash]': { animation: `${flashKeys} 0.4s ease-in-out` } },
 });
 export const header = style({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
-export const spacer = style({ flex: 1, minWidth: '0.5rem' });
+// Open only: folded, the words end one gap (8px) before the arrow.
+export const spacer = style({ flex: 1 });
 export const chevron = style({
   width: '0.875rem', height: '0.875rem', flexShrink: 0, transition: `transform ${ease}`,
   selectors: { [`${tray}[data-open] &`]: { transform: 'rotate(180deg)' } },

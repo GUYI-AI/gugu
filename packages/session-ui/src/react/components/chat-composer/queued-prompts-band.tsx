@@ -101,7 +101,7 @@ export function QueuedPromptsBand({
             {` · ${translate('composer.queuedCount', { count: prompts.length })}`}
           </span>}
         </>}
-        <span className={styles.spacer} />
+        {open && <span className={styles.spacer} />}
         <ChevronUp className={styles.chevron} aria-hidden />
       </button>
       <div className={styles.body} inert={!open || undefined}>

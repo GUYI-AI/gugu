@@ -271,8 +271,15 @@ it('is a tag on the composer by default: the first prompt, and the count only fo
   // The tag is as wide as its own line: the folded rows (one of them long) add nothing.
   const line = [...h.tab().children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
   expect(band.getBoundingClientRect().width).toBeLessThan(line + 12 + 8 + 4 * 8 + 4);
+  // The words end 8px before the arrow, with or without the count.
+  const gapToArrow = () => {
+    const arrow = h.tab().lastElementChild!;
+    return arrow.getBoundingClientRect().left - arrow.previousElementSibling!.getBoundingClientRect().right;
+  };
+  expect(gapToArrow()).toBeCloseTo(8, 0);
   h.replace([PROMPTS[1]]);
   await until('one prompt shows no count', () => h.tab().textContent === '第二条消息');
+  expect(gapToArrow()).toBeCloseTo(8, 0);
   // The first prompt's words are at most 200px wide.
   h.replace([{ ...PROMPTS[1], text: '很长的排队消息 '.repeat(40) }]);
   await until('long text ellipsized', () => h.tab().firstElementChild?.nextElementSibling?.getBoundingClientRect().width === 200);
