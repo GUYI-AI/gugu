@@ -807,7 +807,7 @@ const enUSCoreMessages = {
   'chat.modelSwitchUnsupportedHint': 'This agent cannot change its model while it runs. Start a new agent with the model you want.',
   'chat.reloadConfirmTitleMcp': 'Apply {target}?',
   'chat.reloadConfirmTitlePermission': 'Switch permission to {target}?',
-  'chat.reloadConfirmBodyPermission': '{agentName} restarts to change permission. It continues this conversation in a few seconds, with everything so far kept. A reply in progress, if any, is interrupted.',
+  'chat.reloadConfirmBodyPermission': '{agentName} restarts to change permission. It continues this conversation in a few seconds, with everything so far kept.',
   'chat.reloadConfirmActionPermission': 'Restart and switch',
   'chat.reloadInProgressPermission': 'Switching permission, restarting {agentName}\u2026',
   // #5556 —— 只在**声明漂了**时才可能出现(见 acp-chat-panel 的 reportUnwiredRestart)。
@@ -2224,7 +2224,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'chat.modelSwitchUnsupportedHint': '此智能体不能在运行中切换模型;如需切换,请用所需模型新建智能体。',
   'chat.reloadConfirmTitleMcp': '应用 {target}?',
   'chat.reloadConfirmTitlePermission': '将权限切换为「{target}」?',
-  'chat.reloadConfirmBodyPermission': '切换权限需要重启 {agentName},几秒后将继续,之前的对话会保留;如果有回复正在进行,它会被中断。',
+  'chat.reloadConfirmBodyPermission': '切换权限需要重启 {agentName},几秒后将继续,之前的对话会保留。',
   'chat.reloadConfirmActionPermission': '重启并切换',
   'chat.reloadInProgressPermission': '正在切换权限,{agentName} 重启中…',
   'chat.settingRestartUnwiredTitle': '无法在此智能体中更改此设置',

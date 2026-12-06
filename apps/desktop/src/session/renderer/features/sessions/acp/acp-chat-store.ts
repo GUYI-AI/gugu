@@ -771,6 +771,11 @@ export class AcpChatStore {
   /** A side chat's runtime page, read when it attaches or after a revert, becomes the whole of its history. */
   private _takeRuntimePage(page: HistoryPage): void { historyWindow.takeRuntimePage(this, page); }
 
+  /** A harness that refuses a model change mid-turn. A background agent is not a turn: the host accepts the change then. */
+  modelLockedForTurn(setting: { busy?: string } | undefined): boolean {
+    return setting?.busy === 'reject' && this.affordances.isWorking;
+  }
+
   get affordances(): AgentAffordances {
     const state = this.session?.sessionState.current();
     // #6448:composer 的「在跑」= agent 在干活(发送改排队、立即发送要先打断、乐观消息不插)。只剩后台子代理的

@@ -190,20 +190,24 @@ const plugin = definePlugin(
       // 400MB 的 par + 本地内核头一次被系统读进来、过一遍扫描;没有自解压缓存可预热。
       // 启动只等事实、不设墙钟(#6183),这里只亮「首次较慢」让等待看得见。
       startup: { noticeKey: 'chat.antigravityPreparing' },
-      // 1.5.0 reports a separate thought_level option (id: thinking_level). Its catalog
+      // 1.5.0 reports a separate thought_level option (id: thought_level). Its catalog
       // supplies both the levels and current/default value; set_config_option reads them back.
       // Older servers encode depth in model ids and report no effort group, so no separate
       // control is offered. Keep the provider-owned id in the live catalog, not a static table.
       liveSettings: {
+        // Mid-turn, measured by effect (#4846 matrix, agy 1.5.25 in gateway mode, 2026-12-06): a model or mode set while
+        // a turn runs is acked at once, but the turn keeps the old one and the next turn takes it.
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -214,7 +218,8 @@ const plugin = definePlugin(
           // `{id:'thought_level', category:'thought_level', options: low|medium|high|xhigh}` (juma3, 2026-12-06).
           configId: 'thought_level',
           ack: 'ack-read-back',
-          // agy answers `set_config_option` at once while a prompt runs (same reading) and the next turn uses it.
+          // Not measured mid-turn: gateway mode reports no depth option, so it needs a Google sign-in.
+          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },

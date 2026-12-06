@@ -89,7 +89,8 @@ async function chooseAtStartup(
  *      的错误提示:产品告诉用户「必须先重启会话」,而那句话里点不到任何东西(#5556,
  *      owner 亲手撞到)。重启这件事产品**早就有**(`requestSessionReload`,会话标题菜单里那个),
  *      缺的只是这条状态和那个动作之间的线。⇒ 分流在这里,接线在 `acp-chat-panel`。
- * · `pending_next_turn` ⇒ 下一轮才生效,照旧只提示。
+ * · `pending_next_turn` ⇒ provider 已接下、下一轮才用:提示「下次回复生效」,并像 `applied` 一样交回请求值 ——
+ *   它就是之后每一轮(含重开)的那一档,记录要跟上(#4846)。
  */
 function settleLiveSetting(
   store: SettingsHost,
@@ -107,13 +108,26 @@ function settleLiveSetting(
     return { kind: 'restart-required', requestedValue: result.data.requestedValue };
   }
   toast({ title: translateSessionMessage('acpNotice.pendingNextTurn', { value: result.data.requestedValue }) });
-  return null;
+  return { kind: 'applied', effectiveValue: result.data.requestedValue };
+}
+
+/** The value a live setting now holds for every turn from the next one on: applied now, or accepted for the next turn. */
+function acceptedValue(result: { success: true; data: LiveSettingResult } | { success: false; error: unknown }): string | null {
+  if (!result.success) return null;
+  if (result.data.status === 'applied') return result.data.effectiveValue;
+  return result.data.status === 'pending_next_turn' ? result.data.requestedValue : null;
 }
 
 function settleModelChange(
   store: SettingsHost,
   result: Result<LiveSettingResult, unknown>,
 ): LiveSettingOutcome {
+  // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
+  // model or the session, so nothing stays on the picker.
+  if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
+    toast({ title: translateSessionMessage('composer.modelBusy') });
+    return null;
+  }
   const rejection = result.success ? null : modelSettingRejection(result.error);
   const reason = result.success ? undefined : describeFailureCause(result.error);
   const displayReason = rejection ? reason?.split('\n')[0] : reason;
@@ -122,7 +136,7 @@ function settleModelChange(
       store.modelSettingError = failureReason(displayReason ?? '')
         ? failureText(displayReason ?? '', translateSessionMessage)
         : translateSessionMessage('sessionError.settingFailedRetry');
-    } else if (result.data.status === 'applied') {
+    } else if (result.data.status !== 'restart_required') {
       store.modelSettingError = null;
     }
   });
@@ -178,11 +192,18 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
     const result = await session.setModeOption(modeId);
     if (!result.success) {
       clearPending();
-      store._toastError('acpFailure.changeSetting', result.error);
+      if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
+        toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
+      } else store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
     const setting = result.data;
-    if (setting.status === 'pending_next_turn') return null;
+    // Accepted for the next reply: the selector keeps showing it for the rest of this turn (`permissionMode`), and the
+    // record follows now, since every later turn, a restart's included, starts with it.
+    if (setting.status === 'pending_next_turn') {
+      await recordLiveSetting(store, { dimension: 'permission', modeId: setting.requestedValue });
+      return null;
+    }
     clearPending();
     if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue };
     // Save the provider's applied value.
@@ -206,9 +227,8 @@ export async function setEffort(store: SettingsHost, effort: string): Promise<Li
   if (!session) return null;
   try {
     const result = await session.setModelOption('effort', effort);
-    if (result.success && result.data.status === 'applied') {
-      await recordLiveSetting(store, { dimension: 'effort', value: result.data.effectiveValue });
-    }
+    const accepted = acceptedValue(result);
+    if (accepted !== null) await recordLiveSetting(store, { dimension: 'effort', value: accepted });
     return settleLiveSetting(store, 'acpFailure.changeSetting', result);
   } catch (error: unknown) {
     store._toastError('acpFailure.changeSetting', error);
@@ -232,9 +252,8 @@ export async function setFastMode(store: SettingsHost, enabled: boolean): Promis
   if (!session) return null;
   try {
     const result = await session.setModelOption('fast', enabled ? 'on' : 'off');
-    if (result.success && result.data.status === 'applied') {
-      await recordLiveSetting(store, { dimension: 'fast', value: result.data.effectiveValue === 'on' });
-    }
+    const accepted = acceptedValue(result);
+    if (accepted !== null) await recordLiveSetting(store, { dimension: 'fast', value: accepted === 'on' });
     return settleLiveSetting(store, 'acpFailure.changeSetting', result);
   } catch (error: unknown) {
     store._toastError('acpFailure.changeSetting', error);

@@ -384,18 +384,21 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
+    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
+    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
+    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },

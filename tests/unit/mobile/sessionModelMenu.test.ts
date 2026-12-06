@@ -13,6 +13,7 @@ import { createModelName, createModelOptions, sessionModelView } from '@/compone
 const codexModelSetting: LiveSettingCapability = {
   channel: 'provider-thread-settings',
   ack: 'ack-read-back',
+  busy: 'queue-next-turn',
   reloadRequired: false,
   recovery: 'none',
 }

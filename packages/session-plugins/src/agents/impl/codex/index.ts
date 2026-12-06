@@ -113,10 +113,14 @@ const plugin = definePlugin(
       kind: 'supported',
       // The native app-server bridge owns exactly one Codex thread per adapter process.
       maxSessionsPerProcess: 1,
+      // Mid-turn (#4846 matrix, codex 0.174.0, by effect): model, effort and permission are read back at once, but the
+      // running turn keeps the old ones; the next turn takes them ⇒ `queue-next-turn`. `fast` was not measured; `apply`
+      // keeps what it did before (sent at once, shown as applied).
       liveSettings: {
         fast: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
+          busy: 'apply',
           reloadRequired: false,
           recovery: 'none',
           // Codex Fast uses twice the tokens (owner 2026-11-25).
@@ -125,6 +129,7 @@ const plugin = definePlugin(
         model: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -134,6 +139,7 @@ const plugin = definePlugin(
           // the thread/settings/updated notification and reports the selected profile back to ACP.
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -141,6 +147,7 @@ const plugin = definePlugin(
         effort: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

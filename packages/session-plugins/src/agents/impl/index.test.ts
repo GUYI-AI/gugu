@@ -1108,14 +1108,15 @@ describe('pluginRegistry', () => {
   });
 
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
-  // running turn ⇒ busy reject. Without this dimension a qwen Work session opened only in full access — on qwen's own
+  // running turn ⇒ busy apply (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
   it('declares the qwen permission dimension on the measured config channel (#6953)', () => {
     expect(pluginRegistry.get('qwen')!.capabilities.acp.liveSettings).toEqual({
-      model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+      model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
+        busy: 'apply',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1129,12 +1130,14 @@ describe('pluginRegistry', () => {
       model: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
+        busy: 'queue-next-turn',
         reloadRequired: false,
         recovery: 'none',
       },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
+        busy: 'queue-next-turn',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1142,6 +1145,7 @@ describe('pluginRegistry', () => {
       effort: {
         channel: 'unsupported',
         ack: 'none',
+        busy: 'reject',
         reloadRequired: false,
         recovery: 'unsupported',
       },

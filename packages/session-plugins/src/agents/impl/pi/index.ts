@@ -97,10 +97,13 @@ const plugin = definePlugin(
        * 同一台装置实测:按新模型重写 settings → `session/load` → 下一轮仍是 `glm-5.3`。
        * 这正是 #6182 里「确认重启后账本仍是旧模型」的机制。⇒ ❌ 别把这一维改回 `reload-session`。
        */
+      // Mid-turn (#4846 matrix, pi 1.8.0 + pi-acp 1.3.0, by effect): model, thinking level and effort all reach the
+      // running turn's next request ⇒ `apply`.
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
+          busy: 'apply',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -119,12 +122,14 @@ const plugin = definePlugin(
           // pi 侧的确认是:未知档位它当场 `invalidParams` 抛(`isThinkingLevel` 校验),
           // 调用成功即已应用;read-back 随后以 `config_option_update` 广播过来。
           ack: 'ack',
+          busy: 'apply',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
+          busy: 'apply',
           reloadRequired: false,
           recovery: 'none',
         },

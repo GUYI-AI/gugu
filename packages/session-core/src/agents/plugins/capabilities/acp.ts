@@ -52,6 +52,12 @@ export type LiveSettingChannel =
 export interface LiveSettingCapability {
   channel: LiveSettingChannel;
   ack: 'ack' | 'ack-read-back' | 'pending-next-turn' | 'none';
+  /**
+   * What a change made while a turn runs does, measured by its effect on that turn (#4846):
+   * `apply` reaches the running turn; `queue-next-turn` is acked at once but only the next turn uses it, so it is
+   * reported as `pending_next_turn`; `reject` is refused until the turn ends (kept where it was not measured).
+   */
+  busy: 'apply' | 'queue-next-turn' | 'reject';
   reloadRequired: boolean;
   recovery: 'none' | 'runtime-restart' | 'unsupported';
   /**
@@ -105,6 +111,7 @@ export interface LiveSettingsCapability {
 const unsupportedLiveSetting: LiveSettingCapability = {
   channel: 'unsupported',
   ack: 'none',
+  busy: 'reject',
   reloadRequired: false,
   recovery: 'unsupported',
 };
@@ -126,6 +133,7 @@ const liveSettingSchema = z.object({
     'unsupported',
   ]),
   ack: z.enum(['ack', 'ack-read-back', 'pending-next-turn', 'none']),
+  busy: z.enum(['apply', 'queue-next-turn', 'reject']),
   reloadRequired: z.boolean(),
   recovery: z.enum(['none', 'runtime-restart', 'unsupported']),
   allowStartupDowngrade: z.boolean().optional(),

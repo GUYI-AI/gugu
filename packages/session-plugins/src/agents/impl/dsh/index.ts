@@ -64,12 +64,15 @@ const plugin = definePlugin(
        * `/permission danger-full-access` 原样进了模型;`session/set_mode` 回 Method not found,
        * `set_config_option permission` 回 unknown option。
        * ⇒ 换档 = 带新档重起进程再 `session/resume`:咕咕插进 `--patch` 的插件在续接时调同一个 `permissionPresets.set`
-       *   (见 ./permission-plugin.ts),上下文由 resume 保住。一轮在跑时换档也是重起进程,会打断那一轮 ⇒ 确认框先说清楚(session-reload-confirm)。
+       *   (见 ./permission-plugin.ts),上下文由 resume 保住。忙时拒绝:换档要重起进程,❌ 打断在飞的那一轮。
+       *
+       * 一轮在跑时(#4846 矩阵,dsh 0.2.2-rc.5,按效果量):model 与 effort 当轮下一个请求就换了(model 还注入一句
+       *   「[model changed …]」)⇒ `apply`。README 说的「一轮开始时钉住模型」与实测不符,以实测为准。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'apply', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'apply', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {

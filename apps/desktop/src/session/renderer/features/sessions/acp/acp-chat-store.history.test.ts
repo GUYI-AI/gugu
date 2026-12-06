@@ -152,6 +152,15 @@ describe('changing the model on a live session', () => {
     expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
   });
 
+  it('preserves the previous picker error if a turn starts before the model change', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe('previous model failure');
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it('clears the previous picker error and forwards the effective model when applied', async () => {
     const { store, setModelOption, toastError } = setupModelChange();
     setModelOption.mockResolvedValueOnce({
@@ -163,6 +172,19 @@ describe('changing the model on a live session', () => {
       kind: 'applied',
       effectiveValue: 'effective-model',
     });
+    expect(store.modelSettingError).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  // #4846: a model the provider took for the next turn is the session's model from then on, so its record follows.
+  it('forwards a model accepted for the next turn like an applied one', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({
+      success: true,
+      data: { status: 'pending_next_turn', requestedValue: 'requested-model', channel: 'acp-config-option' },
+    });
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({ kind: 'applied', effectiveValue: 'requested-model' });
     expect(store.modelSettingError).toBeNull();
     expect(toastError).not.toHaveBeenCalled();
   });

@@ -76,8 +76,8 @@ type SessionOptionsIo = {
     value: string;
   }): Promise<{
     success: boolean;
-    /** 运行时的落定结局 —— 只有 `applied` 才写回会话记录(见 persistAppliedOption)。 */
-    data?: { status: string; effectiveValue?: string };
+    /** 运行时的落定结局 —— `applied` 与 `pending_next_turn` 写回会话记录(见 persistAppliedOption)。 */
+    data?: { status: string; effectiveValue?: string; requestedValue?: string };
     error?: { type: string; message?: string };
   }>;
 };
@@ -196,8 +196,11 @@ export async function setSessionOption(input: {
   if (!result.success) {
     throw new SessionOptionsError('set_option_failed', describeFailure(result.error));
   }
-  if (result.data?.status === 'applied' && result.data.effectiveValue !== undefined) {
-    await persistAppliedOption(input.conversationId, input.dimension, result.data.effectiveValue);
+  // Accepted for the next turn counts too: that value is what every later turn, a restart's included, starts with.
+  const accepted = result.data?.status === 'applied' ? result.data.effectiveValue
+    : result.data?.status === 'pending_next_turn' ? result.data.requestedValue : undefined;
+  if (accepted !== undefined) {
+    await persistAppliedOption(input.conversationId, input.dimension, accepted);
   }
   // 回读一份：provider 可能把这次切换归到另一档上（或者压根没接受）。
   // ❌ 不把入参当结果回给手机 —— 那是在报「我发出去了」，不是「它变成了什么」。
@@ -212,7 +215,7 @@ function describeFailure(error: { type: string; message?: string } | undefined):
 }
 
 /**
- * 手机上改的、provider 已确认生效的选项 → 会话记录。与会话页 composer 同一条纪律:
+ * 手机上改的、provider 已确认生效(或已接下、下一轮起用)的选项 → 会话记录。与会话页 composer 同一条纪律:
  * 不写回的话,下次重开按建会话时那一档重新下发,会话悄悄回退(权限会回退到更松的档)。
  *
  * 模型这一维要先知道**计费路**才写得对:平台模型的真值在 per-session 平台记录里,
