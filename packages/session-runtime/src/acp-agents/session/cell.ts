@@ -2376,10 +2376,8 @@ export class SessionCell {
       _meta: {
         guguClientMessageId: messageId,
         // Where this one message came from, as it was queued: every message, first or steered, carries its own. Readers
-        // that must decide by message (who sent it), never by turn, read this (session_search's owner check).
+        // decide by message, never by turn: whether the owner typed it is `isOwnerTypedInput` (personal-conversation.ts).
         ...(prompt.origin ? { guguOrigin: prompt.origin } : {}),
-        // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
-        ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
       },
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],
