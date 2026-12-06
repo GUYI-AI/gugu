@@ -37,6 +37,11 @@ const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
 export const menuSurfaceClassName = menuPopup
 export const menuRowClassName = menuItem
 export const menuRowLabelClassName = menuItemLabel
+/** A row that is a plain button in a popup that is not a Base UI menu (a picker with a header, a list beside a field):
+ * highlighted on hover and on keyboard focus as a menu row is, ❌ the global focus ring. */
+export const menuButtonRowClassName = cn(menuItem, menu.menuButtonRow)
+/** The chosen row's trailing check, for a list of plain button rows (a Base UI row draws it from `checked`). */
+export const menuRowCheckClassName = menu.menuRowCheck
 const menuInset = 'data-[inset=true]:[padding-inline-start:2rem]'
 
 export function useMenuLayerStyle(override?: number | string) {
