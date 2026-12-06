@@ -270,6 +270,8 @@ export interface ChatComposerProps {
   onSendQueuedPromptNow?: (id: string) => void;
   /** 能插话的一条在「⋯」里另给的「立即发送」:取消当前回复再发。 */
   onCancelAndSendQueuedPrompt?: (id: string) => void;
+  /** Whose queue this is (a session id): the tray opened by hand stays open across remounts until the queue empties. */
+  queueTrayKey?: string;
   /** Styles the composer for a new task and permits a leading input label. */
   tone?: 'task';
   leading?: React.ReactNode;
@@ -738,11 +740,11 @@ function applyComposerInputChange(
 function renderComposerQueueBand(props: ChatComposerProps, state: ComposerInteraction) {
   const {
     onEditQueuedPrompt, onBeginEditQueuedPrompt, onDeleteQueuedPrompt, onReorderQueuedPrompts,
-    onSendQueuedPromptNow, onCancelAndSendQueuedPrompt, renderQueuedPromptText,
+    onSendQueuedPromptNow, onCancelAndSendQueuedPrompt, renderQueuedPromptText, queueTrayKey,
   } = props;
   const { queuedPrompts, queue: { queueEdit, beginQueueEdit } } = state;
+  // Mounted through an empty queue too (it draws nothing then): emptying is what folds its tray again.
   const canShowQueuedPrompts =
-    queuedPrompts.length > 0 &&
     !!(onEditQueuedPrompt || onBeginEditQueuedPrompt) &&
     !!onDeleteQueuedPrompt &&
     !!onReorderQueuedPrompts &&
@@ -757,6 +759,7 @@ function renderComposerQueueBand(props: ChatComposerProps, state: ComposerIntera
       onReorder={onReorderQueuedPrompts}
       onSendNow={onSendQueuedPromptNow}
       onCancelAndSendNow={onCancelAndSendQueuedPrompt}
+      openKey={queueTrayKey}
     />
   );
 }

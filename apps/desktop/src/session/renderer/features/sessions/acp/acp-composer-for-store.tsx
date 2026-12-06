@@ -1158,6 +1158,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onReorderQueuedPrompts={(ids) => store.reorderQueuedPrompts(ids)}
         onSendQueuedPromptNow={handleSendQueuedPromptNow}
         onCancelAndSendQueuedPrompt={handleCancelAndSendQueuedPrompt}
+        queueTrayKey={store.sessionId}
         getPromptHistory={() => store.promptHistory()}
         editorApiRef={editorApiRef}
         // 与新建任务那个 composer 同一套装配(@@@composer-model-assembly);

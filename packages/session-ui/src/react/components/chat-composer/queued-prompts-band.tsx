@@ -43,20 +43,34 @@ export interface QueuedPromptsBandProps {
   /** 能插话的一条在「⋯」里另给的「立即发送」:取消当前回复再发。缺席就不给这一项。 */
   onCancelAndSendNow?: (id: string) => void;
   editingId?: string | null;
+  /** Whose queue this is (a session): opened by hand, its tray stays open across remounts until that queue is empty. */
+  openKey?: string;
   className?: string;
 }
 
+/** Queues whose tray was opened by hand, by `openKey`; a queue that empties drops out. */
+const openedTrays = new Set<string>();
+
 /**
  * @@@queue-tray - 输入框上沿的待发送托盘(设计 A,gugu-dev#2341):平时折叠成一枚标签(◷ 最早那条 · 共 N 条),
- * 点开向上展开成和输入框连成一体的托盘。新排进来的不自动展开,只让条数闪一下;手动展开后一直开着,直到队列清空。
+ * 点开向上展开成和输入框连成一体的托盘。新排进来的不自动展开,只让条数闪一下;手动展开后一直开着(切走再回来也是,按
+ * `openKey` 记),直到队列清空。
  * 折叠时行仍在 DOM 里(inert):展开靠 grid 行高过渡,宿主和测试按 `data-queued-prompt-id` 找行也不受折叠影响。
  */
 export function QueuedPromptsBand({
-  prompts, renderPromptText, onEdit, onDelete, onReorder, onSendNow, onCancelAndSendNow, editingId, className,
+  prompts, renderPromptText, onEdit, onDelete, onReorder, onSendNow, onCancelAndSendNow, editingId, openKey, className,
 }: QueuedPromptsBandProps) {
   const { translate } = useMessages();
   const labels = useRowLabels();
-  const [open, setOpen] = React.useState(false);
+  // A queue that is empty now (also one that emptied while this composer was elsewhere) starts its next tray folded.
+  if (prompts.length === 0 && openKey !== undefined) openedTrays.delete(openKey);
+  const [open, setOpenState] = React.useState(() => openKey !== undefined && openedTrays.has(openKey));
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (openKey === undefined) return;
+    if (next) openedTrays.add(openKey);
+    else openedTrays.delete(openKey);
+  };
   const [counted, setCounted] = React.useState(prompts.length);
   const [flash, setFlash] = React.useState(0);
   if (counted !== prompts.length) {

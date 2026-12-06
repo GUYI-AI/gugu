@@ -37,7 +37,7 @@ async function openTray(tab: HTMLButtonElement) {
   await untilStable('the tray has opened', () => tab.parentElement!.getBoundingClientRect().height);
 }
 
-async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = true) {
+async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = true, trayKey?: string) {
   registerSessionLocaleResources();
   const t = i18n.getFixedT(locale, 'session');
   const onEdit = vi.fn(); const onDelete = vi.fn(); const onReorder = vi.fn();
@@ -53,7 +53,7 @@ async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = tr
         onEditQueuedPrompt={(id, text) => { onEdit(id, text); setQueue((q) => q.map((p) => p.id === id ? { ...p, text } : p)); }}
         onDeleteQueuedPrompt={(id) => { onDelete(id); setQueue((q) => q.filter((p) => p.id !== id)); }}
         onReorderQueuedPrompts={(ids) => { onReorder(ids); setQueue((q) => ids.map((id) => q.find((p) => p.id === id)!)); }}
-        onSendQueuedPromptNow={onSendNow} onCancelAndSendQueuedPrompt={onCancelAndSend} />
+        onSendQueuedPromptNow={onSendNow} onCancelAndSendQueuedPrompt={onCancelAndSend} queueTrayKey={trayKey} />
     </MessageProvider>;
   }
   host = document.createElement('div');
@@ -306,4 +306,21 @@ it('offers send-now in the menu only where the hover button inserts', async () =
   await page.getByRole('button', { name: '第 2 条排队消息的操作' }).click();
   await until('second menu open', () => items().length === 2);
   expect(items()).toEqual(['编辑', '删除']);
+});
+
+it('keeps a tray opened by hand open when its session comes back, until its queue empties', async () => {
+  const away = () => { root?.unmount(); host?.remove(); root = undefined; host = undefined; };
+  let h = await mount(PROMPTS, 640, 'zh-CN', true, 'session-a');
+  away();
+  h = await mount(PROMPTS, 640, 'zh-CN', false, 'session-a');
+  expect(h.tab().getAttribute('aria-expanded')).toBe('true');
+  away();
+  h = await mount(PROMPTS, 640, 'zh-CN', false, 'session-b');
+  expect(h.tab().getAttribute('aria-expanded')).toBe('false');
+  away();
+  h = await mount(PROMPTS, 640, 'zh-CN', false, 'session-a');
+  h.replace([]);
+  await until('the queue empties', () => host!.querySelector('[data-slot="composer-queued-prompts"]') == null);
+  h.replace([PROMPTS[1]]);
+  await until('the next queue starts folded', () => h.tab()?.getAttribute('aria-expanded') === 'false');
 });
