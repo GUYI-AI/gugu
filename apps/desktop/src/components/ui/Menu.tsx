@@ -13,6 +13,7 @@
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
 import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Check, ChevronRight, Search } from '@/lib/icons'
 import * as menu from '@gugu/session-ui/styles/recipes/menu'
@@ -217,7 +218,9 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
 // A searchable list stops at about ten rows even in a tall window: the field finds the rest.
-const searchableSubmenuPopupStyle: CSSProperties = { width: 260, maxHeight: 'min(var(--available-height), 420px)' }
+/** How tall a long list with a search over it grows (a nested one, a topic list…); the rest scrolls under the search. */
+export const SEARCHABLE_MENU_MAX_HEIGHT = 'min(var(--available-height), 420px)'
+const searchableSubmenuPopupStyle: CSSProperties = { width: 260, maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }
 
 /**
  * The search field at the top of a long menu (a list of members, projects…): it stays put while the rows under it scroll.
@@ -254,7 +257,9 @@ const MENU_SEARCH_FROM = 10
  * The rows a MenuSearch leaves, and the search to hand to MenuSubmenu (none while the list is short). Only rows with a label
  * count and match: `labelOf` gives '' for a separator or a heading, and those go while a search is typed.
  */
-export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string, words: { placeholder: string; noResults: string }) {
+export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string) {
+  const { t } = useTranslation('common')
+  const words = { placeholder: t('menu.search'), noResults: t('menu.noResults') }
   const [value, onChange] = useState('')
   const needle = value.trim().toLowerCase()
   const searchable = rows.filter(row => labelOf(row)).length > MENU_SEARCH_FROM
