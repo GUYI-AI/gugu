@@ -119,13 +119,12 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     if (deviceId && path && !connecting) openDefault({ deviceId, path, machine: remote });
   }, [deviceId, path, remote, connecting, openDefault]);
   const opened = opening.data;
-  const defaultFailed = opening.isError && sameFolder(opening.variables, defaultPlace);
   const choice = selection ? selection.folder : path && sameFolder(opened, defaultPlace) ? opened : null;
   const target = choice?.projectId;
   useEnsureMounted(target ? [target] : []);
   const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
   // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
-  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice && !defaultFailed));
+  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice));
   // A send with no folder asks for one: the folder menu when a folder it offers can be used now, else the folder dialog.
   // It answers whether one was chosen; the send waits for it (NewSessionComposer), and a cancel leaves the words as they are.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -176,7 +175,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
       ...(required && choice && { birthFolder: { deviceId: choice.deviceId, path: choice.path } }),
       ...machineComposerProps(context, {
         projectId: target,
-        blockReason: mountFailed ? translate('groupAgent.folderMountFailed') : browse.failed || defaultFailed ? translate('groupAgent.folderFailed')
+        blockReason: mountFailed ? translate('groupAgent.folderMountFailed') : browse.failed ? translate('groupAgent.folderFailed')
           : missing ? translate('groupAgent.folderMissing') : null,
         isContextPending: pending,
       }),
