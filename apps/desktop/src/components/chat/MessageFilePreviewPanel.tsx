@@ -206,6 +206,11 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
         const text = body.querySelector<HTMLElement>('[data-file-cite]')
         const pick = text && range && fileTextRange(text, range, content, kind)
         if (pick?.text.trim() && range) open(range.cloneRange(), pick.text, [linesPlace(pick.startLine, pick.endLine)])
+      } else if (lazyKinds.has(kind) && request.selection.text.trim()) {
+        // A document drawn in this page (docx, pdf, pptx, xlsx) has no lines to name: its words are the place, as in html.
+        const selected = body.ownerDocument.getSelection()
+        const range = selected?.rangeCount ? selected.getRangeAt(0) : null
+        if (range && body.contains(range.commonAncestorContainer)) open(range.cloneRange(), request.selection.text)
       }
     }
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
