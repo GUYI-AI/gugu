@@ -531,14 +531,14 @@ describe('DevicesSection interaction', () => {
     })
     await flush()
     expect(restartNow).toHaveBeenCalledWith('srv', '0.3.1', true)
-    // 「正在更新」读那台机器自己报的「已接下、等结果」(它接下请求时随即发一拍心跳),❌ 页面记的点击。
+    // 「正在重启」读那台机器自己报的「已接下、等结果」(它接下请求时随即发一拍心跳),❌ 页面记的点击。
     const accepted = { ...value.devices[0]!, capabilities: { ...value.devices[0]!.capabilities, server_update_outcome: { kind: 'waiting' as const, request: 42 } } }
     await act(async () => {
       root.render(createElement(DevicesContext.Provider, { value: { ...value, devices: [accepted] } }, createElement(DevicesSection)))
     })
     await flush()
     const status = container.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!
-    expect(status.textContent).toContain('正在更新')
+    expect(status.textContent).toContain('正在重启')
     expect(container.querySelector('[data-testid="settings-device-match-restart-now"]')).toBeNull()
   })
 
