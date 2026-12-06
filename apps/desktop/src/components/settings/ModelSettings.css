@@ -40,7 +40,9 @@
 .gg-model-field .subscription-error { margin-top: -4px; }
 .gg-model-field > .gg-model-hint { margin-top: -4px; }
 .gg-model-advanced { margin-top: 26px; }
-.gg-model-advanced-fields { margin: 12px 0 16px; }
+.gg-model-advanced-fields { margin: 16px 0; }
+.gg-model-advanced-fields > .gg-model-checks:first-child { margin-top: 0; }
+.gg-model-scope + .gg-model-checks { margin-top: 16px; }
 .gg-model-checks { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 6px; margin-top: 7px; }
 .gg-model-check { display: inline-flex; height: 20px; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--text-primary); cursor: pointer; user-select: none; }
 .gg-model-check[data-disabled] { color: var(--text-tertiary); cursor: default; }
