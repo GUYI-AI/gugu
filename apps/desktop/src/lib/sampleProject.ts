@@ -1,4 +1,4 @@
-import { readOwnSettings, updateOwnSettings } from './ownSettings'
+import { readOwnSettings, updateOwnSettings, useOwnUserSetting } from './ownSettings'
 import { rendererLogger } from './log'
 
 // The sample project (#709) is bundled content: no project, folder, group, message or agent rows exist
@@ -32,6 +32,15 @@ function parseSampleProject(config: Record<string, unknown>): SampleProjectState
 /** Read failures propagate: the caller shows no sample and logs, ❌ guesses either way. */
 export async function readSampleProject(userId: string): Promise<SampleProjectState | null> {
   return parseSampleProject(await readOwnSettings(userId, 'user'))
+}
+
+/**
+ * The sample is still in the list, waiting to be tried (the key is there and not dismissed). null = not read yet or
+ * unreadable. The group guide waits for it: the sample is the person's first group (GroupTour).
+ */
+export function useSampleProjectWaiting(userId: string | null): boolean | null {
+  const reading = useOwnUserSetting(userId, parseSampleProject)
+  return reading.state === 'value' ? reading.value !== null && !reading.value.dismissed : null
 }
 
 /** The main window is already mounted under the intro, so whoever shows the sample re-reads on change. */
