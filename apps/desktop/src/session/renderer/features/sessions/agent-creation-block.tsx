@@ -8,6 +8,7 @@ import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboar
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -17,7 +18,7 @@ import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { agentFolderPlaces, defaultFolder, sameFolder } from './agent-folder-default';
+import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
@@ -36,6 +37,24 @@ type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' 
 type Created = { projectId: string; sessionId: string };
 
 const openFolder = async (machine: string | null, path: string) => (await openFolderProject(machine, path)).folder;
+
+/**
+ * 「添加新设备…」 from the folder menu: the computers listed when it was pressed. The first one added after that is picked as
+ * soon as it can take work — the computer, with no folder yet (a send then asks for a folder there) — as the computer picker
+ * did before it became part of this menu. A computer added anywhere else leaves the choice alone.
+ */
+function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: string) => boolean, pick: (id: string) => void) {
+  const addingFrom = useRef<ReadonlySet<string | null> | null>(null);
+  const key = ids.map((id) => `${id}:${id && usable(id) ? 1 : 0}`).join('\u0000');
+  useEffect(() => {
+    const before = addingFrom.current;
+    const added = before ? ids.find((id): id is string => id !== null && !before.has(id) && usable(id)) : undefined;
+    if (!added) return;
+    addingFrom.current = null;
+    pick(added);
+  }, [key]);
+  return () => { addingFrom.current = new Set(ids); };
+}
 
 /**
  * Every Agent is born with a folder (owner 12-04): there is no 「不用文件夹」. One folder picker says the computer too, in a
@@ -60,7 +79,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   });
   const [unavailable, setUnavailable] = useState<ComposerFolderPlace[]>([]);
   const available = (mount: ComposerFolderPlace) => mount.deviceId === localDeviceId ||
-    (ownedIds.includes(mount.deviceId) && remoteHostsStore.device(mount.deviceId)?.isOnline === true);
+    (ownedIds.includes(mount.deviceId) && hostAcceptsWork(remoteHostsStore.device(mount.deviceId)));
   const defaultPlace = defaultFolder(initialDeviceId ? places.filter((place) => place.deviceId === initialDeviceId) : places, remembered,
     (mount) => available(mount) && !unavailable.some((failed) => sameFolder(failed, mount)));
   const waitingForDevices = places.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
@@ -118,11 +137,17 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   };
   const askFolder = () => new Promise<boolean>((resolve) => {
     asking.current = resolve;
-    if (places.some(available)) setMenuOpen(true);
+    // A computer picked with no folder yet (one just added): its folders are browsed; otherwise the menu, when it offers one.
+    if (!(selection && !selection.folder) && places.some(available)) setMenuOpen(true);
     else answer(browse.browse(remote));
   });
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
+  const addingMachine = useAddedComputerPick(ownedIds, (id) => hostAcceptsWork(remoteHostsStore.device(id)), (id) => {
+    setSelection({ deviceId: id, folder: null });
+    browse.clearFailed();
+    setMountFailed(false);
+  });
   return {
     choice,
     remote,
@@ -131,13 +156,15 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     retryReads: () => { void retryGroupFolderMemory(required ? memoryKey : undefined); void myMounts.refresh(); },
     folderPicker: (lastUsedLabel?: string) => (
       <ComposerFolderPicker
-        folders={places}
+        folders={usableFirst(places, available)}
         choice={choice}
+        machine={selection && !selection.folder ? selection.deviceId : null}
         lastUsed={remembered?.path ? { deviceId: remembered.deviceId, path: remembered.path } : undefined}
         available={available}
         lastUsedLabel={lastUsedLabel}
         onPick={pickFolder}
         onBrowse={(machine) => answer(browse.browse(machine))}
+        onAddMachine={addingMachine}
         open={menuOpen}
         onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}

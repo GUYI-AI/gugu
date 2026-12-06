@@ -4,7 +4,7 @@ import { useReplica, valueOf } from '@/lib/replica'
 import { myMounts, useGroupMounts } from '@/lib/groups/groupMounts'
 import { basenameFromAnyPath } from '@shared/path-name'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
-import { agentFolderPlaces, defaultFolder } from '@renderer/features/sessions/agent-folder-default'
+import { agentFolderPlaces, defaultFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
 import { rememberGroupFolder, useGroupFolderMemory } from '@renderer/features/sessions/group-agent-folder'
 import { rendererLogger } from '@/lib/log'
 import type { CreateMachine } from '../../components/session-watch/create-target'
@@ -41,8 +41,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   })
   const available = (place: FolderPlace) => rowOf(place.deviceId)?.available === true
   const phones = chatId ? [] : rows.filter((row) => isPhoneDevice(row.device))
-  const offered: Place[] = [...places.map((folder) => ({ folder })), ...phones.map((phone) => ({ phone }))]
   const usable = (place: Place) => isPhone(place) ? place.phone.available : available(place.folder)
+  const offered = usableFirst<Place>(places.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
   const [chosenKey, setChosenKey] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<RefObject<HTMLButtonElement | null> | null>(null)
   const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))

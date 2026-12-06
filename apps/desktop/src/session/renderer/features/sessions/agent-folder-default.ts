@@ -40,3 +40,11 @@ export function agentFolderPlaces({ groupMounts, remembered, mounts, owned, firs
     ...mine.map(({ deviceId, path }) => ({ deviceId, path })),
   ].filter((place, index, all) => all.findIndex((other) => sameFolder(other, place)) === index);
 }
+
+/**
+ * The folder menu's order, on the desktop and the phone alike (design review 12-06): the places that can be used now, then
+ * `between` (the phone's own row), then the ones that cannot, dimmed, at the bottom. Each part keeps its order.
+ */
+export function usableFirst<T>(places: readonly T[], usable: (place: T) => boolean, between: readonly T[] = []): T[] {
+  return [...places.filter(usable), ...between, ...places.filter((place) => !usable(place))];
+}
