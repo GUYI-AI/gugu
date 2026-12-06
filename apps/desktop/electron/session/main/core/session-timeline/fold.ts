@@ -5,6 +5,7 @@ import {
   createSessionTimeline,
   type RecordLineageNode,
   type SessionRecordLocator,
+  TIMELINE_ARCHIVE_VERSION,
   type TimelineArchive,
 } from '@gugu/session-core/session-record';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
@@ -79,7 +80,10 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   return { archive, write };
 }
 
-/** The checkpoint, or null when there is none; one that does not parse is removed (the fold then reads the whole record). */
+/**
+ * The checkpoint, or null when there is none. One that does not parse, or that an earlier version wrote (its shape is
+ * not this version's: one without `stored` predates the turn store), is removed, and the fold reads the whole record.
+ */
 async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
   let raw: string;
   try {
@@ -99,7 +103,7 @@ async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
   }
   try {
     const parsed = JSON.parse(raw) as TimelineArchive;
-    if (parsed && typeof parsed === 'object' && typeof parsed.epoch === 'string') return parsed;
+    if (parsed && typeof parsed === 'object' && parsed.version === TIMELINE_ARCHIVE_VERSION) return parsed;
   } catch { /* removed below */ }
   await rm(file, { force: true });
   return null;
