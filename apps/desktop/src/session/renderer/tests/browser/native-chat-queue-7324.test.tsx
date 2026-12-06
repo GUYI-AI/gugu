@@ -30,11 +30,11 @@ async function fillEditor(text: string) {
   await input.fill(text);
 }
 
-async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN') {
+async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN', open = true) {
   registerSessionLocaleResources();
   const t = i18n.getFixedT(locale, 'session');
   const onEdit = vi.fn(); const onDelete = vi.fn(); const onReorder = vi.fn();
-  const onSendNow = vi.fn(); const onStop = vi.fn();
+  const onSendNow = vi.fn(); const onCancelAndSend = vi.fn(); const onStop = vi.fn();
   let replace!: (prompts: ComposerQueuedPrompt[]) => void;
   const editor = createRef<PromptEditorRef>();
   function Harness() {
@@ -46,7 +46,7 @@ async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN') {
         onEditQueuedPrompt={(id, text) => { onEdit(id, text); setQueue((q) => q.map((p) => p.id === id ? { ...p, text } : p)); }}
         onDeleteQueuedPrompt={(id) => { onDelete(id); setQueue((q) => q.filter((p) => p.id !== id)); }}
         onReorderQueuedPrompts={(ids) => { onReorder(ids); setQueue((q) => ids.map((id) => q.find((p) => p.id === id)!)); }}
-        onSendQueuedPromptNow={onSendNow} />
+        onSendQueuedPromptNow={onSendNow} onCancelAndSendQueuedPrompt={onCancelAndSend} />
     </MessageProvider>;
   }
   host = document.createElement('div');
@@ -56,52 +56,25 @@ async function mount(prompts = PROMPTS, width = 640, locale = 'zh-CN') {
   root = createRoot(host); root.render(<Harness />);
   await until('the real composer and queue mount', () => host!.querySelector('[data-slot="composer-bar"]') != null && host!.querySelector('[data-slot="composer-queued-prompts"]') != null);
   const row = (id: string) => host!.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
-  return { row, replace, onEdit, onDelete, onReorder, onSendNow, onStop, editor };
+  const tab = () => host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!;
+  if (open) { tab().click(); await until('the tray opens', () => tab().getAttribute('aria-expanded') === 'true'); }
+  return { row, tab, replace, onEdit, onDelete, onReorder, onSendNow, onCancelAndSend, onStop, editor };
 }
 
-it('presents a compact queue above a fully rounded composer with separate steer/send actions', async () => {
+it('opens into a tray on the composer with separate steer/send actions', async () => {
   await mount();
   const band = host!.querySelector<HTMLElement>('[data-slot="composer-queued-prompts"]')!;
   const sends = [
     page.getByRole('button', { name: '现在插入第 1 条排队消息', exact: true }).query(),
     page.getByRole('button', { name: '立即发送第 2 条排队消息', exact: true }).query(),
   ];
-  expect(sends.map((b) => b?.textContent)).toEqual(['现在插入', '立即发送']);
+  expect(sends.map((b) => b?.textContent)).toEqual(['插入', '立即发送']);
   expect(band.getAttribute('role')).toBe('region');
   expect(band.getAttribute('aria-label')).toBe('排队消息 (2)');
-  expect(getComputedStyle(band).borderTopWidth).toBe('0px');
+  expect(getComputedStyle(band).borderBottomWidth).toBe('0px');
+  // The tray's lower edge is tucked into the composer's top border.
+  expect(band.getBoundingClientRect().bottom).toBeGreaterThan(host!.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect().top);
   expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderTopLeftRadius).toBe('24px');
-});
-
-// UX 复审 B5-F05: a queued row read alone (原文 + 现在插入) looked already sent; it now says 待发送 before the text.
-// Only where the word cannot fit beside the text and the actions (a band of 19.5em of its own text or less) does it give
-// way to the glyph, kept as the slot's title; either way the text never runs under the actions and the list never
-// scrolls sideways. (en at 194px overflowed before the word too: its actions alone are wider than that row.)
-it.each([
-  { locale: 'zh-CN', label: '待发送', send: '现在插入第 1 条排队消息', widths: [194, 240, 272, 300, 320, 640] },
-  { locale: 'en-US', label: 'Queued', send: 'Insert queued message 1 now', widths: [240, 272, 300, 320, 640] },
-])('says in words that each queued row is waiting, down to a narrow pane ($locale)', async ({ locale, label, send, widths }) => {
-  for (const width of widths) {
-    const h = await mount(PROMPTS, width, locale);
-    const at = `${width}px`;
-    const band = host!.querySelector<HTMLElement>('[data-slot="composer-queued-prompts"]')!;
-    const narrow = band.getBoundingClientRect().width <= 19.5 * parseFloat(getComputedStyle(band).fontSize);
-    const slot = h.row('q1').querySelector<HTMLElement>(`[title="${label}"]`)!;
-    expect(slot, at).not.toBeNull();
-    const word = [...slot.querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === label)!;
-    const glyph = slot.querySelector('svg')!;
-    const shown = (el: Element) => el.getBoundingClientRect().width > 0;
-    expect([shown(word), shown(glyph)], at).toEqual(narrow ? [false, true] : [true, false]);
-    const text = h.row('q1').querySelector<HTMLElement>('button:not([draggable])')!.getBoundingClientRect();
-    expect(slot.getBoundingClientRect().right, at).toBeLessThanOrEqual(text.left);
-    const action = page.getByRole('button', { name: send, exact: true }).query()!.getBoundingClientRect();
-    expect(text.right, at).toBeLessThanOrEqual(action.left);
-    const list = host!.querySelector<HTMLElement>('[role="list"]')!;
-    expect(list.scrollWidth, at).toBe(list.clientWidth);
-    root?.unmount(); host?.remove(); root = undefined; host = undefined;
-  }
-  // The word is what the row shows at an ordinary width.
-  expect(widths.at(-1)).toBe(640);
 });
 
 it('edits from the real menu, saving the original message without changing queue order', async () => {
@@ -122,7 +95,7 @@ it('edits from the real menu, saving the original message without changing queue
 
 it('cancel and IME Enter never commit; blank edits cannot be saved', async () => {
   const h = await mount();
-  h.row('q1').querySelector<HTMLButtonElement>('button:not([draggable])')!.click();
+  h.row('q1').querySelector<HTMLButtonElement>('button[title]')!.click();
   const input = page.getByTestId('prompt-editor');
   await until('main editor switches to queue text', () => h.editor.current?.getText() === PROMPTS[0].text);
   await fillEditor('中文输入中');
@@ -157,7 +130,8 @@ it.each([
 
 it('deletes only the selected ID and updates the remaining action position', async () => {
   const h = await mount();
-  await page.getByRole('button', { name: '删除排队提示', exact: true }).nth(0).click();
+  await page.getByRole('button', { name: '第 1 条排队消息的操作' }).click();
+  await page.getByRole('menuitem', { name: '删除排队提示' }).click();
   await until('only selected queue entry is removed', () => h.row('q1') == null);
   expect(h.onDelete).toHaveBeenCalledExactlyOnceWith('q1');
   expect(h.row('q2')).not.toBeNull();
@@ -167,14 +141,15 @@ it('deletes only the selected ID and updates the remaining action position', asy
 
 it('reorders with the keyboard and actual drag events', async () => {
   const h = await mount();
-  const handle = h.row('q1').querySelector<HTMLButtonElement>('[draggable]')!;
+  const handle = h.row('q1').querySelector<HTMLButtonElement>('button[aria-label="重新排序第 1 条提示"]')!;
   handle.focus(); await userEvent.keyboard('{ArrowDown}');
   expect(h.onReorder).toHaveBeenLastCalledWith(['q2', 'q1']);
   await until('keyboard order rendered', () => host!.querySelector<HTMLElement>('[data-queued-prompt-id]')?.dataset.queuedPromptId === 'q2');
   expect(page.getByRole('button', { name: '立即发送第 1 条排队消息', exact: true }).query()).not.toBeNull();
   expect(page.getByRole('button', { name: '现在插入第 2 条排队消息', exact: true }).query()).not.toBeNull();
   const dataTransfer = new DataTransfer();
-  h.row('q1').querySelector('[draggable]')!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+  expect(h.row('q1').draggable).toBe(true);
+  h.row('q1').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
   await until('drag is genuinely active', () => h.row('q1').hasAttribute('data-dragging'));
   const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer });
   h.row('q2').dispatchEvent(over);
@@ -185,7 +160,7 @@ it('reorders with the keyboard and actual drag events', async () => {
 
 it('drops an editor when its real queued item is removed', async () => {
   const h = await mount();
-  h.row('q1').querySelector<HTMLButtonElement>('button:not([draggable])')!.click();
+  h.row('q1').querySelector<HTMLButtonElement>('button[title]')!.click();
   await until('queue edit mode begins', () => page.getByRole('button', { name: '保存', exact: true }).query() != null);
   h.replace([PROMPTS[1]]);
   await until('removed message exits edit mode', () => page.getByRole('button', { name: '保存', exact: true }).query() == null);
@@ -196,7 +171,7 @@ it.each([194, 640])('keeps long queue text clear of actions and bounds many entr
   const prompts = Array.from({ length: 18 }, (_, i) => ({ ...PROMPTS[0], id: `q${i}`, text: '很长的排队消息 '.repeat(60) }));
   const h = await mount(prompts, width);
   const row = h.row('q0');
-  const text = row.querySelector<HTMLButtonElement>('button:not([draggable])')!;
+  const text = row.querySelector<HTMLButtonElement>('button[title]')!;
   const send = page.getByRole('button', { name: '现在插入第 1 条排队消息', exact: true }).query()!;
   expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(send.getBoundingClientRect().left);
   const list = host!.querySelector<HTMLElement>('[role="list"]')!;
@@ -273,8 +248,53 @@ it('keeps a not-yet-connected queue entry read-only without restoring an inline 
 
 it('reorders real queue ids around a locked startup display entry', async () => {
   const h = await mount([PROMPTS[0], { id: 'startup', text: 'waiting for runtime identity', origin: 'manual', locked: true }, PROMPTS[1]]);
-  const handle = h.row('q1').querySelector<HTMLButtonElement>('[draggable]')!;
+  const handle = h.row('q1').querySelector<HTMLButtonElement>('button[aria-label="重新排序第 1 条提示"]')!;
   handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   expect(h.onReorder).toHaveBeenLastCalledWith(['q2', 'q1']);
   expect(h.row('startup').querySelector('button')).toBeNull();
+});
+
+it('is a tag on the composer by default: the first prompt, and the count only for more than one', async () => {
+  const h = await mount(PROMPTS, 640, 'zh-CN', false);
+  const band = host!.querySelector<HTMLElement>('[data-slot="composer-queued-prompts"]')!;
+  expect(h.tab().getAttribute('aria-expanded')).toBe('false');
+  expect(h.tab().textContent).toBe('第一条原文\n保留换行 · 共 2 条');
+  expect(band.querySelector('[role="list"]')!.parentElement!.inert).toBe(true);
+  expect(band.getBoundingClientRect().width).toBeLessThan(400);
+  h.replace([PROMPTS[1]]);
+  await until('one prompt shows no count', () => h.tab().textContent === '第二条消息');
+  // The first prompt's words are at most 200px wide.
+  h.replace([{ ...PROMPTS[1], text: '很长的排队消息 '.repeat(40) }]);
+  await until('long text ellipsized', () => h.tab().firstElementChild?.nextElementSibling?.getBoundingClientRect().width === 200);
+});
+
+it('never opens by itself; once opened it stays open until the queue is empty', async () => {
+  const h = await mount(PROMPTS, 640, 'zh-CN', false);
+  h.replace([...PROMPTS, { id: 'q3', text: '第三条', origin: 'typed' }]);
+  await until('the count says three', () => h.tab().textContent?.includes('共 3 条') === true);
+  expect(h.tab().getAttribute('aria-expanded')).toBe('false');
+  expect(h.tab().querySelector('[data-flash]')).not.toBeNull();
+  h.tab().click();
+  await until('opened', () => h.tab().getAttribute('aria-expanded') === 'true');
+  expect(h.tab().textContent).toBe('3 条待发送 · 拖动排序');
+  h.replace([PROMPTS[0]]);
+  await until('one left', () => h.tab().textContent === '1 条待发送');
+  expect(h.tab().getAttribute('aria-expanded')).toBe('true');
+  h.replace([]);
+  await until('the tray goes with the queue', () => host!.querySelector('[data-slot="composer-queued-prompts"]') == null);
+  h.replace([PROMPTS[1]]);
+  await until('a new queue starts folded', () => h.tab()?.getAttribute('aria-expanded') === 'false');
+});
+
+it('offers send-now in the menu only where the hover button inserts', async () => {
+  const h = await mount();
+  await page.getByRole('button', { name: '第 1 条排队消息的操作' }).click();
+  const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+  expect(items()).toEqual(['立即发送会取消正在进行的回复;队列里能与它合并的条目会随它同发', '编辑', '删除']);
+  await page.getByRole('menuitem', { name: /^立即发送/ }).click();
+  expect(h.onCancelAndSend).toHaveBeenCalledExactlyOnceWith('q1');
+  expect(h.onSendNow).not.toHaveBeenCalled();
+  await page.getByRole('button', { name: '第 2 条排队消息的操作' }).click();
+  await until('second menu open', () => items().length === 2);
+  expect(items()).toEqual(['编辑', '删除']);
 });

@@ -268,6 +268,8 @@ export interface ChatComposerProps {
   onDeleteQueuedPrompt?: (id: string) => void;
   onReorderQueuedPrompts?: (ids: string[]) => void;
   onSendQueuedPromptNow?: (id: string) => void;
+  /** 能插话的一条在「⋯」里另给的「立即发送」:取消当前回复再发。 */
+  onCancelAndSendQueuedPrompt?: (id: string) => void;
   /** Styles the composer for a new task and permits a leading input label. */
   tone?: 'task';
   leading?: React.ReactNode;
@@ -736,7 +738,7 @@ function applyComposerInputChange(
 function renderComposerQueueBand(props: ChatComposerProps, state: ComposerInteraction) {
   const {
     onEditQueuedPrompt, onBeginEditQueuedPrompt, onDeleteQueuedPrompt, onReorderQueuedPrompts,
-    onSendQueuedPromptNow, renderQueuedPromptText,
+    onSendQueuedPromptNow, onCancelAndSendQueuedPrompt, renderQueuedPromptText,
   } = props;
   const { queuedPrompts, queue: { queueEdit, beginQueueEdit } } = state;
   const canShowQueuedPrompts =
@@ -754,6 +756,7 @@ function renderComposerQueueBand(props: ChatComposerProps, state: ComposerIntera
       onDelete={onDeleteQueuedPrompt}
       onReorder={onReorderQueuedPrompts}
       onSendNow={onSendQueuedPromptNow}
+      onCancelAndSendNow={onCancelAndSendQueuedPrompt}
     />
   );
 }
