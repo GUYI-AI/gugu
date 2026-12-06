@@ -1213,7 +1213,8 @@ it.each(['owned', 'group'] as const)('opens a %s file on its file host and prese
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source }) })
+  // Named as the attachment's card names it: a file known not to be a picture waits in its chat (a picture opens the viewer).
+  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source, fileName: 'F1.md' }) })
   if (kind === 'owned') {
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'task-session', projectId: 'project', deviceId: 'host' })
