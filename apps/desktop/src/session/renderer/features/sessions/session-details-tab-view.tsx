@@ -1,8 +1,7 @@
 import { observer } from 'mobx-react-lite';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
-import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
@@ -10,8 +9,8 @@ import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
-import { useAuth } from '@/store/auth';
-import { useOwnedAgentContact } from '@/store/contactsContext';
+import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { log } from '@renderer/utils/logger';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
@@ -131,7 +130,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
       </DetailsList>
       <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
-        <AgentSettingsRow agentId={agentId} label={translate('details.agentSettings')} />
+        <AgentSettingsRow agentId={agentId} ownerId={identity?.type === 'agent' ? identity.owner_user_id : null} label={translate('details.agentSettings')} />
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}
@@ -142,13 +141,16 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   );
 });
 
-/** 「智能体设置」:只给我自己的智能体(联系人页「设置」的条件),打开联系人页的同一个设置窗,停在第一页。 */
-function AgentSettingsRow({ agentId, label }: { agentId: string | undefined; label: string }) {
-  const agent = useOwnedAgentContact(agentId, useAuth().user?.id);
-  const [open, setOpen] = useState(false);
-  if (!agent) return null;
-  return <>
-    <DetailsRow icon={<Settings />} label={label} testId="session-details-agent-settings" chevron onClick={() => setOpen(true)} />
-    {open ? <AgentSettingsModal agent={agent} onClose={() => setOpen(false)} /> : null}
-  </>;
+const selfUserId = () => readSelfIdentityBridge()?.getSnapshot()?.userId ?? null;
+const subscribeSelf = (listener: () => void) => readSelfIdentityBridge()?.subscribe(listener) ?? (() => {});
+
+/**
+ * 「智能体设置」:只给我自己的智能体(联系人页「设置」的条件:是智能体、主人是我)。设置窗是壳的(联系人页那一个,停在
+ * 第一页),会话页这棵树够不到通讯录 ⇒ 交给壳的 AgentSettingsHost 去开。
+ */
+function AgentSettingsRow({ agentId, ownerId, label }: { agentId: string | undefined; ownerId: string | null | undefined; label: string }) {
+  const me = useSyncExternalStore(subscribeSelf, selfUserId);
+  if (!agentId || !me || ownerId !== me) return null;
+  return <DetailsRow icon={<Settings />} label={label} testId="session-details-agent-settings" chevron
+    onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageAgentSettings, { detail: { agentUserId: agentId } }))} />;
 }
