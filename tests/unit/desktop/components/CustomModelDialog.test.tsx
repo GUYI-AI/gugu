@@ -636,6 +636,82 @@ describe('Save sends', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  /** A connection with two models on, set apart in their thinking levels, and one off. */
+  const twoModels = async () => {
+    const onClose = await open({
+      machine: 'device-1', manageCatalog: true,
+      connection: saved({ models: [{ id: 'a', efforts: ['high', 'max'], defaultEffort: 'max' }, { id: 'b', efforts: ['max'] }], disabledModels: [{ id: 'c' }] }),
+    })
+    h.detect = () => answer(probe({ endpoints: [CHAT], models: ['a', 'b', 'c'] }))
+    await advance(400)
+    return onClose
+  }
+  const option = (name: string) => [...q('custom-model-advanced')!.querySelectorAll('label')].find(label => label.textContent === name)!
+  const state = (name: string) => {
+    const box = option(name).querySelector('[data-slot="checkbox"]')!
+    return box.hasAttribute('data-indeterminate') ? 'mixed' : box.hasAttribute('data-checked')
+  }
+  const toggle = (name: string) => click(option(name).querySelector<HTMLElement>('[data-slot="checkbox"]')!)
+  const applyTo = async (name: string) => {
+    await click(button('custom-model-scope'))
+    await advance(0)
+    expect([...document.querySelectorAll('[role="option"]')].map(item => item.textContent)).toEqual(['All models', 'a', 'b'])
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === name)!)
+    await advance(0)
+    expect(button('custom-model-scope').textContent).toBe(name)
+  }
+  const savedModels = async () => {
+    const from = h.calls.length
+    await submit()
+    const [save] = since(from) as [[string, { models: unknown; disabledModels: unknown }]]
+    expect(save[0]).toBe('save')
+    return { models: save[1].models, disabledModels: save[1].disabledModels }
+  }
+
+  it('all models: a change writes that one setting to each model on, and nothing else of theirs', async () => {
+    await twoModels()
+    expect(button('custom-model-scope').textContent).toBe('All models')
+    expect([state('High'), state('Max')]).toEqual(['mixed', true])
+    await toggle('Tool calling')
+    expect(await savedModels()).toStrictEqual({
+      models: [
+        { id: 'a', efforts: ['high', 'max'], defaultEffort: 'max', toolCall: false, contextWindow: undefined, fast: undefined },
+        { id: 'b', efforts: ['max'], toolCall: false, contextWindow: undefined, fast: undefined },
+      ],
+      disabledModels: [{ id: 'c' }],
+    })
+  })
+
+  it('one model: it shows its own settings, changes to two models are kept across switching, and none is turned on or off', async () => {
+    const onClose = await twoModels()
+    await applyTo('b')
+    expect([state('High'), state('Max')]).toEqual([false, true])
+    await toggle('High')
+    await applyTo('a')
+    expect([state('High'), state('Low')]).toEqual([true, false])
+    await toggle('Low')
+    await applyTo('b')
+    expect(state('High')).toBe(true)
+    expect(await savedModels()).toStrictEqual({
+      models: [
+        { id: 'a', efforts: ['low', 'high', 'max'], defaultEffort: 'max', contextWindow: undefined, fast: undefined },
+        { id: 'b', efforts: ['high', 'max'], defaultEffort: undefined, contextWindow: undefined, fast: undefined },
+      ],
+      disabledModels: [{ id: 'c' }],
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('one model: Cancel drops every change made to any model', async () => {
+    const onClose = await twoModels()
+    await applyTo('b')
+    await toggle('High')
+    const from = h.calls.length
+    await click([...document.querySelectorAll<HTMLButtonElement>('.gg-model-dialog-footer button')].find(element => element.textContent === 'Cancel')!)
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(since(from)).toStrictEqual([])
+  })
+
   it('a new connection unverified, named by its host, when its check is slower than six seconds', async () => {
     const onClose = await open()
     await type('custom-model-address-0', 'https://relay.test/v1/')

@@ -1,6 +1,6 @@
 // #2115 普通 ACP 回合失败条：composer 上方浮动条同槽位（RunningTokenBar 的失败态邻居；ChatBottomDock
 // 浮在消息列表上，所以卡片用浮层的实底，见 turn-failure-card.css）。「{name} 回复失败：{人话}」+ 重试 + 关闭——重试 = CAS error→pending
-// 重排原 deliver 命令（真重投递，❌ 假按钮）。失败来自失败命令行，原因是宿主落的码，原始错误只在宿主日志。
+// 重排原 deliver 命令（真重投递，❌ 假按钮）。失败来自失败命令行，原因是宿主落的码；没分类的显示命令行里的原始错误。
 // 与聊天流共用 TurnFailureCard。
 
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -204,7 +204,7 @@ export function AgentTurnFailureBar({
 
   return (
     <div data-testid="agent-turn-failure" data-chat-composer-notice="" style={{ flexShrink: 0 }}>
-      <TurnFailureCard reason={failure.reason} placement="composer"
+      <TurnFailureCard reason={failure.reason} detail={failure.detail} placement="composer"
         agentId={failure.agentUserId} displayName={displayName} avatar={avatar}
         createdAt={new Date(failure.at).toISOString()} onDismiss={onDismiss} onOpenSettings={onOpenModel}
         onRetry={() => void handleRetry()} retrying={retrying} />
