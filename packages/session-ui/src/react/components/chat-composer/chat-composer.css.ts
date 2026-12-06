@@ -903,10 +903,6 @@ export const modelTriggerEffort = style({
   whiteSpace: 'nowrap',
 });
 
-// ❌ 这里曾有 modelTriggerChevron —— 底排三枚下拉箭头一并撤,见
-// composer-model-menu.tsx 的 @@@composer-no-chevron。样式跟着它的唯一消费方一起删,
-// 留着就是下一个人以为「还有个箭头没接上」的来源。
-
 // ── Model / effort 条目（#4981 A3，照 elements-model-selector 的解剖）─────────────
 //
 // 上游一条模型是「名字一行 + 灰色说明一行」，我们原来只有名字、说明折进 title。

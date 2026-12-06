@@ -44,7 +44,6 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { SidebarIdentityCard, sidebarIdentityCard } from './sidebar-identity-card';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
-import type { SidebarJoin } from '@/lib/sidebarJoinedGroups';
 import { mountedSessionPresentation, type RemoteSidebarSession } from './sidebar-store';
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status';
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer';
@@ -80,8 +79,6 @@ type SidebarSessionItemProps = {
   expanded?: boolean;
   treeSummary?: SessionBranchSummary;
   onToggle?: () => void;
-  /** 拼在一屏的一组里:这一行是框的哪一段。 */
-  join?: SidebarJoin;
   /** #2548 内层侧栏:这条也固定在左侧栏时,标题前挂那枚小侧栏图标(左侧栏里它自己就是一行,不挂)。 */
   sidebarPinMark?: boolean;
   /**
@@ -134,7 +131,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   expanded = false,
   treeSummary,
   onToggle,
-  join,
   sidebarPinMark = false,
   agentAvatar = false,
   staysInGroup = false,
@@ -379,7 +375,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
       isActive={isActive}
       isCursor={isCursor}
       isPendingArchive={isPendingArchive}
-      join={join}
       quickActions={{ isPinned, onSetPinned: setPinned, archiveLabel, onArchive: requestArchive }}
       onOpen={openSession}
       rowProps={{
