@@ -85,7 +85,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
             const count = shown.of(kind, value).length;
             const label = value === 'all' ? translate('expert.all') : categoryLabel(value);
             return (
-              <MarketRailRow key={value} selected={category === value} onSelect={() => setCategory(value)} title={label}
+              <MarketRailRow key={value} selected={category === value} onSelect={() => setCategory(value)} title={label} label={label}
                 testId={`expert-market-category-${value}`} trailing={count ? <span className="mk-rail-count">{count}</span> : undefined}>
                 {label}
               </MarketRailRow>

@@ -1277,10 +1277,12 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 /* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
    content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
    list's tools and the Add button never move between sections or between Market and Installed. */
-.mk-shell { display: flex; flex-direction: column; min-height: 0; }
+.mk-shell { display: flex; min-height: 100%; flex-direction: column; container-type: inline-size; }
 .mk-shell-body {
   display: grid;
   grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
+  /* Fills what is left of the page, so the rail's divider reaches the bottom even where the lists are short. */
+  flex: 1;
   min-height: 0;
   margin-inline: calc(var(--spacing-2xl) * -1);
   border-top: 1px solid var(--border);
@@ -1290,6 +1292,7 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   min-width: 0;
   flex-direction: column;
   gap: var(--spacing-md);
+  align-content: start;
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
@@ -1341,6 +1344,49 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 .mk-shell-tools { margin-inline-start: auto; display: flex; width: 184px; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
 .mk-shell-add { display: flex; width: 148px; flex: none; justify-content: flex-end; }
 .mk-shell-add > * { width: 100%; }
+/* Wide: the rail stands beside the content and its button is not drawn. */
+.mk-rail-button { display: none; }
+
+/* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
+   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's. */
+@container (width < 1008px) {
+  .mk-shell-search { width: 200px; }
+}
+@container (width < 888px) {
+  .mk-shell-body { grid-template-columns: minmax(0, 1fr); }
+  .mk-rail {
+    position: absolute;
+    z-index: 4;
+    top: calc(var(--control-h-md) + var(--spacing-lg) + var(--spacing-xs));
+    inset-inline-start: var(--spacing-2xl);
+    width: var(--mk-rail-w, 272px);
+    max-height: 60vh;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--popover);
+    box-shadow: var(--shadow-lift);
+    padding: var(--spacing-md);
+  }
+  .mk-rail:not([data-open]) { display: none; }
+  .mk-shell-main { position: relative; }
+  .mk-rail-button {
+    display: flex;
+    width: 200px;
+    height: var(--control-h-md);
+    flex: none;
+    align-items: center;
+    gap: var(--spacing-xs);
+    padding-inline: var(--spacing-sm);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: var(--font-body);
+  }
+  .mk-rail-button-scope { flex: none; color: var(--foreground-muted); }
+  .mk-rail-button-value { min-width: 0; flex: 1; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+}
 .mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'] {
   display: inline-flex;
   gap: 6px;

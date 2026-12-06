@@ -1165,6 +1165,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
       <MarketShell tabs={tabs} scope={scope} add={add}
+        scopeLabel={tab === 'skills' ? undefined : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
         // The Installed page and Skills put their own search here (InstalledItems); Experts search the page's list on both sides.
         search={tab === 'experts' || (!installedPlace && tab !== 'skills') ? search : undefined}>
         <fieldset disabled={!!notice?.readOnly} className="contents">

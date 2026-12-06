@@ -72,7 +72,7 @@ export const InstalledManager = observer(function InstalledManager({
           <MarketRailList label={t('settings.nav.devices')} title={t('settings.nav.devices')} testId="installed-devices">
             {visibleChoices.map((choice) => (
               <MarketRailRow key={choice.id} selected={choice.id === machine.id} onSelect={() => setSelected(choice.id)}
-                icon={Monitor} title={choice.label} testId={`installed-device-${choice.id}`}
+                icon={Monitor} title={choice.label} label={choice.label} testId={`installed-device-${choice.id}`}
                 trailing={choice.isLocal ? undefined : (
                   <span className="mk-rail-dot" data-online={choice.isOnline || undefined} role="img"
                     aria-label={choice.isOnline ? t('installedManager.online') : t('installedManager.offlineStatus')} />

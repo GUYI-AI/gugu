@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { IconComponent } from '@/lib/icons';
+import { ChevronDown, type IconComponent } from '@/lib/icons';
 
 /**
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).
@@ -13,15 +13,21 @@ import type { IconComponent } from '@/lib/icons';
  * What fills the rail, the search place and the tools place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the
  * place with <MarketShellSlot>. Outside a shell (a test, another page) it renders where it stands.
+ *
+ * Narrow (the container queries in app-store.css): the search box gives up its width first; narrower still, the rail
+ * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
+ * itself as a panel.
  */
 type Slot = 'rail' | 'search' | 'tools';
-type Shell = { places: Record<Slot, HTMLElement | null> };
+type Shell = { places: Record<Slot, HTMLElement | null>; setRailLabel: (label: string | null) => void };
 const MarketShellContext = createContext<Shell | null>(null);
 
-export function MarketShell({ tabs, scope, search, add, children }: {
+export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: {
   tabs: ReactNode;
   /** The Market/Installed switch; absent = its place stays empty (Skills has no market). */
   scope?: ReactNode;
+  /** Which side the switch is on, named on the folded rail's button. */
+  scopeLabel?: string;
   /** The page's own search; absent while a part puts its own in the search place. */
   search?: ReactNode;
   add?: ReactNode;
@@ -30,17 +36,45 @@ export function MarketShell({ tabs, scope, search, add, children }: {
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [railLabel, setRailLabel] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // The folded rail closes on a choice inside it, a press outside it, and Escape.
+  useEffect(() => {
+    if (!open) return;
+    const doc = panel.current?.ownerDocument ?? document;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    doc.addEventListener('pointerdown', onDown, true);
+    doc.addEventListener('keydown', onKey, true);
+    return () => {
+      doc.removeEventListener('pointerdown', onDown, true);
+      doc.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
   return (
-    <MarketShellContext.Provider value={{ places: { rail, search: searchPlace, tools } }}>
+    <MarketShellContext.Provider value={{ places: { rail, search: searchPlace, tools }, setRailLabel }}>
       <div className="mk-shell" data-testid="market-shell">
         <div className="mk-bar mk-market-header">{tabs}</div>
         <div className="mk-shell-body">
-          <aside className="mk-rail">
+          <aside className="mk-rail" ref={panel} data-open={open || undefined}
+            onClick={(event) => { if ((event.target as HTMLElement).closest('.mk-rail-row')) setOpen(false); }}>
             <div className="mk-rail-scope">{scope}</div>
             <div className="mk-rail-list" ref={setRail} />
           </aside>
           <main className="mk-shell-main">
             <div className="mk-shell-bar">
+              {/* Only drawn where the rail is folded away (app-store.css); it opens the rail over the content. */}
+              <button type="button" className="mk-rail-button" ref={button} aria-expanded={open}
+                onClick={() => setOpen((was) => !was)} data-testid="market-rail-button">
+                {scopeLabel && <span className="mk-rail-button-scope">{scopeLabel}</span>}
+                <span className="mk-rail-button-value">{railLabel}</span>
+                <ChevronDown className="size-4 flex-none" aria-hidden />
+              </button>
               <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
               <div className="mk-shell-tools" ref={setTools} />
               <div className="mk-shell-add">{add}</div>
@@ -72,15 +106,23 @@ export function MarketRailList({ label, title, children, testId }: { label: stri
 }
 
 /** The rail's one row, for a category and a device alike: the list rows' states (`.gg-row`), selected = `--selected`. */
-export function MarketRailRow({ selected, onSelect, icon: Icon, trailing, title, testId, children }: {
+export function MarketRailRow({ selected, onSelect, icon: Icon, trailing, title, testId, label, children }: {
   selected: boolean;
   onSelect: () => void;
   icon?: IconComponent;
   trailing?: ReactNode;
   title?: string;
   testId?: string;
+  /** What the folded rail's button names while this row is the chosen one; defaults to `title`. */
+  label?: string;
   children: ReactNode;
 }) {
+  const shell = useContext(MarketShellContext);
+  const name = label ?? title;
+  useEffect(() => {
+    if (!shell || !selected) return;
+    shell.setRailLabel(name ?? null);
+  }, [shell, selected, name]);
   return (
     <button type="button" className="gg-row mk-rail-row" data-selected={selected || undefined}
       aria-current={selected || undefined} onClick={onSelect} title={title} data-testid={testId}>
