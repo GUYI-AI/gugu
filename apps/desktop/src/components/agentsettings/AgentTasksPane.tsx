@@ -200,7 +200,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--font-body)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                <div style={{ fontSize: 'var(--font-body)', color: 'var(--fg)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                   {task.title || task.prompt}
                 </div>
                 <div style={{ fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)', marginTop: 4 }}>
@@ -216,8 +216,8 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
                   padding: '0 10px',
                   borderRadius: 'var(--radius-control)',
                   border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
-                  color: task.enabled ? 'var(--text-secondary)' : 'var(--accent)',
+                  background: 'var(--card)',
+                  color: task.enabled ? 'var(--text-secondary)' : 'var(--primary)',
                   fontSize: 'var(--font-body)',
                   cursor: 'pointer',
                 }}
@@ -234,7 +234,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
                   width: 26,
                   borderRadius: 'var(--radius-control)',
                   border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
+                  background: 'var(--card)',
                   color: 'var(--danger-fg)',
                   cursor: 'pointer',
                   display: 'flex',

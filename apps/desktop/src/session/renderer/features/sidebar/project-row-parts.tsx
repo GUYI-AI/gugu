@@ -12,7 +12,8 @@ type OneListRowProps = {
   preview: string;
   subtitle?: ReactNode;
   selected: boolean;
-  onOpen: () => void;
+  /** `beside`: a Ctrl/Cmd-click opens it beside what the screen shows, as a conversation row does (ChatRow). */
+  onOpen: (beside: boolean) => void;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'onClick' | 'onKeyDown'>;
 
 /**
@@ -28,10 +29,10 @@ export function OneListRow({ leading, name, tag, preview, subtitle, selected, on
       role="button"
       tabIndex={0}
       selected={selected}
-      onClick={() => onOpen()}
+      onClick={(event) => onOpen(event.metaKey || event.ctrlKey)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter') onOpen();
+        if (event.key === 'Enter') onOpen(false);
       }}
       leading={leading}
       title={name}

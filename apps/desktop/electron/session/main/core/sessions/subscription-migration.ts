@@ -14,9 +14,6 @@ import { sessionLife } from './session-life';
 export type SubscriptionProvider = string;
 export type LiveSession = { projectId: string; sessionId: string; busy: boolean; acp: boolean };
 
-/** 停一条会话等它的进程退出,一轮最多 10 s(`stop_pending` = 信号发了、还没退)。几轮都没退才报失败。 */
-const STOP_ATTEMPTS = 3;
-
 function acpBusy(summary: SessionSummary | undefined): boolean {
   return summary === undefined || summary.lifecycle !== 'ready'
     || summary.isGenerating
@@ -51,16 +48,9 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
   return [...live.values()];
 }
 
-// stop_pending means signalled, still exiting. Wait again for that case; other failures still surface.
+/** A stop either ends the session's process or fails saying why; that failure stops the switch. */
 export async function stopForSwitch(session: LiveSession): Promise<boolean> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await stopExactSessionpageSession({ ...session, reason: 'version-switch' });
-    } catch (error) {
-      const pending = typeof error === 'object' && error !== null && 'code' in error && error.code === 'stop_pending';
-      if (!pending || attempt >= STOP_ATTEMPTS) throw error;
-    }
-  }
+  return stopExactSessionpageSession({ ...session, reason: 'version-switch' });
 }
 
 /** Migration reuses the same busy guard and stops idle processes before touching credentials. */

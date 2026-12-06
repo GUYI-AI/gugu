@@ -228,7 +228,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
       <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
         <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
           <span className="relative flex">
-            {face(rail ? 36 : 34)}
+            {face(36)}
             {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
           </span>
           {!rail && <span className="gg-me-trigger-name">{name}</span>}

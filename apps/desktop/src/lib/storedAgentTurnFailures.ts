@@ -15,14 +15,15 @@ function storedAgentTurnFailures(rows: unknown[], agentIds: readonly string[]): 
     const reason = recorded ? (result?.reply_notice === 'context' ? recorded : null) : olderHostReason(row, result)
     if (!reason) continue
     const revision = typeof row.completed_at === 'string' ? row.completed_at : String(row.created_at ?? '')
-    failures.push({ agentUserId: id, commandId: row.id, reason, at: Date.parse(revision), revision })
+    const detail = reason === 'generic' && typeof row.error === 'string' && row.error.trim() ? row.error.trim() : undefined
+    failures.push({ agentUserId: id, commandId: row.id, reason, ...(detail ? { detail } : {}), at: Date.parse(revision), revision })
   }
   return failures
 }
 
 /**
  * 向下兼容一档 —— 下一档删除:宿主 ≤ 0.3.1 落失败命令时不记 `reason`,只有原文(`error`)和 `reply_notice`(更老的连它也没有)。
- * 0.3.2 起宿主都记原因码;0.3.3 删掉这个函数和 `olderHostReason` 的调用(届时也不再需要 RPC 投影 `error`)。
+ * 0.3.2 起宿主都记原因码;0.3.3 删掉这个函数和 `olderHostReason` 的调用(RPC 投影的 `error` 留着:generic 失败显示它)。
  * 判据照旧:留给 composer 的(context)按原文分类;额度/模型类就算旧宿主在聊天里写过行、或没标位置,也是 agent 的状态位。
  */
 function olderHostReason(row: Record<string, unknown>, result: Record<string, unknown> | null): AgentFailureReason | null {

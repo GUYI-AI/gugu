@@ -116,7 +116,7 @@ export function AppsSection({ installed, offered, onManage }: {
       {asking ? (
         <Sheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
           <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-            <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
+            <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
               {translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
             </div>
             <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">

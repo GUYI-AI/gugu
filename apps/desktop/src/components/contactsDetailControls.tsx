@@ -53,7 +53,7 @@ export function FieldRow({ label, value }: { label: string; value: ReactNode }) 
   return (
     <>
       <div data-field-cell className={`${fieldCellClass} whitespace-nowrap pr-2.5 text-[var(--text-tertiary)]`}>{label}</div>
-      <div data-field-cell className={`${fieldCellClass} min-w-0 text-[var(--text-primary)] [overflow-wrap:anywhere]`}>{value}</div>
+      <div data-field-cell className={`${fieldCellClass} min-w-0 text-[var(--fg)] [overflow-wrap:anywhere]`}>{value}</div>
     </>
   )
 }

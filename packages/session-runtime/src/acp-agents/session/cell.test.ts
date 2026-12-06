@@ -1191,7 +1191,7 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
-  it('records each message\'s own origin (guguOrigin) on the first and the steered message, leaving trigger and guguOwnerInput as they were', async () => {
+  it('records each message\'s own origin (guguOrigin) on the first and the steered message, and no second owner flag', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
     const { cell } = makeCell(agent, { supportsSteering: true });
@@ -1209,10 +1209,10 @@ describe('SessionCell prompts', () => {
     const metas = active?.items.filter((item) => item.kind === 'message').map((item) => (item as { _meta?: Record<string, unknown> })._meta);
     expect(metas).toEqual([
       expect.objectContaining({ guguOrigin: 'communication' }),
-      expect.objectContaining({ guguOrigin: 'manual', guguOwnerInput: true }),
+      expect.objectContaining({ guguOrigin: 'manual' }),
     ]);
-    // The first message still names no owner flag of its own; the turn's trigger is still the first prompt's.
-    expect(metas?.[0]).not.toHaveProperty('guguOwnerInput');
+    // Whether the owner typed it is read from guguOrigin alone (isOwnerTypedInput); the turn's trigger is still the first prompt's.
+    for (const meta of metas ?? []) expect(meta).not.toHaveProperty('guguOwnerInput');
     expect(active?.trigger).toEqual({ kind: 'delivery' });
 
     resolveFirst({ stopReason: 'end_turn' });

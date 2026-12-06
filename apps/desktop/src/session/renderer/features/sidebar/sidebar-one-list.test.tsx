@@ -157,7 +157,7 @@ describe('the sample is drawn as a group\'s conversation row is (ListRow + group
     expect(subtitle.textContent).toBe('Sample Codex 6: Three files');
     await act(async () => row.click());
     await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
-    expect(open.mock.calls).toEqual([[], []]);
+    expect(open.mock.calls).toEqual([[false], [true]]);
   });
 
   it('a project with no group chat yet: nothing said, so an empty preview line, same two lines', async () => {

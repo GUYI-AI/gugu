@@ -29,7 +29,7 @@ it.each(['light', 'dark'] as const)('%s: real transcript shows independent input
   document.documentElement.dataset.theme = theme;
   harness = createReactHarness();
   harness.container.className = `gugu-skin em${theme}`;
-  harness.container.style.cssText = 'position:fixed;inset:0;padding:24px;display:flex;box-sizing:border-box;background:var(--bg);color:var(--text-primary)';
+  harness.container.style.cssText = 'position:fixed;inset:0;padding:24px;display:flex;box-sizing:border-box;background:var(--bg);color:var(--fg)';
   context = createChatContext({ locale: () => 'zh-CN', translator: translateSessionMessage,
     layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   state = createChatState(context, { uri: 'publication-denied-fixture' });
@@ -71,7 +71,7 @@ it('keeps a refused input failed when the agent finishes and its record takes ov
   document.documentElement.dataset.theme = 'light';
   harness = createReactHarness();
   harness.container.className = 'gugu-skin emlight';
-  harness.container.style.cssText = 'position:fixed;inset:0;padding:32px;display:flex;box-sizing:border-box;background:var(--bg);color:var(--text-primary)';
+  harness.container.style.cssText = 'position:fixed;inset:0;padding:32px;display:flex;box-sizing:border-box;background:var(--bg);color:var(--fg)';
   context = createChatContext({ locale: () => 'zh-CN', translator: translateSessionMessage,
     layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   state = createChatState(context, { uri: 'publication-record-handover' });

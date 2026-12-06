@@ -1,11 +1,13 @@
-/* 界面减法 #51: my avatar at the sidebar's foot and its menu (design v16 .mine / .mepop). */
+/* 界面减法 #51: my avatar at the sidebar's foot and its menu (design v16 .mine / .mepop). The avatar is one size (36) with
+   the same 4 around it open and on the rail: centred on the rail's avatar axis in both, so the fold's layout flip moves
+   nothing (sidebar-one-list-chrome ME_TRIGGER_PX). */
 .gg-me-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
-  padding: 6px;
+  padding: 4px;
   border: 0;
   border-radius: var(--radius-xl);
   background: transparent;
@@ -15,10 +17,11 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
-.gg-me-trigger-rail { flex: none; padding: 4px; }
+.gg-me-trigger-rail { flex: none; }
 .gg-me-trigger:hover,
 .gg-me-trigger[data-on] { background: var(--hover); }
-.gg-me-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Fades with the sidebar's names as it folds (sidebar-one-list-chrome followFoot); 1 where no sidebar sets it. */
+.gg-me-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: var(--sidebar-names-opacity, 1); }
 .gg-me-trigger-badge { inset-block-start: -1px; inset-inline-end: -1px; }
 
 .gg-me-pop {

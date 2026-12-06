@@ -356,7 +356,7 @@
   white-space: nowrap;
   padding-bottom: var(--spacing-xs);
 }
-.gg-aw .gg-aw-actions-error { color: var(--danger, var(--badge-red)); font-size: var(--font-size-sm); }
+.gg-aw .gg-aw-actions-error { color: var(--danger, var(--danger)); font-size: var(--font-size-sm); }
 .gg-aw .gg-aw-actions-item { width: 100%; justify-content: center; }
 .gg-aw .gg-aw-actions-field { width: 100%; }
 /* 放不下就换行,❌ 每段一起缩成「Ma… · Do…」:状态词、机器名、agent 名一个都不能截掉。只有单独一段比整行还长时才截它。 */
@@ -479,7 +479,7 @@
   font-size: var(--font-caption);
   line-height: var(--lh-caption);
   font-weight: 600;
-  background: var(--bg-elevated);
+  background: var(--card);
   cursor: pointer;
 }
 .gg-aw .gg-aw-pill:disabled { opacity: 0.45; cursor: default; }
@@ -503,7 +503,7 @@
   gap: var(--spacing-sm);
   margin: calc(-1 * var(--spacing-md)) calc(-1 * var(--spacing-md)) 0;
   padding: var(--spacing-md);
-  background: var(--modal-bg);
+  background: var(--card);
 }
 .gg-aw .gg-aw-sheet-nav,
 .gg-aw .gg-aw-sheet-side {
@@ -517,7 +517,7 @@
 .gg-aw .gg-aw-sheet-nav {
   border: 1px solid var(--border);
   border-radius: var(--radius-circle);
-  background: var(--bg-elevated);
+  background: var(--card);
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -539,7 +539,7 @@
    ⚠️ 2026-09-22 按 design.md 统一:去掉外层那圈描边。「一行一发丝线」在选项列表里是有
    合法先例的(Definition List),但外面再套一个描边盒就成了**盒里画格** ——
    「A card around every section, a box drawn to repair weak hierarchy」。
-   分组由 --bg-elevated 这一阶底色表达,行分隔线保留。
+   分组由 --card 这一阶底色表达,行分隔线保留。
    放不下时整张抽屉一起滚(Sheet 的 @@@sheet-scroll),❌ 组内各自滚:组一旦是滚动容器,抽屉的 flex 列
    就能把它压扁 —— 实测 12 个项目在 360×640 上被压成两行半、在半截处切开,在下面的设置行上划不动,
    360×400 时压成 0 行(owner 10-07「超出竖直长度又没有滚动条」)。圆角用 clip 裁:它不是滚动容器,不会被压。 */
@@ -548,7 +548,7 @@
 .gg-aw .gg-aw-summary-group {
   overflow: clip;
   border-radius: var(--radius-xl);
-  background: var(--bg-elevated);
+  background: var(--card);
 }
 .gg-aw .gg-aw-summary-group { margin-top: var(--spacing-md); }
 

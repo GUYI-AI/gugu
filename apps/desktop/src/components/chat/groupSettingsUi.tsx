@@ -17,7 +17,7 @@ import {
 
 const headStyle: CSSProperties = {
   height: 'var(--pane-header-h)', padding: '0 16px', fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600,
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--text-primary)',
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--fg)',
 }
 const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' }
 // Mobile keeps its natural height and 44px back target; desktop uses the shared pane-header height.
