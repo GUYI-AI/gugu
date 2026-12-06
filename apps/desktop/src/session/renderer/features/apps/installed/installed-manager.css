@@ -1,15 +1,10 @@
-.gg-installed-body {
-  display: grid;
-  min-height: 0;
-  grid-template-columns: minmax(0, 208px) minmax(0, 1fr);
-}
+.gg-installed-body { display: contents; }
 .gg-installed-inventory {
   display: grid;
   min-width: 0;
   min-height: 0;
   align-content: start;
   gap: var(--spacing-md);
-  padding: var(--spacing-xl);
 }
 .gg-installed-bar,
 .gg-installed-tools,
@@ -104,7 +99,6 @@
 .gg-installed-confirm h3 { font-weight: var(--font-weight-semibold); }
 .gg-installed-confirm p { color: var(--text-secondary); }
 @media (max-width: 780px) {
-  .gg-installed-body { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
   .gg-installed-bar { flex-wrap: wrap; }
 }
 
@@ -126,15 +120,6 @@
   border-radius: var(--radius-xl);
 }
 .gg-installed-danger { color: var(--danger); }
-.gg-installed-side {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow-y: auto;
-  border-inline-end: 1px solid var(--border);
-}
-.gg-installed-side > .gg-machine-list { border-inline-end: 0; overflow: visible; }
 .gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-group {
   margin: var(--spacing-md) 0 var(--spacing-xs);

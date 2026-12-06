@@ -1267,18 +1267,78 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 /* Desktop marketplace. The header sits in the window's top band, edge to edge (the Apps view). */
 .mk-market-header {
   position: sticky;
-  z-index: 2;
+  z-index: 3;
   top: 0;
-  margin-bottom: 18px;
   padding-block: 12px;
   background: var(--background);
 }
-.mk-market-actions {
+.mk-shell > .mk-market-header { margin-bottom: 0; }
+
+/* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
+   content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
+   list's tools and the Add button never move between sections or between Market and Installed. */
+.mk-shell { display: flex; flex-direction: column; min-height: 0; }
+.mk-shell-body {
+  display: grid;
+  grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
+  min-height: 0;
+  margin-inline: calc(var(--spacing-2xl) * -1);
+  border-top: 1px solid var(--border);
+}
+.mk-rail {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  align-self: start;
+  position: sticky;
+  top: calc(var(--mk-head-h, 56px) + 1px);
+  border-inline-end: 1px solid var(--border);
+  padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
+.mk-rail-scope { height: var(--control-h-md); flex: none; }
+.mk-rail-scope > [data-slot='toggle-group'] { width: 100%; }
+.mk-rail-scope [data-slot='toggle-group-item'] { flex: 1; }
+.mk-rail-list { display: flex; min-height: 0; flex-direction: column; gap: var(--spacing-md); }
+.mk-rail-group { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
+.mk-rail-title {
+  padding-inline: var(--spacing-sm);
+  padding-block-end: var(--spacing-xs);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+}
+/* One row for both lists: a market's categories and the Installed page's devices. */
+.mk-rail-row {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding-inline: var(--spacing-sm);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--font-body);
+  text-align: start;
+}
+.mk-rail-row-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-rail-row .mk-rail-count { flex: none; color: var(--foreground-passive); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.mk-rail-dot { flex: none; width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--text-secondary); }
+.mk-rail-dot[data-online] { background: var(--ok); }
+.mk-shell-main { display: flex; min-width: 0; flex-direction: column; padding: var(--spacing-lg) var(--spacing-2xl) 0; container-type: inline-size; }
+.mk-shell-bar {
+  display: flex;
+  height: var(--control-h-md);
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-bottom: 18px;
+}
+.mk-shell-search { width: 320px; flex: none; }
+.mk-shell-tools { margin-inline-start: auto; display: flex; flex: none; align-items: center; gap: var(--spacing-sm); }
+.mk-shell-add { display: flex; flex: none; justify-content: flex-end; }
 .mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'] {
   display: inline-flex;
   gap: 6px;
@@ -1342,7 +1402,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 }
 .mk-market-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three columns only where each card still gets 300 (3 * 300 + 2 * 16 gap); else two, and one when even that is tight. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -1448,9 +1509,9 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@container (width < 744px) {
+@container (width >= 932px) {
   .mk-market-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @container (width < 492px) {
