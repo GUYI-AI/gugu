@@ -57,11 +57,12 @@ describe('rate-limited refresh stays bounded (#6723)', () => {
     window.localStorage.setItem('sb-main', JSON.stringify(session))
     const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
     const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
+    const { refreshSessionOnce } = await import('../../../../apps/desktop/src/lib/account/refreshSessionOnce')
     // 与 sessionCoordinator.ts 末尾的产品装配相同的 auth 面;主进程镜像、资料补全、前台信号这些与刷新无关的腿换成桩。
     const coordinator = new SessionCoordinator({
       getSession: () => supabase.auth.getSession(),
       getUser: (accessToken) => supabase.auth.getUser(accessToken),
-      refreshSession: (value) => supabase.auth.refreshSession(value),
+      refreshSession: (value) => refreshSessionOnce(value.refresh_token),
       restoreSession: (value) => supabase.auth.setSession(value),
       onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, value) => listener(event, value)),
       signOut: async () => ({ error: null }),
@@ -73,7 +74,7 @@ describe('rate-limited refresh stays bounded (#6723)', () => {
       getPersistedSessionState: () => mainAuthSessionStorage.getState(),
       commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
       clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-      subscribeAppForeground: () => () => {},
+      subscribeResume: () => () => {},
     })
     stopCoordinator = coordinator.start()
     return coordinator
@@ -89,9 +90,8 @@ describe('rate-limited refresh stays bounded (#6723)', () => {
     const coordinator = await startCoordinator(persisted(150))
     await advance(210)
 
-    // 退避 1/2/5/10/30s:210s 里协调器最多续期 10 次;进了 auth-js 的 90s 边界后每次续期它会先自刷一次,
-    // 所以每次最多 2 个请求。
-    expect(refreshPosts.length).toBeLessThanOrEqual(20)
+    // 退避 1/2/5/10/30s:210s 里协调器最多续期 10 次,每次一个请求(@@@one-refresh-request)。
+    expect(refreshPosts.length).toBeLessThanOrEqual(10)
     expect(coordinator.getSnapshot()).toMatchObject({ status: 'degraded', session: { user: { id: 'user-a' } } })
   })
 

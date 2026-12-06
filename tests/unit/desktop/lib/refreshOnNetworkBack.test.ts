@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+// @@@one-refresh-request: when the network comes back, the refresh goes out at once. Before, a refresh started while
+// offline sat inside auth-js's own retry loop (200·2ⁿ ms sleeps, holding the auth lock), and the resume signal only
+// joined that sleeping call: after a laptop wake the new token came 6.7 s after the network.
+// Same assembly as the product: the real auth client (supabase.ts), refreshSessionOnce and the real coordinator.
+import type { Session } from '@supabase/supabase-js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => false },
+  registerPlugin: () => ({}),
+}))
+
+const NOW = Date.parse('2026-12-06T07:00:00.000Z')
+const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const jwt = (exp: number, nonce: string) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'user-a', exp, role: 'authenticated', nonce })}.sig`
+const user = { id: 'user-a', aud: 'authenticated', role: 'authenticated', email: 'a@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00.000Z' }
+
+let online = false
+let refreshAnswers: number[] = []
+let resume: () => void = () => {}
+let stopCoordinator = () => {}
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  online = false
+  refreshAnswers = []
+  window.localStorage.clear()
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!online) throw new TypeError('Failed to fetch')
+    if (url.includes('/auth/v1/token') && init?.method === 'POST') {
+      refreshAnswers.push(Date.now() - NOW)
+      const exp = Math.floor(Date.now() / 1000) + 3600
+      return new Response(JSON.stringify({ access_token: jwt(exp, 'new'), refresh_token: 'refresh-b', token_type: 'bearer', expires_in: 3600, expires_at: exp, user }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/auth/v1/user')) return new Response(JSON.stringify(user), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }))
+})
+afterEach(() => {
+  stopCoordinator()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it('a refresh failing while offline does not hold back the refresh when the network comes back', async () => {
+  const exp = Math.floor(NOW / 1000) + 150
+  window.localStorage.setItem('sb-main', JSON.stringify({ access_token: jwt(exp, 'old'), refresh_token: 'refresh-a', token_type: 'bearer', expires_in: 150, expires_at: exp, user }))
+  const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
+  const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
+  const { refreshSessionOnce } = await import('../../../../apps/desktop/src/lib/account/refreshSessionOnce')
+  const coordinator = new SessionCoordinator({
+    getSession: () => supabase.auth.getSession(),
+    getUser: (accessToken) => supabase.auth.getUser(accessToken),
+    refreshSession: (value) => refreshSessionOnce(value.refresh_token),
+    restoreSession: (value) => supabase.auth.setSession(value),
+    onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, value) => listener(event, value)),
+    signOut: async () => ({ error: null }),
+    hydrateUser: async (value) => ({ id: value.id, email: value.email ?? '', nickname: 'A', bio: null }),
+    publishSession: () => {},
+    writeMirror: async () => {},
+    clearMirror: async () => {},
+    loadPersistedSession: async () => mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY),
+    getPersistedSessionState: () => mainAuthSessionStorage.getState(),
+    commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
+    clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
+    subscribeResume: (listener) => { resume = listener; return () => { resume = () => {} } },
+  })
+  stopCoordinator = coordinator.start()
+
+  // The scheduled refresh starts 120 s before expiry (30 s) with the network down; 7 s later the network is back.
+  await vi.advanceTimersByTimeAsync(37_000)
+  expect(refreshAnswers).toEqual([])
+  online = true
+  resume()
+  await vi.advanceTimersByTimeAsync(50)
+
+  expect(refreshAnswers).toEqual([37_000])
+  expect(coordinator.getSnapshot()).toMatchObject({ status: 'authenticated', session: { refresh_token: 'refresh-b' } })
+})
