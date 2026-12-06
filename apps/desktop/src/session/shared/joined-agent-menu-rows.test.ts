@@ -40,9 +40,8 @@ describe('the row of my agent from another group (「其他群加入」, owner 1
   });
 
   it('asks before taking it out: it stays in its own group, said only when that is another group I am in', () => {
-    const away = removeOwnAgentPrompt('Scout', 'Planning');
-    expect(away.title).toContain('Scout');
-    expect(away.description).toContain('Planning');
-    expect(removeOwnAgentPrompt('Scout', null)).not.toHaveProperty('description');
+    // The test catalog answers with keys: the prompt is read by which texts it carries.
+    expect(removeOwnAgentPrompt('Scout', 'Planning')).toEqual({ title: 'group.memberList.removeOwnAgentTitle', description: 'group.memberList.removeOwnAgentStays', confirmLabel: 'group.memberList.removeOwnAgentConfirm' });
+    expect(removeOwnAgentPrompt('Scout', null)).toEqual({ title: 'group.memberList.removeOwnAgentTitle', confirmLabel: 'group.memberList.removeOwnAgentConfirm' });
   });
 });
