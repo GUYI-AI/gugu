@@ -32,6 +32,8 @@ export function machineNotice(input: {
   /** 要先登录时提示条上那一段「登录」(登录的提问浮在窗口顶上那张卡片里)。 */
   signIn?: () => void;
   deviceId?: string;
+  /** The composer holds unsent words or files: the notice says they are kept, ❌ when there is nothing to keep. */
+  hasDraft?: boolean;
   translate: Translate;
 }): MachineNoticeSpec | null {
   const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
@@ -46,16 +48,28 @@ export function machineNotice(input: {
   const retries = connection === 'connecting' ? dials - 1 : dials;
   return {
     title: machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt),
-    description: trying && retries >= 1 ? translate('remoteHost.status.attempt', { count: retries }) : undefined,
+    description: noticeDescription(trying ? retries : 0, input.hasDraft === true && sendWaitsFor(connection, input.signInExpiredAt), translate),
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
     action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
-      : deviceId && isSshAttention(connection) ? {
+      : deviceId && (isSshAttention(connection) || connection === 'update-failed') ? {
           label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
         } : undefined,
     delayed: trying,
   };
+}
+
+/** The second line: which retry this is while dialing, else that the words in the box are kept. */
+function noticeDescription(retries: number, draftKept: boolean, translate: Translate): string | undefined {
+  if (retries >= 1) return translate('remoteHost.status.attempt', { count: retries });
+  return draftKept ? translate('session.remoteDeviceDraftKept') : undefined;
+}
+
+/** The machine will be back (or can be updated) and the send waits for it: the notice says the words are kept, ❌ over an empty box. */
+function sendWaitsFor(connection: HostConnectionState | null, signInExpiredAt: string | null | undefined): boolean {
+  if (connection === 'offline') return signInExpiredAt === undefined;
+  return connection === null || connection === 'waking' || connection === 'updating' || connection === 'update-failed' || connection === 'outdated';
 }
 
 const noticeKey = (deviceId: string) => `machine:${deviceId}`;
