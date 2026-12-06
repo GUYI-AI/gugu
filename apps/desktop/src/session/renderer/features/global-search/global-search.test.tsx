@@ -145,6 +145,8 @@ let latestSession: SearchSession | null = null
 function SessionProbe() { latestSession = useSearchSession(); return null }
 const sessionSnapshot = () => latestSession
 const options = () => [...host.querySelectorAll<HTMLElement>('[role=option]')]
+/** The task turn's row: it matches the words where the fixture's chat rows do not, so relevance can put it anywhere. */
+const taskOption = () => host.querySelector<HTMLElement>('[role=option][data-id^="t:"]')!
 const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-recent] button:not([data-testid=global-search-recent-clear])')].map((button) => button.textContent)
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
@@ -250,7 +252,7 @@ describe('global search panel', () => {
     await render('private')
     expect(host.innerHTML).not.toContain('private owner group reply')
     expect(host.textContent).not.toContain('private owner group reply')
-    expect(options()[1]!.textContent).toContain('搜索测试群甲')
+    expect(taskOption().textContent).toContain('搜索测试群甲')
   })
 
   it('keeps an activity search hit without rendering its body in text, title or accessible labels', async () => {
@@ -261,8 +263,8 @@ describe('global search panel', () => {
     expect(host.innerHTML).not.toContain('private folded body')
     expect(host.textContent).not.toContain('private folded body')
     expect(options()).toHaveLength(3)
-    expect(options()[1]!.textContent).toContain('Worker')
-    await act(async () => options()[1]!.click())
+    expect(taskOption().textContent).toContain('Worker')
+    await act(async () => taskOption().click())
     expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
