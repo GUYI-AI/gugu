@@ -137,8 +137,9 @@ function useFileOpenIn(path: string | null): { id: string; label: string; reveal
   const platform = useReplica(platformModel, []);
   const handlers = useReplica(fileHandlersModel, path ? [path] : null);
   return useMemo(() => {
-    if (!path || platform.state !== 'value' || handlers.state === 'unknown') return null;
-    // The system could not say (its lookup failed): the file manager is still there; the failure is main's log line.
+    if (!path || platform.state !== 'value') return null;
+    // The file manager row is there at once; the programs join it when the system has answered (or not, when its lookup
+    // failed: the failure is main's log line).
     return [{ id: 'finder', label: getResolvedLabel(OPEN_IN_APPS.finder, platform.value), reveal: true as const }, ...(handlers.state === 'value' ? handlers.value : [])];
   }, [path, platform, handlers]);
 }
