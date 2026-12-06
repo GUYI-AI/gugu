@@ -1,10 +1,33 @@
 import { action, makeObservable, observable } from 'mobx';
 import type { PeekTarget } from '@shared/extensions/app-runtime-protocol';
+import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { opensInImageViewer } from '@/lib/imageViewer';
-import { openAttachmentImage } from '@/lib/attachmentBytes';
-import { beginWorkspaceRead, previewReadsBytes, type BegunRead } from '@renderer/features/sessions/workspace-backend/read-workspace-bytes';
+import { openAttachmentImage, openViewerFromClick, workingCopyImageItem } from '@/lib/attachmentBytes';
+import { rpc } from '@renderer/lib/ipc';
+import { log } from '@renderer/utils/logger';
+import { beginWorkspaceRead, previewReadsBytes, readWorkspaceFileBytes, type BegunRead } from '@renderer/features/sessions/workspace-backend/read-workspace-bytes';
+import { pickSessionOpener } from './open-with';
 
 const key = (sessionId: string | null, tabId: string) => `${sessionId ?? ''}\u0000${tabId}`;
+
+type FolderPeek = Extract<PeekTarget, { kind: 'folder' }>;
+
+/**
+ * A project's folder no session holds is read through its workspace, held while its file is shown — beside an App's page,
+ * or in the image viewer — as the new-task panel holds it. Resolves to letting it go; a hold that fails says why.
+ */
+export async function holdFolderWorkspace(target: FolderPeek): Promise<() => void> {
+  if (workspaceSession(target.place)) return () => undefined;
+  const { projectId, workspaceId } = target;
+  const opened = await rpc.projects.openProject(projectId);
+  const result = opened.success ? await rpc.projects.acquireProjectWorkspace(projectId, workspaceId) : opened;
+  if (!result.success) throw new Error('message' in result.error ? result.error.message : result.error.type);
+  // Nothing on screen is left to say a failure on: it goes to the log.
+  return () => void rpc.projects.releaseProjectWorkspace(projectId, workspaceId).then(
+    (released) => !released.success && log.warn('[peek] the folder was not let go', { project: projectId, workspaceId, error: released.error }),
+    (error: unknown) => log.warn('[peek] the folder was not let go', { project: projectId, workspaceId, error: String(error) }),
+  );
+}
 
 /**
  * G1 What is open beside an App's page (`files.openWith(file, { peek: true })`, `showSession(id, { peek: true })`), by the
@@ -17,7 +40,7 @@ class PeekStore {
   private readonly begun = new WeakMap<PeekTarget, BegunRead>();
 
   constructor() {
-    makeObservable(this, { open: action, close: action });
+    makeObservable(this, { open: action, show: action, close: action });
   }
 
   of(sessionId: string | null, tabId: string): PeekTarget | null {
@@ -30,8 +53,33 @@ class PeekStore {
       openAttachmentImage({ kind: 'item', itemId: detail.itemId }, detail.name, { chatId: detail.chatId });
       return;
     }
+    if (target.kind === 'folder' && !target.ask && opensInImageViewer(target.path, null)) {
+      void this.openFolderImage(sessionId, tabId, target);
+      return;
+    }
+    this.show(sessionId, tabId, target);
+  }
+
+  show(sessionId: string | null, tabId: string, target: PeekTarget): void {
     if (target.kind === 'folder' && !target.ask && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));
     this.peeks.set(key(sessionId, tabId), target);
+  }
+
+  /**
+   * A picture of a folder opens in the image viewer, as every picture does — its workspace held until the viewer lets it
+   * go — unless an App claims it (its page, beside). One that cannot be held or opened is shown beside, which says why.
+   */
+  private async openFolderImage(sessionId: string | null, tabId: string, target: FolderPeek): Promise<void> {
+    try {
+      if ('tabKind' in await pickSessionOpener(target.path, false)) { this.show(sessionId, tabId, target); return; }
+      const letGo = await holdFolderWorkspace(target);
+      const item = workingCopyImageItem(target.name, (progress) => readWorkspaceFileBytes(target.projectId, target.workspaceId, target.path, true, undefined, progress));
+      const releaseRead = item.release;
+      await openViewerFromClick([{ ...item, release: () => { releaseRead?.(); letGo(); } }], 0);
+    } catch (error) {
+      log.warn('[peek] the picture did not open in the image viewer', { path: target.path, error: String(error) });
+      this.show(sessionId, tabId, target);
+    }
   }
 
   /** The read begun when `target` opened, once: a read again (the file changed) starts its own. */
