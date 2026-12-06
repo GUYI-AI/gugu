@@ -71,7 +71,7 @@ function CardRow({ icon, label, end, testId, run, className = '' }: Conversation
       className={`flex h-9 cursor-pointer items-center gap-[10px] rounded-lg px-[10px] text-[length:var(--font-body)] hover:bg-row-hover ${className}`}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {end ? <span className="ms-auto flex items-center gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]">{end}</span> : null}
+      {end ? <span className="ms-auto flex items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{end}</span> : null}
     </div>
   )
 }

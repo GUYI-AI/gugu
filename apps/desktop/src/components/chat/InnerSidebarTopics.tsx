@@ -164,7 +164,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   })
 
   if (needle && rows.length === 0 && unjoined.length === 0) {
-    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('history.empty.searchTopics')}</p>
+    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
     <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>

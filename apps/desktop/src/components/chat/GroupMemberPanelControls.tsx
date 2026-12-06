@@ -196,7 +196,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
               ) : null}
               {canRemove(menuProfile) ? (
                 <MenuItem danger onClick={() => { void remove(menuProfile) }}>
-                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--faint-fg)]">{topicRemovalHint(menuProfile)}</small></span>
+                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{topicRemovalHint(menuProfile)}</small></span>
                     : ownsAgent(menuProfile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')}
                 </MenuItem>
               ) : null}
