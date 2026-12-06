@@ -20,7 +20,6 @@ const nextRun: SessionpageScheduleDigest = {
 };
 const defaultProps: RowProps = {
   sessionId: 'fixture-session',
-  rowVariant: 'tree',
   depth: 0,
   hasChildren: false,
   expanded: false,

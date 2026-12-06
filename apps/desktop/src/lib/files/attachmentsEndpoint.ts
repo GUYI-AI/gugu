@@ -1,7 +1,7 @@
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
-import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { beginAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
@@ -25,8 +25,13 @@ export { attachmentsEndpoint }
  */
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
 async function publishNative(args: Record<string, unknown>) {
-  try { return await window.electronAPI!.invoke('files:publish', args) }
+  let answer: unknown
+  try { answer = await window.electronAPI!.invoke('files:publish', args) }
   catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
+  // A folder rule refused the file: the same refusal an upload gets, so the sender reads what the rule says.
+  const refused = (answer as { refused?: { code: string; message: string; details?: string } } | null)?.refused
+  if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
+  return answer
 }
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)

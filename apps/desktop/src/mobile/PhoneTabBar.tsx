@@ -22,12 +22,14 @@ function useNavHeight(viewport: PhoneViewport): number {
   return height
 }
 
-export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, viewport: suppliedViewport }: {
+export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, covered = false, viewport: suppliedViewport }: {
   activeTab: SidebarTab
   onTabChange: (tab: SidebarTab) => void
   pendingContactsCount: number
   barRef: RefObject<HTMLElement | null>
   tabs: readonly SidebarTab[]
+  /** An open conversation lies over the list and this bar: it stays mounted underneath and takes no input. */
+  covered?: boolean
   viewport?: PhoneViewport
 }) {
   const shellViewport = useContext(PhoneViewportContext)
@@ -42,7 +44,7 @@ export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barR
     contacts: { label: t('shell.partnersMobile'), icon: <Users />, testId: AUTOMATION_TEST_IDS.mobileContactsNav },
   }
   return (
-    <nav ref={barRef} data-phone-tabbar="" className="gg-phone-nav" style={anchorStyle(height, tabs.indexOf(activeTab))}>
+    <nav ref={barRef} data-phone-tabbar="" className="gg-phone-nav" inert={covered} style={anchorStyle(height, tabs.indexOf(activeTab))}>
       <div className="gg-phone-nav-destinations">
         {tabs.map((tab, index) => {
           const item = tab === 'chats' || tab === 'contacts' ? entries[tab] : null

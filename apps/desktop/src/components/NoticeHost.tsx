@@ -127,24 +127,25 @@ function NoticeDeck() {
   return (
     <div className="gugu-notice-deck" data-testid="notice-deck" data-count={list.length}>
       {list.length > 1 && <div className="gugu-notice-deck-peek" data-depth={list.length > 2 ? 2 : 1} aria-hidden />}
-      <NoticeCard notice={list[index]} pager={pager} onLater={() => persistentNotices.defer(list[index].key)} />
+      <NoticeCard notice={list[index]} pager={pager} onLater={() => persistentNotices.defer(list[index].key)} onClose={() => persistentNotices.close(list[index].key)} />
     </div>
   )
 }
 
 /**
- * 一张常驻通知卡:卡片叠和铃铛列表画的是同一个组件。卡片叠里「以后再说」= 收进铃铛;铃铛里「清除」= 关掉(onDismiss)。
+ * 一张常驻通知卡:卡片叠和铃铛列表画的是同一个组件。卡片叠里「以后再说」= 收进铃铛、未读;✕ = 收进铃铛、已读;
+ * 铃铛里「清除」= 关掉(onDismiss)。铃铛里已读的卡画成已读的样子(data-read)。
  */
-export function NoticeCard({ notice, pager, onLater, onClear }: {
-  notice: PersistentNotice; pager?: React.ReactNode; onLater?: () => void; onClear?: () => void
+export function NoticeCard({ notice, pager, onLater, onClose, onClear }: {
+  notice: PersistentNotice; pager?: React.ReactNode; onLater?: () => void; onClose?: () => void; onClear?: () => void
 }) {
   const { t } = useTranslation('common')
   const { action, tier } = notice
   const TierIcon = tier ? TIER_ICON[tier] : undefined
   const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? (TierIcon && <TierIcon size={16} />)
   const canPostpone = onLater && !onClear
-  const close = onClear ?? onLater
-  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key}
+  const close = onClear ?? onClose
+  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key} data-read={notice.read}
     role={ALERT_TIERS.includes(tier) ? 'alert' : 'status'}>
     {icon && <div className="gugu-notice-card-icon">{icon}</div>}
     <div className="gugu-notice-card-body">
@@ -160,7 +161,7 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
       </div>}
     </div>
     {close && (
-      <IconButton size="sm" className="gugu-notice-card-close" aria-label={onClear ? t('notice.clear') : t('notice.later')} data-notice-close="" onClick={close}><X size={14} /></IconButton>
+      <IconButton size="sm" className="gugu-notice-card-close" aria-label={onClear ? t('notice.clear') : t('notice.close')} data-notice-close="" onClick={close}><X size={14} /></IconButton>
     )}
   </section>
 }

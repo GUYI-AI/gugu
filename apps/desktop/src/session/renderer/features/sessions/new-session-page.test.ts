@@ -1,3 +1,4 @@
+import { runInAction } from 'mobx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
@@ -579,7 +580,7 @@ describe('NewSessionPage', () => {
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    expect(container.textContent).toContain('选其他文件夹…');
+    expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选其他文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
     expect(container.textContent).not.toContain('不使用项目');
@@ -600,16 +601,44 @@ describe('NewSessionPage', () => {
     expect(mocks.createSessionStateWorkspaceId).toBe('project-1');
   });
 
-  it('puts the computer first and the folder second, the group page\'s pickers', async () => {
-    await renderPage();
-    const device = container.querySelector('[data-testid="group-agent-device-trigger"]');
-    const folder = container.querySelector('[data-testid="group-agent-folder-trigger"]');
-    expect(device?.textContent).toBe('本机');
-    expect(device!.compareDocumentPosition(folder!) & 4).toBe(4);
-    // 「在哪台电脑上干活」: this computer is checked; its name already says it is this one (gugu-dev#2276: no second
-    // 「这台电脑」 beside it, which wrapped the row onto two lines).
-    const local = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent === '本机');
-    expect(local?.getAttribute('aria-checked')).toBe('true');
+  // owner 12-06: the New Agent page and a group's Create Agent page are one component — one folder menu that names the
+  // computer, each folder with its computer under it; a folder on a computer that cannot be used now cannot be picked,
+  // as in a group, and the default is the first one that can.
+  it('the New Agent page has the group page\'s one folder menu: folders on all my computers, each naming its computer, the offline ones last', async () => {
+    myMountRows.rows = [
+      { chat_id: 'group-1', device_id: 'mac-off', path: '/srv/asleep', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'group-1', device_id: 'mac-b', path: '/srv/data', created_at: '2026-12-02T09:00:00Z' },
+      { chat_id: 'group-2', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T09:00:00Z' },
+    ];
+    folderMemory.value = { deviceId: 'mac-off', path: '/srv/asleep' };
+    const spies = [
+      vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['mac-b', 'mac-off']),
+      vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'mac-b' ? { id, label: 'mac1 B', isOnline: true } as never
+        : id === 'mac-off' ? { id, label: 'mac1 C', isOnline: false } as never : null)),
+    ];
+    // The other computers' folders wait for the device list to have been read once.
+    const roster = remoteHostsStore as unknown as { rosterRead: boolean };
+    runInAction(() => { roster.rosterRead = true; });
+    try {
+      await renderPage();
+      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
+      const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"][title]'));
+      // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
+      expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/gugu', '/srv/data', '/srv/asleep']);
+      expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
+        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
+      ]);
+      expect(rows.map((row) => row.getAttribute('aria-disabled') === 'true' || row.disabled)).toEqual([false, false, true]);
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · gugu');
+      });
+      expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选其他文件夹…');
+    } finally {
+      runInAction(() => { roster.rosterRead = false; });
+      spies.forEach((spy) => spy.mockRestore());
+      folderMemory.value = undefined;
+    }
   });
 
   it('keeps offline task composer device rows visible but disabled', async () => {
@@ -669,9 +698,11 @@ describe('NewSessionPage', () => {
   // #2412 review ②: a machine picked on New task goes with the project only when it holds that project's folder.
   // Architecture review ④: it is handed to the project block that opens next, not written to the account settings —
   // those are written when a task is actually created on it.
-  it('the computer menu ends with adding a device: Settings → Devices at the add step, and the device added is picked', async () => {
+  it('the other-folder menu ends with adding a device: Settings → Devices at the add step, and the device added is picked once it can take work', async () => {
     const openAddMachine = vi.fn();
     const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
+    let online = false;
+    const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'mac1 C', isOnline: online } as never : null));
     // The store hears bridge changes on the window it started under (an earlier test's): hand it this one directly.
     const store = remoteHostsStore as unknown as { attach(bridge: RemoteHostsBridge | null): void };
     store.attach({
@@ -680,18 +711,40 @@ describe('NewSessionPage', () => {
       subscribeDevices: () => () => {},
       openAddMachine,
     } as unknown as RemoteHostsBridge);
+    const trigger = () => container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;
     try {
       await renderPage();
+      const before = trigger();
       const add = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent === '添加新设备…');
       await act(async () => add!.click());
       expect(openAddMachine).toHaveBeenCalledOnce();
-      // The device added from here shows up: it is picked.
+      // It shows up before it is online: not yet.
       pickable.mockReturnValue(['device-9']);
       await renderPage();
-      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toBe('device-9');
+      expect(trigger()).toBe(before);
+      // It can take work now: it is picked, with no folder yet.
+      online = true;
+      await renderPage();
+      expect(trigger()).toBe('mac1 C · 选择文件夹');
     } finally {
       pickable.mockRestore();
+      device.mockRestore();
       store.attach(null);
+    }
+  });
+
+  it('a device added anywhere else leaves the choice alone', async () => {
+    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
+    const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'mac1 C', isOnline: true } as never : null));
+    try {
+      await renderPage();
+      const before = container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;
+      pickable.mockReturnValue(['device-9']);
+      await renderPage();
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe(before);
+    } finally {
+      pickable.mockRestore();
+      device.mockRestore();
     }
   });
 
@@ -726,7 +779,7 @@ describe('NewSessionPage', () => {
     await act(async () => { await vi.waitFor(() => expect(mocks.handleCreateSession).toHaveBeenCalledOnce()); });
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/notes');
     expect(mocks.createSessionStateWorkspaceId).toBe('ws-notes');
-    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('notes');
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · notes');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
   });
@@ -797,19 +850,6 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('a device added anywhere else leaves the picked computer alone', async () => {
-    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
-    try {
-      await renderPage();
-      pickable.mockReturnValue(['device-9']);
-      await renderPage();
-      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toBe('本机');
-    } finally {
-      pickable.mockRestore();
-    }
-  });
-
-
   it('with nothing remembered, the computer\'s first mounted folder (any chat\'s) is the default', async () => {
     myMountRows.rows = [
       { chat_id: 'group-2', device_id: 'this-computer', path: '/work/second', created_at: '2026-12-04T09:00:00Z' },
@@ -821,7 +861,7 @@ describe('NewSessionPage', () => {
     await renderPage();
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('first');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     });
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
     const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]')).map((row) => row.getAttribute('title'));
@@ -842,7 +882,7 @@ describe('NewSessionPage', () => {
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-1');
+        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       });
       expect(mocks.createSessionCallbackProjectId).toBe('project-1');
       expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
@@ -852,7 +892,9 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('a remembered folder that cannot be opened stays unselected and blocks sending', async () => {
+  // The group page's rule (one component, owner 12-06): a folder that cannot be opened is passed over for the next one that
+  // can; with none, nothing is selected and a send asks for a folder.
+  it('a remembered folder that cannot be opened stays unselected; with no other, a send asks for a folder', async () => {
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
     mocks.prompt = 'Explain the folder';
     vi.mocked(openFolderProject).mockRejectedValueOnce(new Error('Folder unavailable'));
@@ -860,7 +902,7 @@ describe('NewSessionPage', () => {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
       folderMemory.value = undefined;
     }
@@ -873,10 +915,10 @@ describe('NewSessionPage', () => {
       await renderPage();
       const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]'));
       expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/project-2']);
-      expect(rows[0]?.textContent).toBe('project-2上次用的');
+      expect(rows[0]?.textContent).toBe('project-2本机 · 上次用的');
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-2');
+        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
       });
       await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
       expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', path: '/work/project-2' });
@@ -900,7 +942,7 @@ describe('NewSessionPage', () => {
 
   it('the pickers sit on the page with no strip behind them', async () => {
     await renderPage();
-    const tray = container.querySelector('[data-testid="group-agent-device-trigger"]')!.parentElement as HTMLElement;
+    const tray = container.querySelector('[data-testid="group-agent-folder-trigger"]')!.parentElement as HTMLElement;
     expect(tray.style.backgroundColor).toBe('');
   });
 });

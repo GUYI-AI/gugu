@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
@@ -10,6 +10,8 @@ import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
+import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { log } from '@renderer/utils/logger';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
@@ -54,6 +56,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const commands = useSessionTabCommands(sessionId, () => setEditing(true));
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): re-read when the chat list changes.
   useChatSummaries();
+  useOwnedAgentEntries();
   // 动作表里「旧私聊历史」这类开菜单时才去读有没有的项:详情页一打开就读一次。
   useEffect(() => { commands.forEach((command) => command.onMenuOpen?.()); }, [commands.length]);
   const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
@@ -128,6 +131,9 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
       </DetailsList>
       <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
+        {/* 智能体设置:联系人页「设置」那一个弹窗,同一条「我的 agent」规则(isOwnedAgent,经壳的 owns);弹窗要通讯录,由壳打开。 */}
+        {isOwnedAgentPeer(agentId) ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron
+          onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId } }))} /> : null}
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}

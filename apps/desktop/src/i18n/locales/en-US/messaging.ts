@@ -346,6 +346,7 @@ export default {
     "searchMessagesTitle": "Search messages",
     "listLabel": "Chats",
     "pin": "Pin",
+    "pinned": "Pinned",
     "scan": "Scan",
     "search": "Search",
     "unpin": "Unpin"
