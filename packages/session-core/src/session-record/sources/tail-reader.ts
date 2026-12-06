@@ -1,20 +1,14 @@
 import { open, stat } from 'node:fs/promises';
 import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
-import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { zstdFrames } from './zstd-frames';
 import { openWindowByteSource } from '../window-cache/file-source';
 
 import type { RecordSourceWarn } from './shared';
+import { JsonlLines, type LineSink } from './jsonl-lines';
 
 type TailRestartReason = 'source_replaced' | 'source_unreadable';
-
-/**
- * 一块读到的完整行。整份读会调多次 —— 见 `readFromStart` 的说明。
- * `offsets[i]` 是 `lines[i]` 第一个字节在文件里的位置(工具图按它记原文位置,见 `RecordImageRef`)。
- */
-type LineSink = (lines: string[], offsets: number[]) => void;
 
 type TailReaderEvents = {
   /** 新读到的**完整**行（不含结尾换行；末尾半行留在缓冲里等下一轮）。 */
@@ -43,22 +37,13 @@ export type TailResume = {
 export class TailReader {
   private offset = 0;
   /**
-   * 最后一条**已交付**的行的换行符之后那个字节位置。
+   * 切行，`lines.lineOffset` 是最后一条**已交付**的行的换行符之后那个字节位置。
    *
-   * `offset` 是「读到哪儿了」，按 256KB 一块推进，随时可能停在半个 UTF-8 字符中间；
-   * 拿它当续读点，下次从那里开始解码就会在断点处生出替换字符。`lineOffset` 是
-   * 「交付到哪儿了」，永远落在行边界上，才是能存下来、下次接着读的那个数。
+   * `offset` 是「读到哪儿了」，按 256KB 一块推进，随时可能停在半个 UTF-8 字符中间；`lineOffset` 是
+   * 「交付到哪儿了」，永远落在行边界上，才是能存下来、下次接着读的那个数。按字节切行再整行解码
+   * （`jsonl-lines.ts`），所以横跨两次 read 的字符不会被拆成两个替换字符。
    */
-  private lineOffset = 0;
-  private partial = '';
-  /**
-   * 按字节读、按字符切，中间必须过解码器。
-   *
-   * 读取窗口按字节切，一个 CJK 字符横跨两次 read 是常态；直接 `buffer.toString('utf8')`
-   * 会在断点处各生成一个 U+FFFD，于是记录里凭空多出两个替换字符 —— 那不是显示瑕疵，
-   * 是把用户说过的话改掉了。StringDecoder 把半个字符留到下一块。
-   */
-  private decoder = new StringDecoder('utf8');
+  private lines = new JsonlLines();
   private ino: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private watcher: FSWatcher | null = null;
@@ -82,7 +67,7 @@ export class TailReader {
 
   /** Bytes delivered as complete lines, including a restored prefix; no I/O or string scan. */
   get consumedBytes(): number {
-    return this.lineOffset;
+    return this.lines.lineOffset;
   }
 
   /** A sealed ancestor prefix: the caller supplies an exclusive byte bound, never an ordinal or EOF scan. */
@@ -102,11 +87,10 @@ export class TailReader {
         const got = await source.read(buffer, 0, Math.min(buffer.length, endByteOffset - position), position);
         if (!got) throw new Error('JSONL prefix ended before its bound');
         position += got;
-        this.acceptText(this.decoder.write(buffer.subarray(0, got)), sink);
+        this.lines.push(buffer.subarray(0, got), sink);
       }
-      this.acceptText(this.decoder.end(), sink);
       const after = await source.snapshot();
-      if (after.sourceInstance !== before.sourceInstance || after.size < endByteOffset || this.partial.length) {
+      if (after.sourceInstance !== before.sourceInstance || after.size < endByteOffset || this.lines.pendingBytes) {
         throw new Error('JSONL prefix changed while being read');
       }
     } finally { await source.close(); }
@@ -117,9 +101,7 @@ export class TailReader {
     if (path === this.path) return;
     this.path = path;
     this.offset = 0;
-    this.lineOffset = 0;
-    this.partial = '';
-    this.decoder = new StringDecoder('utf8');
+    this.lines.reset();
     this.ino = null;
     this.missing = false;
     this.rewatch();
@@ -134,27 +116,22 @@ export class TailReader {
    */
   async readFromStart(sink: LineSink): Promise<void> {
     this.offset = 0;
-    this.lineOffset = 0;
-    this.partial = '';
-    this.decoder = new StringDecoder('utf8');
+    this.lines.reset();
     this.ino = null;
     this.missing = false;
     await this.readInto(sink);
   }
 
-  /** A complete historical archive, streamed through the same UTF-8/line decoder without tail-follow. */
+  /** A complete historical archive, streamed through the same line splitter without tail-follow. */
   async readSnapshot(sink: LineSink): Promise<void> {
     if (!this.path.endsWith('.zst')) {
       await this.readFromStart(sink);
-      this.acceptText(this.decoder.end(), sink);
       // JSONL records end at a newline. A crashed writer's final fragment is not a record.
-      if (this.partial.length) this.warn('Ignored unterminated JSONL snapshot fragment', { bytes: Buffer.byteLength(this.partial) });
-      this.partial = '';
+      if (this.lines.pendingBytes) this.warn('Ignored unterminated JSONL snapshot fragment', { bytes: this.lines.pendingBytes });
+      this.lines.reset(this.lines.lineOffset);
       return;
     }
-    this.lineOffset = 0;
-    this.partial = '';
-    this.decoder = new StringDecoder('utf8');
+    this.lines.reset();
     const file = await open(this.path, 'r');
     let decoded = 0n;
     try {
@@ -169,15 +146,14 @@ export class TailReader {
         await pipeline(input, createZstdDecompress(), async (chunks: AsyncIterable<Buffer>) => {
           for await (const chunk of chunks) {
             frameBytes += BigInt(chunk.length);
-            this.acceptText(this.decoder.write(chunk), sink);
+            this.lines.push(chunk, sink);
           }
         });
         if (frame.contentSize !== null && frame.contentSize !== frameBytes) throw new Error('Zstd frame content size mismatch');
         decoded += frameBytes;
       }
       if (size > 0 && decoded === 0n) throw new Error('Non-empty zstd snapshot decoded no content');
-      this.acceptText(this.decoder.end(), sink);
-      if (this.partial.length) throw new Error('Incomplete zstd JSONL snapshot line');
+      if (this.lines.pendingBytes) throw new Error('Incomplete zstd JSONL snapshot line');
     } finally {
       this.snapshotInput = null;
       await file.close();
@@ -209,9 +185,7 @@ export class TailReader {
     // 顺序反了就会「整份重读的内容被旧去重表全吃掉」,留下一份过期且不再更新的历史。
     if (!usable) return false;
     this.offset = resume.lineOffset;
-    this.lineOffset = resume.lineOffset;
-    this.partial = '';
-    this.decoder = new StringDecoder('utf8');
+    this.lines.reset(resume.lineOffset);
     this.ino = info.ino;
     this.missing = false;
     await this.readInto(sink);
@@ -224,7 +198,7 @@ export class TailReader {
     try {
       const info = await stat(this.path);
       if (info.ino !== this.ino) return null;
-      return { ino: this.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lineOffset };
+      return { ino: this.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lines.lineOffset };
     } catch {
       return null;
     }
@@ -296,7 +270,8 @@ export class TailReader {
   private rewatch(): void {
     this.watcher?.close();
     this.watcher = null;
-    if (this.stopped) return;
+    // 0: the owner drives the reads (`tailDriver: 'external'`), and nothing here watches, as in `start`.
+    if (this.stopped || this.pollIntervalMs === 0) return;
     try {
       this.watcher = watch(this.path, { persistent: false }, () => void this.pump());
       // watch 自己出错只降级成"纯轮询"，不能把整条时间线带走。
@@ -343,9 +318,7 @@ export class TailReader {
     }
     if (restart) {
       this.offset = 0;
-      this.lineOffset = 0;
-      this.partial = '';
-      this.decoder = new StringDecoder('utf8');
+      this.lines.reset();
     }
     this.missing = false;
     this.ino = info.ino;
@@ -361,27 +334,11 @@ export class TailReader {
         const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
         if (bytesRead === 0) break;
         this.offset += bytesRead;
-        // `text` 的第一个字符正对着文件里的 `lineOffset` 那个字节 —— 这条对齐关系是
-        // lineOffset 能当续读点的全部依据，所以推进它要按**消掉的那一段的字节数**算，
-        // ❌ 不能按字符数（一个 CJK 字符 3 字节，按字符算会把偏移量算短一大截）。
-        this.acceptText(this.decoder.write(buffer.subarray(0, bytesRead)), sink);
+        this.lines.push(buffer.subarray(0, bytesRead), sink);
       }
     } finally {
       await handle.close();
     }
     return restart;
-  }
-
-  private acceptText(text: string, sink: LineSink): void {
-    // A line longer than a read arrives in many pieces; joining and splitting on each one is quadratic in its length.
-    if (!text.includes('\n')) { this.partial += text; return; }
-    const parts = (this.partial + text).split('\n');
-    this.partial = parts.pop() ?? '';
-    const lines: string[] = [], offsets: number[] = [];
-    for (const part of parts) {
-      if (part.trim()) { lines.push(part); offsets.push(this.lineOffset); }
-      this.lineOffset += Buffer.byteLength(part, 'utf8') + 1;
-    }
-    if (lines.length > 0) sink(lines, offsets);
   }
 }
