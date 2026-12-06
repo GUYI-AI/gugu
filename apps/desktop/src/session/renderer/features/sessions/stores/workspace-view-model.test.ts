@@ -51,6 +51,10 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-panel', () => ({
 }));
 
 // Logger uses window.electronAPI which doesn't exist in the node test environment.
+// The person leaves the session view the moment its archive arrives (leave-session-view decides where to).
+const leaveSessionView = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView }));
+
 vi.mock('@renderer/utils/logger', () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -244,8 +248,12 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).toHaveBeenCalledWith('conversation-1');
+    // The same event takes the person off the view, in the same turn: no frame of the session's blank block
+    // while the archive call is still finishing (removing the agent from groups and contacts).
+    expect(leaveSessionView).toHaveBeenCalledWith('conversation-1');
 
     retire.mockClear();
+    leaveSessionView.mockClear();
     // 阴控 ①:别的字段变化不收拾现场(那一行还在列表里)。
     changedListener?.({
       sessionId: 'conversation-1',
@@ -253,6 +261,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { title: 'renamed' },
     });
     expect(retire).not.toHaveBeenCalled();
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     // 阴控 ②:别的会话的归档与这个 view model 无关。
     changedListener?.({
@@ -261,6 +270,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).not.toHaveBeenCalled();
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     retire.mockRestore();
     viewModel.dispose();
@@ -309,6 +319,41 @@ describe('WorkspaceViewModel default conversation tab', () => {
 
     expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
     expect(hydrateSession).toHaveBeenCalledTimes(1);
+
+    viewModel.dispose();
+  });
+
+  // A session this page created is drawn from the send (@@@creation-before-the-host): its conversation is there at once,
+  // ❌ an empty tab picker until the host has prepared it. Its conversation opens nothing on the host until then.
+  it('opens the conversation of a session this page created at its birth, before provision', async () => {
+    // As createSession does it: the page store (and so its view model) first, then its conversations, in one action.
+    let viewModel!: WorkspaceViewModel;
+    runInAction(() => {
+      viewModel = new WorkspaceViewModel({
+        data: makeSession({ workspaceId: 'workspace-1' }), state: 'unregistered', phase: 'creating', bornHere: true,
+      } as unknown as SessionPageStore);
+      sessionRegistry.acquire('conversation-1', 'project-1', [makeSession()]);
+    });
+
+    expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
+
+    viewModel.dispose();
+  });
+
+  it('a session opened again waits for provision as before', async () => {
+    const sessions = sessionRegistry.acquire('conversation-1', 'project-1', []);
+    vi.spyOn(sessions, 'hydrateSession').mockResolvedValue();
+    vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
+    const viewModel = new WorkspaceViewModel({
+      data: makeSession({ workspaceId: 'workspace-1' }), state: 'unprovisioned', phase: 'provision', bornHere: false,
+    } as unknown as SessionPageStore);
+
+    runInAction(() => {
+      addSession(sessions, { id: 'conversation-1' });
+    });
+    await Promise.resolve();
+
+    expect(sessionTabIds(viewModel)).toEqual([]);
 
     viewModel.dispose();
   });

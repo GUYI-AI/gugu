@@ -154,7 +154,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
         <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
         <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}
-          shortcut={t('group.folders.thisComputer')} onClick={() => { if (localId) onPick(localId) }}>
+          onClick={() => { if (localId) onPick(localId) }}>
           {t('group.folders.local')}
         </MenuItem>
         {choices.map(device => (

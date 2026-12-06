@@ -305,27 +305,27 @@ it('a failed inbox batch is not resent (its sources were told) but can be let go
 });
 
 
-it('reconciles an actual timeout exit against native receipt automatically, without dispatching a duplicate', async () => {
-  const lookup = vi.fn<NativeInputLookup>(async () => ({ state: 'received', nativeReceiptId: 'native-received-before-timeout' }));
+it('reconciles a dispatch that failed after its bytes left against the native receipt automatically, without dispatching a duplicate', async () => {
+  const lookup = vi.fn<NativeInputLookup>(async () => ({ state: 'received', nativeReceiptId: 'native-received-before-failure' }));
   const r = rig(async () => true, lookup); await r.owner.signIn('A');
-  r.dispatch.mockRejectedValueOnce(Object.assign(new Error('native receipt timed out'), { code: 'prompt_admission_timeout' }));
-  const row = r.send('timeout-received');
+  r.dispatch.mockRejectedValueOnce(new Error('ACP connection closed'));
+  const row = r.send('failure-received');
   await vi.waitFor(() => expect(lifeStore.row('s', row.seq).state).toBe('accepted'));
-  expect(lookup).toHaveBeenCalledWith({ id: 'timeout-received', text: 'timeout-received' });
+  expect(lookup).toHaveBeenCalledWith({ id: 'failure-received', text: 'failure-received' });
   expect(r.dispatch).toHaveBeenCalledTimes(1);
   expect(r.teardown).toHaveBeenCalledTimes(1);
   expect(fixture.sqlite.prepare('SELECT native_receipt_id FROM session_pending WHERE seq = ?').get(row.seq))
-    .toEqual({ native_receipt_id: 'native-received-before-timeout' });
+    .toEqual({ native_receipt_id: 'native-received-before-failure' });
   await r.owner.signOut();
 });
 
 it.each(['native_input_absent', 'native_source_changed', 'native_record_incomplete', 'native_tail_does_not_cover_history'])(
-  'a timeout with %s remains durably unknown and never starts an automatic retry', async reason => {
+  'a dispatch failure with %s remains durably unknown and never starts an automatic retry', async reason => {
     const lookup: NativeInputLookup = async () => reason === 'native_input_absent'
       ? { state: 'absent', reason } : { state: 'incomplete', reason };
     const r = rig(async () => true, lookup); await r.owner.signIn('A');
-    r.dispatch.mockRejectedValueOnce(new Error('native receipt timed out'));
-    const row = r.send('timeout-unresolved');
+    r.dispatch.mockRejectedValueOnce(new Error('ACP connection closed'));
+    const row = r.send('failure-unresolved');
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq)).toMatchObject({ state: 'unknown', failure: { code: reason } }));
     await r.owner.quiescent('s');
     expect(r.dispatch).toHaveBeenCalledTimes(1);
@@ -534,11 +534,11 @@ it('a concurrent discard during native lookup cannot resurrect the original inpu
   expect(r.dispatch).not.toHaveBeenCalled();
 });
 
-it.each([true, false])('reconciles a real native file after timeout with received=%s and an empty stored projection', async received => {
+it.each([true, false])('reconciles a real native file after a dispatch failure with received=%s and an empty stored projection', async received => {
   const directory = await mkdtemp(join(tmpdir(), 'gugu-native-receipt-'));
   const path = join(directory, 'rollout-fixture-native-session.jsonl');
   const text = renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
-    messageId: 'msg:timeout-source', at: 'now', content: 'original task' });
+    messageId: 'msg:failure-source', at: 'now', content: 'original task' });
   const metadata = JSON.stringify({ type: 'session_meta', payload: { id: 'native-session' } }) + '\n';
   const recorded = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }) + '\n';
   await writeFile(path, metadata);
@@ -548,9 +548,9 @@ it.each([true, false])('reconciles a real native file after timeout with receive
     await r.owner.signIn('A');
     r.dispatch.mockImplementationOnce(async () => {
       if (received) await writeFile(path, metadata + recorded);
-      throw Object.assign(new Error('native receipt timed out'), { code: 'prompt_admission_timeout' });
+      throw new Error('ACP connection closed');
     });
-    const row = r.owner.enqueue({ sessionId: 's', messageId: 'host-timeout-input', text, kind: 'session-direct' });
+    const row = r.owner.enqueue({ sessionId: 's', messageId: 'host-failure-input', text, kind: 'session-direct' });
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq)).toMatchObject(received
       ? { state: 'accepted' } : { state: 'unknown', failure: { code: 'native_input_absent' } }));
     expect(r.dispatch).toHaveBeenCalledTimes(1);

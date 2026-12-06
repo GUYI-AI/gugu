@@ -91,6 +91,7 @@ jobs:
       - uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+      - uses: ./.github/actions/share-mac1-ci-cores
       # The pull request tests read the job's own empty home, not the runner account's real Codex and agent
       # configuration. Set after setup-community, which keeps the runner's warm caches; restored right after.
       - name: Give the tests the job's own home

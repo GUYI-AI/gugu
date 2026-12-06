@@ -65,7 +65,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     originalSession: 'View the original task',
     machine: 'Machine',
     groupNoFolder: 'This group has no folder yet. Add a folder to it on a computer, then create the agent.',
-    homeNoFolder: 'This computer has no folder yet. Choose one on the computer first',
+    homeNoFolder: 'Choose a folder on this computer first',
     noMachine: 'No machine available',
     draftRecovery: {
       readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',

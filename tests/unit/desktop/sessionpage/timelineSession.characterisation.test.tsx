@@ -166,16 +166,19 @@ it('keeps the cursor through a link loss and subscribes again when the link open
   expect(view.read().link).toBe('ok')
 })
 
-it('retries while a new session has no record and clears the wait on the first snapshot', async () => {
+it('a new session whose record is not written yet shows its stand-in and takes the record its subscription pushes, with no clock', async () => {
+  // The host answers with the stand-in and pushes the record, reset and whole, the moment it is written (@@@record-arrival).
   vi.useFakeTimers()
-  const { client } = wire()
-  client.fetchSnapshot.mockRejectedValueOnce(Object.assign(new Error('No record yet'), { code: 'record_not_found' }))
+  const { client, push } = wire()
+  client.fetchSnapshot.mockResolvedValueOnce(snapshot('stand-in:session', 'first-message'))
   const view = reader(client, 'new-session-device')
   await view.render()
   await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-  expect(view.read()).toMatchObject({ waitingForRecord: true, phase: 'loading', error: null })
-  expect(client.fetchSnapshot).toHaveBeenCalledTimes(1)
-  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(view.read()).toMatchObject({ waitingForRecord: true, phase: 'ready', error: null })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(client.fetchSnapshot, 'nothing reads again on a clock').toHaveBeenCalledTimes(1)
+  await act(async () => { push({ ok: false, reset: 'epoch_changed', snapshot: snapshot('record', 'tail') }) })
   expect(view.read()).toMatchObject({ waitingForRecord: false, phase: 'ready', link: 'ok' })
-  expect(client.fetchSnapshot).toHaveBeenCalledTimes(2)
+  expect(view.read().timeline.cursor).toEqual({ epoch: 'record', seq: 10 })
+  expect(client.fetchSnapshot).toHaveBeenCalledTimes(1)
 })

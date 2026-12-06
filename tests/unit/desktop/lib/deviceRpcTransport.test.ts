@@ -13,7 +13,7 @@ type CloudSubscription = { label: string; shouldSubscribe: () => boolean; onSubs
 const cloud = vi.hoisted(() => ({
   channels: [] as string[],
   sent: [] as unknown[],
-  /** 同一批,带上发在哪条 topic 上(上一条用例留下的问超时后会重新报到、重发,按机器认才不混进来)。 */
+  /** 同一批,带上发在哪条 topic 上。 */
   sentOn: [] as { topic: string; message: { payload: { type: string; request_id: string } } }[],
   subscriptions: [] as CloudSubscription[],
   unsubscribed: 0,
@@ -148,10 +148,7 @@ const sentOf = (type: string) =>
 const sentTo = (device: string, type: string) =>
   cloud.sentOn.filter((s) => (s.topic === `gugu:${device}:rpc` || s.topic.startsWith(`gugu:${device}:rpc:`)) && s.message.payload.type === type).map((s) => s.message)
 const ASKER_TOPIC = (device: string) => expect.stringMatching(new RegExp(`^gugu:${device}:rpc:[A-Za-z0-9_-]{8,64}$`))
-/**
- * 这台机器的共用频道 / 这个发问端自己那条的订阅,按名字认:上一条用例留下的问(超时后重新报到、重发一次)可能晚一步才在这里
- * 开频道,❌ 按下标认。
- */
+/** 这台机器的共用频道 / 这个发问端自己那条的订阅,按名字认。 */
 const sharedSub = (device: string) => cloud.subscriptions.find((sub) => sub.label === `device-rpc:${device}:rpc`)!
 const askerSub = (device: string) => cloud.subscriptions.find((sub) => sub.label.startsWith(`device-rpc:${device}:rpc:`))!
 
@@ -159,12 +156,20 @@ function whenRecorded(step: string, ok: () => boolean): Promise<void> {
   return ok() ? Promise.resolve() : awaitPending(step, new Promise<void>((done) => { records.waiters.add({ ok, done }) }))
 }
 
+/**
+ * The module the case on screen loaded. A case leaves calls nobody answers (a cloud ask with a 2 s deadline re-attaches,
+ * asks again and closes its channel on real timers): unless it is closed when the case ends, that happens during a later
+ * case, into the same recorders (`cloud.channels`, `cloud.unsubscribed`), as soon as the file runs longer than the deadline.
+ */
+let loaded: typeof import('@/lib/deviceRpc') | null = null
+
 async function load(main: ReturnType<typeof fakeMainProcess>) {
   vi.resetModules()
   ;(globalThis as Record<string, unknown>).window = { electronAPI: main.api }
   // The SSH machine list is the signed-in account's (main filters by it; the renderer reads it as that account's replica).
   ;(await import('@/lib/replica')).followRendererSession('SIGNED_IN', 'user-1')
-  return import('@/lib/deviceRpc')
+  loaded = await import('@/lib/deviceRpc')
+  return loaded
 }
 
 function answerSsh(main: ReturnType<typeof fakeMainProcess>, index: number, response: { result?: unknown; error?: { code: string; message: string } } = { result: { ok: true } }): void {
@@ -185,6 +190,8 @@ describe('设备 RPC 按机器挑通道', () => {
     cloud.slowLeave = null
   })
   afterEach(() => {
+    loaded?._resetDeviceRpcForTesting()
+    loaded = null
     delete (globalThis as Record<string, unknown>).window
   })
 
@@ -271,13 +278,28 @@ describe('设备 RPC 按机器挑通道', () => {
   // 等的是这一问自己的结局(第二次回了 = 成;没重发 = 到期超时),❌ 等一件可能永远不来的事。
   it('咕咕云:一问没回 ⇒ 重新报到、原样重发一次(同一个 request_id),第二次回了就算数(#7233)', async () => {
     cloud.answerSecondOf = 'taskpage.session.send'
-    const main = fakeMainProcess({ sshMachines: [] })
-    const { callDeviceRpc } = await load(main)
-    const reply = await callDeviceRpc('quiet-box', 'taskpage.session.send', { text: 'hi' }, { timeoutMs: 200 })
-    expect(reply).toEqual({ result: { asked: 2 }, error: undefined })
-    expect(sentTo('quiet-box', 'taskhost.attach')).toHaveLength(2)
-    const ids = sentTo('quiet-box', 'taskpage.session.send').map((m) => m.payload.request_id)
-    expect(ids).toEqual([ids[0], ids[0]])
+    // The window is the case's clock, not the machine's: on a busy machine a real 200 ms ran out on the second ask too.
+    // Only the timers are the case's: module loading and I/O still run, each turn lets them (setImmediate). A turn is
+    // 1 ms of the case's clock: Node runs a setTimeout(0) after 1 ms, and so does the fake clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const turn = async () => { await vi.advanceTimersByTimeAsync(1); await new Promise((next) => setImmediate(next)) }
+    try {
+      const main = fakeMainProcess({ sshMachines: [] })
+      const { callDeviceRpc } = await load(main)
+      let settled = false
+      const reply = callDeviceRpc('quiet-box', 'taskpage.session.send', { text: 'hi' }, { timeoutMs: 200 }).finally(() => { settled = true })
+      // Its channels subscribe and attach on the next turns, a few ms into its 200 ms window: the first ask goes out.
+      while (sentTo('quiet-box', 'taskpage.session.send').length === 0) await turn()
+      // Its one window ends unanswered: it attaches again and asks again, and that one is answered — still inside the next window.
+      await vi.advanceTimersByTimeAsync(200)
+      while (!settled) await turn()
+      expect(await reply).toEqual({ result: { asked: 2 }, error: undefined })
+      expect(sentTo('quiet-box', 'taskhost.attach')).toHaveLength(2)
+      const ids = sentTo('quiet-box', 'taskpage.session.send').map((m) => m.payload.request_id)
+      expect(ids).toEqual([ids[0], ids[0]])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // realtime-js 的 channel(topic) 在同名那条退完之前把它交回来(订在上面等不到 SUBSCRIBED):宿主重启那一声 ready 一来,

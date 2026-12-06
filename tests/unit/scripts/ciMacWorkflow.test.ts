@@ -76,8 +76,6 @@ function classify(files: string[], env?: Record<string, string>, contents?: Reco
   const outputs = classifyOutputs(files, env, contents)
   delete outputs['unit-hosted']
   delete outputs['unit-mac']
-  delete outputs['policy-hosted']
-  delete outputs['policy-mac']
   delete outputs.browser
   return outputs
 }
@@ -88,22 +86,24 @@ const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true
 describe('PR macOS path classification', () => {
   it('selects one unit runner for each PR or manual run', () => {
     const source = ['apps/desktop/src/App.tsx']
-    for (const [files, env, hosted, mac, policyMac] of [
-      [source, {}, 'false', 'true', 'true'],
-      [['pnpm-lock.yaml'], {}, 'false', 'true', 'true'],
-      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false', 'false'],
-      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false', 'false'],
-      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false', 'false'],
-      [['README.md'], {}, 'false', 'false', 'true'],
+    for (const [files, env, hosted, mac] of [
+      [source, {}, 'false', 'true'],
+      [['pnpm-lock.yaml'], {}, 'false', 'true'],
+      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false'],
+      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false'],
+      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false'],
+      [['README.md'], {}, 'false', 'false'],
     ] as const) {
-      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac,
-        'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' })
+      const outputs = classifyOutputs([...files], env)
+      expect(outputs).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac })
+      // Source checks always run on the hosted job, so the classifier no longer routes them.
+      expect(outputs).not.toHaveProperty('policy-mac')
     }
   })
 
   const poolTestFile = ['apps/desktop/src/App.tsx']
-  const mac = { 'unit-hosted': 'false', 'unit-mac': 'true', 'policy-hosted': 'false', 'policy-mac': 'true' }
-  const hosted = { 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false' }
+  const mac = { 'unit-hosted': 'false', 'unit-mac': 'true' }
+  const hosted = { 'unit-hosted': 'true', 'unit-mac': 'false' }
   const api = 'repos/GUYI-AI/gugu/actions'
   const listRuns = (status: string) => `${api}/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100`
   const listJobs = (run: number) => `${api}/runs/${run}/jobs?per_page=100`

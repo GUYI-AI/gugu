@@ -604,7 +604,7 @@ export async function emdashOpenSessionFile(
   )
 }
 
-export { emdashSessionpageInventory, onEmdashSessionpageReapTrigger } from './core/sessions/host-inventory'
+export { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from './core/sessions/host-inventory'
 
 // app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
 onSessionsGone((scope) => closeCheckPages(scope))

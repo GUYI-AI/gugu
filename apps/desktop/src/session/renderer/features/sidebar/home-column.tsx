@@ -6,7 +6,7 @@ import { useReplica } from '@/lib/replica';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import type { ScreenBlockContent } from '@renderer/app/screen-layout';
-import { contentKey, screenLayout } from '@renderer/app/screen-layout';
+import { chatOfEntry, contentKey, screenLayout } from '@renderer/app/screen-layout';
 import { isScreenView } from '@renderer/app/screen-views';
 import { appState } from '@renderer/lib/stores/app-state';
 import { readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
@@ -58,7 +58,8 @@ function entryContent(): ScreenBlockContent | undefined {
   const entry = screenLayout.currentEntry;
   const content = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry);
   if (content) return content;
-  if (entry?.startsWith('chat:')) return { kind: 'chat', chatId: entry.slice(5) };
+  const chatId = chatOfEntry(entry);
+  if (chatId) return { kind: 'chat', chatId };
   return screenLayout.blocks.get(screenLayout.order[0]);
 }
 

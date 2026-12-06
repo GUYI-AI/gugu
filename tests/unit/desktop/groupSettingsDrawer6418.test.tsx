@@ -562,7 +562,8 @@ describe('Devices and folders in group settings', () => {
       await click(q('[data-testid="group-settings-devices-folders"]'))
       await click(q('[data-testid="group-folder-add"]'))
       const choices = [...document.querySelectorAll<HTMLElement>('[data-testid="group-folder-device"]')]
-      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Home离线', 'Office在线'])
+      // The local row is named once (gugu-dev#2276): 「本机」, no 「这台电脑」 beside it.
+      expect(choices.map(choice => choice.textContent)).toEqual(['本机', 'Home离线', 'Office在线'])
       expect(choices[1].getAttribute('aria-disabled')).toBe('true')
       await click(choices[2])
       expect(pickFolder).toHaveBeenCalledExactlyOnceWith('online', '~')

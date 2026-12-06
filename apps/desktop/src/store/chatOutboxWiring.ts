@@ -4,7 +4,7 @@ import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, prepareChatAttachment, publishDiskFile, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
@@ -144,7 +144,7 @@ function outboxRecordToMessage(
     delivery_status: null,
     local_send_state: record.state === 'failed' ? 'failed' : 'sending',
     local_send_error: record.lastError,
-    local_send_retryable: !record.dependencyDiscarded && !record.refusedByRule && record.operation?.kind !== 'upload' && record.operation?.kind !== 'nativeAttachment',
+    local_send_retryable: !record.dependencyDiscarded && !record.refusedByRule && record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || !!record.operation.file),
     ...(record.operation?.kind === 'forward' && record.operation.source.kind === 'message' ? { forwarded_from_message_id: record.operation.source.id } : {}),
   }
 }
@@ -197,9 +197,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     failures.get(record.clientMessageId)?.discard()
     failures.delete(record.clientMessageId)
   }
-  // Bytes never enter persistence. An interrupted native publication requires a fresh selection.
+  // Bytes never enter persistence. An interrupted native publication resumes from the file's disk path; a pasted file has
+  // none and requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
-  // A file this device keeps is published from it: its File lives only in this run (a restart reads back instead).
+  // A file this device keeps is published from it: its File lives only in this run (a restart publishes from its path).
   const nativeFiles = new Map<string, File>()
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
@@ -209,7 +210,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   // Rows already uploaded again on their own since the person last sent or resent them.
   const uploadedAgain = new Set<string>()
   const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && !record.refusedByRule && (uploadRetries.has(record.clientMessageId)
-    || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId))))
+    || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId) || !!record.operation.file)))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
   const beforeDeliverHooks = new Map<string, () => Promise<void>>()
   // clientMessageId → a file kept on a device that this send copies elsewhere, which the server said has no cloud copy to
@@ -376,7 +377,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           throw new UploadAgainError(held)
         })
       }
-      if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
+      if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
           item_id: operation.source.id, message_id: record.clientMessageId,
@@ -432,9 +433,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   /**
    * A file this device keeps (its own file storage setting), published from this device with its message. Publishing
    * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
-   * back instead; after a restart the File is gone and only that read-back can confirm it.
+   * back instead. After a restart the File is gone: a read-back confirms it, else it is published again from its disk path.
    */
-  async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
+  async function publishNativeAttachment(record: OutboxRecord, { commit, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
     const readBack = async (): Promise<MessageItem | null> => {
@@ -446,10 +447,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (record.attempts > 0 || !file) {
       const sent = await readBack()
       if (sent) return sent
-      if (!file) throw new UploadAgainError(false)
+      if (!file && !onDisk) throw new UploadAgainError(false)
     }
     try {
-      const raw = await timing.stage('commit', record.attempts + 1, async () => commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit), undefined, { timeoutMs: null })
+      const raw = await timing.stage('commit', record.attempts + 1, async () => file
+        ? commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit)
+        : publishDiskFile(onDisk!, commit), undefined, { timeoutMs: null })
+      // This device now uploads what it sends: only the selected file can go up.
+      if (!raw) throw new UploadAgainError(false)
       const row = authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
       timing.finish('success', 'commit')
       return row
@@ -491,7 +496,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       attachmentTimings.set(message.id, timing)
       const operation: OutboxOperation = 'staging_key' in prepared
         ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
-        : { kind: 'nativeAttachment', commit }
+        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)
     },
