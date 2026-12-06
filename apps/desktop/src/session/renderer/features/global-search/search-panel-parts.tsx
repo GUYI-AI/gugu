@@ -2,6 +2,7 @@ import type { Hotkey } from '@tanstack/react-hotkeys'
 import { observer } from 'mobx-react-lite'
 import { useEffect, type ReactNode } from 'react'
 import { Avatar, AVATAR_PX } from '@/components/Avatar'
+import { Chip } from '@/components/ui/Chip'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -12,6 +13,8 @@ import { matchRanges } from '@shared/core/search'
 import { sidebarStore } from '@renderer/lib/stores/app-state'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
+import { remoteHostsStore } from '../remote-hosts/remote-hosts-store'
+import { openConversation, openIdentity, type useNameMatches } from '../command-palette/palette-chats'
 
 /**
  * @@@search-panel — the one panel both finders are: global search (Mod+Shift+F, ⌘F in a chat) and Go to (Mod+K / Mod+O).
@@ -78,6 +81,34 @@ export function ResultRow({ id, testId, face, title, accessory, meta, subtitle, 
     </button>
   )
 }
+
+/** What a name row is in either finder: the props of its ResultRow, and its section. */
+export type NameRow = { id: string; section: 'groups' | 'topics' | 'contacts'; name: string; face: ReactNode; accessory: ReactNode; open: (beside: boolean) => void }
+
+/** The conversations and people `useNameMatches` found, as rows: one function for both finders, ❌ each its own. */
+export function nameRows(named: ReturnType<typeof useNameMatches>): NameRow[] {
+  return [
+    ...named.chats.map(([id, chat]): NameRow => {
+      const name = chat.alias || chat.name || ''
+      const topic = chat.kind === 'topic'
+      return { id, section: topic ? 'topics' : 'groups', name, face: <ChatFace chatId={id} name={name} topic={topic} />, accessory: null, open: (beside) => openConversation(id, beside) }
+    }),
+    ...named.people.map((person): NameRow => ({
+      id: person.id, section: 'contacts', name: person.name, face: <PersonFace userId={person.id} name={person.name} />,
+      accessory: <OtherDevice agentId={person.id} />, open: (beside) => openIdentity(person.id, beside),
+    })),
+  ]
+}
+
+/**
+ * The other device a task (or an agent's task) runs on, beside its name in either finder; nothing for this computer.
+ */
+export const OtherDevice = observer(function OtherDevice({ sessionId, agentId }: { sessionId?: string; agentId?: string }) {
+  const listed = remoteHostsStore.allListedSessions().find(({ summary }) =>
+    summary.conversationId === sessionId || (!!agentId && summary.agent?.userId === agentId))
+  const label = listed && remoteHostsStore.device(listed.deviceId)?.label
+  return label ? <Chip>{label}</Chip> : null
+})
 
 /**
  * Keep the selected row in view, in both finders: the browser's nearest scroll on the row as laid out. ❌ The list

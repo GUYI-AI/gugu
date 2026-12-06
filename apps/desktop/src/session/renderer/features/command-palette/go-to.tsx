@@ -3,7 +3,6 @@ import { useState, type ReactNode } from 'react';
 import { followLink } from '@/lib/guguLinks';
 import { isImeComposing } from '@/lib/ime';
 import { refreshFailure, replica, retryOf, useReplica } from '@/lib/replica';
-import { Chip } from '@/components/ui/Chip';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { Unknown } from '@/components/ui/Unknown';
 import { Search } from '@/lib/icons';
@@ -11,7 +10,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
-import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, SessionFace, useRevealSelected } from '@renderer/features/global-search/search-panel-parts';
+import { FIELD_INPUT_CLASS, Highlighted, nameRows, OtherDevice, PANEL_CLASS, PanelHints, ResultRow, SearchFieldRow, SessionFace, useRevealSelected } from '@renderer/features/global-search/search-panel-parts';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -21,7 +20,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { openConversation, openIdentity, useNameMatches } from './palette-chats';
+import { useNameMatches } from './palette-chats';
 import { paletteSessions } from './palette-sessions';
 import { recentSessionIds } from './recent-sessions';
 
@@ -34,7 +33,7 @@ const goToSearch = replica({
 });
 
 /** `read`: a row of the search read (tasks, found projects): dimmed while the next words' read is on its way. */
-type Row = { id: string; section: string; face: ReactNode; title: string; device?: string; read?: boolean; open: (beside: boolean) => void };
+type Row = { id: string; section: string; face: ReactNode; title: string; accessory?: ReactNode; read?: boolean; open: (beside: boolean) => void };
 
 /**
  * @@@search-panel Go to (Mod+K / Mod+O): find by name, Ctrl/Cmd opens beside. Search messages hands the query
@@ -65,8 +64,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     const assistantId = sidebarStore.retiredAssistantId;
     const local = [...results, ...remembered].filter(({ id }) =>
       !isRetiredAssistantAgent(sessionAgentBindings.bindingFor(id)?.agentUserId, assistantId));
-    const remote = remoteHostsStore.allListedSessions().map(item => ({ ...item, deviceLabel: remoteHostsStore.device(item.deviceId)!.label }));
-    const found = paletteSessions(local, remote, search, assistantId, recent);
+    const found = paletteSessions(local, remoteHostsStore.allListedSessions(), search, assistantId, recent);
     // My agent's 1:1 is its task: the agent found by name opens that same row, so it is listed once, as the task.
     const agents = new Set(found.flatMap(item => sessionAgentBindings.bindingFor(item.id)?.agentUserId ?? []));
     return { found, agents };
@@ -76,18 +74,12 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
   const rows: Row[] = [
     ...(sessions?.found ?? []).map((item): Row => ({
       id: `task:${item.id}`, section: translate(search ? 'palette.tasks' : 'palette.recentTasks'), face: <SessionFace sessionId={item.id} />,
-      title: item.title, device: item.deviceLabel, read: true,
+      title: item.title, accessory: <OtherDevice sessionId={item.id} />, read: true,
       open: (beside) => { if (item.projectId) followLink({ kind: 'session', sessionId: item.id, projectId: item.projectId, ...(beside ? { beside: true as const } : {}) }); },
     })),
-    ...named.chats.map(([id, chat]): Row => {
-      const title = chat.alias || chat.name || '';
-      const topic = chat.kind === 'topic';
-      return { id: `chat:${id}`, section: translate(topic ? 'palette.topics' : 'palette.groups'),
-        face: <ChatFace chatId={id} name={title} topic={topic} />, title, open: (beside) => openConversation(id, beside) };
-    }),
-    ...named.people.filter(person => !sessions?.agents.has(person.id)).map((person): Row => ({
-      id: `person:${person.id}`, section: translate('palette.contacts'), face: <PersonFace userId={person.id} name={person.name} />,
-      title: person.name, open: (beside) => openIdentity(person.id, beside),
+    ...nameRows(named).filter(row => !sessions?.agents.has(row.id)).map((row): Row => ({
+      id: `${row.section === 'contacts' ? 'person' : 'chat'}:${row.id}`, section: translate(row.section === 'contacts' ? 'palette.contacts' : row.section === 'topics' ? 'palette.topics' : 'palette.groups'), face: row.face,
+      title: row.name, accessory: row.accessory, open: row.open,
     })),
     ...(search ? [{
       id: 'search-messages', section: '', title: translate('palette.searchMessages', { query: search }),
@@ -136,7 +128,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
           // Only the read's rows are dimmed while stale: the names and the search-messages row are the current words'.
           <div key={row.id} className={row.read && stale ? 'gg-stale' : undefined}>
             {row.section && rows[index - 1]?.section !== row.section ? <SectionLabel>{row.section}</SectionLabel> : null}
-            <ResultRow id={row.id} testId="go-to-row" face={row.face} title={<Highlighted text={row.title} query={search} />} accessory={row.device && <Chip>{row.device}</Chip>} selected={row.id === selected?.id}
+            <ResultRow id={row.id} testId="go-to-row" face={row.face} title={<Highlighted text={row.title} query={search} />} accessory={row.accessory} selected={row.id === selected?.id}
               onSelect={() => { if (row.id !== selected?.id) setSelectedId(row.id); }} onOpen={(beside) => open(row, beside)} />
           </div>
         ))}

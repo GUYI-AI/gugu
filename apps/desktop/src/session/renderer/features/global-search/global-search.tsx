@@ -19,9 +19,9 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
+import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
-import { openConversation, openIdentity, useNameMatches } from '../command-palette/palette-chats'
+import { useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
 import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
 
@@ -97,11 +97,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const namesEnabled = () => !!view.query && !view.unresolved && facet === 'all'
     && (!view.scopes.length || (view.scopes.length === 1 && view.scopes[0].kind === 'in' && view.scopes[0].contentOnly === true))
   const named = useNameMatches(view.query, NAMED_LIMIT, namesEnabled())
-  const nameRows = [
-    ...named.chats.map(([id, chat]) => ({ id, name: chat.alias || chat.name || '', face: <ChatFace chatId={id} name={chat.alias || chat.name || ''} topic={chat.kind === 'topic'} />, open: (beside: boolean) => openConversation(id, beside) })),
-    ...named.people.map(person => ({ id: person.id, name: person.name, face: <PersonFace userId={person.id} name={person.name} />, open: (beside: boolean) => openIdentity(person.id, beside) })),
-  ]
-  const resultIds = [...nameRows.map(row => row.id), ...ordered.map(hit => hit.id)]
+  const names = nameRows(named)
+  const resultIds = [...names.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = resultIds.find(id => id === selectedId) ?? resultIds[0]
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null
   const token = composition === null ? scopeTokenAt(text) : null
@@ -125,7 +122,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     if (view.query) rememberSearch(recentScope, view.query)
     onOpen(); openHit(hit, view.query, beside)
   }
-  const openName = (row: typeof nameRows[number], beside = false) => {
+  const openName = (row: NameRow, beside = false) => {
     rememberSearch(recentScope, view.query)
     onOpen()
     row.open(beside)
@@ -228,14 +225,14 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     </>
   }
   const searchResults = () => {
-    const showNames = !picking && nameRows.length > 0
+    const showNames = !picking && names.length > 0
     const hasResultsQuery = hasQuery && !view.unresolved && !view.error
     return <>
       {hasQuery && view.unresolved && <div className="px-3 py-8 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: view.unresolved })}</div>}
       {showNames && (
         <div data-testid="global-search-names">
           <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
-          {nameRows.map((row) => <ResultRow key={row.id} id={row.id} testId="global-search-name" face={row.face} title={<Highlighted text={row.name} query={view.query} />}
+          {names.map((row) => <ResultRow key={row.id} id={row.id} testId="global-search-name" face={row.face} title={<Highlighted text={row.name} query={view.query} />} accessory={row.accessory}
             selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
         </div>
       )}
@@ -284,7 +281,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1) }
             else if (event.key === 'Enter') {
               event.preventDefault()
-              const name = nameRows.find(row => row.id === selected)
+              const name = names.find(row => row.id === selected)
               const hit = ordered.find(row => row.id === selected)
               const beside = event.metaKey || event.ctrlKey
               if (name) openName(name, beside)
@@ -299,7 +296,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist">
           {facets.map((value) => {
             const on = facet === value
-            const count = view.counts ? view.counts[value] + (value === 'all' ? nameRows.length : 0) : null
+            const count = view.counts ? view.counts[value] + (value === 'all' ? names.length : 0) : null
             return (
               <button type="button" role="tab" aria-selected={on} key={value} tabIndex={-1}
                 onClick={() => updateSearchSession({ facet: value, selectedId: null })}
