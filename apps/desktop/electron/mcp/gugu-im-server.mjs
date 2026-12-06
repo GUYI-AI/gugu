@@ -42,7 +42,7 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -2849,7 +2849,7 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
@@ -2859,9 +2859,16 @@ async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
     throw new Error('generate_video: the agent must be a member of the destination chat')
   }
   return adapter.run(
-    { chatId, callId, prompt, durationSeconds },
+    { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
+}
+
+/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
+async function mediaModels({ modality }, deps) {
+  const adapter = deps.context.generateVideo
+  if (!adapter?.available()) throw new Error('Media generation is unavailable for this session')
+  return JSON.stringify(await adapter.models(modality, deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3300,9 +3307,15 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation. Models and prices: media_models.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
+  },
+  {
+    name: MEDIA_MODELS_TOOL,
+    description: 'List the video generation models you can use for generate_video: each id, its name, one call\'s estimated price in CNY (price_basis says at what length and resolution; null when it cannot be estimated) and which one is the default. These are not session models: session_list_models lists those.',
+    schema: mediaModelsArgs,
+    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,

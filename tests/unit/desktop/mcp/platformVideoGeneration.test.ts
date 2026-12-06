@@ -51,6 +51,40 @@ describe('platform video generation', () => {
     ])
   })
 
+  test('sends the chosen model and options, and returns the model and estimate the job was admitted at', async () => {
+    grantVideo()
+    ports.invoke
+      .mockResolvedValueOnce({ jobId: 'video-job', status: 'queued', model: 'video-cheap', price_cny: 0.5832 })
+      .mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', model: 'video-cheap', artifact })
+    await expect(platformVideoGenerationForSession('conversation')
+      .run({ ...input, model: 'video-cheap', options: { ratio: '9:16' } }, auth, new AbortController().signal))
+      .resolves.toEqual({ ...artifact, model: 'video-cheap', price_cny: 0.5832 })
+    expect(ports.invoke.mock.calls[0][1]).toMatchObject({ action: 'generate_video', model: 'video-cheap', options: { ratio: '9:16' } })
+  })
+
+  test('leaves model and options out when the agent did not choose, so the service picks the default', async () => {
+    grantVideo()
+    ports.invoke.mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', artifact })
+    await platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal)
+    expect(Object.keys(ports.invoke.mock.calls[0][1])).not.toContain('model')
+    expect(Object.keys(ports.invoke.mock.calls[0][1])).not.toContain('options')
+  })
+
+  test('says a refused model choice cost nothing and points to media_models', async () => {
+    grantVideo()
+    ports.invoke.mockRejectedValueOnce(Object.assign(new Error('video-dear is estimated at ¥2.7 per call, above the per-call cap of ¥1'), { reason: 'price_cap_exceeded' }))
+    await expect(platformVideoGenerationForSession('conversation').run({ ...input, model: 'video-dear' }, auth, new AbortController().signal))
+      .rejects.toThrow(/above the per-call cap of ¥1\. This was not charged\. Call media_models/)
+  })
+
+  test('lists media models through the service for this person', async () => {
+    grantVideo()
+    ports.invoke.mockResolvedValueOnce({ modality: 'video', models: [], default: null })
+    await expect(platformVideoGenerationForSession('conversation').models('video', auth, new AbortController().signal))
+      .resolves.toEqual({ modality: 'video', models: [], default: null })
+    expect(ports.invoke.mock.calls[0][1]).toEqual({ action: 'media_models', modality: 'video' })
+  })
+
   test('stops polling on the session signal without starting a new job', async () => {
     grantVideo()
     const controller = new AbortController()

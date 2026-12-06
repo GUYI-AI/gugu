@@ -144,8 +144,9 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
-type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
+type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run' | 'models'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
+  models(modality: Parameters<SessionVideoGeneration['models']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['models']>
 }
 
 interface GuguMcpContextBase {
@@ -460,6 +461,7 @@ export async function buildSocialBridge(
       } } : {}),
       ...(video ? { generateVideo: {
         available: video.available,
+        models: (modality, signal) => video.models(modality, getBoundAuth, signal),
         run: async (input, signal) => {
           const artifact = await video.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
