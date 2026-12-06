@@ -1300,6 +1300,9 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 .mk-rail-scope > [data-slot='toggle-group'] { width: 100%; }
 .mk-rail-scope [data-slot='toggle-group-item'] { flex: 1; }
 .mk-rail-list { display: flex; min-height: 0; flex-direction: column; gap: var(--spacing-md); }
+.mk-rail-kinds { flex: none; }
+.mk-rail-kinds > [data-slot='toggle-group'] { width: 100%; }
+.mk-rail-kinds [data-slot='toggle-group-item'] { flex: 1; }
 .mk-rail-group { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
 .mk-rail-title {
   padding-inline: var(--spacing-sm);
