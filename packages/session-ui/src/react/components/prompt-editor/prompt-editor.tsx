@@ -334,7 +334,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const [commandActiveOptionId, setCommandActiveOptionId] = useState<string | null>(null);
   const portalContainer = useUiPortalContainerOrBody();
   // The menus are portaled out of the composer, so whatever hides the composer (a session switched away from, a phone
-  // chat page it left, both of which stay mounted) never reaches them: they show only while the editor is laid out.
+  // chat page it left, both of which stay mounted) never reaches them: they show only while the editor is on screen.
   const [menusHidden, setMenusHidden] = useState(false);
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
@@ -525,10 +525,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   useEffect(() => {
     if (!editorDom) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry!.contentRect;
-      setMenusHidden(width === 0 && height === 0);
-    });
+    // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
+    // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
+    const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
     observer.observe(editorDom);
     return () => observer.disconnect();
   }, [editorDom]);
