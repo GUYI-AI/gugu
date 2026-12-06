@@ -1,6 +1,6 @@
 name: Contributors wall
 # Rebuilds the avatar wall in the README (bots and AI co-author accounts left out) and
-# replaces the asset on the `assets` release, so no commit to a protected branch is needed.
+# replaces the asset on the `contributors-wall` release, so no commit to a protected branch is needed.
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -23,4 +23,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/contributors-wall.mjs "$GITHUB_REPOSITORY" gugu-contributors.svg
-          gh release upload assets gugu-contributors.svg --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload contributors-wall gugu-contributors.svg --clobber -R "$GITHUB_REPOSITORY"
