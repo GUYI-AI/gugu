@@ -15,7 +15,7 @@ function fold(spelling: GuguToolSpelling, ...events: NormalizedEvent[]) {
   return parser.activeTurn?.items ?? [];
 }
 
-const KIRO: GuguToolSpelling = { kind: 'proxied', prefix: 'gugu::', proxyTool: 'tool_call', toolArg: 'tool_id', evidence: 'fixture' };
+const KIRO: GuguToolSpelling = { kind: 'proxied', prefix: 'tool::gugu::', proxyTool: 'tool_call', toolArg: 'tool_id', argsArg: 'arguments', evidence: 'fixture' };
 const HERMES: GuguToolSpelling = { kind: 'proxied', prefix: 'mcp__gugu__', proxyTool: 'tool_call', callsArg: 'calls', toolArg: 'name', argsArg: 'arguments', evidence: 'fixture' };
 
 describe('withGuguToolIdentity', () => {
@@ -25,8 +25,8 @@ describe('withGuguToolIdentity', () => {
     ]);
   });
 
-  it('opens a proxied call to the Gugu tool it names, with that tool\'s own arguments (kiro)', () => {
-    expect(fold(KIRO, call('tool_call', { tool_id: 'gugu::message_send', chat_id: 'c' }))).toMatchObject([
+  it('opens a proxied call to the Gugu tool it names, with that tool\'s own arguments (kiro 3.8.2)', () => {
+    expect(fold(KIRO, call('tool_call', { tool_id: 'tool::gugu::message_send', arguments: { chat_id: 'c' } }))).toMatchObject([
       { kind: 'mcp-tool-call', server: 'gugu', tool: 'message_send', rawInput: '{"chat_id":"c"}' },
     ]);
   });
@@ -39,7 +39,7 @@ describe('withGuguToolIdentity', () => {
   });
 
   it('leaves a proxied call to another server, and a canonical name, as they came', () => {
-    expect(fold(KIRO, call('tool_call', { tool_id: 'github::search' }))).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
+    expect(fold(KIRO, call('tool_call', { tool_id: 'tool::github::search', arguments: {} }))).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
     expect(fold(KIRO, call('mcp__github__search', {}))).toMatchObject([{ kind: 'mcp-tool-call', server: 'github', tool: 'search' }]);
   });
 

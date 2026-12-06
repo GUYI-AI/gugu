@@ -86,13 +86,15 @@ const plugin = definePlugin(
       kind: 'supported',
       scope: 'global',
       supportedTransports: ['stdio', 'http'],
-      // V3 loads MCP tools on demand: the model calls `tool_load`, then `tool_call {tool_id:'gugu::<tool>'}`.
+      // V3 loads MCP tools on demand: the model calls `load_resource`, then `tool_call {tool_id:'tool::gugu::<tool>', arguments}`
+      // (3.0.0 spelled it `gugu::<tool>` with the arguments beside tool_id).
       toolNames: {
         kind: 'proxied',
-        prefix: 'gugu::',
+        prefix: 'tool::gugu::',
         proxyTool: 'tool_call',
         toolArg: 'tool_id',
-        evidence: 'kiro-cli 3.0.0 real turn 2026-11-08: usedTools [tool_load, tool_call], rawInput {"tool_id":"gugu::ping_probe"}',
+        argsArg: 'arguments',
+        evidence: 'kiro-cli 3.8.2 real turn 2026-12-06: usedTools [tool_call, load_resource, tool_call], rawInput {"tool_id":"tool::gugu::message_send","arguments":{…}}',
       },
     },
     trust: { kind: 'none' },
