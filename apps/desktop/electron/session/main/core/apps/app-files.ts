@@ -847,7 +847,7 @@ export async function forwardTargets(page: DesktopFilePage, args: { refs?: unkno
     for (const ref of refs) {
       const bytes = await wholeWorkingCopyFile(page, ref as WorkspaceFileRef, FORWARD_MAX_BYTES - held, stop.signal, (done, size) => { if (transferId) report?.(transferId, done, size); });
       held += bytes.byteLength;
-      copies.push({ name: path.posix.basename(pathOfRef(ref as WorkspaceFileRef)), bytes });
+      copies.push({ name: path.basename(pathOfRef(ref as WorkspaceFileRef)), bytes });
     }
     return { copies };
   } finally {
@@ -1005,7 +1005,7 @@ async function downloadSourceOf(page: DesktopFilePage, given: unknown): Promise<
   // A working copy's file, wherever it is, one piece after another. Here a file that is not there is said before the save dialog.
   await mayRead(page, ref, 'saving');
   if (!path.isAbsolute(pathOfRef(ref)) && !(await sessionElsewhere(ref)) && !(await folderElsewhere(ref))) await local.openTarget(await localFolder(page, ref), { ref });
-  return { name: path.posix.basename(pathOfRef(ref)), ref, page, kind: 'pieces' as const };
+  return { name: path.basename(pathOfRef(ref)), ref, page, kind: 'pieces' as const };
 }
 
 /** What a download under way reports, and what stops it. */
@@ -1180,7 +1180,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     const into = picked.canceled ? null : picked.filePaths[0];
     if (!into) return false;
-    const target = await atFreeName(into, path.posix.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
+    const target = await atFreeName(into, path.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
     const skipped = await following(() => saveFolder(page, ref as WorkspacePlace, pathOfRef(ref), target, told, stop.signal));
     return skipped.length > 0 ? { skipped } : true;
   }

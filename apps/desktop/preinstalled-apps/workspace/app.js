@@ -1214,6 +1214,8 @@ function inside(folderId) {
 // Where an entry is from the top, by its folders' names as the list has them now: an entry's own `path` was read with it,
 // and a folder above it renamed or moved since leaves that stale (only the changed row is read again).
 function pathOf(entry) {
+  // Above the working copy a row is named by its path on the machine, `C:\Users\…` on Windows (`@@@above-the-copy`).
+  if (outsideFolder(entry.id)) return entry.id
   const names = []
   for (let at = entry, hops = 0; at && hops <= 64; hops++) {
     names.unshift(at.name)
@@ -4379,9 +4381,11 @@ async function showDocPath(entry) {
   parts.pop()
   nav.title = path
   parts.forEach((part, index) => {
-    const here = parts.slice(0, index + 1).join(separator)
+    const joined = parts.slice(0, index + 1).join(separator)
+    // The machine's top is `/` or a drive's root `C:\`: a bare `C:` is no path above the copy, it is the drive's current folder.
+    const here = !joined || /^[A-Za-z]:$/.test(joined) ? joined + separator : joined
     // A folder above the working copy is listed by its path there (`@@@above-the-copy`).
-    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : here || separator
+    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : here
     // The machine's top is its own segment, written as the list's path line writes it: `/ Users / mac1 /`.
     const segment = Object.assign(document.createElement('button'), { type: 'button', textContent: part || separator, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
     nav.append(segment)
