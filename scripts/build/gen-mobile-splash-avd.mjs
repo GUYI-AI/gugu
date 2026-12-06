@@ -26,7 +26,7 @@ const SAMPLES = 60
 const INK_WIDTH_DP = 84
 // 画布 288dp:安卓「无图标底色」形态下启动画面图标的画布尺寸(可见圆 192dp 居中)。
 const CANVAS_DP = 288
-// 浅色主题的前景色 = --text-primary(#171717);素材的两档明暗按 LoadingIndicator.css 的规则接线:
+// 浅色主题的前景色 = --fg(#171717);素材的两档明暗按 LoadingIndicator.css 的规则接线:
 // 纯白那一组 = 前景色本身,#C8C8C8 那一组 = 78.4% 透明度(200/255,取自素材自己的两色之比)。
 const INK_FULL = '#171717'
 const INK_DIM = '#C8171717'

@@ -6,11 +6,9 @@
 [data-phone-shell] {
   --phone-nav-height: calc(var(--spacing-lg) * 4);
   --phone-nav-clearance: calc(var(--phone-nav-height) + var(--spacing-lg) * 2 + env(safe-area-inset-bottom));
-  --bubble-mine: var(--ta-bubble-mine);
   --conversation-bubble-mine: var(--ta-bubble-mine);
-  --conversation-bubble-mine-fg: var(--text-primary);
+  --conversation-bubble-mine-fg: var(--fg);
   --conversation-bubble-mine-color-scheme: dark;
-  --bubble-other: var(--ta-bubble-other);
   --bubble-own: var(--ta-bubble-mine);
   --bubble-agent: var(--ta-bubble-other);
   /* 底栏没选中那格:--text-tertiary 在玻璃上只有 ~2.8:1,看不清(owner 10-28)。往前景色掺三成,两套主题都 ≥ 4.5:1;
@@ -119,8 +117,8 @@
   height: var(--spacing-lg);
   border-radius: var(--radius-capsule);
   padding-inline: var(--spacing-xs);
-  background: var(--badge-red);
-  color: var(--surface-white);
+  background: var(--danger);
+  color: var(--card);
   font-size: var(--font-caption);
   line-height: var(--spacing-lg);
 }

@@ -1,5 +1,5 @@
 // @@@6357 working 栏悬浮卡 MessagePreview:版式照 assistant-ui SharedConversation,浮层档 tokens,
-// 承载信息的字只用 --text-primary / --text-secondary(tertiary 过不了 AA)。
+// 承载信息的字只用 --fg / --text-secondary(tertiary 过不了 AA)。
 import { metadataSeparator } from '@/i18n/format'
 import { useEffect } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -24,7 +24,7 @@ import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-ac
 // Base UI supplies the anchor/visual-viewport budget for both phone presses and desktop hover. The surface (face, radius,
 // lift) is the row hover card's (components/ui/RowHoverCard.tsx); this only lays out what is on it.
 const STYLE = `
-.mp-card{max-height:min(60dvh,calc(var(--available-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));width:340px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;overflow:hidden;white-space:normal;color:var(--text-primary)}
+.mp-card{max-height:min(60dvh,calc(var(--available-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));width:340px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;overflow:hidden;white-space:normal;color:var(--fg)}
 .mp-mono{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:var(--font-caption);letter-spacing:-0.01em;color:var(--text-secondary)}
 .mp-hd{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:14px 16px 12px}
 button.mp-hd{width:100%;border:0;border-radius:0;font:inherit;color:inherit;text-align:left}
@@ -35,9 +35,9 @@ button.mp-hd{width:100%;border:0;border-radius:0;font:inherit;color:inherit;text
 .mp-text{font-size:var(--font-body);line-height:1.625;color:var(--text-secondary);overflow-wrap:anywhere}
 .mp-note{font-size:var(--font-caption);color:var(--text-secondary)}
 .mp-now{display:flex;align-items:center;gap:6px;font-size:var(--font-caption)}
-.mp-prompt{margin-left:auto;max-width:85%;border-radius:16px;padding:8px 12px;background:color-mix(in srgb,var(--text-primary) 6%,transparent)}
+.mp-prompt{margin-left:auto;max-width:85%;border-radius:16px;padding:8px 12px;background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .mp-prompt-who{display:block;font-size:var(--font-caption);color:var(--text-secondary)}
-.mp-prompt-body{font-size:var(--font-body);line-height:1.625;color:var(--text-primary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap}
+.mp-prompt-body{font-size:var(--font-body);line-height:1.625;color:var(--fg);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap}
 .mp-prompt[data-preview-prompt=elsewhere] .mp-prompt-body,.mp-prompt[data-preview-prompt=failed] .mp-prompt-body{color:var(--text-secondary)}
 `
 

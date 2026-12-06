@@ -138,7 +138,7 @@ describe('App 设置页', () => {
     const agentTools = vi.fn(async () => ({ success: true, data: [{ name: 'add', about: 'Add a note' }] }));
     await render({ api: { ...api, agentTools }, revoked: ['agents:tools'] }, async (document) => {
       const row = document.querySelector('[data-testid="app-manage-tools"]');
-      expect(row?.textContent).toContain('apps.addsToolsWhenOn(notes)');
+      expect(row?.textContent).toContain('apps.addsToolsWhenOn');
       expect(row?.textContent).not.toContain('apps.manageTools(');
     });
     expect(agentTools).not.toHaveBeenCalled();

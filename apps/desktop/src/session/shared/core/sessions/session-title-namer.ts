@@ -62,6 +62,9 @@ const STYLE_RULES = [
   'Leave out request verbs (fix, add, check, investigate, implement, research, help, 修复, 添加, 看看, 排查, 实现, 调研, 帮我, 优化 and the like): every task in the list is something being built or fixed, so the verb carries no information.',
   'No explanation after a dash or a colon or in parentheses. No quotes, emoji, or trailing punctuation. If the task is a question or a discussion, the name is the topic being asked about.',
   'Write the name in the language the user wrote in — an English message gets an English name, a Chinese message a Chinese name; code identifiers stay as written.',
+  // The language rule alone did not hold: glm-5.3-flash named an English message about a file in Chinese (6 of 6
+  // samples), and a stronger wording of the rule did worse. Showing a name in each language did hold (0 of 55).
+  'Examples: "Why does the upload keep retrying after a timeout?" → {"title": "Upload retry after timeout"}; "Add pagination to the list in api/users.ts" → {"title": "api/users.ts list pagination"}; "上传超时以后一直重试，帮我看看" → {"title": "上传超时后反复重试"}.',
 ];
 
 /**

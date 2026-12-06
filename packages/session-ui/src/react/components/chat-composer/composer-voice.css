@@ -8,7 +8,7 @@
 [data-slot='voice-waveform'] > i { flex: none; width: 2px; border-radius: 1px; background: var(--text-secondary); }
 /* Design 12-03: a small solid square in the bordered circle (10/24 of the 15px glyph; 18px on the phone), in the body
    text colour, not the button's secondary one. */
-[data-slot='voice-stop-glyph'] { width: 6px; height: 6px; border-radius: 1px; background: var(--text-primary); }
+[data-slot='voice-stop-glyph'] { width: 6px; height: 6px; border-radius: 1px; background: var(--fg); }
 [data-slot='voice-offline'] { position: absolute; left: 54px; right: 90px; background: var(--card); color: var(--text-secondary); font-size: var(--font-body); line-height: 20px; }
 [data-slot='composer'][data-voice-recording] [data-slot='composer-input'] { max-height: 176px; }
 [data-voice-microphone] { color: var(--text-secondary); position: relative; }

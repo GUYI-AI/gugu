@@ -132,7 +132,7 @@ export function Sheet({
     const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
     return {
       width: '100%', maxWidth: '100%',
-      background: fullScreenMobile ? 'var(--bg)' : 'var(--modal-bg)',
+      background: fullScreenMobile ? 'var(--bg)' : 'var(--card)',
       // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
       // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
       height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
@@ -155,7 +155,7 @@ export function Sheet({
   const backdropStyle = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
-    background: 'var(--modal-bg)',
+    background: 'var(--card)',
     // `desktopHeight` (optional) pins a FIXED desktop frame for dense panels whose layout assumes a
     // stable height (e.g. a full-height nav rail) — without it the card would shrink to content and
     // jump between sections. `maxHeight` still caps it on short viewports. Omitted → content-height.

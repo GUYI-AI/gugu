@@ -20,7 +20,7 @@
   padding-inline: var(--spacing-sm);
 }
 .gg-machine-list-row > svg { flex: none; }
-.gg-machine-list-row[aria-current="true"] { background: var(--hover); color: var(--text-primary); }
+.gg-machine-list-row[aria-current="true"] { background: var(--hover); color: var(--fg); }
 .gg-machine-list-dot {
   flex: none;
   width: 7px;

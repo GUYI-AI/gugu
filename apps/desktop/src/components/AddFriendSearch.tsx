@@ -30,7 +30,7 @@ import { isImeComposing } from '@/lib/ime'
 
 // ── header frame (panel mode) — 与 NewFriendsPanel 头部同款 ────────────────────
 const headClass = 'afs-head window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]'
-const backButtonClass = 'afs-back-btn gg-pressable -my-2.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border-none bg-transparent p-0 text-[var(--text-primary)]'
+const backButtonClass = 'afs-back-btn gg-pressable -my-2.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border-none bg-transparent p-0 text-[var(--fg)]'
 const captionClass = 'text-[length:var(--font-caption)] leading-[var(--lh-body)] text-[var(--text-secondary)]'
 
 function BackChevron() {
@@ -399,7 +399,7 @@ export function AddFriendSearch({
   }
 
   return (
-    <div className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg-primary)]">
+    <div className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg)]">
       {showHeader && (
         <div className={headClass}>
           {onBack ? (
