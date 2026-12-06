@@ -2,6 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { TOUR_FILMS } from './catalog'
@@ -58,6 +59,7 @@ function FeatureFilm({ index }: { index: number }) {
   const [failed, setFailed] = useState('')
   const [autoplay] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [playing, setPlaying] = useState(autoplay)
+  useReleaseMediaOnUnmount(video)
   const chapter = Math.max(0, film.chapterStarts.findLastIndex((start) => time >= start))
   const replay = () => {
     const player = video.current
