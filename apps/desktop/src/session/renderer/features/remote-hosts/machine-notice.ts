@@ -46,10 +46,8 @@ export function machineNotice(input: {
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
   const retries = connection === 'connecting' ? dials - 1 : dials;
-  const reason = machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt);
-  const updating = connection === 'updating' || connection === 'update-failed';
   return {
-    title: updating && input.hasDraft ? translate('session.remoteDeviceDraftKept', { reason }) : reason,
+    title: machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt, input.hasDraft),
     description: trying && retries >= 1 ? translate('remoteHost.status.attempt', { count: retries }) : undefined,
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',

@@ -571,7 +571,7 @@ describe('SSH observations across the device list, task and notice', () => {
     }
   );
 
-  it('offers Open Settings when an update failed and says the draft is kept only when there is one', () => {
+  it('offers Open Settings when an update failed; a blocked machine says the draft is kept only when there is one', () => {
     const base = { deviceId: 'box', label: 'Box', dials: 0, translate: (key: string, values?: Record<string, unknown>) => values?.reason ? `${values.reason}+${key}` : key };
     const failed = machineNotice({ ...base, connection: 'update-failed' });
     expect(failed?.title).toBe('session.remoteDeviceUpdateFailed');
@@ -582,6 +582,10 @@ describe('SSH observations across the device list, task and notice', () => {
     expect(machineNotice({ ...base, connection: 'updating', hasDraft: true })?.title)
       .toBe('session.remoteDeviceUpdating+session.remoteDeviceDraftKept');
     expect(machineNotice({ ...base, connection: 'updating' })?.action).toBeUndefined();
+    for (const [connection, key] of [['offline', 'session.remoteDeviceOffline'], ['waking', 'session.remoteDeviceWaking']] as const) {
+      expect(machineNotice({ ...base, connection })?.title).toBe(key);
+      expect(machineNotice({ ...base, connection, hasDraft: true })?.title).toBe(`${key}+session.remoteDeviceDraftKept`);
+    }
   });
 
   it('assigns service and identity failures to the shared device notice', async () => {
