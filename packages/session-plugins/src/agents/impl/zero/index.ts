@@ -18,8 +18,36 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import { icon } from './icon';
 
+const ZERO_SOURCE = '@gitlawb/zero 0.9.0 (Go binary), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs zero with its own XDG roots: configuration and OAuth tokens (`$XDG_CONFIG_HOME/zero`) and sessions
+   * (`$XDG_DATA_HOME/zero/sessions`) land in Gugu's home, so the person's zero never lists Gugu's sessions and an
+   * import without Sign-in starts signed out. Git, run by the agent, keeps the person's configuration through the
+   * link every moved `XDG_CONFIG_HOME` gets. With Sign-in, `ZERO_OAUTH_TOKENS_PATH` points at the person's token file:
+   * zero writes it by temp file + rename under a lock, both beside that file (measured), so no link is needed.
+   */
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'ZERO_OAUTH_TOKENS_PATH'] },
+  configRoot: {
+    env: { XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share', XDG_CACHE_HOME: '.cache' },
+    userPath: '.config/zero',
+    evidence: `${ZERO_SOURCE}: XDG_CONFIG_HOME=<dir> moved config.json and oauth-tokens.json to <dir>/zero (default ~/.config/zero, on macOS too: internal/config/paths.go).`,
+    signIn: {
+      env: { ZERO_OAUTH_TOKENS_PATH: 'oauth-tokens.json' },
+      evidence: `${ZERO_SOURCE}: with ZERO_OAUTH_TOKENS_PATH=<file>, a device-flow login wrote <file> (temp file + rename, flock on <file>.lockfile) and nothing under HOME.`,
+    },
+    importGroups: [
+      { id: 'settings', paths: ['config.json'], evidence: `${ZERO_SOURCE}: config.json holds the provider choice and the name of the API-key variable, never a key.` },
+      { id: 'rules', paths: ['ZERO.md'], evidence: 'https://github.com/Gitlawb/zero README: a personal ZERO.md under config.UserConfigDir()/zero.' },
+    ],
+    credentialPaths: ['oauth-tokens.json', 'oauth-tokens.json.lockfile'].map((path) => ({
+      path, evidence: `${ZERO_SOURCE}: OAuth tokens and their lock; referenced through ZERO_OAUTH_TOKENS_PATH, never copied.`,
+    })),
+    carryExclusions: [],
+  },
+
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

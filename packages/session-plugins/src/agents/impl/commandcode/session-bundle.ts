@@ -16,6 +16,7 @@ import {
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
 import { definedEnv } from '../../helpers/session-bundle-env';
+import { homeRestoreArtifacts, shadowHomeOf } from '../../helpers/home-swap';
 
 const VERSION = '1.17.0';
 const unverified = (unit: string): Degradation => ({
@@ -27,8 +28,35 @@ const unverifiedAutonomy = unverified('autonomy');
 const unverifiedPrompt = unverified('system-prompt');
 const unverifiedExtension = unverified('extension');
 
+const COMMANDCODE_SOURCE = 'command-code (npm), measured on Linux 2026-12-06';
+/** Gugu's own variable carrying Command Code's shadow home to its launcher (Command Code itself reads only HOME). */
+export const COMMANDCODE_HOME_ENV = 'GUGU_COMMANDCODE_HOME';
+
 export const commandcodeSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  /**
+   * Command Code finds `~/.commandcode` only through `HOME` (no variable moves it), so Gugu runs it with `HOME` = its
+   * shadow home (`configRoot.homeSwap`, POSIX): its sessions (`projects/<slug>/<id>.jsonl`), sign-in and settings land in
+   * Gugu's home, and an import without Sign-in starts signed out. With Sign-in, `auth.json`, `credentials.json` and
+   * `mcp-tokens.json` are linked to the person's: Command Code rewrites them in place (O_TRUNC, no lock; measured), so
+   * the links survive. On Windows the home is not swapped (no shell hook gives commands the real home back).
+   */
+  injectionMode: 'managed-config-root',
+  shellEnv: { passThrough: [COMMANDCODE_HOME_ENV] },
+  configRoot: {
+    env: { [COMMANDCODE_HOME_ENV]: '', HOME: '' },
+    userPath: '.commandcode',
+    evidence: `${COMMANDCODE_SOURCE}: its root is ~/.commandcode (auth.json, settings.json, projects/); GUGU_COMMANDCODE_HOME is Gugu's own, read only by the launcher.`,
+    signIn: {
+      link: ['auth.json', 'credentials.json', 'mcp-tokens.json'],
+      evidence: `${COMMANDCODE_SOURCE}: each is rewritten in place (open O_TRUNC); a linked file kept its link.`,
+    },
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }], evidence: `${COMMANDCODE_SOURCE}: user settings in ~/.commandcode/settings.json.` },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: 'Command Code reads ~/.commandcode/AGENTS.md as personal guidance (plugin memory declaration).' },
+    ],
+    credentialPaths: ['auth.json', 'credentials.json', 'mcp-tokens.json'].map((path) => ({ path, evidence: `${COMMANDCODE_SOURCE}: sign-in store; linked, never copied.` })),
+    carryExclusions: ['projects', 'telemetry-install-id'].map((path) => ({ path, evidence: `${COMMANDCODE_SOURCE}: session records and the install id.` })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
@@ -148,7 +176,7 @@ export function materializeCommandcodeSessionBundle(
       conflict: 'fail',
       mode: 0o600,
     }],
-    artifacts: [],
+    artifacts: process.platform === 'win32' ? [] : homeRestoreArtifacts(shadowHomeOf(bundle, 'commandcode', commandcodeSessionBundleDescriptor.configRoot.userPath)),
     report: report(ctx),
   };
 }
