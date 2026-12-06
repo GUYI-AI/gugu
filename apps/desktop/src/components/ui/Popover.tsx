@@ -5,6 +5,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Info } from '@/lib/icons'
 import { popupMotion } from './variants'
+import { menuSurface } from '@gugu/session-ui/styles/recipes/menu'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { OpenLayer, UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
@@ -85,12 +86,13 @@ function Close({
 
 type PopoverPosition = Pick<PopoverPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'>
 
-export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bottom', sideOffset = 4, anchor, className, ...props }:
-  ComponentProps<typeof Popup> & PopoverPosition) {
+/** `menu`: a popover that is a list to pick from (a filter, a device list) wears the menu's surface, not the card's. */
+export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bottom', sideOffset = 4, anchor, menu, className, ...props }:
+  ComponentProps<typeof Popup> & PopoverPosition & { menu?: boolean }) {
   return (
     <Portal>
       <Positioner align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset} anchor={anchor}>
-        <Popup data-slot="popover-content" className={cn('flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', className)} {...props} />
+        <Popup data-slot="popover-content" className={cn(menu ? cn('flex flex-col', menuSurface) : 'flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', className)} {...props} />
       </Positioner>
     </Portal>
   )

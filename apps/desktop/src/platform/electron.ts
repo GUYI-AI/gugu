@@ -1,6 +1,6 @@
 import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
-import { stageFileHandle } from '@gugu/core/shared/fileResolver'
+import { stageFileSource } from '@gugu/core/shared/fileResolver'
 import type { RpcRouter } from '@main/rpc'
 import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -192,7 +192,7 @@ export const electronPlatform: AppPlatform = {
   async openRemoteFile(file, filename) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('External file open')
-    const id = await stageFileHandle(file, filename, command => api.invoke('files:stage', command))
+    const id = await stageFileSource(file, filename, command => api.invoke('files:stage', command))
     await api.invoke('files:stage-open', { id })
   },
   async writeClipboardText(value) {

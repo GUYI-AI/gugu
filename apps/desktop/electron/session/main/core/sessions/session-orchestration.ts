@@ -216,6 +216,7 @@ export async function runSessionAction(
   if (isActivityAction(action)) return runActivityAction(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
+  if (action.action === 'session_search') return searchSessions(caller.id, action);
 
   if (needsCallerActivitySource(action, caller)) {
     const source = await readCurrentActivitySource(caller.id);
@@ -235,6 +236,19 @@ export async function runSessionAction(
   if (action.action === 'open_in_tab') return openCallerTab(context, action, signal);
 
   return runLocalTargetAction(caller, action, signal);
+}
+
+/**
+ * What was said in this machine's sessions, newest first: the search the panel runs (search-service), so an agent finds
+ * what its owner finds there — only when its owner asked (session-search-gate.ts). Only this machine's sessions are
+ * indexed here; the local project id stays on this machine.
+ */
+async function searchSessions(callerId: string, action: Extract<SessionAction, { action: 'session_search' }>) {
+  const { assertOwnerAsked, liveOwnerAskedReads } = await import('./session-search-gate');
+  await assertOwnerAsked(callerId, liveOwnerAskedReads);
+  const { searchService } = await import('@main/core/search/search-service');
+  const hits = await searchService.searchSessionTurns(action.query, action.limit);
+  return { hits: hits.map(({ sessionId, title, archived, role, excerpt, at }) => ({ session_id: sessionId, title, archived, role, excerpt, at })) };
 }
 
 /** 本机发起方在跨机器请求里的自述;机器与 Agent ID 由宿主补。 */
@@ -303,6 +317,8 @@ export async function runRemoteSessionAction(
 ): Promise<unknown> {
   signal?.throwIfAborted();
   if (isActivityAction(action)) return runActivityAction(action);
+  // The caller's own machine answers it from its own index; this one is never asked for it.
+  if (action.action === 'session_search') throw new Error('session_search reads the sessions of the caller\'s own machine');
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
   if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);
   if (action.action === 'locate') return { session_ids: await localSessionIds(action.session_ids) };

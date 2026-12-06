@@ -165,7 +165,7 @@ let loaded: typeof import('@/lib/deviceRpc') | null = null
 
 async function load(main: ReturnType<typeof fakeMainProcess>) {
   vi.resetModules()
-  ;(globalThis as Record<string, unknown>).window = { electronAPI: main.api }
+  vi.stubGlobal('window', { electronAPI: main.api })
   // The SSH machine list is the signed-in account's (main filters by it; the renderer reads it as that account's replica).
   ;(await import('@/lib/replica')).followRendererSession('SIGNED_IN', 'user-1')
   loaded = await import('@/lib/deviceRpc')
@@ -192,7 +192,7 @@ describe('设备 RPC 按机器挑通道', () => {
   afterEach(() => {
     loaded?._resetDeviceRpcForTesting()
     loaded = null
-    delete (globalThis as Record<string, unknown>).window
+    vi.unstubAllGlobals()
   })
 
   it('远程 SSH 的机器:请求走设备连接(与云端同一种信封),应答从设备连接回来;咕咕云一个字都没碰', async () => {

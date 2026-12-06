@@ -43,11 +43,6 @@ function sameWorkspace(a: FileRevision['workspace'], b: FileRevision['workspace'
     && a.updated_at === b.updated_at && a.created_by === b.created_by && sameRecipientIds(a.source_message_ids, b.source_message_ids)
 }
 
-function sameLegacyObject(a: FileRevision['legacy_object'], b: FileRevision['legacy_object']): boolean {
-  if (a === b) return true
-  return !!a && !!b && a.bucket_id === b.bucket_id && a.object_name === b.object_name && a.message_id === b.message_id
-}
-
 function sameRevisionContent(a: FileRevision, b: FileRevision): boolean {
   return a.file_name === b.file_name && a.content_type === b.content_type && a.size_bytes === b.size_bytes
     && a.sha256 === b.sha256 && a.width === b.width && a.height === b.height
@@ -59,7 +54,7 @@ function sameFileRevision(a: FileRevision, b: FileRevision): boolean {
     && sameRevisionContent(a, b) && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id && a.host_root === b.host_root
     && a.host_account_id === b.host_account_id && a.host_label === b.host_label && a.host_online === b.host_online
     && a.relative_path === b.relative_path
-    && sameWorkspace(a.workspace, b.workspace) && sameLegacyObject(a.legacy_object, b.legacy_object)
+    && sameWorkspace(a.workspace, b.workspace)
 }
 
 function sameFileMetadata(a: FileMetadata | null | undefined, b: FileMetadata | null | undefined): boolean {
