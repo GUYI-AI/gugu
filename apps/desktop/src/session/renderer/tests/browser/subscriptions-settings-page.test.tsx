@@ -727,20 +727,22 @@ it('shows the Antigravity group while its first plan read is pending', async () 
   await until('the account row arrives', () => !!host.querySelector('[data-subscription-model="antigravity:native"]'));
 });
 
-it('keeps Antigravity compact and shows all quota groups and windows on hover', async () => {
+it('shows Antigravity 5-hour and weekly bars from the group with the least left, and all groups on hover', async () => {
   await setLocalePreference('zh-CN');
   control.antigravity = true;
   control.connectionsByProvider.antigravity = [{ id: 'google-a', kind: 'account', name: 'a-very-long-google-account-name@example.test', current: true }];
   control.usageByConnection['google-a'] = [
     { group: 'Gemini Models', windowMinutes: 300, usedPercent: 0.3 },
     { group: 'Gemini Models', windowMinutes: 10_080, usedPercent: 0.1 },
-    { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 0 },
+    { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 40 },
     { group: 'Claude and GPT models', windowMinutes: 10_080, usedPercent: 0 },
   ];
   root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
-  await until('Antigravity has a single weekly meter', () => host.querySelectorAll('[data-subscription-model="antigravity:google-a"] [role="meter"]').length === 1);
+  await until('Antigravity has a 5-hour and a weekly meter', () => host.querySelectorAll('[data-subscription-model="antigravity:google-a"] [role="meter"]').length === 2);
   const row = host.querySelector<HTMLElement>('[data-subscription-model="antigravity:google-a"]')!;
-  expect(row.querySelector('[data-window-minutes="300"]')).toBeNull();
+  // Each bar comes from the group with the least left in that window (here two different groups); the row names none.
+  expect(row.querySelector('[data-window-minutes="300"]')?.textContent).toContain('60%');
+  expect(row.textContent).not.toContain('Models');
   expect(row.querySelector('[data-window-minutes="10080"]')?.textContent).toContain('99.9%');
   expect(row.querySelector('[data-testid="model-current-google-a"]')?.textContent).toBe('使用中');
   const name = row.querySelector<HTMLElement>('.gg-model-name')!;
