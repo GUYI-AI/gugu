@@ -45,5 +45,6 @@ export function useWidgetPresence(chatId: string, widgetId: string, ref: RefObje
   }, [chatId, widgetId, ref, shown, preload, reveal])
   return { active: shown && !!slot && slot.presence.owners.get(widgetId) === slot.token,
     preload: preload && !!slot && slot.presence.preloads.get(widgetId) === slot.token,
+    inWindow: !!slot && slot.presence.inWindow(widgetId),
     locate: () => slot?.presence.locate(widgetId) }
 }

@@ -115,7 +115,8 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
     {/* The link follows the text: an outgoing bubble keeps its time at the right of this line. */}
     {reveal ? null : <p className="whitespace-pre-wrap break-words text-[length:var(--font-caption)] text-[var(--text-secondary)]">
       <span data-widget-text>{widget.text}</span>
-      {pinned ? <>{` · ${t('message.widgetPin.pinned')} · `}<Button variant="ghost" className={link} onClick={() => widgetPinWindowsOf(user?.id).open(message.chat_id, widgetId)} data-widget-pin-open>{t('message.widgetPin.open')}</Button></>
+      {pinned && presence.inWindow ? ` · ${t('message.widgetPin.pinned')} · ${t('message.widgetPin.inWindow')}`
+        : pinned ? <>{` · ${t('message.widgetPin.pinned')} · `}<Button variant="ghost" className={link} onClick={() => widgetPinWindowsOf(user?.id).open(message.chat_id, widgetId)} data-widget-pin-open>{t('message.widgetPin.open')}</Button></>
         : !mounted ? <>{' '}<Button variant="ghost" className={link} onClick={presence.locate}>{t('message.reference.locateActive')}</Button></> : null}
     </p>}
   </div>

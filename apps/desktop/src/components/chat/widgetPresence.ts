@@ -35,6 +35,11 @@ export class WidgetPresence {
     if (!this.slots.size) this.emptied?.()
   }
 
+  /** The chat's floating window holds this widget's live page now. */
+  inWindow(widgetId: string): boolean {
+    return !!this.slots.get(this.owners.get(widgetId) ?? -1)?.reveal
+  }
+
   locate(widgetId: string): void {
     const slot = this.slots.get(this.owners.get(widgetId) ?? -1)
     if (slot?.reveal) slot.reveal()
