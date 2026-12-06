@@ -908,17 +908,20 @@ export function ownTabChoice(typedName: string, appId: string, tab: string) {
  * (no session's pane holds it): which file in which workspace, for the window to open in the page's own slot.
  */
 /**
- * @@@above-the-copy - a file the Folder App lists above a session's working copy, pressed by the person: it opens as their
- * own click on it would (`person`), so the page it opens in may read it (`@@@outside-file`). Never for a page an agent works.
+ * @@@above-the-copy - a file the Folder App lists above a working copy, pressed by the person: it opens as their own click on
+ * it would — a session's in its pane (`person`), a group folder's beside the page as its own files are — so the page it
+ * opens in may read it (`@@@outside-file`). Never for a page an agent works.
  */
 async function aboveTheCopy(page: DesktopFilePage, ref: WorkspaceFileRef, name: string, ask: boolean) {
   if (page.extensionId !== 'workspace' || page.asAgent || !path.isAbsolute(name)) return null;
   const session = workspaceSession(ref);
   const copy = await localFolder(page, ref);
   const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
-  if (!session || inWorkingCopy(copy.workspaceRoot, canonicalPath(name)) !== null) return null;
+  if (inWorkingCopy(copy.workspaceRoot, canonicalPath(name)) !== null) return null;
   if (!(await fs.stat(name).catch(() => null))?.isFile()) throw new AppFileError('not-found', `No file ${name} on this computer`);
-  return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ask, person: true as const } };
+  if (session) return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ask, person: true as const } };
+  if (!copy.workspaceId) throw new AppFileError('not-found', `${name} is in no workspace this computer has open`);
+  return { kind: 'peek' as const, target: { kind: 'folder' as const, place: { workspace: ref.workspace }, projectId: copy.projectId, workspaceId: copy.workspaceId, path: name, absolutePath: name, name: path.basename(name), ask } };
 }
 
 export async function openWithTarget(
