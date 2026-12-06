@@ -150,6 +150,19 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  // owner 12-06: an offline computer is never the default. Its folder is listed but cannot be picked; with no computer that
+  // can take work, the composer's place says so.
+  it('a folder only on an offline computer: not chosen, dimmed in the menu, and the page says no computer is available', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
+    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent === '没有可用的机器')
+    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
+    expect(rpc.options).not.toHaveBeenCalled()
+  })
+
   // owner 12-04: outside a group a task is born with a folder on its computer; the full page draws the folder menu too.
   it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
     prepareCodex(true)

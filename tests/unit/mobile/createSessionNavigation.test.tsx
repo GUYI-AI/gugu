@@ -125,7 +125,9 @@ describe('creation keeps its navigation and draft ownership', () => {
   it('an offline computer is not chosen: nothing is read from it and the row offers no skills', async () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
-    await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent).toBe('没有可用的机器'))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('文件夹')
+    expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()
   })
