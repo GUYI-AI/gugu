@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EXPERT_SKILL_APP_ID, expertSkillsForAgent, skillDocument, writeExpertSkills } from '../../../../apps/desktop/electron/expert-skills'
+import { sessionExpertSkills, setSessionExpertSkillBridge } from '../../../../apps/desktop/electron/capability-bundle'
 
 const roots: string[] = []
 const root = () => { const dir = mkdtempSync(join(tmpdir(), 'gugu-expert-skills-')); roots.push(dir); return dir }
@@ -34,5 +35,18 @@ describe('expert skills', () => {
     const rows = async (agent: string) => { asked.push(agent); return [{ expert_id: '../e', name: 'ok-name', description: 'd', body: 'b' }] }
     await expect(expertSkillsForAgent({ agentUserId: 'a1', rows, root: root() })).rejects.toThrow(/unsafe name/)
     expect(asked).toEqual(['a1'])
+  })
+
+  // A client released before its backend: the database has no agent_expert_skills_as yet (PostgREST PGRST202).
+  it('a backend without expert skills leaves them out and the session still starts', async () => {
+    setSessionExpertSkillBridge(async () => {
+      throw new Error('agent_expert_skills_as: Could not find the function identity.agent_expert_skills_as(p_as_user_id) in the schema cache')
+    })
+    try {
+      await expect(sessionExpertSkills('agent-1')).resolves.toEqual([])
+    } finally {
+      setSessionExpertSkillBridge(null)
+    }
+    await expect(sessionExpertSkills('agent-1')).resolves.toEqual([])
   })
 })
