@@ -123,6 +123,8 @@ export const SessionMainPanel = observer(function SessionMainPanel() {
 /**
  * 会话的内容(页签、终端、文件、对话)只在会话 ready 时画:它们读工作区,而工作区只在 ready 时在
  * (`useWorkspaceId` 等读不到就抛)。没 ready 的每一档在这里换成它自己那一屏 —— 正在准备、出错、正在唤醒。
+ * 例外是 drawnWithoutWorkspace(本机刚建、正在准备的会话,或机器没应答):照常画它的页,那时画在里面的
+ * (会话页签的 SessionsPanel)读可空的 workspaceId,❌ 用 useWorkspaceId。
  *
  * **每个画会话内容的地方都经过这一道**:会话页(上面的 SessionMainPanel)、单独成窗的页签(WindowTabPane)。
  * 会话离开 ready 不只发生在打开之前:闲置回收把它挂起成「没准备」时,它的页签还开着。❌ 哪个界面绕过这一道
