@@ -8,9 +8,10 @@ import { Unknown } from './ui/Unknown'
  * the host prepares the task that created it, so anything drawn from the send — its sidebar row, the card that says who
  * a piece of work is assigned to — has no face to draw at first, and no id to draw one from.
  *
- * Until then the place holds what every value not read yet holds: `<Unknown>`, round and the size of the face
- * (@@@placeholder-reveal — nothing for 150 ms, so an identity that lands sooner leaves nothing drawn in between, then a
- * slow fade). The face then arrives in that same place, fading in over `--dur-fast` (`.gg-face-in`); ❌ growing, sliding,
+ * Until then the place holds what every value not read yet holds: `<Unknown>`, round and the size of the face, drawn from
+ * the row's first frame (`.gg-unknown-now`, not @@@placeholder-reveal's 150 ms wait and slow fade: an identity is never
+ * minted that fast, so the wait only left the slot empty for ~0.6 s, gugu-dev#2337). The face then arrives in that same
+ * place, fading in over `--dur-fast` (`.gg-face-in`); ❌ growing, sliding,
  * or a face drawn from something else swapped for the real one — each of those reads as the row changing rather than as
  * its face arriving, and the row around it must not move at all.
  *
@@ -52,7 +53,7 @@ export function AgentFace({ agentUserId, name, size }: {
   // from the seed alone, and that face is not this agent's — it must never be what the placeholder gives way to.
   return (
     <span className="relative inline-flex">
-      {arrived ? null : <Unknown className="absolute inset-0 h-full w-full rounded-full" />}
+      {arrived ? null : <Unknown className="gg-unknown-now absolute inset-0 h-full w-full rounded-full" />}
       {/* `flex`: the face is an inline image, and a line box around it is ~5px taller than the face. That height
           reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
           bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
