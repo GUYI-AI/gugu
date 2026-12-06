@@ -178,6 +178,11 @@ const plugin = definePlugin(
     // API Key 连接:agy 的「自定义 AI API 网关」,按进程选、不写托管根的 settings.json(见 ./api-key-connection.ts)。
     // 「订阅」页(product spec):套餐读终端版 `agy` 的 ACP 握手，用量直接问 agy `/usage` 背后的接口(见 ./cloud-quota.ts)。
     subscription: { kind: 'supported', usageRefresh: 'on-open', program: ANTIGRAVITY_CLI_PROGRAM },
+    vendorAccount: {
+      kind: 'not-required',
+      evidence:
+        'agy 1.5.2, fresh profile with no Google sign-in (catalog probe: auth-required): a new agent on a custom API-key model ran a full turn through the gateway auth, the requests reached a local fake genai endpoint (2026-12-06, juma3)',
+    },
     /**
      * `agy_acp_server` 本身就是 stdio JSON-RPC 服务,不带参数直接说 ACP。`initialize` 实测回
      * `protocolVersion:1`、`loadSession:true`、`promptCapabilities:{image,audio,embeddedContext}`、
