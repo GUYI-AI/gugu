@@ -425,7 +425,8 @@ describe('a session this page created, before the host has prepared it', () => {
       .flatMap(turn => turn.items.filter(item => item.kind === 'message' && item.role === 'user' && item.text === text));
     const pending = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
       .filter(row => row.text === text);
-    expect(inTurns.length + pending.length, 'the first message is on screen once, not once per id').toBe(1);
+    expect(inTurns.length + pending.length,
+      `the first message is on screen once, not once per id (history ${inTurns.length}, pending ${pending.length})`).toBe(1);
     store.dispose();
   });
 
