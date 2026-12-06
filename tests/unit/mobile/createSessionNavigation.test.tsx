@@ -121,12 +121,11 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(document.querySelector('[data-dimension="machine"][data-option-id]')).toBeNull()
   })
 
-  it('keeps an offline draft typeable without trying to read skills from the offline computer', async () => {
+  // owner 12-06: an offline computer is never the default, and a new Agent's row has no skills (the desktop's has none).
+  it('an offline computer is not chosen: nothing is read from it and the row offers no skills', async () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
-    const skills = harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!
-    expect(skills.disabled).toBe(true)
-    await act(async () => { state.composer!.setText('离线时也能写草稿'); skills.click() })
-    expect(state.composer!.getState().text).toBe('离线时也能写草稿')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent).toBe('没有可用的机器')
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()
   })
@@ -137,8 +136,10 @@ describe('creation keeps its navigation and draft ownership', () => {
     store.devices = [device, { ...device, device_id: 'second-device', label: 'Second Mac' }]
     await harness.render(createNode(CreateSessionPage, { onCreated: vi.fn() }))
     const composer = state.composer!
-    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-option-id="second-device"]')!.click() })
+    // Another computer is another folder: picked in the folder menu, where each folder names its computer.
+    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"][data-option-id^="second-device"]')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
     expect(state.composer).toBe(composer)
     expect(composer.getState().text).toBe('正在输入的草稿')
     expect(document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-testid="agent-watch-create-options-drill"]')!.disabled).toBe(true)
@@ -149,16 +150,5 @@ describe('creation keeps its navigation and draft ownership', () => {
     await act(async () => { next.resolve(options); await next.promise })
     expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null)
     expect(composer.getState().text).toBe('正在输入的草稿')
-  })
-
-  it('delivers the inline skill reference with the first task and clears the complete draft after success', async () => {
-    rpc.create.mockResolvedValue(result)
-    await harness.render(pageOn(device, { onCreated: vi.fn() }))
-    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!.click() })
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="agent-watch-create-skill"]')).not.toBeNull())
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skill"]')!.click() })
-    await act(async () => { state.composer!.setText(`${state.composer!.getState().text}整理今天的会议`); state.composer!.send() })
-    expect(rpc.create).toHaveBeenCalledWith(device.device_id, expect.objectContaining({ prompt: '@[meeting-notes](/native/skills/meeting-notes/SKILL.md) 整理今天的会议' }))
-    expect(composerDrafts.get(mobileCreationDraftKey(state.owner))).toBe('')
   })
 })

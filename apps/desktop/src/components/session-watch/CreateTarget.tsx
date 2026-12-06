@@ -32,7 +32,8 @@ export type CreationConfiguration = {
   onChange: (next: CreateSelection, modelPicked?: boolean) => void
   models: SessionpageSessionCreateModels | null; modelsState: 'idle' | 'loading' | 'ready' | 'failed'
   onOpenModels?: () => void
-  skills: readonly CreationSkill[]; onSkills: (skills: CreationSkill[]) => void
+  /** An existing session's skills (its row has a skills control; a new Agent's has none, as on the desktop). */
+  skills?: readonly CreationSkill[]; onSkills?: (skills: CreationSkill[]) => void
 }
 
 /**
@@ -149,7 +150,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           selected={configuration.selection.permissionMode === mode} onClick={() => select({ ...configuration.selection, permissionMode: mode })} />)}
       </div>}
       {view === 'skills' && <CreateSkillsList deviceId={machine?.device.device_id ?? null} deviceLabel={machine ? label(machine.device) : undefined} deviceVersion={machine?.device.capabilities.app_version} phone={phone} harness={configuration?.selection.harness ?? null} projectId={machine?.localProjectId ?? null} search={search}
-        selected={configuration?.skills ?? []} onChange={(skills) => { configuration?.onSkills(skills); setView(null) }} />}
+        selected={configuration?.skills ?? []} onChange={(skills) => { configuration?.onSkills?.(skills); setView(null) }} />}
     </PhoneComposerSheet>
   </>
 }

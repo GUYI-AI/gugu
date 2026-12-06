@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { Folder, Smartphone } from '@/lib/icons'
 import { useReplica, valueOf } from '@/lib/replica'
-import { myMounts, mountsOf } from '@/lib/groups/groupMounts'
+import { myMounts, useGroupMounts } from '@/lib/groups/groupMounts'
 import { basenameFromAnyPath, shortHome } from '@shared/path-name'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
 import { agentFolderPlaces, defaultFolder } from '@renderer/features/sessions/agent-folder-default'
@@ -34,10 +34,11 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const { memory } = useGroupFolderMemory(memoryKey, !!chatId)
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined
   const reading = useReplica(myMounts, [])
+  const groupReading = useGroupMounts(chatId)
   const all = valueOf(reading) ?? []
   const rowOf = (deviceId: string) => rows.find((row) => row.device.device_id === deviceId)
   const places = agentFolderPlaces({
-    groupMounts: chatId ? mountsOf(all, chatId) : null, remembered, mounts: all,
+    groupMounts: chatId ? valueOf(groupReading) ?? [] : null, remembered, mounts: all,
     owned: (id) => { const row = rowOf(id); return !!row && !isPhoneDevice(row.device) }, first: null,
   })
   const available = (place: FolderPlace) => rowOf(place.deviceId)?.available === true
@@ -51,7 +52,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     ?? (fallback ? { folder: fallback } : phones.find((phone) => phone.available) ? { phone: phones.find((phone) => phone.available)! } : null)
   const machine = !chosen ? undefined : 'phone' in chosen ? chosen.phone : rowOf(chosen.folder.deviceId)
   const cwd = chosen && 'folder' in chosen ? chosen.folder.path : undefined
-  const known = reading.state !== 'unknown' && memory.state !== 'unknown'
+  const known = (chatId ? groupReading.state : reading.state) !== 'unknown' && memory.state !== 'unknown'
   const label = !chosen ? null : 'phone' in chosen ? machineLabel(chosen.phone.device)
     : `${machine ? machineLabel(machine.device) : chosen.folder.deviceId} · ${basenameFromAnyPath(chosen.folder.path) || chosen.folder.path}`
   const open = !!anchor
