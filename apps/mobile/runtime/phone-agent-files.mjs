@@ -102,7 +102,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
 
 function phoneDownloadFileTool({ agent, store, files, folderItem }) {
   return {
-    name: 'download_file', label: 'Read chat file', description: 'Save one chat file, as it is now, to the private App directory on this phone; returns file_path and sha256, its file link and, unless the file is read-only, the stamp it was read at. The bytes do not enter the text context.',
+    name: 'download_file', label: 'Read chat file', description: 'Save one chat file, as it is now, to the private App directory on this phone; returns file_path and sha256, its file link and, unless the file is read-only, the stamp it was read at. The bytes do not enter the text context. For people to look at it, send it as a file; a link in text only mentions it.',
     parameters: { type: 'object', required: ['file'], properties: { file: { type: 'string', description: 'gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)' } } },
     execute: async (_callId, args, signal) => {
       const text = String(args.file ?? '').trim()

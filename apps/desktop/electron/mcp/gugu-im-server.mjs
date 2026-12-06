@@ -3199,7 +3199,7 @@ export const TOOL_DEFS = [
   {
     name: 'message_send',
     writer: true,
-    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption. Independent, multiple distinct calls allowed. Sessions: session_message.',
+    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
@@ -3354,7 +3354,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'download_file',
-    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its file link and, unless the file is read-only, its stamp (for file_put).',
+    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its file link and, unless the file is read-only, its stamp (for file_put). For people to look at it, send it (message_send file); the link in text only mentions it.',
     schema: z.object({ file: z.string().describe('gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)') }),
     handler: (args, deps) => downloadFile(args, deps),
   },
