@@ -28,6 +28,12 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
+import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
+
+/** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
+function pendingCardOf(chatId: string | null | undefined, id: string | undefined, sessionId: string, text: string, agentType: string | null | undefined): Omit<PendingAgentCard, 'createdAt'> | null {
+  return chatId && id ? { id, chatId, sessionId, text, ...(agentType ? { agentType } : {}) } : null;
+}
 
 interface CreatedSession {
   projectId: string;
@@ -382,7 +388,7 @@ export function useCreateSessionCallback({
             }] : undefined,
           }
         : { ...baseSession, ...startup, initialPrompt: text || undefined };
-      return { text, session };
+      return { text, session, cardId: agentCardChatId ? initialMessageId : undefined };
     };
     const prepare = () => {
       // #1570 The session page opens before this session's platform preselection has been read (about half a second), and
@@ -397,7 +403,7 @@ export function useCreateSessionCallback({
       if (selectionKey) {
         sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
       }
-      const { text, session } = prepareTurn();
+      const { text, session, cardId } = prepareTurn();
       const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
@@ -424,9 +430,9 @@ export function useCreateSessionCallback({
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
         ...birthExpert,
       };
-      return { createInput, message, selectionKey };
+      return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
     };
-    const { createInput, message, selectionKey } = prepare();
+    const { createInput, message, selectionKey, card } = prepare();
     // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
     const reportFailure = (error: unknown) => {
       // @@@5173 已知的建任务失败带着领域语义过来 ⇒ 成句在这里发生,给用户看的是产品文案。
@@ -442,6 +448,8 @@ export function useCreateSessionCallback({
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
+            // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
+            if (card) addPendingAgentCard({ ...card, createdAt: new Date().toISOString() });
             if (agentCardChatId) return;
             openedOptimistically = true;
             navigate('session', { projectId: selectedProjectId, sessionId });
@@ -449,6 +457,7 @@ export function useCreateSessionCallback({
           },
         });
       } catch (error) {
+        if (card) removePendingAgentCard(card.id);
         if (draft) draft.setFailedCreationInput(creationInput);
         else failedCreationRef.current = creationInput;
         throw error;
@@ -483,7 +492,10 @@ export function useCreateSessionCallback({
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
       // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
       if (agentCardChatId) {
-        if (sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') navigate('session', destination);
+        if (sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
+          if (card) removePendingAgentCard(card.id);
+          navigate('session', destination);
+        }
         else void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
           if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
         });
@@ -524,6 +536,8 @@ export function useCreateSessionCallback({
 
   const handleCreateSession = useCallback(() => {
     if (creating() || !canCreate || (!pendingMessage() && refused())) return;
+    // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
+    if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
     // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
     // in takes them again; otherwise keep the live draft for retainNewerInput on success.
