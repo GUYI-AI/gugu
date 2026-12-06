@@ -22,7 +22,7 @@ const io = vi.hoisted(() => ({
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
+vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: {} }))
 // The terminal step's own content is not this file's subject: a stand-in drawn in the shared frame, as the real one is.
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', async () => {
