@@ -127,6 +127,19 @@ export function endedDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
 }
 
+/** The host settled this incoming delivery as taken by the agent: it waits for nothing, its native echo found or not. */
+export function takenDelivery(input: PendingPrompt): boolean {
+  return input.received === true && input.delivery?.state === 'accepted' && !input.stopped;
+}
+
+/**
+ * Settled either way, it waits for nothing: drawn where it already stands (`drawnInPlace`), else at its send time
+ * (`atSendTime`), ❌ never in the waiting tail.
+ */
+function settledDelivery(input: PendingPrompt): boolean {
+  return endedDelivery(input) || takenDelivery(input);
+}
+
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
   return findPendingPromptEcho(prompt, turns) !== undefined;
 }
@@ -160,7 +173,7 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !endedDelivery(input) && !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !settledDelivery(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
@@ -242,12 +255,15 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
     return !target;
   });
-  const ended = remaining.filter(endedDelivery);
-  if (!(bindings.size + inserted.size + ended.length)) return { committed, active, waiting };
+  // A taken delivery keeps the place it is drawn at in the running turn, so its echo takes over there.
+  const drawnInPlace = (input: PendingPrompt) => takenDelivery(input) && !!active
+    && (input.position === undefined || !!positionInTurn(input.position, active));
+  const settled = remaining.filter(input => settledDelivery(input) && !drawnInPlace(input));
+  if (!(bindings.size + inserted.size + settled.length)) return { committed, active, waiting };
   return {
-    committed: atSendTime(committed.map(decorate), ended),
+    committed: atSendTime(committed.map(decorate), settled),
     active: active ? decorate(active) : null,
-    waiting: remaining.filter(input => !endedDelivery(input)),
+    waiting: remaining.filter(input => !settled.includes(input)),
   };
 
   function decorate(turn: TranscriptTurn): TranscriptTurn {
@@ -267,16 +283,17 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   }
 }
 
-const endedTurns = new WeakMap<PendingPrompt, TranscriptTurn>();
+const settledTurns = new WeakMap<PendingPrompt, TranscriptTurn>();
 
 /**
- * A delivery the host settled as failed or unknown reached no run of the agent: it is a closed turn of its own at the time it
- * was sent, among the committed turns. ❌ After them: an old failure would sit under today's history with its old date.
+ * A delivery the host settled (failed, unknown, or taken by the agent with no native echo to stand in for it) waits for
+ * nothing: it is a message of its own at the time it was sent, among the committed turns. ❌ After them: an old one would
+ * sit under today's history with its old date.
  */
-function atSendTime(turns: TranscriptTurn[], ended: readonly PendingPrompt[]): TranscriptTurn[] {
-  for (const input of ended) {
-    let turn = endedTurns.get(input);
-    if (!turn) endedTurns.set(input, turn = pendingPromptTurn(input));
+function atSendTime(turns: TranscriptTurn[], settled: readonly PendingPrompt[]): TranscriptTurn[] {
+  for (const input of settled) {
+    let turn = settledTurns.get(input);
+    if (!turn) settledTurns.set(input, turn = pendingPromptTurn(input));
     const at = input.sentAt;
     const index = at === undefined ? -1 : turns.findIndex(other => other.startedAt !== undefined && other.startedAt > at);
     turns.splice(index < 0 ? turns.length : index, 0, turn);
