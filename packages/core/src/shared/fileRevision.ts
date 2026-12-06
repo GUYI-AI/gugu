@@ -69,7 +69,7 @@ export function requireFileRange(size: number, offset: number, length: number): 
     length > FILE_CHUNK_BYTES || offset > size || length > size - offset) throw new Error('Invalid file range')
 }
 
-function requireLocalFileRevision(revision: FileRevision): void {
+function requireLocalFileRevision(revision: Omit<FileRevision, 'sha256'>): void {
   if (!revision.item_id ||
     !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
     /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path) ||
@@ -78,7 +78,8 @@ function requireLocalFileRevision(revision: FileRevision): void {
   }
 }
 
-export function requireFileRevision(revision: FileRevision): void {
+/** A ready revision as the server names it: its sha256 must be there, so a null one is refused here. */
+export function requireFileRevision(revision: Omit<FileRevision, 'sha256'> & { sha256: string | null }): asserts revision is FileRevision {
   requireFileRange(revision.size_bytes, 0, 0)
   if (typeof revision.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(revision.sha256) || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
     !['local', 'managed-object', 'live-document'].includes(revision.source) || revision.source === 'live-document' && !revision.item_id) throw new Error('Invalid file revision')

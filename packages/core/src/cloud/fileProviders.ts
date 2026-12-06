@@ -161,7 +161,7 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
 function requireCurrentRevision(revision: FileRevision, current: Download) {
   if (missingObject(current)) throw new MissingFileObjectError()
   if (current.status !== 'ready') throw new FileReadRevokedError(current.status === 'gone' || current.status === 'expired' ? current.status : 'access')
-  if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, current)) throw new FileReadRevokedError('revision')
+  if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes) throw new FileReadRevokedError('revision')
 }
 
 const textBytes = (bytes: Uint8Array): FileBytes => ({ size: bytes.byteLength, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} })
