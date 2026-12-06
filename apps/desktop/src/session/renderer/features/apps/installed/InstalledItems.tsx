@@ -10,16 +10,12 @@ import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
 import { SearchInput } from '@renderer/lib/ui/search-input'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
+import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
 import type { InstalledItem, InstalledSection } from './installed-item'
 
 export type InventoryView = 'grid' | 'list'
 
 /** The page scroller the list sits in (the Apps page's own): how far down the list is, is how far down it is. */
-export function pageScroller(node: HTMLElement | null | undefined): HTMLElement | null {
-  let at = node?.parentElement ?? null
-  while (at && !/(auto|scroll)/.test(getComputedStyle(at).overflowY)) at = at.parentElement
-  return at
-}
 
 function ItemTile({ item, layout, selected, managing, onSelect }: {
   item: InstalledItem; layout: InventoryView; selected: boolean; managing: boolean; onSelect: () => void
@@ -125,7 +121,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   const shown = items.filter(({ name }) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const restored = useRef(false)
   useLayoutEffect(() => {
-    const page = pageScroller(itemsRef?.current)
+    const page = scrollingAncestor(itemsRef?.current ?? null)
     if (restored.current || shown.length === 0 || !page) return
     restored.current = true
     if (scroll) page.scrollTop = scroll

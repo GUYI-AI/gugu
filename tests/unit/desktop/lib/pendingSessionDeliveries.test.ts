@@ -87,8 +87,22 @@ describe('incoming delivery custody', () => {
     expect(inputs[0]).toMatchObject({ delivery: { state: 'failed' }, position: { turnId: 'running', withinTurn: true } })
     const committed = { ...running, items: [...running.items, work('after', 902_000)], endedAt: 903_000, outcome: { kind: 'done' as const } }
     const settled = projectPendingMessages([committed], null, inputs)
-    expect(settled.committed[0]!.items.map(item => item.id)).toEqual(['before', 'after'])
-    expect(settled.waiting.map(input => input.id)).toEqual(['failed'])
+    // Its own closed turn at its send time, before the turn that ran after it, and nothing left for the live tier.
+    expect(settled.committed.map(turn => turn.id)).toEqual(['pending:failed:turn', 'running'])
+    expect(settled.committed[1]!.items.map(item => item.id)).toEqual(['before', 'after'])
+    expect(settled.waiting).toEqual([])
+    // Sent after every committed turn: it closes the committed tier, still outside the running turn.
+    const late = projectPendingMessages([committed], running, [{ ...inputs[0]!, sentAt: 950_000 }])
+    expect(late.committed.map(turn => turn.id)).toEqual(['running', 'pending:failed:turn'])
+    expect(late.active).toBe(running)
+  })
+
+  it('holds a failure older than the first held turn until its page is read', () => {
+    const failed = { ...row('old', 1, 'failed'), kind: 'inbox-batch' as const, failure: 'refused', sentAt: 1000 }
+    const held = [turn('held', 'question')]
+    expect(projectSessionPendingDeliveries([], view([failed]), held, undefined, true)).toEqual([])
+    expect(projectSessionPendingDeliveries([], view([failed]), held, undefined, false).map(input => input.id)).toEqual(['old'])
+    expect(projectSessionPendingDeliveries([], view([{ ...failed, sentAt: 9000 }]), held, undefined, true).map(input => input.id)).toEqual(['old'])
   })
 
   it('keeps simultaneous deliveries in queue order at the same captured boundary', () => {
@@ -179,7 +193,7 @@ describe('incoming delivery custody', () => {
 
   it('retains unknown-before-history and startup failure without offering an unsafe unknown resend', () => {
     const unknown = projectSessionPendingDeliveries([], view([row('a', 1, 'unknown')]), [])
-    expect(projectPendingMessages([], null, unknown).waiting).toHaveLength(1)
+    expect(projectPendingMessages([], null, unknown)).toMatchObject({ waiting: [], committed: [{ id: 'pending:a:turn' }] })
     const received = turn('echo', envelope('a'))
     expect(projectPendingMessages([received], null, unknown).waiting).toHaveLength(0)
     const failed = projectSessionPendingDeliveries([], { ...view([row('b', 2)]), hold: 'start-failed', kind: 'failed' }, [])
@@ -241,7 +255,9 @@ it('keeps a genuinely unconfirmed input at the tail only after the history is ex
     async () => ({ turns: [turn('old', 'Old input')], hasOlder: false }), () => true)
   expect(result.hasOlder).toBe(false)
   expect(result.reason).toBe('end')
-  expect(projectPendingMessages(result.turns, null, inputs).waiting).toHaveLength(1)
+  const drawn = projectPendingMessages(result.turns, null, inputs)
+  expect(drawn.waiting).toEqual([])
+  expect(drawn.committed.at(-1)?.id).toBe('pending:unconfirmed:turn')
 })
 
 it('adds no history request for ordinary sends or when unknown echoes are already in the first page', async () => {
@@ -261,7 +277,7 @@ it('bounds the search and hands an out-of-budget receipt to its later native his
   }, () => true)
   expect(calls).toBe(6)
   expect(bounded.reason).toBe('pages')
-  expect(projectPendingMessages([...bounded.turns, ...newest], null, inputs).waiting).toHaveLength(1)
+  expect(projectPendingMessages([...bounded.turns, ...newest], null, inputs).committed.filter(t => t.id.startsWith('pending:'))).toHaveLength(1)
   const native = turn('late-native', envelope('late'))
   const landed = projectPendingMessages([native, ...bounded.turns, ...newest], null, inputs)
   expect(landed.waiting).toEqual([])
@@ -322,7 +338,7 @@ it('rechecks mutable active messages instead of caching an incomplete native env
   const pending = projectSessionPendingDeliveries([], view([input]), [])
   const active = turn('active', envelope('earlier'))
   const cache: PendingMessageProjectionCache = new WeakMap()
-  expect(projectPendingMessages([], active, pending, cache).waiting).toHaveLength(1)
+  expect(projectPendingMessages([], active, pending, cache).committed.map(t => t.id)).toEqual(['pending:later:turn'])
   active.items.push({ ...turn('later-native', input.text).items[0]!, seq: 1 })
   const projection = projectPendingMessages([], active, pending, cache)
   expect(projection.waiting).toEqual([])
