@@ -9,8 +9,9 @@
  * - Read: the person saw it (closed it with ✕, opened its row, used its button), or it was an event toast. Only
  *   「以后再说」 keeps a card unread. An agent session still going is read as its host says: a wait is unread until it is
  *   over, an error until it is seen there.
- * - Handled: the thing is over (answered, recovered, resolved, taken back by its producer). The entry stays as history with
- *   its outcome and is read: it never vanishes on its own.
+ * - Handled: the thing is over (answered, recovered, resolved, taken back by its producer). The entry stays as history, read,
+ *   with its outcome when there is one: a card its producer took back has none, since that says only that it no longer holds.
+ *   It never vanishes on its own.
  * - The bell's count is the number of unread entries. Nothing else is added to it.
  * - Closed stays closed: a card the person read and that comes again in the same state (same key; same title unless the
  *   title is a function, whose words follow the language) is not put back on the deck.

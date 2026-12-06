@@ -210,7 +210,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
     expect(closed).not.toHaveBeenCalled()
     // The bell keeps it as history: settled when the card went back to the deck as a new state.
-    expect(entry('install')).toMatchObject({ read: true, handled: { outcome: expect.any(String) } })
+    expect(entry('install')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
   it('✕ = 看过了:收进铃铛、已读,不回调 onDismiss;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
@@ -227,7 +227,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(closed).not.toHaveBeenCalled()
     expect(entry('update')).toMatchObject({ read: false })
     dismissNotice('update')
-    expect(entry('update')).toMatchObject({ read: true, handled: { outcome: expect.any(String) } })
+    expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
   it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机，同一状态的卡不回到卡片叠', () => {

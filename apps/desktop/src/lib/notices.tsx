@@ -4,7 +4,6 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
-import { i18n } from '@/i18n'
 import { cardKey, dropEntry, entryOf, settleEntry, upsertEntry } from './notification-center'
 
 const noticeLog = rendererLogger('notice')
@@ -271,8 +270,9 @@ function persistent(): PersistentStore {
     remove(key) {
       const gone = this.list.find((notice) => notice.key === key)
       if (gone) publish(this.list.filter((notice) => notice !== gone))
-      // Taken back by its producer (done, recovered, no longer true): what was in the bell stays as history.
-      if (gone?.deferred) settleEntry(cardKey(key), i18n.t('notice.done', { ns: 'common' }))
+      // Taken back by its producer: what was in the bell stays as history. Taken back says only that it no longer holds,
+      // not how it ended (a failure nobody repaired is not "done"), so it carries no outcome of its own.
+      if (gone?.deferred) settleEntry(cardKey(key), '')
       return gone
     },
   }
@@ -304,7 +304,7 @@ function showPersistent(notice: Notice): string {
   // (可用 → 已就绪、安装中 → 失败),是一个新的决定,回到卡片叠上。
   // Read or not is the centre's (the bell's 「全部标为已读」 and a row's click write it there).
   const bell = current ? (current.deferred && sameTitle ? { read: entryOf(cardKey(key))?.read ?? current.read } : null) : inBell(key, notice, title)
-  if (current?.deferred && !bell) settleEntry(cardKey(key), i18n.t('notice.done', { ns: 'common' }))
+  if (current?.deferred && !bell) settleEntry(cardKey(key), '')
   const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred: !!bell, read: bell?.read ?? false }
   publish(current ? list.map((entry) => (entry === current ? next : entry)) : [...list, next])
   writeShown(next, bell, current?.shownInline === true)
