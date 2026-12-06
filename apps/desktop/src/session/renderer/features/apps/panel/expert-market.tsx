@@ -80,7 +80,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
             <ToggleGroupItem value="team" data-testid="expert-market-kind-team">{translate('expert.tabTeams')}</ToggleGroupItem>
           </ToggleGroup>
         </div>
-        <MarketRailList label={translate('apps.infoCategory')} title={translate('apps.infoCategory')} testId="expert-market-categories">
+        <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId="expert-market-categories">
           {(['all', ...EXPERT_CATEGORIES] as const).map((value) => {
             const count = shown.of(kind, value).length;
             const label = value === 'all' ? translate('expert.all') : categoryLabel(value);

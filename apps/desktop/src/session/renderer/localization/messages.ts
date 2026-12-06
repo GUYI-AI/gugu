@@ -662,6 +662,8 @@ const enUSCoreMessages = {
   'apps.infoReviewed': 'Version {version} reviewed by Gugu',
   'apps.viewSource': 'View source',
   'apps.infoCategory': 'Category',
+  /** The rail's heading over the list of categories, beside 「Devices」. */
+  'apps.categories': 'Categories',
   'apps.infoLicense': 'License',
   'apps.rowRevoked_one': '{count} permission taken back',
   'apps.rowRevoked_other': '{count} permissions taken back',
@@ -2088,6 +2090,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.infoReviewed': 'v{version} 已经过咕咕审核',
   'apps.viewSource': '查看源码',
   'apps.infoCategory': '类别',
+  'apps.categories': '类别',
   'apps.infoLicense': '许可',
   'apps.rowRevoked_one': '已收回 {count} 项权限',
   'apps.rowRevoked_other': '已收回 {count} 项权限',

@@ -25,7 +25,7 @@ export function MarketCategoryBar<T extends string>({
   const { translate } = useSessionMessages();
   return (
     <MarketShellSlot slot="rail">
-      <MarketRailList label={translate('apps.infoCategory')} title={translate('apps.infoCategory')} testId={`${testIdPrefix}s`}>
+      <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId={`${testIdPrefix}s`}>
         {choices.map(({ value, label, icon: Icon, count }) => (
           <MarketRailRow key={value} selected={value === selected} onSelect={() => onChange(value)} icon={Icon} title={label} label={label}
             testId={`${testIdPrefix}-${value}`} trailing={count === undefined ? undefined : <span className="mk-rail-count">{count}</span>}>
