@@ -1057,7 +1057,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.join(chat, HUMAN)
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', content: 'before' })
     // An id that is already typed cannot be encoded into an envelope: every host refuses it, on every pull.
-    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: '智能体本次回复出错，未能完成' })
+    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'a row with an already typed id' })
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-000000000010', seq: 3, senderUserId: HUMAN, senderType: 'human', content: 'after' })
     const disclosed: unknown[] = []
     const { deps, injections, outcomes } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
