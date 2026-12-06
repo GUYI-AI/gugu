@@ -137,8 +137,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
     .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
   // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
-  expect(common + units.length).toBe(16)
-  expect(common + 1).toBe(14)
+  expect(common + units.length).toBe(17)
+  expect(common + 1).toBe(15)
   const peak = Math.max(common + units.length, common + 1)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
