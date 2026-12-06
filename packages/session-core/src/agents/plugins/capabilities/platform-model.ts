@@ -75,3 +75,12 @@ export function trimmedValue(value: string | undefined): string | undefined {
 export function positiveWindow(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
+
+/**
+ * Whether this platform model takes image input (`billing.platform_models.input_image`, per entry of the switchable set).
+ * Only a model the catalog says takes images is declared to; unknown (older server, or a model the catalog has no fact
+ * for) declares nothing, and the harness keeps its own default.
+ */
+export function platformModelAcceptsImages(model: Pick<SessionModelCapability, 'platformModels'>, id: string): boolean {
+  return model.platformModels?.some((entry) => entry.id === id && entry.inputImage === true) ?? false;
+}

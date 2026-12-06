@@ -190,7 +190,7 @@ describe('issued reviewer model filtering', () => {
 
   it.each([0, 1, 2])('preserves ordinary switchable models when the reviewer is at index %s', async index => {
     const ordinary = [
-      { id: 'gpt-6.1-sol', alias: 'sol-route', display_name: 'Sol', reasoning_efforts: ['low', 'high'] },
+      { id: 'gpt-6.1-sol', alias: 'sol-route', display_name: 'Sol', reasoning_efforts: ['low', 'high'], input_image: true },
       { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [] },
     ]
     const rows = [...ordinary]
@@ -203,8 +203,9 @@ describe('issued reviewer model filtering', () => {
     const issued = await issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
       engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })
     expect(issued.switchableModels).toEqual([
-      { id: 'gpt-6.1-sol', alias: 'sol-route', displayName: 'Sol', contextWindow: null, reasoningEfforts: ['low', 'high'] },
-      { id: 'gpt-6-luna', alias: 'luna-route', displayName: 'Luna', contextWindow: null, reasoningEfforts: [] },
+      { id: 'gpt-6.1-sol', alias: 'sol-route', displayName: 'Sol', contextWindow: null, reasoningEfforts: ['low', 'high'], inputImage: true },
+      // An older server sends no `input_image`: the model is not declared to take images.
+      { id: 'gpt-6-luna', alias: 'luna-route', displayName: 'Luna', contextWindow: null, reasoningEfforts: [], inputImage: false },
     ])
   })
 

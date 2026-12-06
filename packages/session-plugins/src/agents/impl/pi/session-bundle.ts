@@ -2,6 +2,7 @@ import { contextCompactionSettings } from '@gugu/session-core/models/context-thr
 import { harnessPlatform, piProviderApi, piProviderCompat } from './platform';
 import { join } from 'node:path';
 import { customModelAcceptsImages, customModelThinks } from '@gugu/session-core/models/custom-model';
+import { platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
   Degradation,
@@ -428,6 +429,8 @@ function modelArtifact(
             // ⇒ 在 #5566 把这一列补进控制面之前,只能整组声明,由上游的拒绝当裁判。
             // ❌ 别把这行读成「我们认定所有平台模型都支持思考」。
             reasoning: true,
+            // pi 的 `input` 缺省是 ['text']:没声明收图的模型,pi 把图片块换成「image omitted」再发。
+            ...(platformModelAcceptsImages(model, entry.id) ? { input: ['text', 'image'] } : {}),
             ...(entry.contextWindow ? { contextWindow: entry.contextWindow } : {}),
           })),
         },

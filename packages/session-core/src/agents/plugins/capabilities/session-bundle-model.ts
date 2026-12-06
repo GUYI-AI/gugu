@@ -116,6 +116,8 @@ export interface SessionModelCapability {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
+    /** Takes image input (`billing.platform_models.input_image`); absent = unknown, declare nothing. */
+    inputImage?: boolean
   }[]
   /**
    * The reasoning levels this platform model accepts (`billing.platform_models.reasoning_efforts`, #6447).

@@ -15,6 +15,7 @@ import type {
   SessionMaterializationContext,
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
+import { platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
@@ -395,10 +396,15 @@ function platformModelPatch(bundle: SessionCapabilityBundle): {
     const id = entry.id.trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    // 没写 `modalities` 时 qwen 按型号名猜(`defaultModalities`),咕咕网关的别名它猜成只收文字,图片块被它拦下。
+    const generationConfig = {
+      ...(id === selected && model.contextWindow ? { contextWindowSize: model.contextWindow } : {}),
+      ...(platformModelAcceptsImages(model, id) ? { modalities: { image: true } } : {}),
+    };
     models.push({
       id,
       name: entry.displayName?.trim() || id,
-      ...(id === selected && model.contextWindow ? { generationConfig: { contextWindowSize: model.contextWindow } } : {}),
+      ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
       // 每条都显式钉端点:这一组只在咕咕的中转上成立,省略会落到 authType 的默认端点。
       baseUrl: platform.baseUrl,
       // ⚠️ 只有**名字**。见上面那条凭据红线。
@@ -483,7 +489,15 @@ function systemSettingsDelivery(
   const hooks = surface === 'tui' ? nestedHooksObject(qwenHookSpecs()) : null;
   const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
   const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
-  if (!hooks && bundle.mcpServers.length === 0 && !modelPatch && !window && !threshold) return null;
+  // 两条腿选中的那一条都从这一层拿收图:ACP 腿的模型只走环境变量,没有 `modelProviders` 那一条可写。
+  const selected = bundle.model?.platformProvider ? bundle.model.model?.trim() : undefined;
+  const images = !!selected && platformModelAcceptsImages(bundle.model!, selected);
+  const generationConfig = {
+    ...(window ? { contextWindowSize: window } : {}),
+    ...(images ? { modalities: { image: true } } : {}),
+  };
+  const hasGenerationConfig = Object.keys(generationConfig).length > 0;
+  if (!hooks && bundle.mcpServers.length === 0 && !modelPatch && !hasGenerationConfig && !threshold) return null;
   const servers = Object.fromEntries(
     bundle.mcpServers.map((server) => {
       if (server.transport === 'stdio') {
@@ -515,7 +529,7 @@ function systemSettingsDelivery(
       patch: {
         ...(bundle.mcpServers.length > 0 ? { mcpServers: servers } : {}),
         ...(modelPatch ?? {}),
-        ...(window ? { model: { ...modelPatch?.model, generationConfig: { contextWindowSize: window } } } : {}),
+        ...(hasGenerationConfig ? { model: { ...modelPatch?.model, generationConfig } } : {}),
         ...(threshold ? { context: { autoCompactThreshold: (threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) } } : {}),
         // ⚠️ 这是 qwen 的 **system** 层:它与用户层的 hooks 并列装载、各事件 concat,
         //    用户自己的 hooks 照常生效。条目都带 `GUGU_HOOK_PORT` 守卫 —— 咕咕以外的进程读到也是 no-op。

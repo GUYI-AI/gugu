@@ -690,6 +690,7 @@ export function buildAcpModelCapability(input: {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
+    inputImage?: boolean
   }[]
   /**
    * composer 为这条会话选的**起始**推理档。缺席 = 没选,那就别往下发任何档位键 ——
