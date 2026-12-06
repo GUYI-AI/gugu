@@ -123,8 +123,9 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
             had no trigger to give focus back to. The tooltip closes on the press by itself. */}
         <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
           <DropdownMenu.Trigger
-            // Design v16: 28 (radius 8) on the rail, 34 (radius 10) beside 创建智能体.
-            className={cn('gg-icon-btn gg-ghost window-no-drag-region', collapsed ? '!size-7 !rounded-lg' : '!size-[34px] !rounded-[10px]')}
+            // One size open and on the rail (34, radius 10, as beside 创建智能体): it rides onto the rail by its right edge
+            // (@@@onto-rail), so a size per state moved its icon 3px sideways the moment a fold started.
+            className="gg-icon-btn gg-ghost window-no-drag-region !size-[34px] !rounded-[10px]"
             data-size="md"
             data-on={menuOpen || undefined}
             aria-label={menuLabel}
@@ -368,9 +369,12 @@ const FOOT_RAIL_GAP_PX = 8;
 
 /**
  * The bell rides from the foot row's right end to its place on the rail, above my avatar on the avatars' axis
- * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade.
+ * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade. My name fades with the names: the shell draws it into MeSlot
+ * from its own tree, so it reads their opacity from `--sidebar-names-opacity` on the foot (MeMenu.css), which outlives the
+ * layout flip, ❌ staying opaque until the flip drops it.
  */
 function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
+  foot.style.setProperty('--sidebar-names-opacity', String(sidebarRailTextOpacity(progress)));
   const bell = foot.lastElementChild as HTMLElement | null;
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
