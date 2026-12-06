@@ -210,23 +210,43 @@ function probeNativeUnitSurface(
 }
 
 describe('pluginRegistry', () => {
-  // A harness that lists gugu tools under its own spelling has its calls drawn in the task page (tool name, sent card)
-  // only when the timeline folds that spelling into a gugu MCP call.
+  // A harness that spells gugu tools its own way has its calls drawn in the task page (tool name, sent card) only when
+  // the fold, given the session's declaration, reads that spelling as a gugu MCP call. Every declared kind is driven.
   it('folds every declared gugu tool spelling into a gugu MCP call', () => {
     const declared = pluginRegistry.getAll().flatMap((plugin) => {
       const mcp = plugin.capabilities.mcp;
       if (mcp.kind !== 'supported') return [];
-      return (['acp', 'tui'] as const).flatMap((surface) => {
-        const names = mcpToolNamesOn(mcp.toolNames, surface);
-        return names.kind === 'listed' ? [[`${plugin.metadata.id}/${surface}`, names.prefix] as const] : [];
-      });
+      return (['acp', 'tui'] as const).map((surface) => [`${plugin.metadata.id}/${surface}`, mcpToolNamesOn(mcp.toolNames, surface)] as const);
     });
-    expect(declared.map(([, prefix]) => prefix)).toEqual(expect.arrayContaining(['mcp__gugu__', 'gugu_', 'gugu-']));
-    for (const [harness, prefix] of declared) {
-      const parser = new AcpTranscriptParser({ sessionId: 's' });
-      parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: `${prefix}widget_send`, kind: 'other', status: 'completed' }));
-      expect(parser.activeTurn?.items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: expect.stringMatching(/^(gugu|plugin_.+_gugu)$/), tool: 'widget_send' }]);
+    // How a model on that leg calls `widget_send {x: 1}`; null: the leg's harness reports the call canonically already
+    // (its connection adapter joins it) or the leg is unmeasured.
+    const callOf = (names: (typeof declared)[number][1]) => {
+      switch (names.kind) {
+        case 'listed': return { title: `${names.prefix}widget_send`, rawInput: '{"x":1}' };
+        case 'proxied': {
+          const call = { [names.toolArg]: `${names.prefix}widget_send`, ...(names.argsArg ? { [names.argsArg]: { x: 1 } } : { x: 1 }) };
+          return { title: names.proxyTool, rawInput: JSON.stringify(names.callsArg ? { [names.callsArg]: [call] } : call) };
+        }
+        default: return null;
+      }
+    };
+    const kinds = new Set(declared.map(([, names]) => names.kind));
+    expect([...kinds]).toEqual(expect.arrayContaining(['listed', 'proxied', 'namespaced', 'server-proxied', 'unmeasured']));
+    for (const [harness, names] of declared) {
+      const call = callOf(names);
+      if (!call) continue;
+      const parser = new AcpTranscriptParser({ sessionId: 's', toolSpelling: names });
+      parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: call.title, kind: 'other', status: 'completed', rawInput: JSON.parse(call.rawInput) }));
+      const items = parser.activeTurn?.items ?? [];
+      expect(items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: expect.stringMatching(/^(gugu|plugin_.+_gugu)$/), tool: 'widget_send' }]);
+      expect(JSON.parse((items[0] as { rawInput?: string }).rawInput ?? 'null'), harness).toEqual({ x: 1 });
     }
+  });
+
+  it('reads no spelling the session did not declare', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 's', toolSpelling: { kind: 'unmeasured' } });
+    parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: 'gugu_widget_send', kind: 'other', status: 'completed' }));
+    expect(parser.activeTurn?.items).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
   });
 
   // @@@permission-four-rungs — 判据必须打在**真实注册表**上,不是测试自己写的 spec fixture。

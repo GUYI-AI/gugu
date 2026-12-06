@@ -79,6 +79,11 @@ const surfaceToolNamesSchema = z.discriminatedUnion('kind', [
     kind: z.literal('proxied'),
     prefix: z.string().min(1),
     proxyTool: z.string().min(1),
+    /** The proxy's argument naming the tool (`<prefix><tool>`), and the one carrying that tool's own arguments. */
+    toolArg: z.string().min(1),
+    argsArg: z.string().min(1).optional(),
+    /** The proxy takes a batch: an array of calls under this argument, each shaped `{ [toolArg], [argsArg] }`. */
+    callsArg: z.string().min(1).optional(),
     evidence: z.string().min(1),
   }),
   z.object({

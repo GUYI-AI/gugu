@@ -139,7 +139,8 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     if (cached?.key !== key) {
       cached?.timeline.dispose()
       let settlementAt = null
-      const timeline = await createSessionTimeline(sourceFor(agent, path), { sessionId: agent.sessionId, now: () => settlementAt ?? Date.now() })
+      // The phone runs Pi with Gugu's tools and no others, each by its bare name: Gugu's spelling here is `host`.
+      const timeline = await createSessionTimeline(sourceFor(agent, path), { sessionId: agent.sessionId, toolSpelling: { kind: 'host' }, now: () => settlementAt ?? Date.now() })
       if (closed) { timeline.dispose(); throw failure('host_not_ready', '手机宿主已停止') }
       cached = { key, timeline, settle: (settlement) => {
         settlementAt = settlement.resolvedAt

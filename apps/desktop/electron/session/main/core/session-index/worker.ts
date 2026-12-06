@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { GuguToolSpelling, TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionRecordSource, createSessionTimeline, emptyRecordSource, type SessionRecordLocator, type TimelineArchive } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { createTurnStore } from '../session-timeline/turn-store';
@@ -12,6 +12,8 @@ import { createSessionIndexStore, openSessionIndex, readIndexState } from './sto
 export type IndexSource = {
   locator: SessionRecordLocator | null;
   journal: SessionRecordLocator | null;
+  /** How Gugu's tools are spelled in this session (`toolSpellingFor`). */
+  toolSpelling: GuguToolSpelling;
   hostEnds?: readonly HostTurnEnd[];
   /** The record as the fold thread last folded it, and its turn store: the index reads on from there. */
   folded?: { archive: TimelineArchive; turns: string };
@@ -37,7 +39,7 @@ const store = createSessionIndexStore(index);
 const retryDelay = 24 * 60 * 60 * 1000;
 
 async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
-  const { sessionId, source: { locator, journal, hostEnds, folded } } = job;
+  const { sessionId, source: { locator, journal, hostEnds, folded, toolSpelling } } = job;
   if (job.backfill && !active.get(sessionId)) return 'unchanged';
   const previous = readIndexState(index, sessionId);
   if (job.respectRetry && previous?.retry_at && previous.retry_at > Date.now()) return 'missing';
@@ -60,6 +62,7 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
     try {
       const timeline = await createSessionTimeline(source, {
         sessionId,
+        toolSpelling,
         turnStore: createTurnStore(folded?.turns ?? ownTurns!),
         ...(folded ? { archive: folded.archive } : {}),
         ...(journalSource ? { journal: journalSource } : {}),

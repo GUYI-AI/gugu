@@ -14,7 +14,8 @@ import type { FoldLane } from './fold-schedule';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
-import { indexSource, readSessionRow, remoteAnswerFor } from './session-rows';
+import { indexSource, readSessionRow, remoteAnswerFor, toolSpellingFor } from './session-rows';
+import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import { countTurnHandover } from './turn-handovers';
 
 /** 记录源:一条会话的记录 + journal 怎么开成 timeline(`setSessionTimelineFactory` 换实现)。 */
@@ -50,11 +51,13 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const source = locator ? createSessionRecordSource(locator, { parentLineage }) : emptyRecordSource(own);
   // A record that can be resumed is read whole on the fold thread only, and here from where the fold left off. One that
   // cannot (a SQLite store, the journal) has nothing to go on from: it is read here, once, as it always was.
-  const archive = locator && source.resumePoint ? await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions }, 'open') : null;
+  const row = readSessionRow(sessionId, { includeArchived: true });
+  // Without its row the session's harness is unknown: only the canonical `mcp__` names read.
+  const toolSpelling: GuguToolSpelling = row ? toolSpellingFor(row) : { kind: 'unmeasured' };
+  const archive = locator && source.resumePoint ? await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions, toolSpelling }, 'open') : null;
   if (locator && source.resumePoint && !archive && timelineArchiveFile(sessionId)) {
     log.warn('sessionTimeline: the fold gave no archive; the record is read here whole', { sessionId, harness: locator.harness });
   }
-  const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const turns = locator ? timelineTurnsDir(sessionId) : null;
   const timeline = await createSessionTimeline(source, {
@@ -66,6 +69,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
     archive,
     ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
     ...(answerableQuestions ? { answerableQuestions } : {}),
+    toolSpelling,
     hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
     promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
     // @@@turn-identity - every handover is counted (resource monitor `turnHandovers`); a miss is the one case a running
@@ -107,7 +111,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
       if (!source.locator || !turns) return source;
       // The record's own failure (not written yet, unreadable) is the index worker's to meet and report on its read, as
       // without a fold; the thread failing twice fails this read, and the index asks again later.
-      const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) }, 'index')
+      const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, toolSpelling: source.toolSpelling, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) }, 'index')
         .catch((error: unknown) => { if (error instanceof FoldThreadError) throw error; return null; });
       return archive ? { ...source, folded: { archive, turns } } : source;
     },
@@ -121,7 +125,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
  * ❌ The record is never read whole here instead: that would put the heaviest read on the thread that must not fall,
  * at the moment memory is shortest.
  */
-async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }, lane: FoldLane) {
+async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; toolSpelling: GuguToolSpelling }, lane: FoldLane) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   // No place for archives (no user data directory): nothing to fold into, the record is read where it is opened.
@@ -134,6 +138,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
     turns,
     ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
     ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
+    toolSpelling: input.toolSpelling,
   };
   try {
     return await client.fold(request, lane);

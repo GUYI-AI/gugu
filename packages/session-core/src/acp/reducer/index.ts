@@ -57,3 +57,4 @@ export type {
   SessionUsage,
 } from '../models/config';
 export { initialSessionConfigState } from '../models/config';
+export { withGuguToolIdentity, type GuguToolSpelling } from './gugu-tool-spelling';
