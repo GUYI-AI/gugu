@@ -528,3 +528,36 @@ it('streams large files inside declared skill trees instead of omitting them by 
   expect((await stat(join(home.configRoot, path))).size).toBe(size);
   expect((await diffAgentHome(home)).entries).toContainEqual(expect.objectContaining({ path, state: 'unchanged' }));
 });
+
+it('carries a whole-file baseline over to the key projections a file is later split into', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-home-split-'));
+  roots.push(root);
+  const declare = (importGroups: AgentConfigRoot['importGroups']) => resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
+    configRoot: { envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+  const whole = declare([{ id: 'settings', paths: ['config.toml'], evidence: 'Whole file.' }]);
+  const split = declare([
+    { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'] }], evidence: 'Without MCP.' },
+    { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'MCP only.' },
+  ]);
+  await mkdir(whole.userConfigRoot, { recursive: true });
+  const config = join(whole.userConfigRoot, 'config.toml');
+  await writeFile(config, 'model = "a"\n\n[mcp_servers.docs]\ncommand = "docs"\n');
+  await importAgentHome(whole, { groups: new Set(['settings']) });
+  // Gugu changes its own copy's settings afterwards; the terminal's file is untouched.
+  await writeFile(join(whole.configRoot, 'config.toml'), 'model = "b"\n\n[mcp_servers.docs]\ncommand = "docs"\n');
+
+  const marker = (await readAgentHomeMarker(split))!;
+  expect(Object.keys(marker.files).some((id) => id === 'config.toml')).toBe(false);
+  expect(marker.groups).toEqual(expect.arrayContaining(['settings', 'mcp']));
+  const states = Object.fromEntries((await diffAgentHome(split)).entries.map((entry) => [entry.group, entry.state]));
+  expect(states).toEqual({ settings: 'guguChanged', mcp: 'unchanged' });
+  expect((await scanAgentHome(split)).sourceUpdated).toBe(false);
+
+  // A terminal file that changed since the whole import vouches for nothing: the difference is asked.
+  const changed = declare([{ id: 'settings', paths: ['config.toml'], evidence: 'Whole file.' }]);
+  await writeFile(join(changed.shadowHome, AGENT_HOME_MARKER), JSON.stringify({ ...marker, files: { 'config.toml': 'stale' }, groups: ['settings'] }));
+  await writeFile(config, 'model = "c"\n\n[mcp_servers.docs]\ncommand = "docs"\n');
+  const again = Object.fromEntries((await diffAgentHome(split)).entries.map((entry) => [entry.group, entry.state]));
+  expect(again).toEqual({ settings: 'bothChanged', mcp: 'unchanged' });
+});
