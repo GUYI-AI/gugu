@@ -9,7 +9,7 @@ import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
@@ -33,7 +33,7 @@ import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widg
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -1614,7 +1614,7 @@ async function handleMessage(args, deps) {
         ? 'topic_invite'
         : 'message_send'
   // message_send carries a file as well: then its text is the file's caption and may be left out.
-  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path)
+  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path || args.files)
   if (requestedAction === 'send' && !hasFile && !String(args.text ?? '').trim()) throw new Error('message_send: give text, a file (file / file_path), or both')
   if (args.read_only === true && !hasFile) throw new Error('message_send: read_only is for the file you send; give file or file_path')
   if (requestedAction === 'send' || requestedAction === 'contact-friend' || requestedAction === 'topic-invite') {
@@ -3027,6 +3027,7 @@ function withFolderFile(row) {
 
 /** message_send's file, for your owner: the folder file is saved here first, since an owner notification keeps a task-file snapshot. */
 async function ownerNotificationFile(args, deps) {
+  if (args.files) throw new Error('message_send: a notification to your owner carries one file (file or file_path); send the others in their chat, or one by one')
   let filePath = args.file_path
   let name = args.file_name
   let mime = args.mime_type
@@ -3090,6 +3091,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
+  if (args.files) return sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused })
   if (args.folder !== undefined && (!args.file_path || args.file)) {
     throw new Error('message_send: folder places a new file from file_path; a folder file you send or replace stays where it is (move it with the Files App)')
   }
@@ -3112,6 +3114,56 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
   return JSON.stringify({ status: 'sent', message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...card, ...folder, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
+}
+
+/** A uuid of its own for each file of a send, the same on every try of the same message (a retried send repeats none). */
+function sendGroupMemberId(messageId, index) {
+  const hex = createHash('sha256').update(`${messageId}:file:${index}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/**
+ * Several files sent at once (`files`): one send, as the composer's attachments are (the chat draws them as one album).
+ * Each file is the folder file it names, or one put from this computer exactly as file_put puts it (folder, read_only and
+ * temporary apply to every new one); the text is the last file's caption, and that message is the send's id.
+ */
+async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused }) {
+  if (args.file || args.file_path || args.stamp) throw new Error('message_send: give files, or file / file_path for one file; not both')
+  if (isWhisper) throw new Error('message_send: a whisper carries one new file (file_path); send several files openly')
+  if (args.files.length < 2 || args.files.length > SEND_GROUP_MAX_FILES) {
+    throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file or file_path, more go as further sends`)
+  }
+  const { caption, ...each } = meta
+  const group = sendGroupMemberId(messageId, 'group')
+  const sent = []
+  for (const [index, entry] of args.files.entries()) {
+    const last = index === args.files.length - 1
+    const shared = groupEntryArgs(args, entry)
+    const item = shared.file_path ? await placedFileOf(shared, deps, chatId) : null
+    const message = await shareAttachment(await deps.attachmentsEndpoint(), {
+      item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
+      chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
+      send_group_id: group, send_group_size: args.files.length,
+      ...(!item && args.read_only === true ? { read_only: true } : {}),
+    }).catch(refused)
+    if (!message?.id) throw new Error('message_send: the server did not confirm the send')
+    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...sentAttachmentFields(message).folder })
+  }
+  // The send is known by its last file's message, which carries the caption.
+  const id = sent.at(-1).message_id
+  const delivery = await readSendReceipt(deps, chatId, id, true)
+  return JSON.stringify({ status: 'sent', message_id: id, files: sent, ...delivery,
+    source_link: conversationLink(chatId, String(id).replace(/^msg:/, '')) })
+}
+
+/** One entry of `files` with the arguments every file of the send shares, made once per entry (`placedFileOf` keys on it). */
+const groupEntries = new WeakMap()
+function groupEntryArgs(args, entry) {
+  if (!groupEntries.has(entry)) {
+    groupEntries.set(entry, { ...entry, ...(args.folder !== undefined ? { folder: args.folder } : {}),
+      ...(args.read_only !== undefined ? { read_only: args.read_only } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) })
+  }
+  return groupEntries.get(entry)
 }
 
 /**
@@ -3275,6 +3327,10 @@ export const TOOL_DEFS = [
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
       read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a folder file is sent as a read-only copy).'),
+      files: z.array(z.union([
+        z.object({ file: folderFileSchema.describe('A folder file (gugu-file://<id>).') }).strict(),
+        z.object({ file_path: putFileArgs().file_path, file_name: putFileArgs().file_name, mime_type: putFileArgs().mime_type }).strict(),
+      ])).optional().describe(`2 to ${SEND_GROUP_MAX_FILES} files sent at once, as one send: each {file} or {file_path} as above; folder, read_only and temporary apply to all; the text is the caption.`),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'send' }, deps),
   },

@@ -88,9 +88,10 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const name = args.file_name?.trim() || file.name || basename(file.file_path)
     const caption = typeof args.text === 'string' ? args.text : ''
     const folder = args.folder ?? ATTACHMENTS_FOLDER
-    const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder)
+    const sendGroup = args.sendGroup ?? null
+    const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
     store.state.fileOutbox ??= {}
-    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true }
+    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
     if (entry.status === 'sent') return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id })
     await store.save()
     const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
@@ -98,7 +99,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
     await authorize(groups, file); await access.beforeWrite(id, recipients)
     const message = await shareAttachment(await cloud.attachmentEndpoint(), { item_id: entry.itemId, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId,
-      to_user_ids: recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null, ...(caption.trim() ? { caption } : {}) })
+      to_user_ids: recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null, ...(caption.trim() ? { caption } : {}),
+      ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })
     if (message.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
     entry.status = 'sent'; entry.sentAt = new Date().toISOString()
     job.sent = [...new Set([...(job.sent ?? []), messageId])]

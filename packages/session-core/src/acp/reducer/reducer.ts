@@ -1,6 +1,7 @@
 /** Pure domain-event reducer for transcript, configuration and session entities. */
 
 import type { AgentState, AgentStatus } from '../models/agents';
+import { withGuguToolIdentity, type GuguToolSpelling } from './gugu-tool-spelling';
 import type { SessionCommand, SessionConfigState, SessionUsage } from '../models/config';
 import { initialSessionConfigState } from '../models/config';
 import { SESSION_PLAN_ID, type SessionPlans } from '../models/plan';
@@ -100,6 +101,16 @@ interface ReducerDeps {
    * 已有的最大序号 + 1 给出;缺席 = 0(重放会把序号顶上去,或者本来就是新会话)。
    */
   turnIndexBase?: number;
+  /** How Gugu's tools are spelled in this session (`withGuguToolIdentity`); absent: unmeasured, only `mcp__<server>__<tool>`. */
+  toolSpelling?: GuguToolSpelling;
+}
+
+/** A tool event under its canonical name: every reader below sees one spelling, whichever harness wrote it. */
+function spelled<Input extends ReducerInput>(input: Input, deps: ReducerDeps): Input {
+  if (!deps.toolSpelling || (input.kind !== 'event' && input.kind !== 'tail')) return input;
+  const event = input.event;
+  if (event.kind !== 'tool_call' && event.kind !== 'tool_update') return input;
+  return { ...input, event: withGuguToolIdentity(event, deps.toolSpelling) };
 }
 
 export function initialState(): ParserState {
@@ -990,7 +1001,8 @@ export function reduce(s: ParserState, input: ReducerInput, deps: ReducerDeps): 
   return projectSubagentProgress(reduceState(s, input, deps), s);
 }
 
-function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): ParserState {
+function reduceState(s: ParserState, raw: ReducerInput, deps: ReducerDeps): ParserState {
+  const input = spelled(raw, deps);
   switch (input.kind) {
     case 'user_boundary':
       return { ...s, transcript: openTurn(closeActive(s.transcript, input.at), deps, 'user', input.at), segment: initialSegment() };

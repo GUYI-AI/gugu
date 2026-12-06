@@ -37,6 +37,7 @@ import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom';
 import { Hint } from '@/components/ui/Tooltip';
 import { FailedSendStatus } from '@/components/chat/FailedSendStatus';
+import { readLinkedFile } from '@/components/markdown/linkedFileReading';
 import { lendSessionFileReader } from '@/lib/sessionFileReaders';
 import { readWholeOpenedFile } from '@/components/session-watch/opened-output-open';
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -130,6 +131,16 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     return () => setInputFailures(current => current.filter(entry => entry !== target));
   }, []);
 
+  // The chat files a painted block links: read once each, as the chat's file pill reads them, into the conversation's
+  // state, which lays the transcript's pill out with the name (or greys it with why it cannot be read).
+  const onFileLinksShown = useCallback<NonNullable<ChatCommands['onFileLinksShown']>>(hrefs => {
+    for (const href of hrefs) {
+      const state = propsRef.current.state.session;
+      if (state.state.fileReading(href)) continue;
+      void readLinkedFile(href).then(reading => { if (reading) propsRef.current.state.session.setFileReading(href, reading); });
+    }
+  }, []);
+
   // What the agent sent to people: the slot each row reserves goes to the app's SentMessageBodyHost, which draws the
   // chat's own MessageBody there and reports its size back into this conversation's state.
   const onMessageBodyMount = useCallback<NonNullable<ChatCommands['onMessageBodyMount']>>(({ root, message }) => offerSentMessageSlot({
@@ -165,7 +176,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
         composer: current.composer, composerPlacement: current.composerPlacement, contentOverlay: current.contentOverlay,
         stickToBottom: current.stickToBottom, padTop: current.padTop, embedded: current.embedded,
         class: current.class ? 'gg-scroll-top-fade ' + current.class : 'gg-scroll-top-fade', contentClass: current.contentClass,
-        commands: transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, current.commands),
+        commands: transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
         onReachStart: current.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
         onAtBottomChange: current.onAtBottomChange ? bottom => propsRef.current.onAtBottomChange?.(bottom) : undefined,
         onActiveUserMessageVisibilityChange: current.onActiveUserMessageVisibilityChange
@@ -185,7 +196,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount]);
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
@@ -201,8 +212,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, props.commands));
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -229,7 +240,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
 type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
 type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
-type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount'>;
+type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
 
 function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
   return {

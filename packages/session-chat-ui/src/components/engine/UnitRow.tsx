@@ -152,6 +152,7 @@ type UnitRowProps = {
   expandedId?: string | null;
   editingMessage?: MeasureCtx['editingMessage'];
   bodySize?: MeasureCtx['bodySize'];
+  fileReading?: MeasureCtx['fileReading'];
   /** 跑完后的最后一条回复(从 ChatRoot 来),只有它量出页脚 —— 见 MeasureCtx.finalReplyId。 */
   finalReplyId?: string | null;
   latestConversationMessageId?: string | null;
@@ -193,6 +194,7 @@ export function UnitRow(props: UnitRowProps) {
     measureEpoch: props.measureEpoch,
     expandedId,
     bodySize: props.bodySize,
+    fileReading: props.fileReading,
     editingMessage: props.editingMessage,
     finalReplyId: finalReplyId(),
     latestConversationMessageId: latestConversationMessageId(),

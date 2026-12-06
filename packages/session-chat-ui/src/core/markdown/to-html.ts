@@ -32,6 +32,7 @@ import {
   type MarkdownDialectOptions,
 } from '@gugu/session-shared/markdown/dialect';
 import { fileLabelParts } from '@gugu/session-shared/markdown';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import type { Nodes, Root, RootContent } from 'mdast';
@@ -87,6 +88,19 @@ function mentionChip(mention: MdastMention): Element {
   }, mention.mentionKind ? [icon, ...label] : label);
 }
 
+/**
+ * A link to a chat's file is a file pill, as an `@[name](gugu-file://…)` mention is: a file mentioned in prose is drawn
+ * one way however it was written (the chat bubble draws it so too). Its words are the name until the host's pill reads
+ * the file's own (`onFilePillMount`); a bare link has no words but itself, so it is the file's mark alone until then.
+ */
+function fileLinkChip(link: Element): Element | null {
+  const href = typeof link.properties.href === 'string' ? link.properties.href : '';
+  if (!parseGroupFileLink(href)) return null;
+  const text = link.children.map((node) => node.type === 'text' ? node.value : '').join('').trim();
+  const label = text && text !== href ? text : '';
+  return mentionChip({ type: 'mention', syntax: 'at-bracket', label: label || href, name: label, target: href, mentionKind: 'file' });
+}
+
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
@@ -105,6 +119,8 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
         if (mention) return mentionChip(mention);
         if (child.tagName === 'img') return imageChip(child, imageSlots);
+        const file = child.tagName === 'a' ? fileLinkChip(child) : null;
+        if (file) return file;
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
         if (child.tagName !== 'table') return child;

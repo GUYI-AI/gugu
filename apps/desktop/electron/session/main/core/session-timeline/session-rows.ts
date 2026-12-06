@@ -3,6 +3,8 @@ import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
   type SessionpageSessionSummary,
@@ -62,6 +64,17 @@ export function readSessionRow(conversationId: string, options: { includeArchive
  * 这条会话的终端提问能不能从提问卡回答:终端腿,且这家声明了关掉选择器的取消键(#6798、#7035)。
  * **只在这里判**:能 ⇒ 提问结算带上 `questions`,之后手机画不画表单、写侧收不收都只看有没有 `questions`。
  */
+/**
+ * How Gugu's tools are spelled in this session's transcript: its harness's declaration on the session's leg. A leg the
+ * harness has not measured (or a runtime that is neither leg) is `unmeasured`: only the canonical `mcp__` names read.
+ */
+export function toolSpellingFor(row: SessionRow): GuguToolSpelling {
+  const leg = summaryRuntime(row.runtime);
+  if (!row.provider || !isValidProviderId(row.provider) || (leg !== 'acp' && leg !== 'pty')) return { kind: 'unmeasured' };
+  const mcp = getPlugin(row.provider).capabilities.mcp;
+  return mcp.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, leg === 'acp' ? 'acp' : 'tui') : { kind: 'unmeasured' };
+}
+
 export function remoteAnswerFor(row: SessionRow): boolean {
   if (summaryRuntime(row.runtime) !== 'pty' || !row.provider || !isValidProviderId(row.provider)) return false;
   const plugin = getPlugin(row.provider);
@@ -195,6 +208,7 @@ export function indexSource(row: SessionRow, location: SessionRecordLocation): I
   const acp = summaryRuntime(row.runtime) === 'acp';
   return {
     locator,
+    toolSpelling: toolSpellingFor(row),
     journal: acp && journalHasTurns(row.id) ? journalLocator(row.id) : null,
     ...(!acp && locator ? { hostEnds: ptyTurnEnds(row.id, locator.providerSessionId).read() } : {}),
   };

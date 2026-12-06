@@ -83,6 +83,8 @@ export type MeasureCtx = {
   expandedId?: string | null;
   /** Lane A: the host's drawn size of a sent message's MessageBody slot (`ChatState.session.setBodySize`). */
   bodySize?: (messageId: string) => { width: number; height: number } | undefined;
+  /** What the host read of a linked chat file (`ChatState.session.setFileReading`): its pill is laid out with it. */
+  fileReading?: (href: string) => import('./markdown/file-readings').FileReading | undefined;
   /** Latest visible conversation bubble: full text without persisting a manual expansion. */
   latestConversationMessageId?: string | null;
   /** A conversation bubble that draws its reply mark in its bottom-right corner (`conversationReferenceInBubble`). */

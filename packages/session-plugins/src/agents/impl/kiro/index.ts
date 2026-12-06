@@ -91,6 +91,7 @@ const plugin = definePlugin(
         kind: 'proxied',
         prefix: 'gugu::',
         proxyTool: 'tool_call',
+        toolArg: 'tool_id',
         evidence: 'kiro-cli 3.0.0 real turn 2026-11-08: usedTools [tool_load, tool_call], rawInput {"tool_id":"gugu::ping_probe"}',
       },
     },

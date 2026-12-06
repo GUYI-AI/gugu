@@ -57,6 +57,11 @@ export type ChatCommands = {
   onRechargeCredits?: () => void;
   /** Retry the same durable input identity, in place. */
   onRetrySend?: (itemId: string) => void;
+  /**
+   * The chat files a painted block's pills link (`gugu-file://…`): the host reads each (once) and hands its name, or why
+   * it cannot be read, to `ChatState.session.setFileReading`, which lays the pill out with it.
+   */
+  onFileLinksShown?: (hrefs: readonly string[]) => void;
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
   onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
