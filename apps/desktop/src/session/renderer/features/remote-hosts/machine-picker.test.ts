@@ -12,6 +12,7 @@ import { PageHeader } from '@renderer/lib/components/page-header';
 import { DeviceScopeProvider } from './device-scope-picker';
 import { DeviceScopeStore, LOCAL_DEVICE_SCOPE } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
+import { menuRowCheckClassName } from '@/components/ui/Menu';
 import type { MachineChoice } from './machine-choice';
 
 const mocks = vi.hoisted(() => ({
@@ -209,7 +210,9 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(row('local').textContent).toContain('macOS');
     expect(row('linux1').textContent).toMatch(/离线（.+）/);
     expect(row('linux1').className).toContain('text-foreground-passive');
-    expect(row('d22').className).toContain('bg-row-selected');
+    // The chosen row is marked by the menu's trailing check, the one every menu uses.
+    expect(row('d22').querySelector(`.${menuRowCheckClassName}`)).not.toBeNull();
+    expect(row('local').querySelector(`.${menuRowCheckClassName}`)).toBeNull();
     expect(row('local').querySelector('[data-slot="machine-dot"]')).toBeNull();
     expect(row('linux1').disabled).toBe(false);
     await act(async () => row('linux1').click());

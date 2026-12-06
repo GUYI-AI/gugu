@@ -217,10 +217,12 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
 
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
-// A searchable list stops at about ten rows even in a tall window: the field finds the rest.
-/** How tall a long list with a search over it grows (a nested one, a topic list…); the rest scrolls under the search. */
-export const SEARCHABLE_MENU_MAX_HEIGHT = 'min(var(--available-height), 420px)'
-const searchableSubmenuPopupStyle: CSSProperties = { width: 260, maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }
+/**
+ * A long list with a search over it (a nested one, a topic list…) stops at about ten rows even in a tall window: the field
+ * finds the rest, and the rows scroll under it. Goes on the menu's popup.
+ */
+export const searchableMenuClassName = 'max-h-[min(var(--available-height),420px)]'
+const searchableSubmenuPopupStyle: CSSProperties = { width: 260 }
 
 /**
  * The search field at the top of a long menu (a list of members, projects…): it stays put while the rows under it scroll.
@@ -292,7 +294,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(menuPopup, popupClassName)} data-occludes-browser-page style={style}>
+          <MenuPrimitive.Popup className={cn(menuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={style}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>

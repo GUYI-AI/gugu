@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
+import { MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
 import { menuGroupLabel, menuNote } from '@gugu/session-ui/styles/recipes/menu';
 import {
   sessionComposerTrayChipClassName,
@@ -340,8 +340,7 @@ export function MachinePicker({
       <DropdownMenuContent
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
-        className={sidebar ? 'min-w-56' : 'min-w-64'}
-        style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}
+        className={cn(sidebar ? 'min-w-56' : 'min-w-64', searchableMenuClassName)}
       >
         {search ? <MenuSearch {...search} /> : null}
         {sidebar ? (

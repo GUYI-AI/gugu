@@ -36,7 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu';
+import { MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { Spinner } from '@renderer/lib/ui/spinner';
 import type { SessionMessageKey, SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -904,7 +904,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </span>
                 <ChevronDown className="size-4 text-foreground-muted" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-48 whitespace-nowrap" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+              <DropdownMenuContent align="end" className={`min-w-48 whitespace-nowrap ${searchableMenuClassName}`}>
                 {machineSearch.search ? <MenuSearch {...machineSearch.search} /> : null}
                 <DropdownMenuRadioGroup
                   value={machineFilter ?? ''}

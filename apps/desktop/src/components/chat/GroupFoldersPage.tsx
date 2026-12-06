@@ -14,7 +14,7 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Unknown } from '../ui/Unknown'
 
@@ -153,7 +153,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
           : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
-      <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+      <DropdownMenu.Content align={centered ? 'center' : 'end'} className={`w-64 max-w-[calc(100vw-2rem)] ${searchableMenuClassName}`}>
         {search && <MenuSearch {...search} />}
         <div className={menuGroupLabel}>{t('group.folders.addOn')}</div>
         <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}

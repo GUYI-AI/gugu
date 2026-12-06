@@ -4,7 +4,7 @@ import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, Panel
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
-import { DropdownMenu, MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
@@ -121,7 +121,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
           <DropdownMenu.Trigger nativeButton={false} render={<div />}>
             <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-[240px]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+          <DropdownMenu.Content align="end" className={`min-w-[240px] ${searchableMenuClassName}`}>
             <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
           </DropdownMenu.Content>
         </DropdownMenu.Root> : null}

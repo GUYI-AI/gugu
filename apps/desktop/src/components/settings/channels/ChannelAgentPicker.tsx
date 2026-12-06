@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronDown } from '@/lib/icons'
 import { Avatar } from '../../Avatar'
 import { Button } from '../../ui/Button'
-import { DropdownMenu, MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '../../ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '../../ui/Menu'
 import { useOwnedAgents } from './channelAgents'
 
 export function ChannelAgentPicker({
@@ -36,7 +36,7 @@ export function ChannelAgentPicker({
           </Button>
         )}
       />
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className="w-[240px]" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className={`w-[240px] ${searchableMenuClassName}`}>
         {search ? <MenuSearch {...search} /> : null}
         {shown.map((agent) => (
           <MenuItem

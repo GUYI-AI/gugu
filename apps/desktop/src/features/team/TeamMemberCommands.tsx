@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { DropdownMenu, MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu'
 import { useTeamApi } from './context'
 import { TeamApiError } from './errors'
 import { teamErrorCopy } from './copy'
@@ -85,7 +85,7 @@ export function TeamDisableDialog({ member, candidates, onMore, loadingMore, onC
     {complete ? <p role="status">{t('revoked')}</p> : <><p>{t('disableHint', { name: member.name })}</p>
       <div className="gg-team-value-row"><span>{t('handoffTo')}</span><DropdownMenu.Root>
         <DropdownMenu.Trigger render={<Button disabled={busy || receipt.pending}>{handoff ? candidates.find(candidate => candidate.id === handoff)?.name ?? t('selectedHandoff') : t('defaultHandoff')}</Button>} />
-        <DropdownMenu.Content style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+        <DropdownMenu.Content className={searchableMenuClassName}>
           <HandoffRows candidates={candidates.filter(candidate => candidate.state === 'active' && candidate.id !== member.id)} handoff={handoff}
             defaultLabel={t('defaultHandoff')} onPick={setHandoff} />
           {onMore && <MenuItem disabled={loadingMore} closeOnClick={false} onClick={onMore}>{t('more')}</MenuItem>}

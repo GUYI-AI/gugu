@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { ChevronDown, ChevronLeft, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
-import { MenuItem, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu';
+import { MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
@@ -171,7 +171,7 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
         <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} title={label} />}>
           <ChevronDown className="size-3.5" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+        <DropdownMenuContent align="end" className={`w-56 ${searchableMenuClassName}`}>
           <TabOverflowRows entries={entries} onPick={onPick} />
         </DropdownMenuContent>
       </DropdownMenu>

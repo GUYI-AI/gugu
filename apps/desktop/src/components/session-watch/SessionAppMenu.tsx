@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { AppWindow, MessageCircle } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
-import { DropdownMenu, MenuItem, MenuRow, MenuSearch, SEARCHABLE_MENU_MAX_HEIGHT, useMenuSearch } from '@/components/ui/Menu'
+import { DropdownMenu, MenuItem, MenuRow, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu'
 import { Unknown } from '@/components/ui/Unknown'
 
 type SessionAppMenuProps = {
@@ -29,7 +29,7 @@ export function SessionAppMenu({ appKind, apps, pending = false, onOpenApp, onCo
   const label = apps.find(app => app.kind === appKind)?.name ?? t('shell.chats')
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger render={<Button variant="ghost" size="sm" className="max-w-36" title={label}>{appKind ? <AppWindow size={16} /> : <MessageCircle size={16} />}<span className="min-w-0 truncate">{label}</span></Button>} />
-    <DropdownMenu.Content align="end" style={{ maxHeight: SEARCHABLE_MENU_MAX_HEIGHT }}>
+    <DropdownMenu.Content align="end" className={searchableMenuClassName}>
       <SessionAppMenuItems appKind={appKind} apps={apps} pending={pending} onOpenApp={onOpenApp} onConversation={onConversation} />
     </DropdownMenu.Content>
   </DropdownMenu.Root>
