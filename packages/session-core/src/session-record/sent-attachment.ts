@@ -8,7 +8,35 @@ import { sendReceipt, sentAttachmentLink } from './send-receipt';
 /** Metadata from a confirmed send or an authorized IM row; never file bytes or a local path to open. */
 export type SentAttachment = { messageId: string; name: string; href: string; caption?: string; kind?: 'image' | 'file' };
 
-/** Only a successful root Gugu file send can become a visible attachment in the conversation. */
+/**
+ * The files a successful root Gugu file send put in the conversation, in order: one for `file` / `file_path`, each of
+ * `files` (one send; the text is the last one's caption). None for any other call.
+ */
+export function sentAttachmentsOf(item: TranscriptItem): SentAttachment[] {
+  // message_send with a file; message_send_file is its old name (the gugu MCP's before 11-16, the phone runtime's before 12-06).
+  if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)
+    || !/(?:^|__)message_send(?:_file)?$/.test(item.tool)) return [];
+  const output = sendReceipt(item.rawOutput || item.outputText);
+  if (!output || output.delivery === 'owner-native') return [];
+  let args: Record<string, unknown> = {};
+  try { args = JSON.parse(item.rawInput ?? '{}') as Record<string, unknown>; } catch { /* receipt metadata is sufficient */ }
+  const chatId = typeof output.source_link === 'string' ? parseConversationLink(output.source_link)?.chatId : undefined;
+  const caption = typeof args.text === 'string' && args.text.trim() ? args.text : typeof args.caption === 'string' && args.caption ? args.caption : undefined;
+  if (Array.isArray(output.files)) {
+    const files = output.files as Record<string, unknown>[];
+    return files.flatMap((file, index) => {
+      const id = typeof file.message_id === 'string' ? file.message_id.replace(/^msg:/, '') : '';
+      const name = typeof file.file_name === 'string' ? file.file_name : '';
+      if (!id || !name.trim()) return [];
+      const kind = attachmentKind({ fileName: name, mimeType: '' });
+      return [{ messageId: id, name, kind, href: sentAttachmentLink(id, chatId), ...(caption && index === files.length - 1 ? { caption } : {}) }];
+    });
+  }
+  const one = sentAttachmentOf(item);
+  return one ? [one] : [];
+}
+
+/** Only a successful root Gugu file send can become a visible attachment in the conversation. *//** Only a successful root Gugu file send can become a visible attachment in the conversation. */
 export function sentAttachmentOf(item: TranscriptItem): SentAttachment | null {
   // message_send with a file; message_send_file is its old name (the gugu MCP's before 11-16, the phone runtime's before 12-06).
   if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)

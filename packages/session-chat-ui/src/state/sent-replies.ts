@@ -1,5 +1,5 @@
 import { agentSendOf, replyItems, replySend, replySource, sentMessageId, successfulMessageSend, successfulSessionSend } from '@gugu/session-core/session-record/reply-process';
-import { sentAttachmentOf } from '@gugu/session-core/session-record/sent-attachment';
+import { sentAttachmentsOf } from '@gugu/session-core/session-record/sent-attachment';
 import { sentFileGroups } from '@gugu/session-core/session-record/sent-file-groups';
 import { sendAddressesOf } from '@gugu/session-core/session-record/send-addresses';
 import { sentMessageOf } from '@gugu/session-core/session-record/sent-message';
@@ -66,7 +66,7 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
   items.forEach(item => {
     if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return;
     const file = files.find(group => group.first === item);
-    const send = !file && sentAttachmentOf(item) ? null : deliveredText(item, file, source, allDestinations);
+    const send = !file && sentAttachmentsOf(item).length ? null : deliveredText(item, file, source, allDestinations);
     if (!send) return;
     const id = 'id' in send ? send.id : sentMessageId(item), text = send.text.trim();
     // Same words, separate outputs: deduplicating them hid the sent bubble and left only a
