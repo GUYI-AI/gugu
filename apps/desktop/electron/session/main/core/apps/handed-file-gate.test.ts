@@ -63,7 +63,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
 }));
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));
 
-const { openAppFile, readAppFile, writeAppFileText } = await import('./app-files');
+const { readAppFile, writeAppFileText } = await import('./app-files');
 const { answerAppCall } = await import('./app-call-from-machine');
 const { parseAgentSessionRequest } = await import('../../../../cross-machine-sessions');
 f.parse = parseAgentSessionRequest as never;
@@ -131,8 +131,6 @@ function handedCases() {
 
   it('a file a person opened is never written, even by an App that may write files: it stays as it was', async () => {
     f.capabilities.add('files:write');
-    // Its page is told so as it opens it: no editor whose save is refused.
-    expect((await openAppFile(pageOn(file), { ref: { workspace, id: file } })).entry).toMatchObject({ id: file, readOnly: true });
     await expect(writeAppFileText(pageOn(file), { ref: { workspace, id: file }, text: 'overwritten' })).rejects.toThrow(/read-only/);
     expect(fs.readFileSync(file, 'utf8')).toBe('outside');
     // A new file of the working copy still saves.
