@@ -657,9 +657,9 @@ describe('codex rollout 记录源', () => {
       };
       const shownItem = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
         timeline.getSnapshot().turns.find((turn) => turn.id === 'runtime:turn:1')?.items.find((item) => item.id === 'runtime:tool:1') as ToolCallItem | undefined;
-      const recordedItem = async (lines: string[], title: string) => {
+      const recordedItem = async (lines: string[], match: (item: ToolCallItem) => boolean) => {
         const { timeline } = await build(lines);
-        const item = collectItems(timeline.getSnapshot().turns).find((one): one is ToolCallItem => 'toolCallId' in one && (one as ToolCallItem).title === title)!;
+        const item = collectItems(timeline.getSnapshot().turns).find((one): one is ToolCallItem => 'toolCallId' in one && match(one as ToolCallItem))!;
         timeline.dispose();
         return item;
       };
@@ -672,7 +672,7 @@ describe('codex rollout 记录源', () => {
 
       it('the record already holds it: the item is shown with its ref and reads the picture', async () => {
         const { lines, running, picture } = await extension();
-        const runtime = runtimeTurn(await recordedItem(lines, 'image_gen.imagegen'));
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
         const { timeline } = await build(lines.slice(0, running));
         timeline.syncActiveTurn(runtime);
         expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/jpeg', chars: picture.data.length }]);
@@ -681,7 +681,7 @@ describe('codex rollout 记录源', () => {
 
       it('the record writes it later: the item is shown without a ref, then published again with it, and reads the picture', async () => {
         const { lines, written, running, picture } = await extension();
-        const runtime = runtimeTurn(await recordedItem(lines, 'image_gen.imagegen'));
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
         const { timeline, file } = await build(lines.slice(0, written));
         timeline.syncActiveTurn(runtime);
         expect(shownItem(timeline)).toMatchObject({ status: 'done' });
@@ -702,7 +702,7 @@ describe('codex rollout 记录源', () => {
         const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-06T09:19:00.000Z', type: 'response_item', payload });
         const call = line({ type: 'function_call', name: 'browser_take_screenshot', namespace: 'mcp__browser_use', arguments: '{}', call_id: 'call_shot' });
         const output = line({ type: 'function_call_output', call_id: 'call_shot', output: [{ type: 'input_image', image_url: 'data:image/png;base64,iVBORBBBB', detail: 'auto' }] });
-        const runtime = runtimeTurn(await recordedItem([call, output], 'browser_take_screenshot'));
+        const runtime = runtimeTurn(await recordedItem([call, output], (item) => item.kind === 'mcp-tool-call' && item.tool === 'browser_take_screenshot'));
         expect(runtime.items[1]).toMatchObject({ kind: 'mcp-tool-call', server: 'browser_use' });
         const { timeline, file } = await build([call]);
         timeline.syncActiveTurn(runtime);
