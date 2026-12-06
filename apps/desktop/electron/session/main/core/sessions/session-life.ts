@@ -211,6 +211,8 @@ export class SessionLife {
   private readonly draining = new Map<string, Promise<void>>();
   private readonly reconciling = new Map<string, Promise<void>>();
   private readonly reconcileAgain = new Set<string>();
+  /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
+  private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -478,6 +480,45 @@ export class SessionLife {
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
     this.send(sessionId, { k: 'start', origin });
+  }
+
+  /**
+   * Start this session for a caller that needs the run up before it goes on (a terminal page attaching to its process):
+   * resolves once its engine is up — only the delivery channel left to come up, or ready — and rejects with the leg's
+   * cause once it fails, or once it rests or is archived without coming up. A terminal opens on its process; it does not
+   * wait for the harness to take messages (a host without delivery never has that channel).
+   */
+  startAndAwait(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let started = false;
+      const settle = (life: Life): boolean => {
+        if (life.kind === 'starting' && life.progress.at === 'channel' || life.kind === 'ready') { resolve(); return true; }
+        if (life.kind === 'starting' || life.kind === 'stopping') { started = true; return false; }
+        if (life.kind === 'failed') {
+          reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
+          return true;
+        }
+        if (life.kind === 'archived') { reject(new Error('The session is archived')); return true; }
+        if (!started) return false;
+        reject(new Error('The session stopped before it started'));
+        return true;
+      };
+      const waiters = this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!;
+      waiters.add(settle);
+      try {
+        this.start(sessionId, origin);
+      } catch (error) {
+        waiters.delete(settle);
+        reject(error);
+        return;
+      }
+      // A start that changed nothing publishes nothing: a run already up answers now, an archived session never starts.
+      // A failure still showing here is the one this start is clearing (a busy database replays the start), not its answer.
+      const life = this.entry(sessionId).life;
+      if (life.kind === 'ready' || life.kind === 'archived' || life.kind === 'starting' || life.kind === 'stopping') {
+        if (settle(life)) waiters.delete(settle);
+      }
+    });
   }
 
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
@@ -960,7 +1001,14 @@ export class SessionLife {
       nativeSession: life.kind === 'ready' && entry.reconfigured ? life.have.channel.nativeSession : null };
   }
 
-  private publish(sessionId: string, entry: Entry): void { entry.version += 1; this.ports.publish(this.view(sessionId, entry)); }
+  private publish(sessionId: string, entry: Entry): void {
+    entry.version += 1;
+    this.ports.publish(this.view(sessionId, entry));
+    const waiters = this.startWaiters.get(sessionId);
+    if (!waiters) return;
+    for (const settled of [...waiters]) if (settled(entry.life)) waiters.delete(settled);
+    if (!waiters.size) this.startWaiters.delete(sessionId);
+  }
 }
 
 let installed: SessionLife | null = null;

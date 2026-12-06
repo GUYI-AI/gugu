@@ -36,6 +36,8 @@ vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
+// A terminal session is Life's: its first start is Life's start (the spawn stub stands in for the engine).
+vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: () => mocks.startSession() }) }));
 // 落行之后挂载这条会话:挂载本身(工作区、provider)不是这里的命题。
 vi.mock('./spawn-session', () => ({
   mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }),
