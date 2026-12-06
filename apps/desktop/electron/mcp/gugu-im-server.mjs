@@ -2473,6 +2473,12 @@ const EXPERT_FIELDS = {
   quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
   body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
 }
+// Skills the expert carries: each reaches an agent wearing it as a SKILL.md at the start of its sessions.
+const EXPERT_SKILLS = z.array(z.object({
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/).max(64).describe('kebab-case, e.g. csv-tidy.'),
+  description: z.string().min(1).max(1024).describe('When to use it: the agent loads the skill when this matches.'),
+  body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
+})).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
 // What expert_list shows of each expert; expert_get adds the team's people and the body.
 const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
 
@@ -2504,9 +2510,11 @@ async function carriedExpertBlock(deps, agentId) {
 
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
     const id = await deps.restRpc('save_expert', {
       p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
       p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
+      ...(args.skills === undefined ? {} : { p_skills: args.skills }),
     }, 'identity')
     return JSON.stringify({ expert_id: id })
   }
@@ -3627,6 +3635,7 @@ export const TOOL_DEFS = [
     schema: z.object({
       expert_id: z.string().optional(),
       ...EXPERT_FIELDS,
+      skills: EXPERT_SKILLS,
     }),
     handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
   },

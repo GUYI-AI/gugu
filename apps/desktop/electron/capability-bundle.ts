@@ -544,11 +544,27 @@ export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Pro
   sessionLibrarySkillBridge = bridge
 }
 
+/**
+ * The skills of the expert this agent carries (`identity.agent_expert_skills_as`), on the same path as the library's.
+ * The host registers it; a failed read leaves them out and says so, like the library's.
+ */
+let sessionExpertSkillBridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionExpertSkillBridge(bridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionExpertSkillBridge = bridge
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
 let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
 
 export function setSessionWebSearchBridge(bridge: typeof sessionWebSearchBridge): void {
   sessionWebSearchBridge = bridge
+}
+
+/** Skills that reach one session by name: a later source never repeats a name an earlier one already brought. */
+function withoutTakenNames(skills: readonly ExtensionSkill[], later: readonly ExtensionSkill[]): ExtensionSkill[] {
+  const taken = new Set(skills.map((skill) => skill.name))
+  return [...skills, ...later.filter((skill) => !taken.has(skill.name))]
 }
 
 export async function buildSessionBundle(
@@ -579,6 +595,12 @@ export async function buildSessionBundle(
       return []
     })
     : []
+  const expertSkills = sessionExpertSkillBridge && deps.agentUserId
+    ? await sessionExpertSkillBridge(deps.agentUserId).catch((error: unknown) => {
+      createLogger('capability-bundle').warn({ error: (error as Error).message }, 'expert skills left out of the session')
+      return []
+    })
+    : []
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
@@ -595,7 +617,7 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    appSkills: [...apps.skills, ...integrationSkills, ...librarySkills],
+    appSkills: withoutTakenNames([...apps.skills, ...integrationSkills, ...librarySkills], expertSkills),
     apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
     appServerOrigins: apps.origins,
