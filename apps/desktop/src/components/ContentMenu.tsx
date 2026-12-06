@@ -82,7 +82,7 @@ function PhoneLevel({ items, onAction, onOpen, back }: RowsProps & { onOpen: (ro
   const { search, shown } = useRowSearch(items)
   return <>
     {back && <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} onClick={back.go}>{back.label}</MenuItem><MenuSeparator /></>}
-    {back && search && <MenuSearch {...search} className="top-[-4px] -mx-1 mb-1" />}
+    {back && search && <MenuSearch {...search} className="mt-0" />}
     <Rows items={back ? shown : items} onAction={onAction} onOpen={onOpen} />
   </>
 }

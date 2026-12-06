@@ -1,8 +1,8 @@
 import { rpcOn } from '@renderer/lib/ipc'
 import type { CodexTaskScan } from '@shared/core/session-import/codex-tasks'
 import {
-  ENVIRONMENT_IMPORT_CATEGORIES, OUTSIDE_IMPORT_CATEGORIES,
-  type EnvironmentImportCategory, type EnvironmentImportScan, type EnvironmentImportSelection, type EnvironmentImportSource,
+  OUTSIDE_IMPORT_CATEGORIES,
+  type EnvironmentImportScan, type EnvironmentImportSelection, type EnvironmentImportSource, type OutsideImportCategory,
 } from '@shared/core/session-import/environment-import'
 import { GROK_EXPORT_PROMPT } from '@shared/core/session-import/grok-export'
 import type { ImportProvider, ImportResult, ImportPreparation } from './import-providers'
@@ -12,17 +12,16 @@ import { importError } from '@shared/core/session-import/import-error-code'
 const emptyResult = (): ImportResult => ({ imported: [], entities: [], details: [], existing: 0, failed: 0 })
 
 const SOURCES = {
-  codex: { label: 'ChatGPT', iconId: 'codex', supportsAutomaticSync: true },
   'grok-bot': { label: 'Grok Bot', iconId: 'grok', supportsAutomaticSync: false, exportMessage: GROK_EXPORT_PROMPT },
   workbuddy: { label: 'WorkBuddy', iconId: 'codebuddy', supportsAutomaticSync: false },
 } satisfies Record<EnvironmentImportSource, Pick<ImportProvider, 'label' | 'iconId' | 'supportsAutomaticSync' | 'exportMessage'>>
 
-function categoryProvider(source: EnvironmentImportSource, category: Exclude<EnvironmentImportCategory, 'tasks'>): ImportProvider {
+function categoryProvider(source: EnvironmentImportSource, category: OutsideImportCategory): ImportProvider {
   let preview: EnvironmentImportScan | undefined
   const { label, ...shown } = SOURCES[source]
   const provider: ImportProvider = {
     ...shown, id: `${source}:${category}`, label, sourceId: source, sourceLabel: label, category, localOnly: true,
-    ...(source !== 'codex' && category === 'connectors' ? { doneNoteKey: 'settings.dataImport.connectorGuideSaved' as const } : {}),
+    ...(category === 'connectors' ? { doneNoteKey: 'settings.dataImport.connectorGuideSaved' as const } : {}),
     async scan(deviceId) {
       if (deviceId) return null
       preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category, source)
@@ -70,8 +69,6 @@ function categoryProvider(source: EnvironmentImportSource, category: Exclude<Env
   return provider
 }
 
-export const codexEnvironmentProviders = ENVIRONMENT_IMPORT_CATEGORIES
-  .filter((kind): kind is Exclude<EnvironmentImportCategory, 'tasks'> => kind !== 'tasks').map(category => categoryProvider('codex', category))
 /** Grok Bot (the exports its Bots write into Downloads) and WorkBuddy: skills and connectors only. */
 export const outsideEnvironmentProviders = (['grok-bot', 'workbuddy'] as const)
   .flatMap(source => OUTSIDE_IMPORT_CATEGORIES.map(category => categoryProvider(source, category)))

@@ -35,7 +35,7 @@ const invoke = vi.fn(async (channel: string, decision?: string) => {
   if (channel === 'error-summary:consent-write') return host.write(decision!)
   throw new Error(`unexpected ${channel}`)
 })
-Object.assign(window, { electronAPI: { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() } })
+vi.stubGlobal('electronAPI', { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() })
 const consent = await import('../../../../apps/desktop/src/lib/diagnostics/errorSummaryConsent')
 consent.installErrorSummaryConsent()
 const { FirstRunGate } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunGate')
