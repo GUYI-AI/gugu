@@ -146,5 +146,6 @@ it('lists five modes without a search field, still picked by the keyboard; twelv
   await until('long menu mounted', () => document.querySelectorAll('[data-slot="combobox-content"] [role="option"]').length === 12)
   const longPopup = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
   expect(longPopup.querySelector('input')).not.toBeNull()
-  expect(Math.round(longPopup.getBoundingClientRect().height)).toBe(420)
+  // The layout height: the box on screen is still scaling in (0.96 → 1) while the menu opens.
+  expect(longPopup.offsetHeight).toBe(420)
 })
