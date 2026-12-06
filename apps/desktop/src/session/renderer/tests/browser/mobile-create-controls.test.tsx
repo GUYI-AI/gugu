@@ -130,7 +130,7 @@ it('a long place is cut short inside the row; the agent control opens the agent 
   expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   await page.getByTestId('agent-watch-create-model-device').click()
-  await expect.element(page.getByRole('heading', { name: 'Agent', exact: true })).toBeVisible()
+  await expect.element(page.getByRole('heading', { name: 'Agent and model', exact: true })).toBeVisible()
   // The folder decides the computer (owner 12-06): the agent's sheet lists no machines.
   const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
   expect(sheet.querySelector('[data-dimension="machine"]')).toBeNull()
@@ -152,7 +152,7 @@ it('keeps narrow English controls on one line without unnecessary scrolling and 
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
   await page.elementLocator(buttons.at(-1)!).click()
-  await expect.element(page.getByRole('heading', { name: 'Agent', exact: true })).toBeVisible()
+  await expect.element(page.getByRole('heading', { name: 'Agent and model', exact: true })).toBeVisible()
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 

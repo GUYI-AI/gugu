@@ -176,7 +176,7 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
   await until('the work control names the agent', () => work.textContent === 'Codex')
   await page.elementLocator(work).click()
-  await expect.element(page.getByRole('heading', { name: '智能体', exact: true })).toBeVisible()
+  await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   await page.elementLocator(starter).click()

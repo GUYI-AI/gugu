@@ -84,7 +84,8 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const machineName = machine ? label(machine.device) : tf('noMachine')
   const workLabel = existingSession ? t('modelDevice') : phone ? tf('phoneAgent') : selectedHarness?.name ?? t('agent')
   const title = view === 'device' || !view
-    ? existingSession ? t('modelDevice') : t('agent')
+    // The new Agent's sheet holds its agent and its model; 「智能体」 alone repeats its first row (design review 12-06).
+    ? existingSession ? t('modelDevice') : t('agentAndModel')
     : t(view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
   const workOpen = view !== null && view !== 'skills'
