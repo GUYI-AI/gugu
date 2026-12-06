@@ -74,7 +74,8 @@ function agentPair(opts: {
 const initialize = (api: ReturnType<typeof agentPair>['api']) =>
   api.initialize({ protocolVersion: 1, clientCapabilities: { auth: { terminal: true } } });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+// Waits for the updates themselves: a fixed real-time pause lost the last one on a loaded machine.
+const received = (pair: { updates: unknown[] }, count: number) => vi.waitFor(() => expect(pair.updates).toHaveLength(count));
 
 describe('connectStdioAcpV2', () => {
   it('yields between decoded messages from one stdout chunk while preserving notification order', async () => {
@@ -255,7 +256,7 @@ describe('connectStdioAcpV2', () => {
       { sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', content: [{ type: 'terminal', terminalId: 't1' }] },
     ];
     for (const update of updates) await pair.send(update);
-    await settle();
+    await received(pair, updates.length);
     expect(pair.updates.map(({ trace }) => trace)).toEqual(updates);
     expect(pair.updates.map(({ event }) => event)).toEqual(updates.map(decodeV2SessionUpdate));
   });
@@ -277,7 +278,7 @@ describe('connectStdioAcpV2', () => {
         },
       ],
     });
-    await settle();
+    await received(pair, 1);
     expect(pair.updates[0]!.event).toEqual(decodeV2SessionUpdate(pair.updates[0]!.trace));
     expect(pair.updates[0]!.trace).toEqual({
       sessionUpdate: 'tool_call_update',
@@ -303,7 +304,7 @@ describe('connectStdioAcpV2', () => {
       subject: { type: 'tool_call', toolCall: { toolCallId: 'plan-1', name: 'ExitPlanMode' } },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
     });
-    await settle();
+    await received(pair, 1);
     expect(pair.updates[0]!.trace).toEqual({
       sessionUpdate: 'tool_call_update',
       toolCallId: 'plan-1',

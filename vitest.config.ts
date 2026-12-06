@@ -72,7 +72,7 @@ function slotWorkerCap(): number | undefined {
 const maxWorkers = ((globalThis as typeof globalThis & { __guguVitestMaxWorkers?: number }).__guguVitestMaxWorkers ??= slotWorkerCap())
 
 // @@@fs-module-cache (#6270) — 单测分片的时间大头不是跑用例,是**每个文件重新 transform + import**
-// (隔离模式下每个测试文件一个新 worker,vite 在主进程里把 TS 逐个转一遍)。vitest 4.1 的
+// (每个测试文件都从一份空的模块表开始,见 @@@shared-worker;vite 在主进程里把 TS 逐个转一遍)。vitest 4.1 的
 // `experimental.fsModuleCache` 把转好的模块按「文件内容 + 配置」的哈希落盘,下一次直接读。
 // CI 槽跨 job 保留 node_modules(#2570),缓存就放在 node_modules/.experimental-vitest-cache 里,
 // 所以同一个槽的下一个 PR 只需要重转它改过的文件。
@@ -84,6 +84,16 @@ const maxWorkers = ((globalThis as typeof globalThis & { __guguVitestMaxWorkers?
 const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_MODULE_CACHE === '1'
   ? { experimental: { fsModuleCache: true, fsModuleCachePath: lockfileScopedModuleCacheDir(__dirname) } }
   : {}
+
+// @@@shared-worker — the unit projects run their test files one after another in the same worker. A new worker per file
+// imported every package under node_modules again for that one file; on a full test:unit that was most of the run
+// (6 workers, three back-to-back pairs: test:unit wall 192–406 s → 147 s, CPU −27–45 %). tests/support/file-start-reset.ts
+// runs first in each file and puts back, by name, what a file can change on the worker; a file removes what it adds
+// itself (see there). The browser projects are not in this: they reload their page per file.
+const sharedWorker = (...setupFiles: string[]) => ({
+  isolate: false,
+  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/file-start-globals.ts')],
+})
 
 // Tests must not depend on a gitignored .env.local. Provide dummy Supabase
 // config so env-driven client creation (no hardcoded fallback) does not throw
@@ -248,8 +258,8 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
+          ...sharedWorker('tests/support/setup.ts'),
           environment: 'node',
-          setupFiles: ['tests/support/setup.ts'],
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
           // vitest 跑得过、tsgo 报 children is missing(#3201 实际踩到)。写成
@@ -306,6 +316,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'tooling',
+          ...sharedWorker(),
           environment: 'node',
           include: ['tests/unit/scripts/**/*.test.{ts,tsx}'],
           env: guguTestEnv,
@@ -319,10 +330,10 @@ export default defineConfig({
         test: {
           name: 'session-packages',
           ...unitModuleCache,
+          ...sharedWorker('packages/session-core/vitest.setup.ts'),
           environment: 'node',
           include: ['packages/session-*/src/**/*.test.ts', 'packages/session-*/tooling/**/*.test.ts'],
           exclude: ['packages/session-chat-ui/**'],
-          setupFiles: ['packages/session-core/vitest.setup.ts'],
         },
       },
       {
@@ -339,10 +350,10 @@ export default defineConfig({
           // @@@2633 兜底 GUGU_SESSION_DB_FILE —— 见 session-tooling/vitest-node-setup.ts 里的完整说明。
           // 少了它,import 期就打开数据库的模块会在收集期崩(electron 的 app 在这里是 undefined)。
           // @@@file-flush — see vitest-file-flush.ts: these suites asked for ~2.9k physical flushes per run.
-          setupFiles: [
+          ...sharedWorker(
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
-          ],
+          ),
           include: [
             'apps/desktop/electron/session/**/*.test.ts',
             // ACP 适配器(dist-electron/runtime 里跑的那几个 .mjs)从前没有任何 project 收它们,
@@ -373,7 +384,7 @@ export default defineConfig({
           name: 'session-main-db',
           environment: 'node',
           // @@@file-flush — see vitest-file-flush.ts: ~8.5k physical flushes per run, the mac CI's main stall.
-          setupFiles: [resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')],
+          ...sharedWorker(resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
           include: [
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
@@ -497,7 +508,7 @@ export default defineConfig({
           include: ['packages/session-chat-ui/src/**/*.test.ts'],
           // 显式给一项含 jest-dom 的 setupFiles,vite-plugin-solid 就不会再注入一个 /@fs/
           // 绝对路径(那个路径在 jsdom 环境的用例里加载不了)。
-          setupFiles: ['packages/session-chat-ui/src/tests/jest-dom-setup.ts'],
+          ...sharedWorker('packages/session-chat-ui/src/tests/jest-dom-setup.ts'),
           css: false,
           benchmark: { include: [] },
         },

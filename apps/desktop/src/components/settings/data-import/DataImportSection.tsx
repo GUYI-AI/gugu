@@ -17,7 +17,7 @@ import { importDeviceChoices } from '@renderer/features/session-import/import-de
 import { FoldingRow, ImportSourceIcon, LocalImportSources, RemoteImportSources, type ModelImports } from './ImportSourceRows'
 import { importedSourceHistory, importSourceCounts } from './import-replicas'
 import { importJobs, type ImportedEntry } from './import-queue'
-import { importProviders, registerExtraImportProviders, type ImportProvider } from './import-providers'
+import { importProviders, locateImportProvider, registerExtraImportProviders, type ImportProvider } from './import-providers'
 import { ImportSyncSettings } from './ImportSyncSettings'
 import { SettingsGroup, SettingsPage, SettingsRow } from '../SettingsPrimitives'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
@@ -68,8 +68,8 @@ const NO_EXTRA_PROVIDERS: readonly ImportProvider[] = []
 type ImportTab = 'apps' | 'devices'
 
 export const DataImportSection = observer(function DataImportSection({
-  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, machineDetails, modelImports,
-}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode; machineDetails?: (machine: string) => ReactNode }) {
+  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, modelImports,
+}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
@@ -141,11 +141,11 @@ export const DataImportSection = observer(function DataImportSection({
             <ImportSyncSettings ownerId={user.id} />
           </>
         ) : (
-          <RemoteImportSources machines={machines} selectedMachine={selectedMachine === 'local' ? undefined : selectedMachine} onMachineChange={(machine) => settingsDeviceStore.select(machine)} machineDetails={machineDetails} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} />
+          <RemoteImportSources machines={machines} selectedMachine={selectedMachine === 'local' ? undefined : selectedMachine} onMachineChange={(machine) => settingsDeviceStore.select(machine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} />
         ))}
         {local && user && (categoryHistory.state !== 'value' || categoryHistory.items.length > 0) && <SettingsGroup title={t('settings.dataImport.categoryResults')}>
           {categoryHistory.state !== 'value' && <SettingsRow title={t('settings.dataImport.reading')} control={<LoadingIndicator size="inline" />} />}
-          {categoryHistory.items.map(group => <CategoryResult key={`${group.providerId}:${group.finishedAt}`} items={group.items} />)}
+          {categoryHistory.items.map(group => <CategoryResult key={`${group.providerId}:${group.finishedAt}`} source={locateImportProvider(group.providerId)} items={group.items} />)}
         </SettingsGroup>}
         {history.length > 0 && (
           <SettingsGroup title={t('settings.dataImport.history')}>
@@ -159,10 +159,13 @@ export const DataImportSection = observer(function DataImportSection({
 
 type CategoryItems = readonly { id: string; title: string; category: EnvironmentImportCategory; status?: string; reason?: string }[]
 
-function CategoryResult({ items }: { items: CategoryItems }) {
+/** One category's latest result, named by its app too: two apps can each have the same category. */
+function CategoryResult({ items, source }: { items: CategoryItems; source: ImportProvider | undefined }) {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState(false)
-  const label = items[0] ? t(categoryLabelKey(items[0].category)) : ''
+  const category = items[0] ? t(categoryLabelKey(items[0].category)) : ''
+  const app = source?.sourceLabel ?? source?.label
+  const label = app ? `${app} · ${category}` : category
   const failed = items.filter(item => item.status && !['imported', 'existing'].includes(item.status)).length
   return (
     <FoldingRow label={label} open={open} onToggle={() => setOpen(!open)} title={label}

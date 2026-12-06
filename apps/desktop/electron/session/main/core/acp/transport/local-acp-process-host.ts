@@ -30,7 +30,10 @@ export async function resolveLocalAcpSpawnContext(
   const plugin = getPlugin(providerId);
   // 聊天(ACP)腿与模型清单探针都是 acp 那条腿的程序。
   const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId });
-  if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message);
+  if (runContext.cli.kind === 'unresolved') {
+    // An absent CLI carries the errno a failed spawn of a missing binary would, so readers judge "not installed" by `code`.
+    throw Object.assign(new Error(runContext.cli.message), runContext.cli.missing ? { code: 'ENOENT' } : {});
+  }
 
   const compatible = await resolveSessionRuntimeCompatible({
     providerId,

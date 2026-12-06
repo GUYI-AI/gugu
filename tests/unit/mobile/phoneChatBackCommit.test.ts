@@ -12,7 +12,7 @@ vi.mock('framer-motion', () => ({
 }))
 const { installPhoneChatMotion } = await import('../../../apps/desktop/src/mobile/phoneChatMotion')
 
-window.matchMedia = ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia
+vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
 afterEach(() => { document.body.innerHTML = '' })
 
 // The list under the chat gets its tab bar back when the chat leaves (onBack). The page is out of sight once less than a
