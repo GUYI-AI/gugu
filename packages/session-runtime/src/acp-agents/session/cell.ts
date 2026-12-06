@@ -393,7 +393,7 @@ export class SessionCell {
 
   get idleCompactionState(): { idle: boolean; contextTokens: number | null; revision: number; lastWorkEndedAt: number | null } {
     return {
-      idle: !this.compacting && !this.reverting && !this.closeRequested && !this.promptEchoes.admissionClosed
+      idle: !this.compacting && !this.reverting && !this.closeRequested
         && this.machine.phase.kind === 'ready' && !this.activeTurnCompletion
         && !this.machine.queuedPrompts.length && !this.machine.pendingPermissions.length
         && !this.settingsInFlight && !this.settingsBlockedReason
@@ -703,8 +703,7 @@ export class SessionCell {
   private pushPromptResult(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>): void {
     this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
     const request = this.requests.get(event.requestId);
-    if (event.error && request) this.promptEchoes.settle(request, event.error);
-    if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
+    if (event.error && request) this.promptEchoes.settle(request);
     const dequeueAfterFailure = this.dequeueAfterFailure;
     if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
     this.requeueTokenBoundaryPrompt(event, request);
@@ -772,7 +771,7 @@ export class SessionCell {
   }
 
   private commitTranscriptEvent(event: NormalizedEvent): void {
-    // 什么都没在跑时,开着的轮只可能是懒开的(后台命令「跑完了」那一行):notice 归进去,一起落定。
+    // 什么都没在跑时,开着的轮只可能是 agent 自己的事件懒开的:notice 归进去,一起落定。
     // 没有请求在飞也是事实:自报状态的家发出一句到它报 running 之间,别把那一组提前收口。
     const nothingRunning = this.machine.phase.kind === 'ready' && this.activeTurnCompletion === null;
     const standaloneNotice =
@@ -849,7 +848,7 @@ export class SessionCell {
   }
 
   queuePrompt(input: PromptInput): Result<void, InvalidStateError> {
-    if (this.closeRequested || this.promptEchoes.admissionClosed) return acpErr.invalidState('Session is closing; resume it after teardown');
+    if (this.closeRequested) return acpErr.invalidState('Session is closing; resume it after teardown');
     if (this.reverting) return acpErr.invalidState('Conversation revert is in progress.');
     const now = Date.now();
     const result = this.dispatchFor<InvalidStateError>(
@@ -1633,7 +1632,7 @@ export class SessionCell {
 
   private releaseDispatch(): void {
     // Closing keeps the queue for the closing side to decide (#743), like WorkEnded in endWork.
-    if (this.closeRequested || this.promptEchoes.admissionClosed) return;
+    if (this.closeRequested) return;
     if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0 && !this.settingsBlockedReason) {
       // The drain sends the next queued batch; its failure is reported as endWork reports it.
       try { this.applyEvent({ type: 'AdmissionReady' }); } catch (error) {
@@ -2187,7 +2186,7 @@ export class SessionCell {
       }
       return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
-      this.promptEchoes.settle(request, toSerializedError(error));
+      this.promptEchoes.settle(request);
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
       await releasePreparation();
       recordUserMessage();
@@ -2197,7 +2196,7 @@ export class SessionCell {
   }
 
   private planPromptSend(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): CompletedPromptDispatch | PromptAttempt {
-    if (this.closeRequested || this.promptEchoes.admissionClosed) return { kind: 'complete', result: acpErr.sessionBusy('Session is closing; resume it after teardown') };
+    if (this.closeRequested) return { kind: 'complete', result: acpErr.sessionBusy('Session is closing; resume it after teardown') };
     const invalidGoal = this.promptGoalError(prompt);
     if (invalidGoal) return { kind: 'complete', result: invalidGoal };
     if (!opts?.fromQueue) {
@@ -2376,6 +2375,9 @@ export class SessionCell {
       text: prompt.text,
       _meta: {
         guguClientMessageId: messageId,
+        // Where this one message came from, as it was queued: every message, first or steered, carries its own. Readers
+        // that must decide by message (who sent it), never by turn, read this (session_search's owner check).
+        ...(prompt.origin ? { guguOrigin: prompt.origin } : {}),
         // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
         ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
       },
@@ -2575,24 +2577,20 @@ export class SessionCell {
   }
 
   private dispatchProviderPrompt(attempt: PromptAttempt, promptRequest: ProviderPromptRequest, preparation: PromptPreparationCallbacks): Promise<PromptResult> {
-    const { prompt, opts, started, steered, requestId, request } = attempt;
+    const { steered, requestId, request } = attempt;
     const { submitted: submittedMessage } = request;
     const { releasePreparation, confirmPreparation } = preparation;
     const agent = this.agent;
     this.promptEchoes.register(request);
-    // B: a communication prompt must not block the inbox on a native receipt that never comes. The
-    // transport cancels it and fails it as prompt_admission_timeout; the procedure owner then stops
-    // the session (procedures.promptDetached). v1 has no native receipt, so no deadline, as on dev.
-    const watched = started && prompt.origin === 'communication' && opts?.onAdmission !== undefined;
-    const receiptOrTimeout = agent.prompt(promptRequest, { requestId, message: submittedMessage,
-      ...(watched ? { admissionTimeoutMs: PROMPT_ADMISSION_TIMEOUT_MS } : {}) });
+    // The native receipt is the only admission: no deadline, so a slow receipt never cancels the agent's work.
+    const pendingReceipt = agent.prompt(promptRequest, { requestId, message: submittedMessage });
     if (steered) this.deps.callbacks?.onPromptSteered?.();
     // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
     // that ends without acting on what it carried (#881), releases it for the next turn.
     if (!steered) void request.completion.promise.then(result => result.success
       && this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId })?.outcome?.kind !== 'cancelled'
       ? confirmPreparation() : releasePreparation());
-    const receipt = receiptOrTimeout.then(receipt => this.acceptProviderPromptReceipt(attempt, agent, receipt, preparation))
+    const receipt = pendingReceipt.then(receipt => this.acceptProviderPromptReceipt(attempt, agent, receipt, preparation))
     .catch((error: unknown) => this.rejectProviderPromptReceipt(attempt, agent, error, preparation));
     return steered ? receipt : request.completion.promise;
   }
@@ -2636,7 +2634,7 @@ export class SessionCell {
   ): Promise<PromptResult> {
     const { steered, request, requestId, refuse, logReceipt } = attempt;
     const { releasePreparation } = preparation;
-    this.promptEchoes.settle(request, toSerializedError(error));
+    this.promptEchoes.settle(request);
     if (this._agent !== agent || !providerRejectedMissingSession(error)) logReceipt({ state: 'unknown', cause: toSerializedError(error) });
     if (this._agent !== agent) return this.failedPrompt(toSerializedError(error), requestId);
     if (steered) await releasePreparation();
@@ -2724,7 +2722,7 @@ export class SessionCell {
   }
 
   private canSteerWaitingQueue(): boolean {
-    return !this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
+    return !this.closeRequested && !this.replayingHistory && !this.compacting && !this.reverting
       && !this.queuedTurnFence
       && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
       && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0;
@@ -2937,7 +2935,7 @@ export class SessionCell {
       // Acceptance only admits an input. Before the provider reports running the machine is still
       // ready, but that foreground cycle owns the lane until its real completion (including a
       // command that goes straight to idle). A receipt must not drain ordinary queued inputs.
-      dispatchPending: this.promptEchoes.admissionClosed || this.activeTurnCompletion !== null
+      dispatchPending: this.activeTurnCompletion !== null
         || [...this.requests.values()].some(request => !request.steered && !request.accepted && !request.dispatched),
       modeIds: this.config.modeOptions?.available.map((mode) => mode.id) ?? [],
       configOptionIds: (['model', 'effort', 'fast'] as const)
@@ -3050,9 +3048,6 @@ export class SessionCell {
     this.deps.callbacks?.onTranscriptChanged?.();
   }
 }
-
-/** dev 已有的接纳看门狗:communication 的原生 receipt 这么久不来 ⇒ 传输层 cancel,以 prompt_admission_timeout 失败。 */
-const PROMPT_ADMISSION_TIMEOUT_MS = 60_000;
 
 /** 「一个字都没回就正常结束」时,等 stderr 那行失败说明的最长时间。 */
 const STDERR_FAILURE_GRACE_MS = 300;

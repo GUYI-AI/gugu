@@ -244,13 +244,18 @@ img.details-picture { object-fit: contain; }
 .conflict { display: flex; flex-direction: column; gap: var(--em-spacing-sm); padding-block: var(--em-spacing-sm); border-bottom: 1px solid var(--em-border); }
 .conflict:last-child { border-bottom: 0; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--em-spacing-sm); }
-/* 「文件夹规则」: the rules as text, in the code face; a long line wraps, as the hint and a refusal do. */
+/* 「文件夹规则」: the rules as text, in an editor with line numbers; a long line wraps, as the hint and a refusal do. */
 .rules-box { width: min(640px, calc(100vw - 32px)); }
 /* Not `.status`: that class is the open file's line, which the list page does not draw. */
 .rules-hint { margin: 0; font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .rules-hint, .rules-error { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rules-text { min-height: 220px; resize: vertical; padding: var(--em-spacing-sm); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); color: var(--em-foreground); font: var(--em-font-caption)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
-.rules-text[readonly] { color: var(--em-foreground-muted); }
+.rules-text { height: min(320px, 50vh); min-height: 160px; resize: vertical; overflow: hidden; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); font-size: var(--em-font-caption); }
+.rules-text .cm-editor { height: 100%; }
+/* Rules are typed character by character: `!=` and `==` stay two characters, not the code face's ligatures. */
+.rules-text .cm-content { font-variant-ligatures: none; }
+.rules-text[data-read-only] .cm-content { color: var(--em-foreground-muted); }
+/* The statement that refused what was just tried: marked as a found line is, not as a mistake. */
+.cm-rule-refused { background: color-mix(in srgb, var(--em-accent-11) 16%, transparent); box-shadow: inset 2px 0 var(--em-accent-11); }
 
 /* The host names a handed file; a standalone page keeps its own heading. */
 .doc { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

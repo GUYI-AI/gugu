@@ -8,6 +8,9 @@ import { deepActiveElement } from '@renderer/features/sidebar/session-navigation
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { commandRegistry } from '@renderer/lib/commands/registry';
+import { keyRevealedTaskPage } from '@renderer/lib/commands/keyboard-dispatcher';
+import { searchFromShortcut } from '@renderer/features/global-search/search-session';
+import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { getPortalContainer } from '@renderer/lib/portal-container';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
@@ -48,6 +51,12 @@ function cyclePane(step: number): boolean {
   return deepActiveElement() === dest;
 }
 
+/** The task Mod+Shift+F searches: the one on screen, not one the key brought the task page forward to. */
+function taskOnScreen(sessionId: string | undefined): { taskId: string; title: string } | null {
+  if (!sessionId || keyRevealedTaskPage()) return null;
+  return { taskId: sessionId, title: sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '' };
+}
+
 export function AppKeyboardShortcuts() {
   const showCommandPalette = useShowModal('commandPaletteModal');
   const { settings } = useAppSettingsKey('keyboard');
@@ -79,8 +88,8 @@ export function AppKeyboardShortcuts() {
       { id: 'app.focusPreviousPane', execute: () => cyclePane(-1) },
       { id: 'app.quickSwitcher', execute: () => openPalette('') },
       { id: 'app.commandPalette', execute: () => openPalette('> ') },
-      // Mod+Shift+F reopens the last search; the other entry points set their query first (openGlobalSearch).
-      { id: 'app.globalSearch', execute: () => showGlobalSearch({}) },
+      { id: 'app.searchPanel', execute: () => showGlobalSearch({}) },
+      { id: 'app.globalSearch', execute: () => searchFromShortcut(taskOnScreen(currentSessionId)) },
       { id: 'app.toggleLeftSidebar', execute: toggleLeft },
       { id: 'app.zenMode', execute: () => toggleZenMode() },
     ],

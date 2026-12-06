@@ -2,7 +2,6 @@ import { and, asc, count, desc, eq, isNull, ne, sql, type SQL } from 'drizzle-or
 import { alias } from 'drizzle-orm/sqlite-core';
 import { archiveSession } from '@main/core/sessions/archiveSession';
 import { sessionEvents } from '@main/core/sessions/session-events';
-import { projectEvents } from '@main/core/projects/project-events';
 import { db } from '@main/db/client';
 import { automationRuns, automations, sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
@@ -29,7 +28,6 @@ import {
   listAutomationRunCleanupTargets,
   listAutomations as repoListAutomations,
   listAgentSchedules,
-  listOrphanedAgentScheduleIds,
   withAgentSessions,
   removeRun,
   renameAutomation as renameInRepo,
@@ -77,8 +75,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
   start(): void {
     if (this.lifecycleOffs.length === 0) {
       this.lifecycleOffs.push(
-        sessionEvents.on('session:deleted', (id) => this.removeOrphanedAgentSchedules(id)),
-        projectEvents.on('project:deleted', () => this.removeOrphanedAgentSchedules()),
         sessionEvents.on('session:archived', (id) => this.notifyAgentSchedules(id)),
         sessionEvents.on('session:created', (session) => this.notifyAgentSchedules(session.id))
       );
@@ -96,16 +92,7 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
   }
 
   async listAutomations(projectId?: string): Promise<Automation[]> {
-    await this.removeOrphanedAgentSchedules();
     return (await withAgentSessions(await repoListAutomations(projectId))).filter((automation) => !automation.agentSession?.archived);
-  }
-
-  private async removeOrphanedAgentSchedules(sessionId?: string): Promise<void> {
-    for (const id of await listOrphanedAgentScheduleIds(sessionId)) {
-      // Concurrent lifecycle/list reads share the existing deletion barrier, not a second cleanup path.
-      if (this.deletingAutomationIds.has(id) || !(await getAutomation(id))) continue;
-      if (!this.deletingAutomationIds.has(id)) await this.deleteAutomation(id);
-    }
   }
 
   private async notifyAgentSchedules(sessionId: string): Promise<void> {

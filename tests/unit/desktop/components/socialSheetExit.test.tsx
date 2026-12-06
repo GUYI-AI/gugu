@@ -45,6 +45,16 @@ for (const kind of ['group', 'friend'] as const) it(`chat list ${kind}: the actu
   await expectExit(popup, exit)
 })
 
+// The menu fades out over the sheet coming in. Unmounted on the spot, it left the page bare for the frames before the
+// sheet's backdrop rose: on a phone the page behind flashed to the front (owner 12-05).
+for (const kind of ['group', 'friend'] as const) it(`chat list ${kind}: the plus menu exits under the sheet instead of vanishing`, async () => {
+  await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true }), providers())
+  await clickElement(q('chat-list-plus-button')); await frame()
+  const menu = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
+  await clickElement(q(kind === 'group' ? 'plus-menu-create-group' : 'plus-menu-add-friend'))
+  await expectExit(menu, exit)
+})
+
 it('chat group creation: selecting the new chat happens after the sheet exits', async () => {
   const selected = vi.fn()
   const setChat = vi.fn()

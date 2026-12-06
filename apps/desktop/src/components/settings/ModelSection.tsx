@@ -50,7 +50,7 @@ export function ModelSection({ addRequested, onAddClose }: { addRequested?: bool
       </div>
       </SessionUiTheme>}
       <CustomModelsGroup addRequested={addRequested} onAddClose={onAddClose} providedModels={<ProvidedModels />} />
-      {platform.capabilities.modelSettings && <SessionSettingsSection section="auxiliary-models" />}
+      <SessionSettingsSection section="auxiliary-models" />
     </SettingsPage>
   )
 }

@@ -386,16 +386,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/connectors.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/skills.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/integrations/integration-credential-store.ts",
     "count": 1
   },
@@ -692,11 +682,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/chat/GroupWebhookPages.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/hover-owner.ts",
     "count": 1
   },
   {
@@ -1697,11 +1682,6 @@
   {
     "rule": "complexity",
     "file": "tests/unit/desktop/electron/serverSshInstall.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "tests/unit/desktop/lib/teamProvisionSaga.test.ts",
     "count": 1
   },
   {

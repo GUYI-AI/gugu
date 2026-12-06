@@ -50,8 +50,8 @@ export async function saveProductTourState(userId: string, state: ProductTourSta
   await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 2, ...state }))
 }
 
-/** 「帮助与导览」发来的请求(UI_EVENTS.reopenProductTour 的 detail)。 */
-export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId } | { mode: 'films' }
+/** 「帮助与导览」发来的请求(UI_EVENTS.reopenProductTour 的 detail)。`group` = 群导览(lib/groupTour)。 */
+export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId } | { mode: 'films' } | { mode: 'group' }
 
 /** 「帮助与导览」能不能「从第 n 步继续」:读 ownSettings 的 `user`;格式坏了是 error(❌ 当成没看过)。 */
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {

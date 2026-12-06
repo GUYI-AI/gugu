@@ -103,6 +103,8 @@ const control = vi.hoisted(() => ({
   agentHomes: [] as AgentHomeScan[],
   others: false,
   signedOut: false,
+  /** Signed out only these connections (empty: every connection follows `signedOut`). */
+  signedOutOnly: [] as string[],
   expired: false,
   rejectSelect: false,
   selectMessage: 'Switch failed',
@@ -138,6 +140,9 @@ const control = vi.hoisted(() => ({
 
 }));
 
+function signedOut(connectionId: string | undefined): boolean {
+  return control.signedOut && (!control.signedOutOnly.length || control.signedOutOnly.includes(connectionId ?? ''));
+}
 function connectionsOf(providerId: string | undefined): HarnessConnection[] {
   return (providerId && control.connectionsByProvider[providerId]) || control.connections;
 }
@@ -188,7 +193,7 @@ vi.mock('@/lib/billing', async importOriginal => ({
   refreshSpendingPower: () => {},
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
-  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
+  useAgentAuthStatus: (providerId: string) => ({ auth: { status: signedOut(connectionsOf(providerId).find(connection => connection.current)?.id) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
   useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
@@ -209,7 +214,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
         return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
       }
-      return { success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
     },
     cancelLogin: async ({ connectionId }: { connectionId: string }) => {
       control.endedAttempts.push(connectionId);
@@ -274,7 +279,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (connectionId === 'native' && control.nativePayer) return { success: true, data: { payer: control.nativePayer } };
       if (control.hold) await control.hold;
       if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
-      return { success: true, data: control.signedOut ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
+      return { success: true, data: signedOut(connectionId) ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
@@ -330,6 +335,7 @@ beforeEach(() => {
   control.agentHomes = [];
   control.others = false;
   control.signedOut = false;
+  control.signedOutOnly = [];
   control.bareLogin = false;
   control.expired = false;
   control.rejectSelect = false;
@@ -686,6 +692,8 @@ it('manages Antigravity accounts with their own sign-in program, switching and r
   control.antigravity = true;
   control.signedOut = true;
   control.expired = true;
+  // The current account's sign-in expired; the other one is signed in, so its one next step is to use it.
+  control.signedOutOnly = ['google-a'];
   control.connectionsByProvider.antigravity = [
     { id: 'google-a', kind: 'account', name: 'Google A', current: true },
     { id: 'google-b', kind: 'account', name: 'Google B', current: false },
@@ -892,10 +900,18 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps each 
       const name = row.querySelector<HTMLElement>('.gg-model-name')!;
       expect(name.getAttribute('title')).toBe(name.textContent);
       expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
-      // The row's end reads usage, then the one next step, then •••, on one line and without overlap.
+      // The row's end reads usage, then the one next step, then •••, without overlap. A narrow card may stack the usage
+      // windows; a wide one keeps everything on one line.
       const end = row.querySelector<HTMLElement>('.gg-model-row-actions')!;
-      const parts = [...end.querySelectorAll<HTMLElement>('.gg-model-quota-window, [data-testid^="model-switch-"], [data-testid^="model-more-"]')];
-      for (let i = 1; i < parts.length; i++) expect(parts[i - 1].getBoundingClientRect().right).toBeLessThanOrEqual(parts[i].getBoundingClientRect().left);
+      const windows = [...end.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
+      const actions = [...end.querySelectorAll<HTMLElement>('[data-testid^="model-switch-"], [data-testid^="model-more-"]')];
+      const parts = [...windows, ...actions];
+      const apart = (a: DOMRect, b: DOMRect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+        expect(apart(parts[i].getBoundingClientRect(), parts[j].getBoundingClientRect())).toBe(true);
+      }
+      for (let i = 1; i < actions.length; i++) expect(actions[i - 1].getBoundingClientRect().right).toBeLessThanOrEqual(actions[i].getBoundingClientRect().left);
+      for (const window of windows) expect(window.getBoundingClientRect().right).toBeLessThanOrEqual(actions[0]!.getBoundingClientRect().left);
       if (width === 1100) for (const part of parts) expect(Math.abs(centre(part) - centre(parts.at(-1)!))).toBeLessThan(1);
       // Each window's label, bar and value sit side by side in any language.
       for (const window of row.querySelectorAll('.gg-model-quota-window')) {
@@ -1050,7 +1066,8 @@ it.each([
   root.render(<ModelsFixture />);
   await until('the native configuration is listed', () => !!host.querySelector('[data-subscription-model="claude:native"]'));
   const row = host.querySelector('[data-subscription-model="claude:native"]')!;
-  expect(row.textContent).toContain('现有 CLI 配置');
+  // The terminal login says where it comes from once, in its line; the credential's origin is not repeated.
+  expect(row.textContent).toContain('来自终端');
   expect(row.textContent).toContain('使用中');
   expect(row.textContent).not.toContain('环境变量');
   expect(row.textContent).not.toContain('配置文件');

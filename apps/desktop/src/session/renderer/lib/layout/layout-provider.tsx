@@ -1,4 +1,5 @@
 import { useMotionValue, useMotionValueEvent, type MotionValue } from 'framer-motion';
+import { flushSync } from 'react-dom';
 import { clampPaneWidth, definePaneWidth, readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
 import {
   createContext,
@@ -316,11 +317,18 @@ export function useInnerColumnTrack(): PanelTrack {
   return track;
 }
 
-/** #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips. */
+/**
+ * #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips, and in the same
+ * task (flushSync): the flip is written in the frame the list's content takes the other width, as are the followers that
+ * drop their offsets then (useSidebarProgressFollow, @@@onto-rail); a render left for later drew that frame in neither
+ * layout (the bell a frame at its expanded place, outside the rail). The callback keeps its identity: a new one each render
+ * re-subscribed in the middle of the value's notifying, and the next subscriber was skipped.
+ */
 export function useLeftRailLayout(): boolean {
   const { leftRailLayout } = useWorkspaceLayoutContext();
   const [railLayout, setRailLayout] = useState(() => leftRailLayout.get());
-  useMotionValueEvent(leftRailLayout, 'change', setRailLayout);
+  const [flip] = useState(() => (next: boolean) => flushSync(() => setRailLayout(next)));
+  useMotionValueEvent(leftRailLayout, 'change', flip);
   return railLayout;
 }
 

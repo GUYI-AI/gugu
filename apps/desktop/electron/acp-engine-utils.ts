@@ -219,6 +219,16 @@ function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
   return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionAppCatalog : null
 }
 
+/** The tools a session of this context lists natively (GUGU_LISTED_TOOLS and what its role adds); the rest are the catalog's. */
+export function guguListedTools(context: GuguMcpContext): Set<string> {
+  const listed = new Set<string>(context.webSearch?.available() ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
+  if (context.kind === 'social') {
+    listed.add(TRANSCRIBE_AUDIO_TOOL)
+    listed.add(GENERATE_VIDEO_TOOL)
+  }
+  return listed
+}
+
 /**
  * 一个 MCP 客户端连上来时组装的那台 server。`off` 里的组照常注册、标成不可用;连着的时候开关再变由 `applyGuguToolsOff` 改。
  * 同一份开关下清单不变,模型前缀照样复用。
@@ -226,11 +236,7 @@ function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
 function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSignal, trackHostRequest]: Parameters<GuguMcpServerFactory<GuguMcpContext>>): McpServer {
   const initial = getContext()
   const search = initial.webSearch?.available() ? initial.webSearch : undefined
-  const listedTools = new Set<string>(search ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
-  if (initial.kind === 'social') {
-    listedTools.add(TRANSCRIBE_AUDIO_TOOL)
-    listedTools.add(GENERATE_VIDEO_TOOL)
-  }
+  const listedTools = guguListedTools(initial)
   const trackRequest: GuguMcpRequestTracker = trackHostRequest
   const imState = createSessionState()
   const server = initial.kind === 'social'
@@ -294,18 +300,6 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
       return latest.run(query, anySignal([grantSignal, signal]))
     },
   }, trackRequest)
-  registerGuguCatalogTools(server, async (name) => {
-    const context = getContext()
-    const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
-  }, async () => {
-    // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
-    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
-    return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
-  }, async () => {
-    const context = getContext()
-    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
-  }, listedTools)
   // 10-19 Finding an App is app_search's alone (owner: catalog_list lists tools, not Apps); in the catalog, not the native list.
   registerGuguAppSearchTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
   registerGuguWidgetTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
@@ -318,6 +312,19 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
+  // Last: catalog_list's description names the families of every tool registered above that only the catalog holds.
+  registerGuguCatalogTools(server, async (name) => {
+    const context = getContext()
+    const agentUserId = context.kind === 'social' ? context.agentId : undefined
+    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
+  }, async () => {
+    // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
+    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
+    return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
+  }, async () => {
+    const context = getContext()
+    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
+  }, listedTools)
   switchGuguTools(server, off)
   liveGuguServers.add(server)
   const closed = server.server.onclose
@@ -332,17 +339,20 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   return server
 }
 
+const listingOnly = async (): Promise<never> => { throw new Error('listing only') }
+/** The session-page agent's role, for listing what its server registers (never connected, never run). */
+export const LISTING_CONTEXT: GuguMcpContext = {
+  kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
+  getAccessToken: listingOnly, runSessionAction: listingOnly, runAppAction: listingOnly,
+  webSearch: { available: () => true, run: listingOnly },
+}
+
 /**
  * 资源库 → MCP 展开内置那台时列的工具:照会话页 agent 的角色组装一台真的(不连、不执行),列它注册的全部 ——
  * 原生列出的和 catalog 里的都算,开关一律当全开(关掉的也要列出来才能再打开)。
  */
 export async function guguMcpTools(): Promise<Tool[]> {
-  const unavailable = async (): Promise<never> => { throw new Error('listing only') }
-  const context: GuguMcpContext = {
-    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
-    getAccessToken: unavailable, runSessionAction: unavailable, runAppAction: unavailable,
-    webSearch: { available: () => true, run: unavailable },
-  }
+  const context = LISTING_CONTEXT
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
   const tools = Object.entries(registeredTools(server)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
   await server.close()

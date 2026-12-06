@@ -517,17 +517,3 @@ export function subscribeSshSignInPrompts(listener: (event: SshLinkPromptEvent) 
     if (event && typeof event.deviceId === 'string') listener(event)
   })
 }
-
-/**
- * 建 agent 之前的在线判定,在添加这台机器的电脑上:远程 SSH 的机器只看设备连接(与侧栏、顶上卡片同一个说法),
- * 已知要先登录 / 那台机器上没登 → 当场抛。返回 true = 它是这台电脑用远程 SSH 添加的(调用方跳过心跳判定)。
- */
-export async function ensureSshMachineUsable(deviceId: string): Promise<boolean> {
-  await sshMachinesReady()
-  if (!isSshMachine(deviceId)) return false
-  const problem = linkProblems.get().get(deviceId) ?? null
-  if (problem === 'disconnected' || problem === 'signInRequired' || problem === 'hostKeyChanged' || problem === 'notSignedIn') {
-    throw new SshLinkError(problem, deviceId)
-  }
-  return true
-}

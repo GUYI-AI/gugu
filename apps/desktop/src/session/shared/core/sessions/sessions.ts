@@ -7,7 +7,8 @@ import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEv
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionContextChoice, SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 
-export const MAX_SESSION_TITLE_LENGTH = 100;
+/** The longest name given from now on, in characters (typed, or a harness title); a generated name is measured by display width instead (session-title-namer). */
+export const MAX_SESSION_TITLE_LENGTH = 40;
 
 /**
  * **这条会话跑成什么** —— 起哪种进程、走哪条通道的运行时事实。
@@ -134,6 +135,8 @@ export type SessionOrigin =
       kind: 'import';
       /** provider 自己的会话 id:第一次启动就 resume 它,而不是开新的。 */
       providerSessionId: string;
+      /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
+      recordPath?: string;
     }
   | {
       kind: 'resident';

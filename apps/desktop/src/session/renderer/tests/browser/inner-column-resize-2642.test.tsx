@@ -34,9 +34,7 @@ vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSamp
 // The column's own contents have their own tests (inner-sidebar.test.tsx): here it is a face filling its slot.
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');
-  const { observable } = await import('mobx');
   return {
-    innerSidebarShownFor: observable.box<string | null>(null),
     HomeColumnBody: () => createElement('div', { 'data-region': 'inner-sidebar', className: 'relative isolate flex h-full w-full flex-col bg-background-tertiary' }, '群里的智能体与话题'),
   };
 });

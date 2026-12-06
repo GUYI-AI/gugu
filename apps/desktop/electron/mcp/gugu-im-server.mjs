@@ -730,7 +730,7 @@ async function resolveWriteTarget(args, deps, toolName) {
   // A terminal session checks the owner's chat with the member list the send reads anyway (assertNotTerminalOwnerChat).
   if (ownerReads === 'session' && UUID_RE.test(chatId)) {
     const kind = await chatKindOf(deps, chatId)
-    if (kind === 'dm' || kind === 'ai') {
+    if (kind === 'dm') {
       const members = await memberRowsOfMyChat(chatId, deps)
       if (await isOwnerPrivateChat(deps, members)) return { owner: await currentAuthUserId(deps), chatId }
     }
@@ -755,7 +755,7 @@ function terminalOwnerWriteError(toolName) {
 async function assertNotTerminalOwnerChat(deps, chatId, memberRows, toolName) {
   if (deps.context.ownerReads !== 'terminal') return
   const kind = await chatKindOf(deps, chatId)
-  if ((kind === 'dm' || kind === 'ai') && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
+  if (kind === 'dm' && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
 }
 
 async function sendOwnerNotification(args, deps, target, recipients, file) {
@@ -1690,7 +1690,9 @@ async function handleMessage(args, deps) {
       if (isWhisper && row.thread_root_id) {
         throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
       }
-      row.to_user_ids = toUserIds.length ? toUserIds : null
+      // `to_user_ids: []` written out is stored as {}, not NULL: the database keeps NULL for "not given" (a reply to the
+      // agent's own message then goes where that message went) and {} for "no one".
+      row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
       if (isWhisper) row.is_whisper = true
       else delete row.is_whisper
       // #84 名单里没有本 agent 的私聊(list_member_ids 在主人是成员时也给名单):是主人与好友的私聊就指去代发,
@@ -1703,7 +1705,7 @@ async function handleMessage(args, deps) {
       if (kind === 'group' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
         throw new Error(`message_send: you are not a member of group ${chatId}. Reply in your own session or use session_message to contact another session.`)
       }
-      if ((kind === 'dm' || kind === 'ai') && isReply && !toUserIds?.length) {
+      if (kind === 'dm' && isReply && !toUserIds?.length) {
         const memberIds = [...new Set(memberRows.map((row) => String(row.user_id)))]
         const peerIds = memberIds.filter((userId) => userId !== deps.context.agentId)
         if (!memberIds.includes(deps.context.agentId) || memberIds.length !== 2 || peerIds.length !== 1) {
@@ -1714,7 +1716,7 @@ async function handleMessage(args, deps) {
         }
       }
       // A reply in a group addresses the author of the message it replies to, as in a DM (owner 11-16, msg:db712725);
-      // `to_user_ids: []` addresses no one, and a reply to the agent's own message addresses no one either.
+      // `to_user_ids: []` addresses no one. A reply to the agent's own message is left to the database.
       if (kind === 'group' && isReply && !toUserIds?.length && !addressesNoOneExplicitly
         && source.sender_user_id && source.sender_user_id !== deps.context.agentId) {
         toUserIds = [String(source.sender_user_id)]
@@ -1824,6 +1826,21 @@ async function handleMessage(args, deps) {
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
   }
   throw new Error(`gugu_message: unknown action ${args.action}`)
+}
+
+// message_search without chat_id: the same chat.message_search_as across every chat the agent itself is in, read as the
+// agent (p_as_user_id), never as its owner — so it finds nothing message_history could not show it. The owner's private
+// chats with friends (the one place history reads as the owner, #84) are not the agent's chats, so they stay out.
+async function searchMyChats(args, deps) {
+  if (Number.isFinite(args.before_seq)) throw new Error('message_search: before_seq pages one chat; give its chat_id too')
+  const rows = await deps.restRpc('message_search_as', {
+    p_chat_id: null,
+    p_query: String(args.query ?? ''),
+    p_as_user_id: deps.context.agentId,
+    p_before_seq: null,
+    p_limit: clampLimit(args.limit, 20, 1, 100),
+  })
+  return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
 }
 
 // agent 自己所在的会话,连同它在每个会话里的 role / listen_mode(chat.list_my_chats_as,按它自己的成员行判)。
@@ -3302,15 +3319,15 @@ export const TOOL_DEFS = [
   {
     name: 'message_search',
     messageRows: true,
-    description: 'Search a chat\'s messages, threads and imported history included. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
+    description: 'Search a chat\'s messages, threads and imported history included; without chat_id, every chat you are in, newest first. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
     schema: z.object({
       query: z.string(),
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       // 两格的意思与 message_history 相同,只在那里写一次(P5)。
       limit: z.number().optional(),
       before_seq: z.number().optional(),
     }),
-    handler: (args, deps) => handleMessage({ ...args, action: 'search' }, deps),
+    handler: (args, deps) => args.chat_id ? handleMessage({ ...args, action: 'search' }, deps) : searchMyChats(args, deps),
   },
   {
     name: 'message_members',
@@ -3694,6 +3711,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
     p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
+    ...(widget.pin ? { p_pin: true } : {}),
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')

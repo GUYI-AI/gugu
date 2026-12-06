@@ -32,7 +32,6 @@ vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices })),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () => ({
-  requestAlertPermissionOnce: vi.fn(),
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: vi.fn(),
 }))
@@ -110,7 +109,10 @@ beforeEach(() => {
   }]
   mockedUseDevicesStore.mockImplementation(() => ({ devices: deviceStore.devices } as ReturnType<typeof useDevicesStore>))
 })
-afterEach(() => harness.cleanup())
+afterEach(() => {
+  harness.cleanup()
+  delete (window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled
+})
 
 // 安卓壳的返回键:派发原生壳用的同一个事件,读它有没有被接住。
 function nativeBack(): boolean {

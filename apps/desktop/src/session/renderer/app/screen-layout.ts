@@ -69,6 +69,11 @@ export function contentKey(content: ScreenBlockContent): string {
   }
 }
 
+/** The conversation a screen's entry names (contentKey `chat:<id>`); an entry of another kind, or none, = null. */
+export function chatOfEntry(entry: string | null): string | null {
+  return entry?.startsWith('chat:') ? entry.slice('chat:'.length) : null;
+}
+
 /** 新的一块从旁边那块分走一半;那一半放不下(调用方量过)= 这一排一起均分(照 VS Code 的 splitSizing: auto)。 */
 type InsertOptions = { even?: boolean };
 

@@ -114,7 +114,7 @@ export interface ChatContextValue {
   draftAttachments: Record<string, DraftAttachment[]>
   draftQuotes: Record<string, DraftQuote>
   setDraftQuote: (chatId: string, quote: SetStateAction<DraftQuote | null | undefined>) => void
-  // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Exit whisper.
+  // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Send publicly.
   draftWhispers: Record<string, string>
   setDraftWhisper: (chatId: string, userId: string | null) => void
   // @@@threads (#957) — 当前会话的话题摘要（rootId → 回复数/最后回复），驱动主线 tanchor + subtab 列表。

@@ -6,6 +6,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -14,6 +15,10 @@ export const CHAT_LIST_SLOT_KEY = 'chat-list'
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
+  /** 群引导(lib/groupTour):列表里有没有我当群主的群(话题不算);null = 列表还没读完。 */
+  readonly ownsGroup: boolean | null
+  /** 群引导「群导览」重走:最近有动静的那个群(会话列表的排序键 chatActivityAt);null = 没有群或列表还没读完。 */
+  readonly latestGroup: string | null
 }
 
 type SidebarChatView = {
@@ -42,6 +47,22 @@ export type SidebarPinnedAgent = {
   readonly home: { readonly kind: 'group'; readonly name: string; readonly chatId: string } | null
 }
 
+/**
+ * gugu-dev#2304 a task the task page just created whose agent has no conversation in the chat list yet.
+ * 会话页 → 壳: the task page knows the task; the chat list draws its row where the agent's conversation will land, by
+ * the order it keeps for every row (sidebarFreshLines), so the row never moves when that conversation takes its place.
+ */
+export type SidebarFreshAgent = {
+  readonly sessionId: string
+  /** null until the host has minted the agent's identity (provisioning). */
+  readonly agentUserId: string | null
+  /** When it was created (ms): placed by it as a conversation is by its activity. */
+  readonly time: number
+  /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
+  readonly lit: boolean
+  readonly open: () => void
+}
+
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
 const SIGNALS_EVENT = 'gugu:sidebar-chat-signals'
 const VIEW_KEY = '__GUGU_SIDEBAR_CHAT_VIEW__'
@@ -50,12 +71,24 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
-const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
-const TOUR_EVENT = 'gugu:product-tour-on-screen'
+const FRESH_AGENTS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
+const FRESH_AGENTS_EVENT = 'gugu:sidebar-fresh-agents'
+const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
+const TOUR_EVENT = 'gugu:tour-on-screen'
 
 /** 壳:从聊天列表那一份算出列表里有哪些群。 */
 export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): SidebarChatSignals {
-  return { listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null }
+  return {
+    listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null,
+    ownsGroup: loaded ? chats.some((chat) => chat.kind === 'group' && chat.my_role === 'owner') : null,
+    latestGroup: loaded ? latestGroupOf(chats) : null,
+  }
+}
+
+function latestGroupOf(chats: readonly ChatItem[]): string | null {
+  let latest: ChatItem | null = null
+  for (const chat of chats) if (chat.kind === 'group' && (!latest || chatActivityAt(chat) > chatActivityAt(latest))) latest = chat
+  return latest?.id ?? null
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -98,13 +131,13 @@ export function useSidebarNotificationsOpen(): boolean {
 
 const subscribeTour = subscribeTo(TOUR_EVENT)
 
-/** 壳:功能导览正在屏幕上(#2548:侧栏的两步介绍这时让开,❌ 两个气泡同时出来)。 */
-export function setProductTourOnScreen(onScreen: boolean): void {
+/** 壳:功能导览或群引导正在屏幕上(#2548:侧栏的提示这时让开,❌ 两个气泡同时出来)。两个导览不同时出,一个开关够用。 */
+export function setTourOnScreen(onScreen: boolean): void {
   if ((read<boolean>(TOUR_KEY) ?? false) === onScreen) return
   write(TOUR_KEY, TOUR_EVENT, onScreen)
 }
 
-export function useProductTourOnScreen(): boolean {
+export function useTourOnScreen(): boolean {
   return useSyncExternalStore(subscribeTour, () => read<boolean>(TOUR_KEY) ?? false, () => false)
 }
 
@@ -118,7 +151,9 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   const current = read<SidebarChatSignals>(SIGNALS_KEY)
   if (
     current &&
-    sameIds(current.listedGroups, next.listedGroups)
+    sameIds(current.listedGroups, next.listedGroups) &&
+    current.ownsGroup === next.ownsGroup &&
+    current.latestGroup === next.latestGroup
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)
 }
@@ -166,6 +201,26 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 /** 壳:the agents pinned to the one list, in display order; the task page has not said yet = none. */
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
+}
+
+const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
+const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
+const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
+
+/** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
+export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {
+  const current = read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+  if (freshKey(current) === freshKey(next)) return
+  write(FRESH_AGENTS_KEY, FRESH_AGENTS_EVENT, next)
+}
+
+/** 壳:those tasks; the task page has not said yet = none. */
+export function readSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+}
+
+export function useSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return useSyncExternalStore(subscribeFreshAgents, readSidebarFreshAgents, () => NO_FRESH_AGENTS)
 }
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'

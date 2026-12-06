@@ -127,7 +127,7 @@ async function read(input) {
     value = cached.timeline.getAfter(input.cursor)
   } else {
     if (typeof input.beforeTurnId !== 'string') throw fail('invalid_args', 'Older timeline needs a turn ID')
-    value = cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })
+    value = await cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })
   }
   value = identify(value, clients, inputJobs, jobs, input.retriedJobIds)
   if (input.trim !== true) return value

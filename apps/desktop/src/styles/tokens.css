@@ -1180,6 +1180,11 @@ button, [role="button"] {
 :focus:not(:focus-visible) { outline: none; }
 @layer base {
   :focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* @@@focus-ring-ink — a button on its own in or beside a menu (the title bar's menu buttons, the browser ⋯ zoom
+     buttons, the expert picker's tabs, the account popover's app icons): the same ring in the text colour, the line
+     of the group guide's highlight. The class goes on the button or on the row holding such buttons. Options in a
+     column are menu rows instead: keyboard focus is the row highlight, no ring. */
+  :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
@@ -1212,7 +1217,8 @@ button, [role="button"] {
 /* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
    session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
    16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
-   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Scroll-driven like .gg-topic-list:
+   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Phones end the stream at the
+   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven like .gg-topic-list:
    no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
@@ -1395,8 +1401,10 @@ input {
   from { opacity: 0; transform: scale(0.97) translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+/* The phone sheet slides up the height it opened at (--gg-sheet-enter-from, sheetKeyboardFollow.ts), ❌ 100% of its current
+   height: a keyboard rising mid-entrance shrinks the sheet, and a percentage would re-base the slide on the new height. */
 @keyframes gg-sheet-slide-up {
-  from { transform: translateY(100%); }
+  from { transform: translateY(var(--gg-sheet-enter-from, 100%)); }
   to { transform: translateY(0); }
 }
 
@@ -2458,3 +2466,11 @@ body.barcode-scanner-active #root {
 .gg-unknown, .gg-loading-line { animation: gg-placeholder-in var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
 @keyframes gg-stale-dim { from { opacity: 1; } to { opacity: 0.6; } }
 .gg-stale { animation: gg-stale-dim var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+
+/* gugu-dev#2304 — the value arriving where `.gg-unknown` stood: it fades in on the spot, ❌ growing or sliding in, so the
+   row around it does not move. A just-created agent's face (its identity is minted while the host prepares it). */
+@keyframes gg-face-in { from { opacity: 0; } to { opacity: 1; } }
+.gg-face-in { animation: gg-face-in var(--dur-fast) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gg-face-in { animation: none; }
+}

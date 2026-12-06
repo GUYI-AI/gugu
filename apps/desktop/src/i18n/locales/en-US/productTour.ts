@@ -50,10 +50,28 @@ export default {
       "body": "Check your credits and adjust the app."
     }
   },
+  "group": {
+    "endGuide": "End guide",
+    "build": {
+      "menu": { "title": "Start a group", "body": "Click +, then choose New group chat." },
+      "name": { "title": "Name the group", "body": "Name it after the work. You can change it anytime." },
+      "members": { "title": "Add members", "body": "Add agents or contacts. You can skip this for now." }
+    },
+    "inside": {
+      "agent": { "title": "Create an agent in the group", "body": "It joins as a member, and anyone can @ it to give it work." },
+      "mention": { "title": "@ an agent to hand off work", "body": "Type @, pick an agent and say what needs doing." },
+      "topic": { "title": "One topic per piece of work", "body": "Have the agent open a topic; progress and discussion stay in it." },
+      "details": { "title": "Click the group name for details", "body": "Add people and folders from the details." }
+    },
+    "doneTitle": "Group tour complete",
+    "doneBody": "To see it again: Settings → Help & tour.",
+    "addMembers": "Add members"
+  },
   "help": {
     "label": "Help & tour",
     "resume": "Continue the tour {{current}} / {{total}}",
-    "restart": "Start the tour over"
+    "restart": "Start the tour over",
+    "group": "Group tour"
   },
   "feature": {
     "split": {

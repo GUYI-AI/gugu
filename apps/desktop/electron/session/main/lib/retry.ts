@@ -18,7 +18,7 @@ type RetryOptions = {
  * Client errors (4xx except 429) are re-thrown immediately.
  */
 export async function withRetry<T>(fn: () => Promise<T>, opts?: RetryOptions): Promise<T> {
-  const { maxAttempts = 3, initialDelayMs = 1_000, maxDelayMs = 30_000 } = opts ?? {};
+  const { maxAttempts = 3, initialDelayMs = 1_000, maxDelayMs = 30_000, signal } = opts ?? {};
 
   let attempt = 0;
   let delay = initialDelayMs;
@@ -32,21 +32,21 @@ export async function withRetry<T>(fn: () => Promise<T>, opts?: RetryOptions): P
       const status = (err as { status?: number })?.status;
       const isRetryable = status === undefined || status === 429 || status >= 500;
 
-      if (!isRetryable || attempt >= maxAttempts || opts?.signal?.aborted) {
+      if (!isRetryable || attempt >= maxAttempts || signal?.aborted) {
         throw err;
       }
 
       log.warn('withRetry: retrying after error', { attempt, status, delay });
       await new Promise<void>((resolve, reject) => {
-        const id = setTimeout(resolve, delay);
-        opts?.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(id);
-            reject(err);
-          },
-          { once: true }
-        );
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(err);
+        };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, delay);
+        signal?.addEventListener('abort', onAbort, { once: true });
       });
       delay = Math.min(delay * 2, maxDelayMs);
     }

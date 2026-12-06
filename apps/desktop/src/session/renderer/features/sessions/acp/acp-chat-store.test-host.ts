@@ -30,14 +30,11 @@ export function installAcpChatStoreHost(
     configurable: true,
     value: { load: vi.fn().mockResolvedValue([]) },
   });
-  Object.defineProperty(window, 'electronAPI', {
-    configurable: true,
-    value: {
-      invoke,
-      eventSend: () => {},
-      eventOn,
-      getPathForFile: () => '',
-    },
+  vi.stubGlobal('electronAPI', {
+    invoke,
+    eventSend: () => {},
+    eventOn,
+    getPathForFile: () => '',
   });
 }
 

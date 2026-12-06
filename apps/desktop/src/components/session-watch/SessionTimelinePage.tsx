@@ -306,6 +306,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timeline={conversation}
           deviceId={device.device_id}
           sessionId={session.conversationId}
+          projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
           phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}

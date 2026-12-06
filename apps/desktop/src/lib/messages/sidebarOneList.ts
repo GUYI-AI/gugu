@@ -10,6 +10,7 @@ import type { OneListAgentRow } from '../innerSidebarBridge'
 import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
 import { markdownPlainText } from '../markdownPlainText'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
+import { agentConversationOf, isConversationOf } from '../agents/ownedAgentConversation'
 
 /**
  * Where my agents live (#2599): where each was created, not the groups it is a member of. Membership is one agent to
@@ -106,13 +107,11 @@ export function oneListShows(
   chat: Pick<ChatItem, 'kind' | 'peer_user_id'>,
   listed: boolean,
   homes: AgentHomes,
-  ownsAgent: (userId: string) => boolean,
 ): boolean {
   if (chat.kind === 'topic') return false
-  if (chat.kind === 'group') return listed
-  const peer = chat.peer_user_id
-  if (!peer || !ownsAgent(peer)) return listed
-  return agentHasOwnRow(peer, homes) && (listed || homes.withTopLevelSession.has(peer) || homes.pinned.has(peer))
+  const agent = agentConversationOf(chat.kind, chat.peer_user_id)
+  if (!agent) return listed
+  return agentHasOwnRow(agent, homes) && (listed || homes.withTopLevelSession.has(agent) || homes.pinned.has(agent))
 }
 
 /**
@@ -121,15 +120,12 @@ export function oneListShows(
  * pinnedSidebarAgents), and a standalone task (the rows after every conversation, oneListTail). Once the agent's DM chat
  * is there, its chat row is the row. A task with no agent (`agentUserId` null) is always its own row.
  */
-const isAgentDm = (kind: string | null, peer: string | null | undefined, agent: string) =>
-  (kind === 'dm' || kind === 'ai') && peer === agent
-
 export function withoutAgentDm<P extends { readonly agentUserId: string | null }>(
   items: readonly P[],
   chats: Iterable<{ kind: string | null; peerUserId?: string | null }>,
 ): P[] {
   const rows = [...chats]
-  return items.filter((item) => item.agentUserId === null || !rows.some((row) => isAgentDm(row.kind, row.peerUserId, item.agentUserId!)))
+  return items.filter((item) => item.agentUserId === null || !rows.some((row) => isConversationOf(row.kind, row.peerUserId, item.agentUserId!)))
 }
 
 export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_id'>, P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
@@ -139,7 +135,7 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 ): { chat: C; pin: P }[] {
   const rows: { chat: C; pin: P }[] = []
   for (const pin of pins) {
-    const chat = chats.find((candidate) => isAgentDm(candidate.kind, candidate.peer_user_id, pin.agentUserId) && (!matches || matches(candidate)))
+    const chat = chats.find((candidate) => isConversationOf(candidate.kind, candidate.peer_user_id, pin.agentUserId) && (!matches || matches(candidate)))
     if (chat && !rows.some((row) => row.chat === chat)) rows.push({ chat, pin })
   }
   return rows
@@ -154,15 +150,14 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 export function oneListAgentRows(
   rows: readonly Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'name' | 'peer_alias' | 'alias'>[],
   pinnedRows: ReadonlyMap<string, unknown>,
-  ownsAgent: (userId: string) => boolean,
   identities: Readonly<Record<string, { display_name?: string | null; avatar?: string | null; created_at?: string | null } | undefined>>,
 ): Map<string, OneListAgentRow> {
   const agents = new Map<string, OneListAgentRow>()
   for (const chat of rows) {
-    const peer = chat.peer_user_id
-    if (chat.kind !== 'dm' || !peer || !ownsAgent(peer) || pinnedRows.has(chat.id)) continue
-    const identity = identities[peer]
-    agents.set(peer, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })
+    const agent = agentConversationOf(chat.kind, chat.peer_user_id)
+    if (!agent || pinnedRows.has(chat.id)) continue
+    const identity = identities[agent]
+    agents.set(agent, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })
   }
   return agents
 }
@@ -205,6 +200,45 @@ export function groupHasRow(chatId: string, listedGroups: ReadonlySet<string> | 
 type OneListTailRow =
   | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
   | { readonly kind: 'sample' }
+
+/**
+ * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
+ * agent), is drawn where that conversation will land. The rest keep the tail. The landing place is inside the chat
+ * list, which the shell draws, so these are handed to it (`publishSidebarFreshAgents`) and it places them among its own
+ * rows (`sidebarFreshLines`); ❌ drawn from this side, above the list, where a pinned conversation would be above them.
+ */
+export function freshBeforeChatList<T extends { readonly time: number }>(
+  sessionsWithoutChat: readonly T[],
+  chats: Iterable<{ readonly activityAt: string | null }>,
+): { fresh: T[]; rest: T[] } {
+  let newest = 0
+  for (const chat of chats) {
+    const at = chat.activityAt ? Date.parse(chat.activityAt) : NaN
+    if (Number.isFinite(at) && at > newest) newest = at
+  }
+  const fresh = sessionsWithoutChat.filter((session) => session.time > newest)
+  return { fresh, rest: sessionsWithoutChat.filter((session) => !fresh.includes(session)) }
+}
+
+/**
+ * gugu-dev#2304 where a just-created agent's row goes among the chat list's own rows: by time, as the agent's
+ * conversation will be placed once it exists (`chatActivityAt`, the list's own sort key). Drawn there from the send,
+ * the row stays put when that conversation takes its place — ❌ drawn at one end of the list and moving once.
+ *
+ * The rows that are not pinned only: the list keeps its pinned conversations first, and a task is not pinned until
+ * someone pins it (then its own pinned row stands for it, `sidebarPinnedRows`).
+ */
+export function sidebarFreshLines<F extends { readonly time: number }, C>(
+  fresh: readonly F[],
+  chats: readonly C[],
+  activityOf: (chat: C) => number,
+): ({ readonly time: number } & ({ readonly fresh: F; readonly chat?: undefined } | { readonly fresh?: undefined; readonly chat: C }))[] {
+  // The chats come in their own order; the sort is stable, so rows of the same time keep it.
+  return [
+    ...chats.map((chat) => ({ chat, time: activityOf(chat) })),
+    ...fresh.map((row) => ({ fresh: row, time: row.time })),
+  ].sort((left, right) => right.time - left.time)
+}
 
 export function oneListTail(
   sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],

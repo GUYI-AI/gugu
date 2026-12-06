@@ -68,6 +68,27 @@ export function myAgentsInChat<T extends ChatAgentEntry>(entries: readonly T[], 
 }
 
 /**
+ * 「其他群加入」(owner 12-05):我在别处建好、又拉进这个群的智能体 —— 它的 agent 是这个群的成员,但它不住这里(#2599 住在哪按在哪建的定)。
+ * 同 myAgentsInChat 按根定,子会话跟着父会话走。只从我的会话里挑,别人的智能体进不来。
+ */
+export function myAgentsJoinedChat<T extends ChatAgentEntry>(entries: readonly T[], scope: ChatAgentScope, memberUserIds: ReadonlySet<string>): T[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const rootOf = (entry: T): T => {
+    const seen = new Set<string>();
+    let at = entry;
+    while (at.parentSessionId && byId.has(at.parentSessionId) && !seen.has(at.id)) {
+      seen.add(at.id);
+      at = byId.get(at.parentSessionId)!;
+    }
+    return at;
+  };
+  return entries.filter((entry) => {
+    const root = rootOf(entry);
+    return !livesIn(root, scope) && !!root.agentUserId && memberUserIds.has(root.agentUserId);
+  });
+}
+
+/**
  * #2574 侧栏里我的会话按父子编好(一遍):每条会话、每条会话的子会话(次序同 `entries`)、每个 agent 自己的顶层会话
  * (新的在前)。独立智能体那一列每次渲染都要问「这条会话是谁的」「它下面有谁」,问这一份,❌ 每问一次扫一遍。
  */

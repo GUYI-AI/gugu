@@ -1170,7 +1170,12 @@ it('manages connection settings and stages catalog changes until the connection 
   await userEvent.click(option);
   const chip = picker.getByRole('button', { name: 'Remove catalog-model' });
   await expect.element(chip).toBeVisible();
+  // Picking from a filtered list closes it (Base UI multiple mode, input outside the popup); reopened, it shows the pick.
+  await until('the filtered list closes after the pick', () => option.query() === null);
+  await userEvent.click(search);
   await expect.element(option).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Escape}');
+  await until('the list closes before its chip is removed', () => option.query() === null);
   await userEvent.click(chip);
   expect(chip.query()).toBeNull();
   await userEvent.click(search);

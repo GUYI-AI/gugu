@@ -16,10 +16,9 @@ import { SidebarOneListEmpty } from './sidebar-one-list-empty';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
-import { innerSidebarChat, innerSidebarShownFor } from './inner-sidebar';
+import { innerSidebarChat } from './inner-sidebar';
 import { RailRowHint } from './rail-row-hint';
 import { followBelowRailRow, followListOffset, listFoldShift, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
-import { UnfinishedAgentCreates } from './unfinished-agent-creates';
 
 // #2548 the desktop left sidebar, one list (界面减法: the zero rail, the window's leftmost column): the head (「«」), the
 // search field, 创建智能体 + 「+」, then ONE list (SidebarOneList), then the foot (my avatar and its menu, 已安排, 会话历史,
@@ -167,11 +166,10 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
     >
       {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
       <RailHint list={listRef} />
-      <SidebarOneListHead innerShownFor={innerSidebarShownFor.get()} />
+      <SidebarOneListHead />
       <SidebarContainer ref={belowRailRowRef} className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
-          <UnfinishedAgentCreates collapsed={railed} />
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
               flex column the content layer is shrunk to the container's height, scrollHeight collapses with it and the

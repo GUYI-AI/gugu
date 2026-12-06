@@ -12,6 +12,28 @@ import { cloudFileProviders } from '../../cloud/fileProviders'
 import { createFileResolver, openFileBytes, type FileBytes, type FileProviders, type FileContext, type FileHandle, type FileRevision, type SavedFile } from '../../shared/fileResolver'
 import type { AttachmentsEndpoint } from '../../cloud/attachmentsApi'
 import { coreLogger } from '../../log'
+import { promisify } from 'node:util'
+import { execFile } from '../childProcess'
+const clone = promisify(execFile)
+/** `source` at `target`, where nothing is yet: an APFS clone when the filesystem can, else a copy. */
+export async function copySnapshot(source: string, target: string) {
+  source = await requireAgentFileAccess(source)
+  target = await requireAgentFileAccess(target)
+  if (process.platform === 'darwin') {
+    try { await clone('/bin/cp', ['-c', '-n', source, target]); return }
+    catch (error) {
+      const failure = error as { code?: string | number; stderr?: string }
+      if (failure.code !== 1) throw error
+      // cp cannot distinguish unsupported cloning from ordinary I/O errors. The exclusive copy below still throws
+      // for missing/unreadable sources or a full disk; it succeeds when only cloning was unavailable.
+      coreLogger('file-clone').warn({ err: error, stderr: failure.stderr }, 'Could not clone the file; copying it')
+      await rm(target, { force: true })
+    }
+  }
+  // Node's FICLONE silently copies on macOS; use cp above for APFS clones. Other platforms keep the existing behavior.
+  await copyFile(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+}
+
 const cleanupRemoteFileDirectory = async (directory: string) => rm(await requireAgentFileTreeAccess(directory), { recursive: true, force: true })
 
 /**
@@ -283,12 +305,11 @@ export function createNodeFileResolver(root: string, endpoint: (context: FileCon
 /** Downloads consume the authorized source into one final file. Random-read consumers keep snapshots. */
 export function createFileSaver(providers: FileProviders): NonNullable<FileProviders['saveTo']> {
   return async (revision, context, directory, name, store = false) => {
-    const path = join(directory, revision.sha256 ?? `legacy-${randomUUID()}`, attachmentDownloadName(name))
+    const path = join(directory, revision.sha256, attachmentDownloadName(name))
     await requireAgentFileAccess(path)
-    const saved: SavedFile = { file_path: path, file_name: name, size_bytes: revision.size_bytes, sha256: revision.sha256!, content_type: revision.content_type, ...(store ? { read_only: true as const } : {}) }
+    const saved: SavedFile = { file_path: path, file_name: name, size_bytes: revision.size_bytes, sha256: revision.sha256, content_type: revision.content_type, ...(store ? { read_only: true as const } : {}) }
     const target = dirname(path)
     const holds = async (file: string) => {
-      if (!revision.sha256) return false
       const existing = await stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error })
       if (!existing?.isFile() || existing.size !== revision.size_bytes) return false
       const hash = createHash('sha256')
@@ -308,7 +329,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
       if (store) await chmod(path, STORED_FILE_MODE)
       return saved
     }
-    if (store && revision.sha256) {
+    if (store) {
       // Under this sha, every name that no longer holds it (someone cleared the flag and edited it; hard-linked names change
       // together) is moved aside, not deleted: it may be an agent's work. One that still holds it gives this name its bytes.
       let good: string | null = null
@@ -332,10 +353,19 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
     // The store commits by a link from a private name: two agents saving one new file both succeed, where a rename onto the
     // other's read-only file fails on Windows.
     const written = store ? await requireAgentFileAccess(`${path}.${randomUUID()}.part`) : path
-    const sink = await createFileSink(target, revision.size_bytes, written)
+    // Bytes this machine already has (its file cache, a file it keeps) are cloned into the store, not read again: where
+    // the filesystem shares blocks (APFS, btrfs, XFS, ReFS) the store's name takes no more room.
+    const own = store && revision.sha256 ? await providers.here?.(revision.sha256, context) : null
+    const sink = own?.path ? null : await createFileSink(target, revision.size_bytes, written)
     try {
-      const bytes = await openFileBytes(providers, revision, { ...context, download: true }, undefined, sink)
-      await bytes.dispose()
+      if (own?.path) {
+        try { await copySnapshot(own.path, written) } finally { await own.dispose() }
+        if (!await holds(written)) throw new Error('This machine\'s copy changed while it was saved')
+      } else {
+        await own?.dispose()
+        const bytes = await openFileBytes(providers, revision, { ...context, download: true }, undefined, sink!)
+        await bytes.dispose()
+      }
       if (store) {
         await chmod(written, STORED_FILE_MODE)
         const placed = () => link(written, path).then(() => true, error => error.code === 'EEXIST' ? holds(path) : null)
@@ -351,14 +381,9 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
         await rm(written, { force: true })
         await chmod(path, STORED_FILE_MODE)
       }
-      if (!revision.sha256) {
-        const hash = createHash('sha256')
-        for await (const bytes of createReadStream(path)) hash.update(bytes)
-        saved.sha256 = hash.digest('hex')
-      }
       return saved
     } catch (error) {
-      await sink.abort()
+      await sink?.abort()
       if (store) await rm(written, { force: true })
       await rmdir(target).catch(failure => { if (!['ENOENT', 'ENOTEMPTY'].includes(failure.code)) throw failure })
       throw error
@@ -370,7 +395,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
 
 /** Export only complete original bytes, with the existing portable filename and atomic replacement. */
 export async function saveFileHandle(file: FileHandle, directory: string, name = file.revision.file_name, store = false): Promise<SavedFile> {
-  const destination = join(directory, file.revision.sha256 ?? `legacy-${randomUUID()}`, attachmentDownloadName(name))
+  const destination = join(directory, file.revision.sha256, attachmentDownloadName(name))
   await requireAgentFileAccess(destination)
   if (file.saveTo) return file.saveTo(directory, name, store)
   if (store) await rm(destination, { force: true })
@@ -424,7 +449,7 @@ export async function writeFileHandle(file: FileHandle, path: string, mode = 0o6
       // Checked before it is given its name: bytes that are not the pinned ones never appear at `path`.
       observedSha = hash.digest('hex')
       const { size_bytes: expected, sha256: pinned } = file.revision
-      if (size !== expected || pinned !== null && observedSha !== pinned) throw new FileIntegrityError('File export')
+      if (size !== expected || observedSha !== pinned) throw new FileIntegrityError('File export')
     })
     return { file_path: path, file_name: basename(path), size_bytes: size, sha256: observedSha, content_type: file.revision.content_type }
   }
@@ -461,9 +486,9 @@ async function verifiedCopy(directory: string, sha256: string): Promise<string |
   return null
 }
 /** A verified original already held by this device; partial or changed files cannot resume an upload. */
-async function storedCopy(guguHome: string, sha256: string): Promise<Blob | null> {
+async function storedCopy(guguHome: string, sha256: string): Promise<{ path: string; blob: Blob } | null> {
   const path = await verifiedCopy(fileStoreDirectory(guguHome), sha256)
-  return path ? openAsBlob(path) : null
+  return path ? { path, blob: await openAsBlob(path) } : null
 }
 
 /**
@@ -590,8 +615,11 @@ export async function recordFileOrigin(guguHome: string, sha256: string, path: s
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
   await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record)
 }
-/** This machine's bytes of `sha256`: the store's copy, else the original it sent. `strict`: an original that changed throws. */
-export async function localCopy(guguHome: string, sha256: string, strict = false): Promise<Blob | null> {
+/**
+ * This machine's bytes of `sha256` and where they are: the store's copy, else the original it sent. `strict`: an original
+ * that changed throws.
+ */
+export async function localCopy(guguHome: string, sha256: string, strict = false): Promise<{ path: string; blob: Blob } | null> {
   const stored = await storedCopy(guguHome, sha256)
   if (stored) return stored
   const text = await readFile(await requireAgentFileAccess(originOf(guguHome, sha256)), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
@@ -602,7 +630,7 @@ export async function localCopy(guguHome: string, sha256: string, strict = false
   const blob = await (async () => openAsBlob(await requireAgentFileAccess(path)))().catch(() => null)
   const hash = createHash('sha256')
   if (blob) for await (const chunk of blob.stream()) hash.update(chunk)
-  if (blob && hash.digest('hex') === sha256) return blob
+  if (blob && hash.digest('hex') === sha256) return { path, blob }
   if (strict) throw new FileOriginChangedError(path)
   return null
 }

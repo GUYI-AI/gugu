@@ -118,7 +118,7 @@ it('fades the settings keycap in when Tab reaches its row', async () => {
   await settledOpacity(cap, 0)
 
   const openPanel = vi.fn()
-  const unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', execute: openPanel }] })
+  const unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', execute: openPanel }] })
   try {
     await page.getByTestId('sidebar-search-trigger').click()
   } finally {

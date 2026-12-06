@@ -35,26 +35,24 @@ export function ChannelAgentPicker({
           </Button>
         )}
       />
-      {open && (
-        <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className="max-h-[320px] w-[240px] overflow-y-auto">
-          {agents.map((agent) => (
-            <MenuItem
-              key={agent.id}
-              data-testid={`channel-agent-option-${agent.id}`}
-              onClick={() => {
-                setOpen(false)
-                if (agent.id !== agentId) onPick(agent.id)
-              }}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="xs" isAgent />
-                <span className="truncate">{agent.display_name}</span>
-                {agent.id === agentId ? <Check aria-hidden className="ml-auto size-4 shrink-0 text-[var(--muted-fg)]" /> : null}
-              </span>
-            </MenuItem>
-          ))}
-        </DropdownMenu.Content>
-      )}
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className="max-h-[320px] w-[240px] overflow-y-auto">
+        {agents.map((agent) => (
+          <MenuItem
+            key={agent.id}
+            data-testid={`channel-agent-option-${agent.id}`}
+            onClick={() => {
+              setOpen(false)
+              if (agent.id !== agentId) onPick(agent.id)
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="xs" isAgent />
+              <span className="truncate">{agent.display_name}</span>
+              {agent.id === agentId ? <Check aria-hidden className="ml-auto size-4 shrink-0 text-[var(--muted-fg)]" /> : null}
+            </span>
+          </MenuItem>
+        ))}
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }

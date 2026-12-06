@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { Clock, Copy, Download, ExternalLink, GitFork, Globe, MessageSquare, Pencil, Pin, Reply, Share, SquareCheck, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { Copy, Download, ExternalLink, GitFork, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '../../lib/confirmDanger'
 
 export type MessageActionTarget = {
@@ -23,8 +23,6 @@ export type MessageActionTarget = {
   onForward?: () => void
   onDelete?: () => void
   onDownload?: () => void
-  /** 自己发的附件在云端的那份:设为临时(到期删)/ 一直保留。提供才有(file_storage_mark_as 只认上传者本人)。 */
-  onKeep?: (keep: 'temporary' | 'permanent') => void
   /** 提供则有「多选」;不提供则隐藏。 */
   onSelect?: () => void
   /** 提供则有「开话题」;话题里不提供(单层不嵌套)。 */
@@ -87,11 +85,6 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
-  if (target.onKeep) {
-    const keep = { ...needsMessage, ...more }
-    add('keep-temporary', Clock, () => target.onKeep!('temporary'), keep, 'message.actions.keepTemporary')
-    add('keep-permanent', Pin, () => target.onKeep!('permanent'), keep, 'message.actions.keepPermanent')
-  }
   // All message menus share the same device-local delete confirmation.
   if (target.onDelete) add('delete', Trash, () => {
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
