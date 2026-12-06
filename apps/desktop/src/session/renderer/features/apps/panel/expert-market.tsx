@@ -145,7 +145,8 @@ function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
         </span>
       </span>
       <span className="mt-3 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
-      <span className="mt-auto flex gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
+      {/* One line of whole tags: a tag that does not fit wraps to a second line the card's height hides, so none is cut mid-word. */}
+      <span className="mt-auto flex h-[18px] flex-wrap gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
         {installed && <span className="inline-flex items-center gap-px"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
         {expert.tags.map((tag) => <span key={tag}>{tag}</span>)}
       </span>
