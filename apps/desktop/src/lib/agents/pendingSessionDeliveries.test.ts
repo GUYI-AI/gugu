@@ -28,8 +28,9 @@ function project(steps: Array<{ view: LifeView; committed: TranscriptTurn[]; act
     const drawn = projectPendingMessages(committed, active, previous)
     const tail = activeTurnWithInputs(drawn.active, null, drawn.waiting, drawn.committed)
     const turns = [...drawn.committed, ...(tail ? [tail] : [])]
+    const status = (item: object) => 'sendStatus' in item ? (item.sendStatus as { state?: string } | undefined)?.state : undefined
     const rows = turns.flatMap(turn => turn.items.flatMap(item => item.kind === 'message' && item.text === text
-      ? [{ block: turn.id.startsWith('pending:') && turn === tail, receiving: item.sendStatus?.state === 'receiving' }] : []))
+      ? [{ block: turn.id.startsWith('pending:') && turn === tail, receiving: status(item) === 'receiving' }] : []))
     return { pending: rows.some(row => row.block || row.receiving), shown: rows.length }
   })
 }
