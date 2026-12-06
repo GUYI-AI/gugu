@@ -4,7 +4,6 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
-import { i18n } from '@/i18n'
 import { cardKey, dropEntry, entryOf, settleEntry, upsertEntry } from './notification-center'
 
 const noticeLog = rendererLogger('notice')
@@ -289,10 +288,13 @@ let persistentSeq = 0
 
 /** The card is already in the bell in this state (the centre's entry, not settled, with the same words). A function title's
  * words follow the language: read in another language they cannot be compared, and count as the same. */
+/** The language the window shows (i18n/runtime.ts writes it on the document); read here so this module stays free of i18n. */
+const shownLanguage = () => typeof document === 'undefined' ? '' : document.documentElement.lang
+
 function inBell(key: string, notice: Notice, title: string): { read: boolean } | null {
   const entry = entryOf(cardKey(key))
   if (!entry || entry.kind !== 'card' || entry.handled) return null
-  const otherLanguage = typeof notice.title === 'function' && entry.lang !== i18n.language
+  const otherLanguage = typeof notice.title === 'function' && entry.lang !== shownLanguage()
   const sameState = entry.keyedOnly === true || entry.title === title || otherLanguage
   return sameState ? { read: entry.read } : null
 }
@@ -327,7 +329,7 @@ function writeCard(notice: PersistentNotice, read: boolean): void {
   const words = noticeText(notice.description)
   upsertEntry({ key: cardKey(notice.key), kind: 'card', title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
     tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined),
-    lang: typeof notice.title === 'function' ? i18n.language : undefined, keyedOnly: undefined, read })
+    lang: typeof notice.title === 'function' ? shownLanguage() : undefined, keyedOnly: undefined, read })
 }
 
 function putInBell(key: string, read: boolean): void {

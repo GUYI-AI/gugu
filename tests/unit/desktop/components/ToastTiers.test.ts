@@ -22,7 +22,6 @@ import { ToastContext, type ToastType } from '../../../../apps/desktop/src/compo
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
 import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
 import { createReactHarness } from '../../../support/testHarness'
-import { i18n } from '../../../../apps/desktop/src/i18n'
 
 type Options = { id?: string; duration?: number; className?: string; icon?: unknown; description?: unknown; onDismiss?: () => void; onAutoClose?: () => void }
 const lastOptions = (fn: ReturnType<typeof vi.fn>): Options => fn.mock.calls.at(-1)?.[1] as Options
@@ -231,14 +230,16 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
-  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机；同样的话不回到卡片叠，新的话（新状态）回来、未读；只换了语言不算新', async () => {
+  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机；同样的话不回到卡片叠，新的话（新状态）回来、未读；只换了语言不算新', () => {
     const restart = () => {
       delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
       delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
       setNotificationAccount('user-1')
     }
-    const language = i18n.language
+    const page = document.documentElement
+    const language = page.lang
     try {
+      page.lang = 'en-US'
       setNotificationAccount('user-1')
       notify({ key: 'import', title: () => 'Import your data', ongoing: true })
       persistentNotices.close('import')
@@ -246,7 +247,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
       notify({ key: 'import', title: () => 'Import your data', ongoing: true })
       expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
       // The same notice in another language: its words cannot be compared, so it is the same notice.
-      await i18n.changeLanguage(language === 'zh-CN' ? 'en-US' : 'zh-CN')
+      page.lang = 'zh-CN'
       restart()
       notify({ key: 'import', title: () => '导入已有数据', ongoing: true })
       expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
@@ -255,7 +256,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
       notify({ key: 'import', title: () => '导入完成，跳过 2 个文件', ongoing: true })
       expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false, read: false }])
     } finally {
-      await i18n.changeLanguage(language)
+      page.lang = language
       dismissNotice('import')
       setNotificationAccount(null)
       localStorage.clear()
