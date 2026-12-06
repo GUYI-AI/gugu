@@ -256,15 +256,14 @@ function relationOperationKeys(event: string, entityId: string | null): EntityKe
     case 'friend_requests_changed':
       return entityId ? [entityKey('override', entityId)] : []
     // 这些 event 不投影进会话列表(有各自的属主面),但必须被承认 —— 承认为「零键」
-    // 与「未知 event」是两件事,后者响亮失败。
+    // 与「未知 event」是两件事,后者响亮失败。presence 的属主是 agentPresenceStore(用户频道上的
+    // agent_presence_changed);S1c 起修订流不再写 presence_changed,之前写下的行只承认、不读。
+    case 'presence_changed':
     case 'group_collab_changed':
     case 'group_invitations_changed':
     case 'workspace_changed':
     case 'device_changed':
     case 'gugu_decision_event':
-    // Presence reaches its one owner, agentPresenceStore, as `agent_presence_changed` on the user topic; since S1c the
-    // log has no presence rows, and the ones written before it are only acknowledged.
-    case 'presence_changed':
       return []
     default:
       throw new Error(`unknown account revision event: ${event}`)
