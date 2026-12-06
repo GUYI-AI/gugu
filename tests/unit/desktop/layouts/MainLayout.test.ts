@@ -1023,7 +1023,7 @@ describe('MainLayout', () => {
   it.each(['error', 'needs_user', null] as const)('keeps global notifications independent of the assistant without prepending attention rows (attention=%s)', async attention => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], count: 0, attention, error: null, loading: false })
+    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], count: 0, attention, error: null, loading: false, fresh: new Set() })
     try {
       await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
       expect(read).toHaveBeenCalled()

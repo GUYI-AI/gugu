@@ -117,7 +117,7 @@ export default {
     "position": "第 {{index}} 条，共 {{total}} 条提示",
     "later": "以后再说",
     "close": "关闭",
-    "clear": "清除这条通知"
+    "done": "已完成"
   },
   "toast": {
     "dismiss": "关闭提示"

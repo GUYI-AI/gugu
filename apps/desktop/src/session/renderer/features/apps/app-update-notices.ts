@@ -7,13 +7,11 @@ import { peekInstalledAppsTracked } from './installed-apps';
 
 /** Cards for updates that wait for the person, by App: the version each waits on. */
 const asking = new Map<string, string>();
-/** `id@version` cards the person closed: not put back by the next pass of this run. */
-const closed = new Set<string>();
 const watched = new Set<string>();
 /** The Apps updated in this run, by host, until the person closes their notice: one notice names them all. */
 const updatedThisRun = new Map<string, Map<string, AppAutoUpdate>>();
 
-const asksKey = (id: string) => `app-update-asks:${id}`;
+const asksKey = (id: string, version: string) => `app-update-asks:${id}@${version}`;
 // Loaded when pressed: this module is also the phone App store's (phoneApps.ts), which does not take the link router in.
 const openAppPage = async (id: string) => (await import('@/lib/guguLinks')).followLink({ kind: 'app-detail', extensionId: id });
 
@@ -39,19 +37,17 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       title: () => all.length === 1
         ? translateSessionMessage('apps.autoUpdatedOne', { name: nameOf(all[0]!.id), version: all[0]!.version })
         : translateSessionMessage('apps.autoUpdatedMany', { count: all.length, names: new Intl.ListFormat(apps?.locale, { type: 'conjunction' }).format(all.map((update) => nameOf(update.id))) }),
-      onDismiss: () => updatedThisRun.delete(hostKey),
     });
   }
   for (const { id, from, version } of pass.asks) {
-    if (closed.has(`${id}@${version}`)) continue;
     asking.set(id, version);
+    // One card per version: a newer version asks again even if the person closed the older one (lib/notices remembers).
     notify({
-      key: asksKey(id),
+      key: asksKey(id, version),
       ongoing: true,
       tier: 'warning',
       title: () => translateSessionMessage('apps.autoUpdateAsks', { name: nameOf(id), version, from }),
       action: { label: () => translateSessionMessage('apps.autoUpdateAsksAction'), onClick: () => void openAppPage(id) },
-      onDismiss: () => { closed.add(`${id}@${version}`); asking.delete(id); },
     });
   }
   // Allowed on the App's page, or the App gone: its card goes.
@@ -63,7 +59,7 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
         const installed = apps.manifestFor(id);
         if (installed && compareExtensionVersions(installed.version, version) < 0) continue;
         asking.delete(id);
-        dismissNotice(asksKey(id));
+        dismissNotice(asksKey(id, version));
       }
     });
   }

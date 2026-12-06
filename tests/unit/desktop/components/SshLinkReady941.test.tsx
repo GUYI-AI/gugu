@@ -38,7 +38,7 @@ vi.mock('@/lib/sshLinkChannel', () => ({
 import { SshLinkSignIn } from '@/components/SshLinkSignIn'
 import { reportedSshUpdate } from '@/lib/sshLinkOnline'
 import { showSshStatusInPlace } from '@/lib/sshLinkNotice'
-import { isInboxNotice, persistentNotices } from '@/lib/notices'
+import { persistentNotices } from '@/lib/notices'
 import { NoticeHost } from '@/components/NoticeHost'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { answerSshSignInPrompt, requestSshServerUpgrade } from '@/lib/sshLinkChannel'
@@ -197,7 +197,7 @@ it('keeps the visible device condition in the inbox and still surfaces an intera
   try {
     await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
     expect(document.querySelector('[data-notice-key]')).toBeNull()
-    expect(persistentNotices.read().filter(isInboxNotice).map(n => n.key)).toContain('ssh-link:remote')
+    expect(persistentNotices.read().filter(notice => notice.shownInline).map(n => n.key)).toContain('ssh-link:remote')
     await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: { id: 'p1', kind: 'password', message: 'Password:', subject: 'remote' } }))
     expect(document.querySelector('[data-testid=ssh-link-sign-in] input[type=password]')).not.toBeNull()
     await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: null }))

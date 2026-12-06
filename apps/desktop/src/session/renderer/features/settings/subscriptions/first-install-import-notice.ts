@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
-import { dismissNotice, notify } from '@/lib/notices'
+import { dismissNotice, notify, persistentNotices } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
@@ -31,20 +31,15 @@ function noticeKeyFor(machine: string | null, accountId?: string): string {
 export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string, modelCount = 0): void {
   const noticeKey = noticeKeyFor(machine, accountId)
   if ((!homes.length && !modelCount) || shown.has(noticeKey)) return
-  try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* A window can still show and dismiss this notice. */ }
   shown.add(noticeKey)
-  const handled = () => {
-    try { localStorage.setItem(noticeKey, '1') } catch { /* The in-memory flag still prevents repeats in this window. */ }
-  }
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
     key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
-    ongoing: true, onDismiss: handled,
+    ongoing: true,
     action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
-      handled()
-      dismissNotice(noticeKey)
+      persistentNotices.close(noticeKey)
     } },
   })
 }
