@@ -55,7 +55,7 @@ function opencodeRow(app: string, prefix: string, extra: { homeEnv?: string; age
   };
 }
 
-/** 记录在这一家原生配置根(插件声明的 `nativeHome`)下面的一行。 */
+/** 记录在这一家用户自己的配置根(插件 `configRoot` 指到的用户那一份)下面的一行。 */
 function nativeHomeRow(providerId: string, format: SessionRecordHarness, sub: string): RecordFormatRow {
   const spec = requireConfigRoot(providerId);
   const variable = rootVariable(spec);

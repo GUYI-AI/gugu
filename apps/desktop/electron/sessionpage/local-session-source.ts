@@ -64,7 +64,7 @@ export type HostLocalSessionSource = {
   dispose(): Promise<void>
 }
 
-/** 插件 `nativeHome` 的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
+/** 各家用户自己的配置根(插件 `configRoot` 经 `personConfigRoots`)的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
 export function transcriptScanOptions(
   env: Record<string, string | undefined> = process.env,
   osHomeDir: string = homedir(),
