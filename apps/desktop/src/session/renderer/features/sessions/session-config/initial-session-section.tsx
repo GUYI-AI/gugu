@@ -820,8 +820,6 @@ function initialSessionCatalogStatus({
     harnessCatalogState.kind === 'auth-required' && guguModelsAvailable && !needsVendorLogin;
   // 真机验收抓到的缺口：这个 composer 原先只显示「Model — Not selected」，一句解释都没有。
   // 没装 / 没登录 / 坏了是三件不同的事，用户得知道下一步该干什么。
-  // 选了平台模型就不说「读不到 X 的模型 / 要先登录 X」:模型由咕咕给,这两件不挡路。
-  // 版本低于下限例外:平台模型照样由本机这份 harness 跑,太旧照样起不来(owner 12-06,Kilo 7.5.6)。
   // ⚠️ `!providerId` 这一项挡的是一句**假话**:还没选 agent 时根本没有目录要读,
   //    `harnessCatalogState` 恒停在 `'unknown'`,这一格就会永远显示「正在读取可用模型…」——
   //    一个不会结束的进度。从前它被 providerError 顺带挡住了(那时「没选」是一条错误);
@@ -842,11 +840,18 @@ function initialSessionCatalogStatus({
   const guguRouteUnknown = Boolean(providerId) && !machineUnreachable
     && !platformCatalog.settled && platformCatalog.catalogError === null;
   const engineOutdated = harnessCatalogState.kind === 'unavailable' && Boolean(harnessCatalogState.upgrade);
-  const harnessNoticeMessage = !providerId || providerError || machineUnreachable || guguRouteUnknown
-    || (!engineOutdated && (platformModel || byokLoginOptional))
-    ? null
-    : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
+  const quiet = !providerId || providerError || machineUnreachable || guguRouteUnknown
+    || quietForGuguModel(engineOutdated, platformModel, byokLoginOptional);
+  const harnessNoticeMessage = quiet ? null : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
   return { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated };
+}
+
+/**
+ * 选了平台模型就不说「读不到 X 的模型 / 要先登录 X」:模型由咕咕给,这两件不挡路。
+ * 版本低于下限例外:平台模型照样由本机这份 harness 跑,太旧照样起不来(owner 12-06,Kilo 7.5.6)。
+ */
+function quietForGuguModel(engineOutdated: boolean, platformModel: string | null, byokLoginOptional: boolean): boolean {
+  return !engineOutdated && (Boolean(platformModel) || byokLoginOptional);
 }
 
 function useInitialSessionAccountPanel(
