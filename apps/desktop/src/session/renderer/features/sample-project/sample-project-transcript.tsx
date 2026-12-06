@@ -95,7 +95,7 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
         onOpen={onOpenSession}
         tour="sample-agent-card"
       >
-        <AgentCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
+        <AgentCardHandedTo agentName={content.agent.name} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
       </ComposerCardFrame>
     );
   } else if (message.kind === 'file') {

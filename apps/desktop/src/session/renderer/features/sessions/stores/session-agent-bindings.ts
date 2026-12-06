@@ -4,10 +4,8 @@ import {
   isSessionShellUnsupported,
   onSessionpageIdentityEvent,
 } from '@renderer/lib/shell-port';
-import { remoteDirectoryPeers } from './remote-directory-peers';
-import { subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
-import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
-import { agentNamesFromPeers, type SessionShellAgentName } from '@shared/lib/ipc/shell-port';
+import { allDirectoryRows, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
+import { type SessionShellAgentName } from '@shared/lib/ipc/shell-port';
 import { log } from '@renderer/utils/logger';
 import { onAccountChange } from '@/lib/replica';
 
@@ -16,27 +14,37 @@ interface SessionAgentBinding {
   agentUserId: string;
 }
 
+/** 落表只要这两格;显示名 ❌ 在这张表里,所以带不带都行。 */
+type AgentIdRow = Pick<SessionShellAgentName, 'conversationId' | 'agentUserId'>;
+
+/**
+ * 会话目录每一行上的 agent id,哪台机器的都算,**包括本机**。行上只有 id(摘要的 `agent`:显示名只在云端),
+ * 这张表要的也只有 id —— 所以 ❌ 经 @ 名单那条投影:那一条为了显示名要等云端身份读回来,还按造法把本机滤掉了。
+ */
+function directoryAgentIds(): AgentIdRow[] {
+  return allDirectoryRows().flatMap(({ session }) =>
+    session.agent?.userId ? [{ conversationId: session.conversationId, agentUserId: session.agent.userId }] : []);
+}
+
 /** 这张表从哪里读、听什么(默认接壳口;单测换成假的)。 */
 interface SessionAgentBindingsSource {
   /** 本机那一份;null = 没有壳(SSR / 测试),表留空。 */
   readAll(): Promise<SessionShellAgentName[]> | null;
-  /** 别的机器上的:会话目录里带 agent id 的行(❌ 逐台去问)。 */
-  readRemote(): SessionShellAgentName[];
+  /** 会话目录里带 agent id 的行,**本机也算**(❌ 逐台去问)。 */
+  readDirectory(): AgentIdRow[];
   /** 会话目录变了(哪台机器的列表到了 / 变了)。 */
-  onRemoteChange(cb: () => void): () => void;
+  onDirectoryChange(cb: () => void): () => void;
   /** 开户事件(本机与每台机器合流)。 */
   onIdentityEvent(cb: (event: SessionShellAgentName) => void): () => void;
-  directory(): IdentityDirectoryBridge | null | undefined;
   /** 换了登录的人(登出也算):本机那一份是按登录的人答的。 */
   onAccountChange(cb: () => void): () => void;
 }
 
 const shellSource: SessionAgentBindingsSource = {
   readAll: () => findSessionShellPort()?.agentNames() ?? null,
-  readRemote: () => agentNamesFromPeers(remoteDirectoryPeers()),
-  onRemoteChange: subscribeDeviceSessions,
+  readDirectory: () => directoryAgentIds(),
+  onDirectoryChange: subscribeDeviceSessions,
   onIdentityEvent: onSessionpageIdentityEvent,
-  directory: () => readIdentityDirectoryBridge(),
   onAccountChange: (cb) => onAccountChange(() => cb()),
 };
 
@@ -47,8 +55,9 @@ const shellSource: SessionAgentBindingsSource = {
  *
  *  · 本机的绑定由壳口 `agentNames` 整份读一次,之后靠 `sessionpage-agent-provisioned` 事件增量更新 ——
  *    ❌ 轮询,❌ 每行各查一次(那会把整份名册读十几遍)。
- *  · #6264 别的机器上的会话:会话目录的行上带着 agent id;目录一变就再收一遍。那台机器推的事件照样合流。
- *    ❌ 逐台机器去问 —— 掉线又回来的那台会让读的人等到超时(#7016)。
+ *  · #6264 会话目录的行上带着 agent id,哪台机器的都算,**本机也算**(gugu-dev#2322:本机只靠事件时,事件晚一秒
+ *    这条会话就有一秒没有身份,一个列表会把它当「没有 agent 的任务」另画一行)。目录一变就再收一遍。那台机器推的
+ *    事件照样合流。❌ 逐台机器去问 —— 掉线又回来的那台会让读的人等到超时(#7016)。
  *  · 查不到就是**没有**:那条会话还没有咕咕身份(从没起过、或这家引擎不可寻址)。
  *  · 本机那一份按登录的人答(agent 身份属于账号,任务属于机器):换了人就整张忘掉,下一个人的侧栏挂上时再读 ——
  *    和重启后冷启动读到的是同一份。
@@ -104,7 +113,7 @@ class SessionAgentBindings {
     }
   }
 
-  private adoptRows(rows: readonly SessionShellAgentName[]): void {
+  private adoptRows(rows: readonly AgentIdRow[]): void {
     for (const row of rows) this.note(row.conversationId, row.agentUserId);
   }
 
@@ -127,14 +136,12 @@ class SessionAgentBindings {
     if (!this.started) {
       this.started = true;
       this.source.onIdentityEvent((event) => this.note(event.conversationId, event.agentUserId));
-      this.source.onRemoteChange(() => this.adoptRows(this.source.readRemote()));
-      // A remote row is listed once its identity is known to the shared identity directory.
-      this.source.directory()?.subscribe(() => this.adoptRows(this.source.readRemote()));
+      this.source.onDirectoryChange(() => this.adoptRows(this.source.readDirectory()));
       this.source.onAccountChange(() => this.forget());
     }
     if (this.read) return;
     this.read = true;
-    this.adoptRows(this.source.readRemote());
+    this.adoptRows(this.source.readDirectory());
     void this.load();
   }
 }
