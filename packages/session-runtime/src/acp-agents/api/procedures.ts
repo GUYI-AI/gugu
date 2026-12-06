@@ -29,6 +29,7 @@ import type {
   QueuedPromptEdit,
   ResumeResult,
 } from '@gugu/session-core/acp';
+import { acpFailureReason } from '@gugu/session-core/acp';
 import { errorDetail, ok, type Result } from '@gugu/session-shared';
 import { randomUUID } from 'node:crypto';
 import { blobSourceFromBytes, WireError, type WireFile } from '@gugu/session-wire';
@@ -81,7 +82,7 @@ export function createAcpProcedures(runtime: AcpRuntime) {
         if (admission.error.type === 'conversation_not_found') {
           const stopped = await runtime.stopSession(input.sessionId);
           if (!stopped.success && !runtime.adapterProvenance(input.sessionId)?.closing) {
-            throw new Error(stopped.error.message ?? 'Provider session teardown did not complete');
+            throw new Error(acpFailureReason(stopped.error));
           }
           return { ...declined, missing: true };
         }

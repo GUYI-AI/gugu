@@ -191,17 +191,12 @@ export async function createAcpAgentConnection(
       ...capabilities,
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
+      // The tree stop owns grace and escalation and says why when the tree will not go (gd#2348: a timer here
+      // reported every such failure as `stop_pending`, and a taskkill that had failed once was never run again).
+      // Its exit edge still reaps and reports before this returns.
       stopProcess: async () => {
-        if (!actualExitObserved) handle.kill('SIGTERM');
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            ended,
-            new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => reject(Object.assign(new Error('stop_pending: executor is still stopping; check its state before reporting success'), { code: 'stop_pending' })), 10_000);
-            }),
-          ]);
-        } finally { if (timer) clearTimeout(timer); }
+        if (!actualExitObserved) await handle.stop();
+        await ended;
       },
     });
   } catch (e) {
