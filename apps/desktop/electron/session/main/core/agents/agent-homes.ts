@@ -40,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean> }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; gateless: boolean }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -110,7 +110,16 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
     if (hasOldSessions(id) || (existingProfile && status === 'available')) changed[id] = true;
     else if (!existingProfile || observed && status === 'missing') changed[id] = false;
   }
+  // Until managed homes always ran in Gugu's root, a home without an import marker ran in the person's own root. The
+  // first start of this version brings such a home over once, like any upgrade, when Gugu has chats of it.
+  if (!await upgradeState.get('gateless')) {
+    for (const [id, installed] of Object.entries(inventory)) {
+      const home = homeFor(id);
+      if (!installed && home && hasOldSessions(id) && !await readAgentHomeMarker(home)) changed[id] = true;
+    }
+  }
   if (Object.keys(changed).length) await upgradeState.setOrThrow('inventory', { ...inventory, ...changed });
+  await upgradeState.setOrThrow('gateless', true);
   // priorProfile is stable on restart. An all-false first inventory is not an
   // upgrade, while old tasks discovered in this plan still prove an old profile.
   firstInstallProfile = !priorProfile && !previous && !Object.values({ ...inventory, ...changed }).some(Boolean);

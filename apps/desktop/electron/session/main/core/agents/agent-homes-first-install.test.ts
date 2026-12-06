@@ -118,6 +118,24 @@ it('treats an old task database as an upgrade even without the earlier profile r
   expect(await api.scanAgentHomes(undefined, false, true)).toEqual([]);
 });
 
+it('brings over once a home that ran in the person\'s root before (no marker, Gugu chats)', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.oldSessions = true;
+  state.markers.set('codex', { importedAt: 'fixture' });
+  let api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.importHome.mock.calls.map(([home]) => home.providerId)).toEqual(['claude']);
+  expect(state.kv.get('gateless')).toBe(true);
+  // Once done, later chats of a home started after this version never turn it into an upgrade.
+  vi.resetModules(); state.importHome.mockClear(); state.markers.clear();
+  state.kv.set('inventory', { codex: false, claude: false });
+  api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.importHome).not.toHaveBeenCalled();
+});
+
 it('does not offer missing directories or homes the person has already imported', async () => {
   await mkdir(join(state.root, '.codex'));
   await writeFile(join(state.root, '.codex', 'config.toml'), 'fixture');
