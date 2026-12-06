@@ -14,7 +14,7 @@ const io = vi.hoisted(() => ({
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
+vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
   FirstRunInstallProvider: ({ children }: { children: import('react').ReactNode }) => children,
