@@ -32,7 +32,7 @@ import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
-import { attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
+import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
@@ -2614,15 +2614,15 @@ async function uploadForSend(args, deps, requestId, send) {
 
 /**
  * A file kept on this device (its own file storage setting, read at each send): it stays here, through the one publisher
- * the composer uses — with `message`, the message carries it; without, it only goes in the folder. `next` (a folder file
- * and the stamp it was read at) makes it replace that file, kept here too. Null when this device uploads what it sends, or
- * when no publisher is wired: the ordinary upload then sends it.
+ * the composer uses, into the folder `parentId` (null: the top). `next` (a folder file and the stamp it was read at) makes
+ * it replace that file, kept here too. Null when this device uploads what it sends, or when no publisher is wired: the
+ * ordinary upload then sends it.
  */
-async function publishHere(local, deps, chatId, message, parentId = null) {
+async function publishHere(local, deps, chatId, parentId) {
   const publish = deps.context.publishFile
   if (!publish) return null
   return await publish(chatId, { name: local.fileName, path: local.target, size: local.size, contentType: local.contentType }, deps.context.agentId,
-    message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next, parentId) ?? null
+    undefined, local.next, parentId) ?? null
 }
 
 /**
@@ -2665,15 +2665,17 @@ const nextFields = (next) => ({ item_id: next.itemId, expected_updated_at: next.
  * @@@local-file-into-folder - A file on this computer on its way into a chat's folder: message_send's file_path and
  * file_put's one route, up to whether a message goes with it. Its name (resolveUploadName), its bytes (uploadTarget,
  * read whole only when the shared classifier may make it a text document: documentUploadBytes), its type, and with
- * `file` the folder file it replaces (replacementTarget; what it replaces is the link's stamp).
+ * `file` and `stamp` the folder file it replaces, as it was read (replacementTarget).
  */
 async function localFileIntoFolder(label, args, deps, chatId) {
   const folderFile = folderFileArg(args.file, label)
+  if (!folderFile && args.stamp !== undefined) throw new Error(`${label}: stamp goes with file, the file it replaces. Nothing was written.`)
   // A replacement names what it replaces by the stamp the file was read at (gugu-dev#1865): refused before anything is
   // read or written without one.
-  if (folderFile && folderFile.stamp === undefined) {
+  const stamp = typeof args.stamp === 'string' && args.stamp.trim() ? args.stamp.trim() : undefined
+  if (folderFile && stamp === undefined) {
     const link = groupFileLink(folderFile.itemId)
-    throw new Error(`${label}: ${args.file} is not a link to change the file from. Nothing was written. Download it (download_file {file: "${link}"}), make your change on that copy, and put it back with the file link that gives.`)
+    throw new Error(`${label}: replacing ${link} needs the stamp you read it at. Nothing was written. Download it (download_file {file: "${link}"}), make your change on that copy, and put it back with the stamp that gives.`)
   }
   if (folderFile && args.read_only === true) throw new Error(`${label}: read_only is for a new file; a file you replace keeps what it is. Nothing was written.`)
   const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile, args.file) : null
@@ -2685,15 +2687,15 @@ async function localFileIntoFolder(label, args, deps, chatId) {
     folderFile, documentBytes, target, size,
     fileName: resolveUploadName(args),
     contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
-    next: folderFile ? { itemId: folderFile.itemId, expectedAt: folderFile.stamp } : undefined,
+    next: folderFile ? { itemId: folderFile.itemId, expectedAt: stamp } : undefined,
   }
 }
 
 /**
  * file_put: the file into the chat's folder, no message — a new file (read-only when asked), or with `file`
- * (gugu-file://<id>?stamp=…, the moment it was read at) a replacement of that file. The same route as message_send's
- * file_path, the folder's own write (attachments/place) in place of the message commit: a file changed since it was read
- * is refused, never overwritten; a read-only file is never written.
+ * and `stamp` (the moment it was read at) a replacement of that file. message_send's file_path is this same function,
+ * then the message names the file: a file changed since it was read is refused, never overwritten; a read-only file is
+ * never written.
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
@@ -2702,7 +2704,7 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const publishable = !local.documentBytes && args.read_only !== true && !!deps.context.publishFile
   // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
   const parentId = folder && publishable ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
-  const published = publishable ? await publishHere(local, deps, chatId, null, parentId) : null
+  const published = publishable ? await publishHere(local, deps, chatId, parentId) : null
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
@@ -2858,7 +2860,7 @@ const downloading = new Map()
 const DOWNLOAD_CALL_BUDGET_MS = 60_000
 
 /**
- * What a downloaded copy says beside its path: `link`, the file for people; `file`, the stamp it was read at, which file_put
+ * What a downloaded copy says beside its path: `file`, the file's link; `stamp`, the moment it was read at, which file_put
  * hands back to replace it (gugu-dev#1865) — none for a read-only file, which is never written; `next`, how to change it.
  */
 function savedDownloadDetails(saved, itemId, readAt, readOnly) {
@@ -2866,8 +2868,8 @@ function savedDownloadDetails(saved, itemId, readAt, readOnly) {
   return {
     ...saved,
     ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}),
-    link: groupFileLink(itemId),
-    ...(stamp ? { file: groupFileLink(itemId, { stamp }) } : {}),
+    file: groupFileLink(itemId),
+    ...(stamp ? { stamp } : {}),
     next: attachmentFolderLine(itemId, { stamp, readOnly }),
   }
 }
@@ -2930,12 +2932,13 @@ async function downloadFile(args, deps) {
   }
 }
 
-/** message_send / file_put 的 file:群文件夹里一个文件的 gugu-file 链接(?stamp= 是读到它时的那一刻,换掉它时交回)。 */
+/** file:群文件夹里一个文件的 gugu-file 链接,所有工具同一个写法;换掉它时读到它的那一刻另放在 stamp。 */
 function folderFileArg(raw, label = 'message_send') {
   if (raw === undefined || raw === null || raw === '') return null
   const text = String(raw).trim()
   const link = parseGroupFileLink(text)
   if (!link) throw new Error(`${label}: file is a gugu-file://<item_id> link, as workspace__list, message_history and download_file give it — not ${JSON.stringify(text)}`)
+  if (link.stamp !== undefined) throw new Error(`${label}: file is the file's link alone (${groupFileLink(link.itemId)}); the moment you read it goes in stamp`)
   return link
 }
 
@@ -2988,18 +2991,6 @@ function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, capt
   }
 }
 
-function attachmentCommitOptions(args, next, isWhisper) {
-  return {
-    ...(isWhisper ? { is_whisper: true } : {}),
-    // 换掉那个文件:读到它之后有人改过(stamp 对不上)或它是只读的,服务端就拒,什么都不写。
-    ...(next ? nextFields(next) : {}),
-    // 新文件只读:定在它被做出来的那一刻,之后谁都不能改。
-    ...(args.read_only === true ? { read_only: true } : {}),
-    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
-    ...(args.temporary === true ? { keep: 'temporary' } : {}),
-  }
-}
-
 function attachmentUploadFailure(error) {
   const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
   const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
@@ -3015,27 +3006,8 @@ function attachmentUploadFailure(error) {
         : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
 }
 
-/**
- * The file and its message in one device publication; null when this device uploads what it sends. Never a whisper: a
- * whisper carries its bytes, as the composer's does (file_device_publish refuses one).
- */
-function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, folderFile }) {
-  return publishHere(local, deps, chatId, {
-    message_id: messageId,
-    chat_id: chatId,
-    sender_user_id: deps.context.agentId,
-    ...meta,
-    // A read-only new file is marked so by its message (file_device_publish reads read_only from it).
-    ...(args.read_only === true ? { read_only: true } : {}),
-  }).catch(async (error) => {
-    const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
-    await refused(error)
-  })
-}
-
 function sentAttachmentFields(message) {
-  const folder = typeof message.file_item_id === 'string' ? { link: groupFileLink(message.file_item_id) } : {}
+  const folder = typeof message.file_item_id === 'string' ? { file: groupFileLink(message.file_item_id) } : {}
   // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
@@ -3048,66 +3020,83 @@ function sentAttachmentFields(message) {
  * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
 async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
-  const folderFile = folderFileArg(args.file)
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
-  let message
-  let fileName
-  let uploadReceipt = {}
-  // A file on this computer: the same route as file_put (localFileIntoFolder), with the message.
-  const local = args.file_path ? await localFileIntoFolder('message_send', args, deps, chatId) : null
-  if (!local) {
-    // 按引用发(attachments/share):消息指着群文件夹里的那个文件,不传字节。read_only:发出去的是它的一份只读文件
-    // (同群一个可写文件 ⇒ 服务端另做一份只读的)。
-    if (isWhisper) throw new Error('message_send: a whisper cannot carry a file of the chat\'s folder; send it openly, or a file_path')
-    message = await shareAttachment(await deps.attachmentsEndpoint(), {
-      item_id: folderFile.itemId, message_id: messageId, chat_id: chatId,
-      sender_user_id: deps.context.agentId, ...meta, ...(args.read_only === true ? { read_only: true } : {}),
-    }).catch(refused)
-    fileName = attachmentNameOf(message)
-  } else if (!local.documentBytes && !isWhisper && (message = (await publishAttachmentMessage(local, args, deps, refused, {
-    chatId, messageId, meta, folderFile,
-  }))?.message)) {
-    fileName = local.fileName
-  } else {
-    // The message goes with the file's index; its bytes follow it (owner 11-15: one path for every sender).
-    const { target, size, contentType } = local
-    const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
-    const endpoint = await deps.attachmentsEndpoint()
-    fileName = local.fileName
-    if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
-    const { declared, uploaded } = await deps.attachments.declare({ file: { path: target, name: fileName, size, contentType,
-      ...(documentBytes ? { data: new Uint8Array(documentBytes).buffer } : {}) }, chatId, as: deps.context.agentId, messageId })
-    const commit = {
-      staging_key: declared.staging_key,
-      sha256: declared.sha256,
-      size_bytes: declared.size_bytes,
-      message_id: messageId,
-      chat_id: chatId,
-      sender_user_id: deps.context.agentId,
-      file_name: fileName,
-      content_type: contentType,
-      ...meta,
-      ...attachmentCommitOptions(args, local.next, isWhisper),
-    }
-    try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
-      if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
-        // The message may already exist: keep delivering its bytes, and prevent the outer auth retry from resending it.
-        return JSON.stringify({ status: 'uncertain', message_id: messageId,
-          note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
-      }
-      await deps.attachments.drop(messageId)
-      await refused(folderFile ? folderWriteRefusal('message_send', args.file, error) : error)
-    }
-    if (message?.id) await uploaded.catch((error) => {
-      uploadReceipt = attachmentUploadFailure(error)
-    })
+  if (args.folder !== undefined && (!args.file_path || args.file)) {
+    throw new Error('message_send: folder places a new file from file_path; a folder file you send or replace stays where it is (move it with the Files App)')
   }
+  if (isWhisper) {
+    if (!args.file_path) throw new Error('message_send: a whisper cannot carry a file of the chat\'s folder (every member sees the folder); send it openly, or a file_path, whose bytes stay with the whisper')
+    return sendWhisperFile(args, deps, { chatId, messageId, meta, refused })
+  }
+  // @@@attach-is-reference - A message's file is a file of the chat's folder, by reference. A file on this computer
+  // goes in first through file_put's own function (same arguments, same placement; 附件 unless folder says otherwise),
+  // then the message names it. One placement for both tools: never a second way into the folder.
+  const item = args.file_path ? await placedFileOf(args, deps, chatId) : null
+  const itemId = item ? String(item.id) : folderFileArg(args.file).itemId
+  const message = await shareAttachment(await deps.attachmentsEndpoint(), {
+    item_id: itemId, message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, ...meta,
+    // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
+    ...(!item && args.read_only === true ? { read_only: true } : {}),
+  }).catch(refused)
   if (!message?.id) throw new Error('message_send: the server did not confirm the send')
   const { folder, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
-  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...folder, ...uploadReceipt, ...delivery,
+  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...card, ...folder, ...delivery,
+    source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
+}
+
+/**
+ * The folder file a send's file_path became, put once per call: a retried send (a refreshed sign-in) names the file the
+ * first attempt put rather than putting a second.
+ */
+const placedFiles = new WeakMap()
+async function placedFileOf(args, deps, chatId) {
+  if (!placedFiles.has(args)) {
+    const folder = args.file ? undefined : (args.folder ?? ATTACHMENTS_FOLDER)
+    placedFiles.set(args, putFile(args, deps, { chatId, folder, label: 'message_send' }))
+  }
+  return await placedFiles.get(args)
+}
+
+/**
+ * A whisper's file: its bytes go with the whisper and stay out of the folder, which every member sees. The message goes
+ * with the file's index; its bytes follow it (owner 11-15: one path for every sender).
+ */
+async function sendWhisperFile(args, deps, { chatId, messageId, meta, refused }) {
+  if (args.file) throw new Error('message_send: a whisper carries a new file only; leave out file')
+  if (args.folder !== undefined) throw new Error('message_send: a whisper\'s file stays out of the folder; leave out folder')
+  const local = await localFileIntoFolder('message_send', args, deps, chatId)
+  const { target, size, contentType, fileName } = local
+  const endpoint = await deps.attachmentsEndpoint()
+  if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
+  const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
+  const { declared, uploaded } = await deps.attachments.declare({ file: { path: target, name: fileName, size, contentType,
+    ...(documentBytes ? { data: new Uint8Array(documentBytes).buffer } : {}) }, chatId, as: deps.context.agentId, messageId })
+  const commit = {
+    staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes,
+    message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, file_name: fileName, content_type: contentType,
+    ...meta, is_whisper: true,
+    ...(args.read_only === true ? { read_only: true } : {}),
+    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
+    ...(args.temporary === true ? { keep: 'temporary' } : {}),
+  }
+  let message
+  try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
+    if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
+      // The message may already exist: keep delivering its bytes, and prevent the outer auth retry from resending it.
+      return JSON.stringify({ status: 'uncertain', message_id: messageId,
+        note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
+    }
+    await deps.attachments.drop(messageId)
+    await refused(error)
+  }
+  if (!message?.id) throw new Error('message_send: the server did not confirm the send')
+  let uploadReceipt = {}
+  await uploaded.catch((error) => { uploadReceipt = attachmentUploadFailure(error) })
+  const delivery = await readSendReceipt(deps, chatId, message.id, true)
+  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...sentAttachmentFields(message).card, ...uploadReceipt, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
 }
 
@@ -3136,12 +3125,23 @@ const friendUserIdSchema = z.string().describe('From owner_friends_list.')
 // （见 mcp-tool-description-budget.mjs）。这两条正是最容易被用错的地方，必须写在不会被截的那一侧。
 // 绝对路径:读不到、不是文件时报错原话会说(readUploadBytes)。常驻工具的预算里省下这一句(#7335)。
 const uploadFilePathSchema = z.string().trim().min(1)
-const uploadFileNameSchema = z.string().trim().min(1).optional().describe(
-  'Default: the name on disk.'
-)
-const uploadMimeTypeSchema = z.string().optional().describe(
-  'Only if the suffix does not tell.'
-)
+/** The folder a file:// link names, in every tool: its link alone; a replacement says when it was read in `stamp`. */
+const folderFileSchema = z.string()
+/**
+ * @@@one-file-put - A file on this computer into a chat's folder: the same arguments, with the same meaning, for file_put
+ * and message_send (whose file_path is file_put's own function, then the message names the file). Only where a new file
+ * goes when folder is left out differs: file_put the top, message_send the attachments folder.
+ */
+const putFileArgs = (defaultFolder) => ({
+  file_path: uploadFilePathSchema.describe('A file on this computer.'),
+  file_name: z.string().trim().min(1).optional().describe('Default: the name on disk. Its name is its format: for Markdown end it in .md (no text suffix: a plain file).'),
+  mime_type: z.string().optional().describe('Only if the suffix does not tell.'),
+  folder: z.string().optional().describe(`Where a new file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: ${defaultFolder}.`),
+  read_only: z.boolean().optional().describe('A new file nobody can ever change.'),
+  temporary: z.boolean().optional().describe('The cloud copy expires: for a file only to be looked at.'),
+  file: folderFileSchema.optional().describe('With stamp: the folder file (gugu-file://<id>) file_path replaces; it stays where it is.'),
+  stamp: z.string().optional().describe('When you read the file you replace, as download_file or file_put gave it; refused if it changed since.'),
+})
 
 // 成员名录(message_members / topic_members 同一份):按名字、人或 agent、agent 的运行状态筛。
 const memberFilterShape = {
@@ -3204,36 +3204,28 @@ export const TOOL_DEFS = [
       reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
-      file: z.string().optional().describe('A chat-folder file, its gugu-file:// link; with file_path: replaced by it (the file link download_file or file_put gave).'),
-      file_path: uploadFilePathSchema.optional().describe('A file on this computer to send.'),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
-      temporary: z.boolean().optional().describe('The cloud copy expires: for files sent only to be looked at.'),
-      read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a new file only; a folder file is sent as a read-only copy).'),
+      ...putFileArgs(`${ATTACHMENTS_FOLDER}, the attachments folder`),
+      file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
+      file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
+      read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a folder file is sent as a read-only copy).'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'send' }, deps),
   },
   {
     name: 'file_put',
     writer: true,
-    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file a replacement of that file. Its name is its format: for Markdown end it in .md (no text suffix: a plain file). To change a folder file: download_file, change your copy, then file_put it back with its file link; if someone changed it since, nothing is written. A read-only file is never changed: file_put your copy as a new file. Returns link (give it to people: it opens the file as it is now) and file (only for your next file_put).',
+    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file and stamp a replacement of that file. To change a folder file: download_file, change your copy, then file_put it back with its file and stamp; if someone changed it since, nothing is written. A read-only file is never changed: file_put your copy as a new file. Returns file (its link) and stamp (for your next file_put). For people to look at a file, send it: message_send with file (or file_path, which puts it too).',
     schema: z.object({
       chat_id: chatIdSchema,
-      file_path: uploadFilePathSchema.describe('A file on this computer.'),
-      file: z.string().optional().describe('The file link download_file or file_put gave (gugu-file://<id>?stamp=…): file_path replaces that file.'),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
-      folder: z.string().optional().describe('A new file goes in this folder (合同/2026), made when missing; left out: the top.'),
-      temporary: z.boolean().optional().describe('The cloud copy expires: for files put only to be looked at.'),
-      read_only: z.boolean().optional().describe('A new file nobody can ever change (not with file).'),
+      ...putFileArgs('the top'),
     }),
     handler: async (args, deps) => {
       const chatId = await requireChat(args, deps)
       if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a replaced file stays where it is (move it with the Files App)')
       const item = await putFile(args, deps, { chatId, folder: args.folder ?? null })
-      // `link` is the one to give people (the file as it is now); `file` is what a next file_put names (its stamp) — none for a read-only file.
-      return JSON.stringify({ status: 'put', link: groupFileLink(String(item.id)),
-        ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
+      // `file` is the file's link; `stamp` is what a next file_put names with it — none for a read-only file.
+      return JSON.stringify({ status: 'put', file: groupFileLink(String(item.id)),
+        ...(typeof item.updated_at === 'string' && args.read_only !== true ? { stamp: item.updated_at } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
   },
@@ -3260,9 +3252,9 @@ export const TOOL_DEFS = [
     schema: z.object({
       friend_user_id: friendUserIdSchema,
       text: chatMessageTextSchema.optional(),
-      file_path: uploadFilePathSchema.optional(),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
+      file_path: putFileArgs().file_path.optional(),
+      file_name: putFileArgs().file_name,
+      mime_type: putFileArgs().mime_type,
     }),
     handler: async (args, deps) => {
       const text = String(args.text ?? '')
@@ -3360,7 +3352,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'download_file',
-    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its link (give it to people) and, unless the file is read-only, its file link (for file_put).',
+    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its file link and, unless the file is read-only, its stamp (for file_put).',
     schema: z.object({ file: z.string().describe('gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)') }),
     handler: (args, deps) => downloadFile(args, deps),
   },
