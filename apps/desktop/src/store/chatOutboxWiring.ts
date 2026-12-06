@@ -23,6 +23,7 @@ import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { attachmentAttemptEndpoint, attachmentSendTiming, type AttachmentSendTiming } from '../lib/attachmentSendTiming'
 import { dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
 import { chatService } from '../lib/chat'
+import { messageFileItems } from '../lib/messages/messageFileItems'
 import {
   confirmSentMessage,
   outboxMessagePosition,
@@ -159,7 +160,7 @@ function outboxRecordToMessage(
 async function taskCardWithCopies(content: string, copies: readonly ForwardedCopy[]): Promise<string> {
   const card = parseComposerCard(content)
   if (card?.type !== 'task') return content
-  const landed = await chatService.messageFileItems(copies.map(copy => copy.messageId))
+  const landed = await messageFileItems(copies.map(copy => copy.messageId))
   const copyOf = new Map(copies.map(copy => [copy.itemId, landed.get(copy.messageId) ?? null]))
   const { text, lines } = readFileLinkLines(card.text)
   return JSON.stringify({ ...card, text: withFileLinkLines(text, lines.map(line =>

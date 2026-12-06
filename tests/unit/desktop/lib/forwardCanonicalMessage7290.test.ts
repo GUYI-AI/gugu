@@ -10,11 +10,12 @@ import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { i18n } from '@/i18n'
-const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile, nativeSend } = vi.hoisted(() => ({
-  attachmentForward: vi.fn(), fileShare: vi.fn(), prepare: vi.fn(), commit: vi.fn(), resolveFile: vi.fn(), disposeFile: vi.fn(), nativeSend: vi.fn(),
+const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile, nativeSend, landed } = vi.hoisted(() => ({
+  landed: vi.fn(), attachmentForward: vi.fn(), fileShare: vi.fn(), prepare: vi.fn(), commit: vi.fn(), resolveFile: vi.fn(), disposeFile: vi.fn(), nativeSend: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({ attachmentsEndpoint: async () => ({ token: 'fixture' }), prepareChatAttachment: prepare, commitPreparedChatAttachment: nativeSend, diskFileOf: () => undefined }))
 vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), forwardAttachment: attachmentForward, shareAttachment: fileShare, commitAttachment: commit }))
+vi.mock('../../../../apps/desktop/src/lib/messages/messageFileItems', () => ({ messageFileItems: landed }))
 vi.mock('../../../../apps/desktop/src/lib/fileAccess', () => ({ resolveFile, fileReader: (actorId: string) => ({ accountId: 'me', actorId }), fileReadSignal: () => new AbortController().signal }))
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async original => ({ ...await original<typeof import('../../../../apps/desktop/src/lib/readWriter')>(), writeRead: vi.fn(async () => {}) }))
 // The window's one outbox, real, over memory that outlives a restart (`restart` makes the next run's outbox).
@@ -105,7 +106,7 @@ it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by refe
     if (args.item_id === lastId) throw new AttachmentsError('share', 404, 'workspace_item_not_found', `workspace item not found: ${lastId}`)
     return { ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, file_item_id: 'copy', seq: 11 }
   })
-  const landed = vi.spyOn(chatService, 'messageFileItems').mockImplementation(async ids => new Map(ids.filter(id => id === files[0]!.clientMessageId).map(id => [id, 'copy'])))
+  landed.mockImplementation(async (ids: readonly string[]) => new Map(ids.filter(id => id === files[0]!.clientMessageId).map(id => [id, 'copy'])))
   const recovered = fixture(f.adapter)
   await recovered.wiring.outbox.restore()
   await recovered.wiring.outbox.delivered(card.clientMessageId)
