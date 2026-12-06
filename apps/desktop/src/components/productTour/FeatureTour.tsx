@@ -6,19 +6,14 @@ import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { TOUR_FILMS } from './catalog'
-import split from '../../assets/product-tour/feature-1.webm'
-import contacts from '../../assets/product-tour/feature-3.webm'
-import report from '../../assets/product-tour/feature-4.webm'
-import splitPoster from '../../assets/product-tour/feature-1.webp'
-import contactsPoster from '../../assets/product-tour/feature-3.webp'
-import reportPoster from '../../assets/product-tour/feature-4.webp'
 
 // Keep each film's media together: removing a chapter must not shift another film's captions.
-const films = [
-  { src: split, poster: splitPoster, captions: new URL('../../assets/product-tour/feature-1.vtt', import.meta.url).href, chapterStarts: [0, 1.45, 4.3, 5.6, 8.2, 12.5] },
-  { src: contacts, poster: contactsPoster, captions: new URL('../../assets/product-tour/feature-3.vtt', import.meta.url).href, chapterStarts: [0, 2.3, 4.5, 7.2, 11.8] },
-  { src: report, poster: reportPoster, captions: new URL('../../assets/product-tour/feature-4.vtt', import.meta.url).href, chapterStarts: [0, 4.2, 7.5, 14, 17] },
-]
+// Only the desktop plays the tour (FirstRunGate), so the web and phone builds leave the films out.
+const films = __GUGU_TARGET__ === 'electron' ? [
+  { src: new URL('../../assets/product-tour/feature-1.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-1.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-1.vtt', import.meta.url).href, chapterStarts: [0, 1.45, 4.3, 5.6, 8.2, 12.5] },
+  { src: new URL('../../assets/product-tour/feature-3.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-3.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-3.vtt', import.meta.url).href, chapterStarts: [0, 2.3, 4.5, 7.2, 11.8] },
+  { src: new URL('../../assets/product-tour/feature-4.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-4.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-4.vtt', import.meta.url).href, chapterStarts: [0, 4.2, 7.5, 14, 17] },
+] : []
 
 export function FeatureTour({ index, children, onSelect, onClose }: { index: number; children: ReactNode; onSelect: (index: number) => void; onClose: () => void }) {
   const { t } = useTranslation('productTour')
