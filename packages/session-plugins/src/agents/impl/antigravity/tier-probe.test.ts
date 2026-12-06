@@ -193,8 +193,9 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
       ] });
     });
     await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Pro' })).resolves.toMatchObject({ kind: 'windows', windows: [
-      { group: 'Gemini Models', windowMinutes: 10_080, usedPercent: 50, resetsAt: Date.parse('2026-12-13T13:40:38Z') },
+      // The vendor lists weekly first; each group reads 5 hours, then weekly.
       { group: 'Gemini Models', windowMinutes: 300, usedPercent: 0, resetsAt: Date.parse('2026-12-06T18:40:38Z') },
+      { group: 'Gemini Models', windowMinutes: 10_080, usedPercent: 50, resetsAt: Date.parse('2026-12-13T13:40:38Z') },
       { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 100 },
     ] });
     const [load, summary] = requests.filter(request => request.url.includes('v1internal'));

@@ -63,7 +63,7 @@ export async function readAntigravityCloudQuota(ctx: AgentAuthContext): Promise<
   }
 }
 
-/** `retrieveUserQuotaSummary` → windows; every group keeps its name, a bucket without a fraction is skipped. */
+/** `retrieveUserQuotaSummary` → windows in the vendor's group order; every group keeps its name, a bucket without a fraction is skipped. */
 export function windowsFromQuotaSummary(response: unknown): SubscriptionUsageWindow[] {
   const groups = (response as { groups?: unknown } | null)?.groups;
   if (!Array.isArray(groups)) return [];
@@ -79,7 +79,9 @@ export function windowsFromQuotaSummary(response: unknown): SubscriptionUsageWin
         usedPercent: clampPercent(Math.round((1 - remaining) * 1000) / 10),
         ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
       }];
-    }));
+    })
+    // Within a group, 5 hours before weekly, the order of the row's bars and the other providers' cards.
+    .sort((a: SubscriptionUsageWindow, b: SubscriptionUsageWindow) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity)));
 }
 
 async function storedToken(ctx: AgentAuthContext): Promise<{ refresh: string; access?: string; expiresAt?: number } | null> {
