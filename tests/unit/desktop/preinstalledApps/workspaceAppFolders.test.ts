@@ -252,7 +252,7 @@ describe('the folder on screen', () => {
   test('a file the host asks to show (「在群文件夹中显示」): its folder entered, the file picked and scrolled to', async () => {
     const scrolled = vi.fn()
     Element.prototype.scrollIntoView = scrolled
-    const changed = gugu.onContextChanged.mock.calls.at(-1)![0] as (ctx: unknown) => unknown
+    const [changed] = gugu.onContextChanged.mock.calls.at(-1) as unknown as [(ctx: unknown) => unknown]
     await changed({ ...context, tabId: 'reveal', viewState: { root: 'chat', folder: 'y2026', reveal: 'deal' } })
     await until('the file picked', () => row('deal')?.classList.contains('picked') === true)
     expect(crumbs()).toEqual(['聊天文件', '合同', '2026'])
