@@ -4948,7 +4948,7 @@ function start() {
   window.addEventListener('resize', () => closeMenu())
   narrowPane?.addEventListener?.('change', applyMode)
   for (const mode of ['split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
-  $('mode-edit').onclick = () => (state.current?.entry.readOnly && canWriteHere(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
+  $('mode-edit').onclick = () => (state.current && copiesToChange(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
   // Keep the editor's focus and selection when a mark's button is pressed.
