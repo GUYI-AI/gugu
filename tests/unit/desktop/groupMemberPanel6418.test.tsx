@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
-vi.mock('../../../apps/desktop/src/lib/confirmDanger', () => ({ confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
 import type { GroupChatSettings, GroupAgentItem, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
 import type { DisplayIdentity } from '../../../apps/desktop/src/lib/displayIdentity'
 import { chat, createNode, createReactHarness, device, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../support/testHarness'
@@ -431,6 +431,8 @@ describe('Agent owner and source-group listen-mode controls', () => {
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
     expect(menuItems()).toEqual(['改为主动', '使智能体退出群聊'])
     await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使智能体退出群聊') as HTMLElement)
+    // Taking my own agent out asks the one own-agent question (removeOwnAgentPrompt), the same as its row in the group's column.
+    expect(confirmDangerMock).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLabel: '移出' }))
     expect(removeMember.mock.calls).toEqual([['chat-1', 'codex']])
   })
 
