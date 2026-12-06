@@ -65,9 +65,9 @@ it('takes a terminal\'s configuration in through its app row: the ticked groups 
   await expect.poll(() => harness.container.querySelectorAll('.gg-import-source').length).toBe(1)
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
   const row = () => [...harness.container.querySelectorAll('.gg-import-row')].find(element => element.textContent?.startsWith('终端配置'))!
-  const box = (id: string) => row().querySelector<HTMLInputElement>(`input[value="${id}"]`)!
-  await expect.poll(() => row()?.querySelectorAll('input[type="checkbox"]').length).toBe(3)
-  expect([box('settings').checked, box('mcp').checked, box('hooks').checked]).toEqual([true, true, false])
+  const box = (id: string) => row().querySelector<HTMLElement>(`[role="checkbox"][data-group="${id}"]`)!
+  await expect.poll(() => row()?.querySelectorAll('[role="checkbox"]').length).toBe(3)
+  expect(['settings', 'mcp', 'hooks'].map(id => box(id).getAttribute('aria-checked'))).toEqual(['true', 'true', 'false'])
   await expect.poll(() => row().querySelector('.gg-settings-row-value')?.textContent).toBe('3')
   await clickElement(box('mcp'))
   await expect.poll(() => row().querySelector('.gg-settings-row-value')?.textContent).toBe('1')
@@ -75,7 +75,7 @@ it('takes a terminal\'s configuration in through its app row: the ticked groups 
   expect(calls.enqueue).toHaveBeenCalledWith('codex:configuration')
   await expect.poll(() => calls.importHome.mock.calls).toEqual([[{ providerId: 'codex', groups: ['settings'] }]])
   // Imported: the choice is gone, and the review of the differences is one click away in the same row.
-  await expect.poll(() => row().querySelectorAll('input[type="checkbox"]').length).toBe(0)
+  await expect.poll(() => row().querySelectorAll('[role="checkbox"]').length).toBe(0)
   await clickElement([...row().querySelectorAll('button')].find(button => button.textContent === '重新导入')!)
   await expect.poll(() => document.querySelector('[data-testid="agent-home-reimport-dialog"]')).not.toBeNull()
 })

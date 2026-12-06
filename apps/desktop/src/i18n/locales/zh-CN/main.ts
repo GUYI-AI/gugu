@@ -187,8 +187,7 @@ export default {
   "codexUpgradeRelogin": "咕咕与其他客户端无法共用 ChatGPT 登录。请在咕咕中重新登录，以免登录被其他客户端取代。",
   "signInSettings": "登录设置",
   "configurationImportFailed": "配置导入未完成，请重试。",
-  "signIn": "登录",
-  "signInNote": "引用你本机的登录，不复制",
+  "signIn": "登录状态",
   "migrationReadFailed": "无法读取配置迁移结果。",
   "oldSessionsSkipped": "{{count}} 个旧会话文件过大，未迁移。",
   "groups": {

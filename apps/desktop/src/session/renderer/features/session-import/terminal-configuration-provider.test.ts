@@ -76,6 +76,22 @@ it('references the sign-in on the first import of a CLI that declares one, unles
   expect(calls.import).toHaveBeenLastCalledWith({ providerId: 'sign-cli', groups: ['settings'] })
 })
 
+it('counts a ticked Sign-in as one item, so Sign-in alone is an import', async () => {
+  const provider = terminalConfigurationProvider('sign-only', source)
+  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, offersSignIn: true, groups: [{ id: 'rules', count: 2 }] } })
+  pickGroups(null, 'sign-only', [])
+  expect(await provider.scan(null)).toEqual({ count: 1, pending: false, manualOnly: true })
+  calls.import.mockResolvedValue({ success: true, data: { issues: [] } })
+  const result = await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenCalledWith({ providerId: 'sign-only', groups: [], signIn: true })
+  expect(result.entities).toEqual([{ id: 'sign-only:sign-in', title: 'agentHome.signIn', category: 'configuration' }])
+  pickSignIn(null, 'sign-only', false)
+  expect(await provider.scan(null)).toEqual({ count: 0, pending: false, manualOnly: true })
+  // A terminal with nothing in its groups still has its row while it can bring the sign-in.
+  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, offersSignIn: true, groups: [] } })
+  expect(await provider.scan(null)).toEqual({ count: 0, pending: false, manualOnly: true })
+})
+
 it('reads and imports on the machine it is asked about; ticks on one machine stay there', async () => {
   const provider = terminalConfigurationProvider('remote-cli', source)
   calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true,

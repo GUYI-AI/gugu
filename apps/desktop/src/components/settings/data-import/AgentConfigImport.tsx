@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
+import { Checkbox } from '@renderer/lib/ui/checkbox'
 import { useReplica } from '@/lib/replica'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
@@ -106,21 +107,19 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
   if (!home.needsImport) return <AgentHomeSkippedFiles issues={home.issues} />
   const groups = home.groups.filter(({ count }) => count > 0)
   const ticked = pickedGroups(machine, cli, groups.map(({ id }) => id))
+  const choose = (pick: () => void) => {
+    pick()
+    picked((count) => count + 1)
+    void importSourceCounts.refresh(providerId, machine)
+  }
   return <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>
     {groups.map(({ id }) => <label className="flex items-center gap-2" key={id}>
-      <input type="checkbox" value={id} checked={ticked.includes(id)} onChange={(event) => {
-        pickGroups(machine, cli, event.target.checked ? [...ticked, id] : ticked.filter((group) => group !== id))
-        picked((count) => count + 1)
-        void importSourceCounts.refresh(providerId, machine)
-      }} />
+      <Checkbox data-group={id} checked={ticked.includes(id)} onCheckedChange={(checked) =>
+        choose(() => pickGroups(machine, cli, checked ? [...ticked, id] : ticked.filter((group) => group !== id)))} />
       {t(`agentHome.groups.${id}`)}
     </label>)}
-    {home.offersSignIn && <label className="flex items-center gap-2" title={t('agentHome.signInNote')}>
-      <input type="checkbox" checked={pickedSignIn(machine, cli)} onChange={(event) => {
-        pickSignIn(machine, cli, event.target.checked)
-        picked((count) => count + 1)
-        void importSourceCounts.refresh(providerId, machine)
-      }} />
+    {home.offersSignIn && <label className="flex items-center gap-2">
+      <Checkbox data-group="sign-in" checked={pickedSignIn(machine, cli)} onCheckedChange={(checked) => choose(() => pickSignIn(machine, cli, checked))} />
       {t('agentHome.signIn')}
     </label>}
   </fieldset>

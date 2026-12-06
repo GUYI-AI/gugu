@@ -80,3 +80,21 @@ it('links a declared sign-in directory as a directory on Windows too (a junction
   expect(types).toEqual(['junction', 'file']);
   expect((await stat(join(root, 'user', '.test', 'credentials'))).isDirectory()).toBe(true);
 });
+
+it('imports Sign-in alone: no group ticked, the sign-in is referenced and nothing else comes in', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-home-signin-only-'));
+  roots.push(root);
+  const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
+    configRoot: { ...spec, signIn: { link: ['auth.json'], evidence: 'Fixture sign-in.' } },
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+  await mkdir(home.userConfigRoot, { recursive: true });
+  await writeFile(join(home.userConfigRoot, 'auth.json'), '{"token":"fixture"}');
+  await writeFile(join(home.userConfigRoot, 'settings.json'), '{"theme":"dark"}');
+  const { marker } = await importAgentHome(home, { groups: new Set(), afterCommit: async () => {
+    await referenceSignIn(home);
+    return { upgradeSignIn: 'reference' };
+  } });
+  expect(marker).toMatchObject({ groups: [], upgradeSignIn: 'reference' });
+  expect(await readlink(join(home.configRoot, 'auth.json'))).toBe(join(home.userConfigRoot, 'auth.json'));
+  await expect(lstat(join(home.configRoot, 'settings.json'))).rejects.toThrow();
+});

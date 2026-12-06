@@ -54,10 +54,12 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
       if (!home?.sourceReadable) return null
       if (home.needsImport) {
         const available = home.groups.filter(({ count }) => count > 0)
-        if (!available.length) return null
+        if (!available.length && !home.offersSignIn) return null
         const first = pickedGroups(deviceId, cli, available.map(({ id }) => id))
-        previews.set(deviceId, { first, ...(home.offersSignIn ? { signIn: pickedSignIn(deviceId, cli) } : {}) })
-        return { count: available.filter(({ id }) => first.includes(id)).reduce((sum, { count }) => sum + count, 0), pending: false, manualOnly: true }
+        // A ticked Sign-in is one item of its own: it can be the whole import.
+        const signIn = home.offersSignIn ? pickedSignIn(deviceId, cli) : undefined
+        previews.set(deviceId, { first, ...(signIn === undefined ? {} : { signIn }) })
+        return { count: available.filter(({ id }) => first.includes(id)).reduce((sum, { count }) => sum + count, signIn ? 1 : 0), pending: false, manualOnly: true }
       }
       const groups = new Set(home.groups.filter((group) => group.imported).map(({ id }) => id))
       const diff = await readAgentHomeDiff(cli, deviceId)
@@ -77,16 +79,18 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
     signal.throwIfAborted()
     const client = await getAgentConfigRuntimeClient(deviceId)
     if ('first' in snapshot) {
-      onProgress(0, snapshot.first.length)
-      if (!snapshot.first.length) return result
+      const items = [...snapshot.first.map((group) => ({ id: `${cli}:${group}`, key: `agentHome.groups.${group}` })),
+        ...(snapshot.signIn ? [{ id: `${cli}:sign-in`, key: 'agentHome.signIn' }] : [])]
+      onProgress(0, items.length)
+      if (!items.length) return result
       const read = await client.importAgentHome({ providerId: cli, groups: snapshot.first, ...(snapshot.signIn === undefined ? {} : { signIn: snapshot.signIn }) })
       if (!read.success) throw new Error(errorText(read.error))
-      for (const group of snapshot.first) {
-        const entity = { id: `${cli}:${group}`, title: i18n.t(`agentHome.groups.${group}`, { ns: 'main' }), category: 'configuration' as const }
+      for (const { id, key } of items) {
+        const entity = { id, title: i18n.t(key, { ns: 'main' }), category: 'configuration' as const }
         result.details!.push({ ...entity, status: 'imported' })
         result.entities!.push(entity)
       }
-      onProgress(snapshot.first.length, snapshot.first.length)
+      onProgress(items.length, items.length)
       void agentHome.refresh(deviceId, cli)
       return result
     }

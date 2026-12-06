@@ -194,7 +194,6 @@ export default {
   "signInSettings": "Sign-in settings",
   "configurationImportFailed": "Could not import the configuration. Try again.",
   "signIn": "Sign-in",
-  "signInNote": "Uses your own sign-in on this computer; nothing is copied",
   "migrationReadFailed": "Could not read the configuration migration results.",
   "oldSessionsSkipped": "{{count}} old session files were too large and were not migrated.",
   "groups": {
