@@ -134,11 +134,13 @@ function handedCases() {
 
   it('the Folder App lists the folders above the working copy, every entry only read; another App lists none', async () => {
     const folderApp = { pageId: 7, extensionId: 'workspace', handed: null } as never;
+    // Hidden as the folder picker hides them.
+    fs.writeFileSync(path.join(outside, '.hidden'), 'dot');
     const listed = await listAppFiles(folderApp, { place: { workspace }, folder: outside });
     expect(listed.map((entry) => entry.name).sort()).toEqual(['id_ed25519', 'notes.md']);
     expect(listed.find((entry) => entry.name === 'notes.md')).toMatchObject({ id: file, parentId: outside, readOnly: true, absolutePath: file });
     const above = await listAppFiles(folderApp, { place: { workspace }, folder: path.dirname(f.root) });
-    expect(above.find((entry) => entry.id === f.root)).toMatchObject({ type: 'folder', readOnly: true });
+    expect(above.find((entry) => entry.id === f.root)).toMatchObject({ type: 'folder', parentId: path.dirname(f.root) });
     await expect(listAppFiles(pageOn(null), { place: { workspace }, folder: outside })).rejects.toThrow(/only the Folder App/);
     // Listed is not opened: the file is read only as one a person opened there (`@@@outside-file`).
     await expect(read(folderApp, file)).rejects.toThrow(DENIED);

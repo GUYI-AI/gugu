@@ -118,7 +118,7 @@ export async function listAppFolder(appId: string, place: WorkspacePlace, folder
   // Its names only: a folder that holds private storage (home, the machine's top) lists; one inside it does not.
   await requireAgentFileAccess(folder);
   const { listDeviceDirectory } = await import('@gugu/core/cloud/deviceFs');
-  const listed = await listDeviceDirectory({ path: folder, show_hidden: true });
+  const listed = await listDeviceDirectory({ path: folder });
   if (!listed.result) {
     const code = listed.error?.code === 'permission_denied' ? 'denied' : listed.error?.code === 'not_found' ? 'not-found' : 'invalid';
     throw new AppFileError(code, listed.error?.message ?? `No folder ${folder} on this computer`);
@@ -128,8 +128,9 @@ export async function listAppFolder(appId: string, place: WorkspacePlace, folder
     const absolutePath = path.join(at, name);
     const stat = await fsp.stat(absolutePath).catch(() => null);
     if (!stat?.isDirectory() && !stat?.isFile()) return null;
-    const entry = stat.isDirectory() ? workingCopyFolder(place, absolutePath) : workingCopyEntry(place, absolutePath, stat);
-    return { ...entry, name, savedName: name, displayName: name, parentId: at, absolutePath, readOnly: true };
+    // A folder there is a way further, its own path the mark it is only read (`outsideFolder` in the App); a file says it.
+    if (stat.isDirectory()) return { ...workingCopyFolder(place, absolutePath), name, savedName: name, displayName: name, parentId: at, absolutePath };
+    return { ...workingCopyEntry(place, absolutePath, stat), name, savedName: name, displayName: name, parentId: at, absolutePath, readOnly: true };
   }));
   return entries.filter((entry): entry is AppFileEntry => entry !== null);
 }

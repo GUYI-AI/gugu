@@ -1053,7 +1053,8 @@ async function listDownTo(folder) {
 }
 
 async function listFolder(folder, again = false) {
-  if (!inWorkspace() || !copyOf() || (!again && state.listed.has(folder))) return showList()
+  // A folder above the working copy has no change feed: it is read each time it is entered.
+  if (!inWorkspace() || !copyOf() || (!again && !outsideFolder(folder) && state.listed.has(folder))) return showList()
   const copy = copyOf()
   const workspace = copy.id
   let listed
