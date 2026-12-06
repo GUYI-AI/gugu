@@ -19,6 +19,12 @@ beforeEach(() => {
   registerAuxWindowShow({ handle: (channel: string, handler: (event: { sender: WebContents }, name: unknown) => Promise<void> | void) => handlers.set(channel, handler) } as unknown as IpcMain);
 });
 
+function onPlatform(platform: NodeJS.Platform) {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...real, value: platform });
+  return () => Object.defineProperty(process, 'platform', real);
+}
+
 function windowFixture() {
   const webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn(), getURL: () => 'gugu-app://app/index.html', executeJavaScript: vi.fn(async () => true) });
   const window = Object.assign(new EventEmitter(), {
@@ -41,7 +47,8 @@ it('raises an existing child and restores a minimized child through its native o
   expect(main.focus).not.toHaveBeenCalled();
 });
 
-it('reveals a child not on screen yet transparent until it has drawn, then focuses it', async () => {
+it('on Windows reveals a child not on screen yet transparent until it has drawn, then focuses it', async () => {
+  const restore = onPlatform('win32');
   const main = windowFixture(), child = windowFixture();
   attachAuxWindows(main as unknown as BrowserWindow, () => '#fff');
   main.webContents.emit('did-create-window', child, { frameName: 'gugu-aux:7' });
@@ -51,6 +58,20 @@ it('reveals a child not on screen yet transparent until it has drawn, then focus
   expect(child.show.mock.invocationCallOrder[0]).toBeLessThan(child.webContents.executeJavaScript.mock.invocationCallOrder[0]!);
   expect(child.webContents.executeJavaScript.mock.invocationCallOrder[0]).toBeLessThan(child.setOpacity.mock.invocationCallOrder[1]!);
   expect(child.focus).toHaveBeenCalledOnce();
+  restore();
+});
+
+it('elsewhere just shows a child not on screen yet', async () => {
+  const restore = onPlatform('darwin');
+  const main = windowFixture(), child = windowFixture();
+  attachAuxWindows(main as unknown as BrowserWindow, () => '#fff');
+  main.webContents.emit('did-create-window', child, { frameName: 'gugu-aux:7' });
+  child.isVisible.mockReturnValue(false);
+  await handlers.get(AUX_WINDOW_FOCUS)!({ sender: main.webContents as unknown as WebContents }, 'gugu-aux:7');
+  expect(child.setOpacity).not.toHaveBeenCalled();
+  expect(child.show).toHaveBeenCalledOnce();
+  expect(child.focus).toHaveBeenCalledOnce();
+  restore();
 });
 
 it('raises the owning main window when its content is already there', async () => {

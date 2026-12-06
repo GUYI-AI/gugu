@@ -107,9 +107,10 @@ const THREE_FRAMES = 'new Promise((done) => requestAnimationFrame(() => requestA
  * picture and bar were final ~40 ms before show, and the window still came up white for 1-3 frames, then without its bar).
  * So the window shows transparent and turns opaque once three frames have begun in it: the first is the first frame of the
  * visible window, and it is on screen by the time the third begins (two frames left a white frame in 1 of 18 opens on a
- * Windows VM, three in 0 of 27). Linux has no window opacity (setOpacity does nothing there): it just shows.
+ * Windows VM, three in 0 of 27). Only Windows was seen to lose hidden frames: macOS and Linux show the window as before.
  */
 async function reveal(child: BrowserWindow): Promise<void> {
+  if (process.platform !== 'win32') return void child.show()
   child.setOpacity(0)
   child.show()
   let bound: ReturnType<typeof setTimeout> | undefined
