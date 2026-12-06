@@ -63,7 +63,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
 }));
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));
 
-const { readAppFile, readAppFileText, writeAppFileText } = await import('./app-files');
+const { listAppFiles, readAppFile, readAppFileText, writeAppFileText } = await import('./app-files');
 const { answerAppCall } = await import('./app-call-from-machine');
 const { parseAgentSessionRequest } = await import('../../../../cross-machine-sessions');
 f.parse = parseAgentSessionRequest as never;
@@ -130,6 +130,18 @@ function handedCases() {
     // A link in it to a file outside is still not followed, whoever opened it.
     fs.symlinkSync(path.join(outside, 'id_ed25519'), path.join(f.root, 'key'));
     await expect(read(pageOn(path.join(linked, 'key')), path.join(linked, 'key'))).rejects.toThrow(/outside this workspace/);
+  });
+
+  it('the Folder App lists the folders above the working copy, every entry only read; another App lists none', async () => {
+    const folderApp = { pageId: 7, extensionId: 'workspace', handed: null } as never;
+    const listed = await listAppFiles(folderApp, { place: { workspace }, folder: outside });
+    expect(listed.map((entry) => entry.name).sort()).toEqual(['id_ed25519', 'notes.md']);
+    expect(listed.find((entry) => entry.name === 'notes.md')).toMatchObject({ id: file, parentId: outside, readOnly: true, absolutePath: file });
+    const above = await listAppFiles(folderApp, { place: { workspace }, folder: path.dirname(f.root) });
+    expect(above.find((entry) => entry.id === f.root)).toMatchObject({ type: 'folder', readOnly: true });
+    await expect(listAppFiles(pageOn(null), { place: { workspace }, folder: outside })).rejects.toThrow(/only the Folder App/);
+    // Listed is not opened: the file is read only as one a person opened there (`@@@outside-file`).
+    await expect(read(folderApp, file)).rejects.toThrow(DENIED);
   });
 
   it('a file a person opened is never written, even by an App that may write files: it stays as it was', async () => {

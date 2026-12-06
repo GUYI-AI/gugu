@@ -340,8 +340,8 @@ export async function listAppFiles(page: DesktopFilePage, args: { place?: unknow
   const { folder } = options;
   const there = await onItsMachine(page, place, 'filesList', { place, ...(folder === undefined ? {} : { folder }) });
   if (there.there) return there.value as AppFileEntry[];
-  const { listWorkingCopy } = await import('./working-copy-files');
-  return listWorkingCopy(place, folder, page.pageId);
+  const { listAppFolder } = await import('./working-copy-files');
+  return listAppFolder(page.extensionId, place, folder, page.pageId);
 }
 
 /** `f.read(offset, length)`: a stored chat file as it was opened (its entry's `updatedAt`) or a working copy, through the same range packet. */

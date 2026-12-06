@@ -651,8 +651,21 @@ const canWrite = () => can('files:write')
 const inWorkspace = () => state.root === 'workspace'
 // A task with no project works in the folder all of them share: what that folder is gets said, it is nobody's project.
 const inTaskHome = () => inWorkspace() && state.ctx?.workspace?.taskHome === true
+// A folder above the working copy (`@@@above-the-copy`) is named by its absolute path on its machine: only read.
+const outsideFolder = (id) => typeof id === 'string' && /^([/\\]|[A-Za-z]:[/\\])/.test(id)
+// A path's folder on its machine, by its own separator; null at the top (`/`, a drive).
+function parentPath(at) {
+  const separator = at.includes('\\') && !at.includes('/') ? '\\' : '/'
+  const trimmed = at.replace(/[/\\]+$/, '')
+  const cut = trimmed.lastIndexOf(separator)
+  if (cut < 0) return null
+  const parent = trimmed.slice(0, cut)
+  return !parent ? separator : /^[A-Za-z]:$/.test(parent) ? parent + '\\' : parent
+}
+// Up from the top of a working copy whose path is known: the folder it is in.
+const aboveCopy = () => (inWorkspace() && copyOf()?.root ? parentPath(copyOf().root) : null)
 // A project folder on another machine is only read from here.
-const canWriteHere = (entry) => canWrite() && (!(entry ? inCopy(entry) : inWorkspace()) || (!touchPane?.matches && !!copyOf() && copyOf().thisMachine !== false))
+const canWriteHere = (entry) => canWrite() && !outsideFolder(entry ? entry.id : state.folder) && (!(entry ? inCopy(entry) : inWorkspace()) || (!touchPane?.matches && !!copyOf() && copyOf().thisMachine !== false))
 // A file or folder of a working copy: named by its path there, read one folder at a time.
 const inCopy = (entry) => 'workspace' in entry
 // A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
@@ -745,7 +758,7 @@ async function applyContext(ctx) {
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
-    state.folder = typeof restored.folder === 'string' ? restored.folder : null
+    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
     state.filter = typeof restored.filter === 'string' ? restored.filter : ''
     if (KINDS.includes(restored.kind)) state.kind = restored.kind
     if (SORTS.includes(restored.sort)) state.sort = restored.sort
@@ -1058,7 +1071,7 @@ async function listFolder(folder, again = false) {
   const parent = folder || null
   state.listed.add(folder)
   // Where a tree is watched one folder at a time, a folder is heard once it is named.
-  if (folder && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
+  if (folder && !outsideFolder(folder) && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
   // Another folder's answer says nothing of an error about the one on screen.
   if (folder === (state.folder ?? '')) state.listError = null
   state.entries = [...state.entries.filter((entry) => (entry.parentId ?? null) !== parent), ...listed]
@@ -1243,7 +1256,7 @@ function renderList() {
   // The folder on screen is gone (deleted, or no longer seen): back to the top. A working copy's may not have been reached
   // yet: only the list of the one above says.
   const heardOf = !inWorkspace() || state.listed.has(state.folder?.includes('/') ? state.folder.slice(0, state.folder.lastIndexOf('/')) : '')
-  if (state.folder && !state.listing && heardOf && !state.entries.some((e) => e.id === state.folder)) state.folder = null
+  if (state.folder && !outsideFolder(state.folder) && !state.listing && heardOf && !state.entries.some((e) => e.id === state.folder)) state.folder = null
   renderCrumbs()
   if (!state.root) return
   const choosing = inWorkspace() && !copyOf()
@@ -1560,7 +1573,7 @@ function sortMenu() {
 
 // Where the list is: the way up and each folder from the top; a press goes there, a dropped file moves there. A computer's
 // folder always says which folder it is (its path when this machine can tell, else the machine); a chat's folder has nothing
-// to say at its top. Up stops at the top: a working copy is all a page may read of its computer (working-copy-files.ts).
+// to say at its top. Up goes on past a working copy's top, through its machine's folders, only read (`@@@above-the-copy`).
 function renderCrumbs() {
   const nav = $('crumbs')
   const t = state.t
@@ -1579,7 +1592,7 @@ function renderCrumbs() {
   up.className = 'back'
   up.innerHTML = '<gugu-icon name="chevron-left"></gugu-icon>'
   up.append(Object.assign(document.createElement('span'), { textContent: t.up }))
-  up.disabled = !state.folder && !(choosesFolder() && copyOf())
+  up.disabled = outsideFolder(state.folder) ? !parentPath(state.folder) : !state.folder && !(choosesFolder() && copyOf()) && !aboveCopy()
   up.onclick = goUp
   const crumb = (text, folderId, current) => {
     const button = document.createElement('button')
@@ -1600,6 +1613,23 @@ function renderCrumbs() {
     return
   }
   const copy = inWorkspace() ? copyOf() : null
+  const lead = choosing ? [Object.assign(crumb(t.workingCopy, null, false), { onclick: () => pickFolder(null) }), Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' })] : []
+  if (outsideFolder(state.folder)) {
+    // Above the working copy: each folder of the path from its machine's top, the working copy's own among them.
+    const path = []
+    for (let at = state.folder; at; at = parentPath(at)) path.unshift(at)
+    const parts = [up, ...lead]
+    path.forEach((at, i) => {
+      if (i > 1) parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }))
+      parts.push(crumb(i ? at.replace(/[/\\]+$/, '').split(/[/\\]/).pop() : at, at, i === path.length - 1))
+    })
+    parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
+    nav.replaceChildren(...parts)
+    nav.hidden = false
+    if (nav.dataset.path !== state.folder) nav.scrollLeft = nav.scrollWidth
+    nav.dataset.path = state.folder
+    return
+  }
   const home = crumb(rootName(), null, !state.folder)
   if (copy?.root) {
     home.classList.add('crumb-root')
@@ -1611,7 +1641,7 @@ function renderCrumbs() {
       toggleMenu(home, items, { point: { x: event.clientX, y: event.clientY } })
     })
   }
-  const parts = choosing ? [up, Object.assign(crumb(t.workingCopy, null, false), { onclick: () => pickFolder(null) }), Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }), home] : [up, home]
+  const parts = [up, ...lead, home]
   trail.forEach((folder, i) => {
     parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }))
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
@@ -1725,6 +1755,8 @@ function renderFolderChoice() {
 
 function goUp() {
   if (!state.folder && inWorkspace() && choosesFolder()) return pickFolder(null)
+  if (!state.folder) return aboveCopy() && enterFolder(aboveCopy())
+  if (outsideFolder(state.folder)) return parentPath(state.folder) && enterFolder(parentPath(state.folder))
   enterFolder(state.entries.find((e) => e.id === state.folder)?.parentId ?? null)
 }
 
@@ -1753,7 +1785,16 @@ function holdBack(want) {
   })
 }
 
+// A path back into the working copy is its folder there; any other folder stays as it is named.
+function copyFolderOf(folderId) {
+  const root = outsideFolder(folderId) && inWorkspace() ? copyOf()?.root : null
+  if (root && folderId === root) return null
+  if (root && folderId.startsWith(root) && /^[/\\]/.test(folderId.slice(root.length))) return folderId.slice(root.length + 1).replace(/\\/g, '/')
+  return folderId
+}
+
 function enterFolder(folderId) {
+  folderId = copyFolderOf(folderId)
   hideBanner()
   clearPicks()
   state.folder = folderId
@@ -4333,10 +4374,9 @@ async function showDocPath(entry) {
   nav.title = path
   parts.forEach((part, index) => {
     const here = parts.slice(0, index + 1).join(separator)
-    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : null
-    const segment = folder === null
-      ? Object.assign(document.createElement('span'), { textContent: part })
-      : Object.assign(document.createElement('button'), { type: 'button', textContent: part, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
+    // A folder above the working copy is listed by its path there (`@@@above-the-copy`).
+    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : here || separator
+    const segment = Object.assign(document.createElement('button'), { type: 'button', textContent: part, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
     nav.append(segment, Object.assign(document.createElement('span'), { textContent: separator }))
   })
   nav.hidden = false
