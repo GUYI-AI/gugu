@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { Copy, Download, ExternalLink, GitFork, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { Copy, Download, ExternalLink, GitFork, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '../../lib/confirmDanger'
 
 export type MessageActionTarget = {
@@ -21,6 +21,9 @@ export type MessageActionTarget = {
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
   onForward?: () => void
+  /** A chat message a person can star: null while whether it is starred is being read. */
+  starred?: boolean | null
+  onStar?: (starred: boolean) => void
   onDelete?: () => void
   onDownload?: () => void
   /** 提供则有「多选」;不提供则隐藏。 */
@@ -78,6 +81,7 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
   add('copyLink', Copy, target.onCopyLink, needsMessage)
   add('forward', Share, target.onForward, needsContent)
+  if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
   add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
   // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
   add('openFile', ExternalLink, target.onOpenFile, needsMessage)

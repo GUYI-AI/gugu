@@ -180,6 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
     onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
     ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
     onForward: () => { onForward(msg); close() },
+    star: msg.seq > 0 ? { message: msg, onError: (error: Error) => toast(t('message.actions.starFailed'), 'error', safeFailureLine(error.message)) } : undefined,
     onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
     onDelete: () => { onDelete(msg.id); close() },
     onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
