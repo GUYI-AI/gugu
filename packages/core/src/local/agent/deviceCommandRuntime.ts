@@ -38,7 +38,6 @@ import {
   type AgentInboxInjectionResult,
   type AgentInboxDeliveryTiming,
   type AgentInboxPullResult,
-  type AgentInboxUnreadRow,
   type AgentInboxReaderDeps,
 } from './agentInboxReader'
 import type { AppInboxPort } from './appInbox'
@@ -230,12 +229,8 @@ export interface AgentRuntimeBridge {
   /** Apps as inbox sources (appInbox.ts). Absent: this host runs no Apps. */
   appInbox?: AppInboxPort
   queuesAgentInbox?(agentUserId: string): boolean
-  /** Local session-direct outbox projected into the common inbox reader. */
-  fetchLocalSessionDirectInbox?(agentUserId: string): Promise<AgentInboxUnreadRow[]>
   /** Inbox rows this agent's session queue already holds (see AgentInboxReaderDeps.claimedSources). */
   claimedInboxSources?(agentUserId: string, messageIds: readonly string[]): ReadonlyMap<string, boolean>
-  /** A local session-direct row is acknowledged only after common-reader acceptance. */
-  markLocalSessionDirectRead?(input: { agentUserId: string; sessionId: string; messageId: string }): Promise<void>
   /** 冷会话唤醒踢一脚——不 await(收信方开机代价记在收信方头上,#4320)。 */
   wakeAgentSession?(agentUserId: string): void
   /**
@@ -738,7 +733,7 @@ export function agentInboxDepsFromBridge(input: {
       ackApp: (ack: Parameters<AppInboxPort['ack']>[0]) => bridge.appInbox!.ack(ack),
       recordAppFailure: (failure: Parameters<AppInboxPort['recordFailure']>[0]) => bridge.appInbox!.recordFailure(failure),
     } : {}),
-    ...localSessionDirectInboxDeps(bridge),
+    ...claimedSourcesDeps(bridge),
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
@@ -756,20 +751,10 @@ export function agentInboxDepsFromBridge(input: {
   }
 }
 
-function localSessionDirectInboxDeps(bridge: AgentRuntimeBridge): Pick<
-  AgentInboxReaderDeps, 'fetchLocalUnread' | 'claimedSources' | 'markLocalRead'
-> {
-  return {
-    ...(bridge.fetchLocalSessionDirectInbox
-      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
-      : {}),
-    ...(bridge.claimedInboxSources
-      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
-      : {}),
-    ...(bridge.markLocalSessionDirectRead
-      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
-      : {}),
-  }
+function claimedSourcesDeps(bridge: AgentRuntimeBridge): Pick<AgentInboxReaderDeps, 'claimedSources'> {
+  return bridge.claimedInboxSources
+    ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
+    : {}
 }
 
 export async function handleAgentStopDeviceCommand(

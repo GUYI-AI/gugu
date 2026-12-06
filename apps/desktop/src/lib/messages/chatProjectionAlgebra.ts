@@ -17,7 +17,7 @@ import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 export const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'line', 'presence', 'override',
+  'chat', 'membership', 'identity', 'line', 'override',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -33,7 +33,7 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  * 所以只能在**规划期**就不越界。完整实测表、仪器与阳控读数在那个常量的注释里,
  * 合同在 spec 的「键空间」一节。
  *
- * 键**不进** URL 的族(`unread` 一发拿回全部、`override` 按 owner 一发取全、`presence` 走 POST body)
+ * 键**不进** URL 的族(`unread` 一发拿回全部、`override` 按 owner 一发取全)
  * 请求大小与键数无关 ⇒ 上界 ∞,分批只会把同一发打两遍。
  * ⇒ 一波的发数 = `Σ ⌈键/K_族⌉`,批间并行 ⇒ **仍是一波**;有界批只放大发数,不放大串行深度。
  */
@@ -44,7 +44,6 @@ const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   // list_rows reads at most 200 conversations at once.
   line: 200,
   override: Number.POSITIVE_INFINITY,
-  presence: Number.POSITIVE_INFINITY,
 }
 
 /** 把一族这一轮的键切成有界批(批间并行)。键数为 0 时没有批 —— ❌ 不发空 `in()`。 */
@@ -250,10 +249,6 @@ function memberOperationKeys(chatId: string, entityId: string | null, own?: bool
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
   switch (event) {
-    // @@@legacy-shim - maps the journal's presence_changed row to that agent's presence key; agent_presence_changed (C1) is the replacement. Delete with S1c, once clients with C1 are covered (stable pin contains it and < 5% of 7-day active devices run an older release).
-    case 'presence_changed':
-      if (!entityId) throw new Error(`${event} revision requires entity_id`)
-      return [entityKey('presence', entityId)]
     case 'agent_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('identity', entityId)]
@@ -261,7 +256,9 @@ function relationOperationKeys(event: string, entityId: string | null): EntityKe
     case 'friend_requests_changed':
       return entityId ? [entityKey('override', entityId)] : []
     // 这些 event 不投影进会话列表(有各自的属主面),但必须被承认 —— 承认为「零键」
-    // 与「未知 event」是两件事,后者响亮失败。
+    // 与「未知 event」是两件事,后者响亮失败。presence 的属主是 agentPresenceStore(用户频道上的
+    // agent_presence_changed);S1c 起修订流不再写 presence_changed,之前写下的行只承认、不读。
+    case 'presence_changed':
     case 'group_collab_changed':
     case 'group_invitations_changed':
     case 'workspace_changed':

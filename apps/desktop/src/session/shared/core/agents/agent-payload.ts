@@ -302,7 +302,6 @@ export type AgentMetadata = {
   description: string;
   publisher?: string;
   websiteUrl: string;
-  icon: AgentIconAsset;
   capabilities: AgentCapabilities;
   /** Link to installation documentation, null if not set by the plugin. */
   installDocs: string | null;
