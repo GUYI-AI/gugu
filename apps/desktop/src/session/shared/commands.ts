@@ -358,6 +358,15 @@ export const COMMANDS = defineCommands({
     description: 'Search what was said in every chat and agent',
     category: 'Navigation',
   },
+  // The panel's host answers this one: openGlobalSearch / reopenGlobalSearch show it with the scope they set.
+  'app.searchPanel': {
+    whenSessionPageHidden: 'reveal',
+    hideFromSettings: true,
+    hideFromPalette: true,
+    label: 'Show Search Panel',
+    description: 'Show the search panel with the search it holds',
+    category: 'Navigation',
+  },
   'app.toggleLeftSidebar': {
     defaultHotkey: 'Mod+Shift+S',
     label: 'Toggle Left Sidebar',

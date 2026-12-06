@@ -180,7 +180,7 @@ it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度
 // render the card closes in, and the closing card handed focus back to the name: the prompt was up but typing went nowhere.
 function CapsuleWithSearch() {
   const [searching, setSearching] = useState(false);
-  useEffect(() => commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', hideFromPalette: true, execute: () => setSearching(true) }] }), []);
+  useEffect(() => commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', hideFromPalette: true, execute: () => setSearching(true) }] }), []);
   return <><Capsule />{searching ? <input autoFocus data-probe="search-input" onKeyDown={(event) => { if (event.key === 'Escape') setSearching(false); }} /> : null}</>;
 }
 
