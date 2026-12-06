@@ -38,6 +38,17 @@ interface RendererLogger {
 }
 
 /**
+ * What a log line keeps of a failure. An Error says itself (`Name: message`). A PostgREST error (what a supabase-js call
+ * returns in `error`) is a plain object, which String() turns into `[object Object]`: its message, code, details and hint
+ * are kept instead.
+ */
+export function loggedError(error: unknown): string | Record<string, unknown> {
+  if (error instanceof Error || !error || typeof error !== 'object' || typeof (error as { message?: unknown }).message !== 'string') return String(error)
+  const { message, code, details, hint } = error as Record<string, unknown>
+  return Object.fromEntries(Object.entries({ message, code, details, hint }).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+}
+
+/**
  * `const log = rendererLogger('chat/input')` → `log.warn({ chatId }, '发送失败')`。
  * 回传是 fire-and-forget:日志失败不该影响 UI 流程(❌ 抛给调用方)。
  */

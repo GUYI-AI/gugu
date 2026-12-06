@@ -442,6 +442,7 @@ const enUSCoreMessages = {
   'apps.marketOfflineUnreachable': 'Cannot reach the App market. Installed Apps continue to work.',
   // The cause goes to the log, not into copy: what failed inside is nothing the person can act on.
   'apps.marketUnavailable': 'Could not read the App market. Try again. If the problem persists, send the log to Gugu.',
+  'apps.expertsUnavailable': 'Could not read the experts. Try again. If the problem persists, send the log to Gugu.',
   'apps.notInMarket': '{name} is not in the App market.',
   'apps.reinstallMarketUnreadable': 'Could not read the App market, so it cannot be reinstalled from here yet.',
   'apps.marketEmpty': 'No apps',
@@ -1878,6 +1879,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.marketPrepareFailed': '无法获取此包，或未通过完整性校验。未安装任何内容。',
   'apps.marketOfflineUnreachable': '无法连接市场。已安装的应用不受影响。',
   'apps.marketUnavailable': '无法读取市场。请重试；如果问题仍然存在，请将日志发送给咕咕。',
+  'apps.expertsUnavailable': '无法读取专家。请重试；如果问题仍然存在，请将日志发送给咕咕。',
   'apps.notInMarket': '市场中没有「{name}」。',
   'apps.reinstallMarketUnreadable': '无法读取市场，暂时无法从这里重新安装。',
   'apps.marketEmpty': '暂无应用',

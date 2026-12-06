@@ -18,10 +18,10 @@ const row = (id: string, values: Record<string, unknown>) => ({
   owner_user_id: null, name: id, localized: {}, ...values,
 });
 // Only the database's reply is a fixture; the catalog, its search and the page are real.
-const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[] }));
+const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], refused: null as null | Record<string, unknown> }));
 vi.mock('@/lib/supabase', async (original) => {
   const reply = (data: unknown) => {
-    const chain = { order: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
+    const chain = { order: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
     return chain;
   };
   return {
@@ -44,6 +44,7 @@ beforeEach(() => {
     row('launch', { kind: 'team', name: '上线护航团', team_lead_id: 'reviewer', team_member_ids: ['tester'] }),
   ];
   db.uses = [{ expert_id: 'designer', used_at: '2026-12-05T01:00:00Z' }];
+  db.refused = null;
   followRendererSession('SIGNED_IN', 'expert-market-fixture');
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -85,6 +86,14 @@ it('searches name, profession, category, description and tags; no result names t
   expect(host.textContent).toContain(t('expert.tryOther'));
   await click(host.querySelector('[data-testid=expert-market-other-kind]'));
   expect(cards()).toEqual(['launch']);
+});
+
+it('a catalog the database refuses says the experts could not be read, not the App market, and offers a retry', async () => {
+  db.refused = { message: 'column experts.avatar does not exist', code: '42703', details: null, hint: null };
+  await render();
+  await until('the failure is shown', () => !!host.querySelector('[role=alert]'));
+  expect(host.querySelector('[role=alert]')!.textContent).toContain(t('apps.expertsUnavailable'));
+  expect(host.textContent).not.toContain(t('apps.marketUnavailable'));
 });
 
 it('installed shows only what the account used or owns', async () => {

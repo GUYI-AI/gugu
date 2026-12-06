@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, re
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
-import { rendererLogger } from './log'
+import { loggedError, rendererLogger } from './log'
 import { freezeInDev } from './freeze-in-dev'
 
 /**
@@ -169,7 +169,7 @@ const readFromKey = async (context: QueryFunctionContext) => {
     // A read stopped because nobody shows its entry any more did not fail.
     if (start.asked && context.signal.aborted) throw error
     // Repeated poll failures log once until the entry reads successfully.
-    if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
+    if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: loggedError(error) }, `${name}: read failed`)
     failing.add(hash)
     if (!overtaken()) throw error
   }
@@ -282,7 +282,7 @@ function holdFeed(name: string, owner: string, args: unknown[]): string {
   // reconnect reads it again (❌ one unreachable machine breaking every surface that shows its entries).
   let stop: () => void
   try { stop = definition.watch!.start(owner, ...args) } catch (error) {
-    replicaLog.warn({ model: name, error: String(error) }, `${name}: its change feed could not start`)
+    replicaLog.warn({ model: name, error: loggedError(error) }, `${name}: its change feed could not start`)
     stop = () => undefined
   }
   watches.set(id, { users: 1, stop })
