@@ -258,7 +258,7 @@ export class ScreenLayoutStore {
   }
 
   /**
-   * 这屏这一组和收起来的那些组,喂给左边列表(项目、对话各把自己有的那几行并在一处,lib/sidebarJoinedGroups):
+   * 这屏这一组和收起来的那些组,喂给左边列表(对话把自己有的那几行并在一处,lib/sidebarJoinedGroups):
    * 组员是每一块装的那样东西,不分种类 —— 哪一样在哪个列表里有一行,由那个列表自己认。
    */
   get joinedGroups(): JoinedGroup[] {
