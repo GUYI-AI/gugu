@@ -120,7 +120,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
         {onBack ? <IconButton size="md" aria-label={t('common.back')} onClick={onBack}><ChevronLeft size={18} /></IconButton> : <FileMark name={file.fileName} mime={file.mimeType} size={18} />}
         <span className="flex min-w-0 flex-col">
-          <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', fontSize: 'var(--font-title)' }}>{file.fileName}</strong>
+          <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--fg)', fontSize: 'var(--font-title)' }}>{file.fileName}</strong>
           {connection ? <span className="flex min-w-0 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
         </span>
       </div>
@@ -153,10 +153,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
-    <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg-primary)' }}>
+    <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
       {renderHeader()}
       {renderActions()}
-      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--text-primary)' }}>
+      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
         {lazyKinds.has(kind) && !failure && <Suspense fallback={loading ? null : quietPreview}>
           <DocumentPreviewContent kind={kind} content={loading ? null : content} title={file.fileName} onOpenExternally={onOpenExternal} registerHtml={registerHtml} at={at} htmlAnnotation={htmlAnnotation && { ...htmlAnnotation, toolbar: annotationToolbar }} />

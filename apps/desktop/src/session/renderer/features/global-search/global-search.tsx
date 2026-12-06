@@ -313,7 +313,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
               </button>
             )
           })}
-          {view.loading && <span aria-hidden className="absolute inset-x-0 -bottom-px h-px overflow-hidden"><span className="block h-full w-1/3 animate-[gs-scan_1s_ease-in-out_infinite] bg-[var(--accent)]" /></span>}
+          {view.loading && <span aria-hidden className="absolute inset-x-0 -bottom-px h-px overflow-hidden"><span className="block h-full w-1/3 animate-[gs-scan_1s_ease-in-out_infinite] bg-[var(--primary)]" /></span>}
         </div>
       )}
 

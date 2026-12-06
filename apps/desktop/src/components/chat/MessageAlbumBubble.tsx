@@ -117,7 +117,7 @@ function AlbumTile({ part: { member, meta: sent }, chatId, style }: { part: Part
 function FailedMark() {
   return <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="11" fill="var(--danger)" />
-    <path d="M12 6.5v6.5" stroke="var(--surface-white)" strokeWidth="2.2" strokeLinecap="round" />
-    <circle cx="12" cy="17" r="1.3" fill="var(--surface-white)" />
+    <path d="M12 6.5v6.5" stroke="var(--card)" strokeWidth="2.2" strokeLinecap="round" />
+    <circle cx="12" cy="17" r="1.3" fill="var(--card)" />
   </svg>
 }

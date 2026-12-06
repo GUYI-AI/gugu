@@ -69,7 +69,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
       ) : (
         <div className="flex flex-col">
           <div className="flex items-center gap-2 !px-5 !pt-5 !pb-2">
-            <h3 className="m-0 min-w-0 flex-1 truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--text-primary)]">{t('createGroup.title')}</h3>
+            <h3 className="m-0 min-w-0 flex-1 truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('createGroup.title')}</h3>
             <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
           </div>
           <Field.Root className="gap-2 !px-5 !pt-2 !pb-5">

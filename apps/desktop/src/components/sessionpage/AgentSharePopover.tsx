@@ -58,7 +58,7 @@ const actionButton: React.CSSProperties = {
   borderRadius: 'var(--radius-control)',
   border: '1px solid var(--border-color)',
   background: 'var(--input-bg)',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
   cursor: 'pointer',
 }
 
@@ -110,7 +110,7 @@ const rowValue: React.CSSProperties = {
   whiteSpace: 'nowrap',
   fontSize: 'var(--font-body)',
   lineHeight: '20px',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
 }
 const rowIcon: React.CSSProperties = {
   display: 'flex',
@@ -269,9 +269,9 @@ export function AgentSharePopover({
               width: 320,
               maxWidth: 'calc(100vw - 32px)',
               // @@@share-popover-opaque 浮层底必须**不透明**(owner 实机:「现在透明有点影响观感」)。
-              // --bg-elevated 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
+              // --card 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
               // 与 ReadReceiptPopover、AgentRecentActionPopover 同一个 —— ❌ 别在这里另拍一个颜色。
-              background: 'var(--bg-elevated)',
+              background: 'var(--card)',
               // 举起来的物件:hairline + lift 影都在 --shadow-popover 里,按主题分值;圆角 12(design.md --radius-xl:floating card)。
               boxShadow: 'var(--shadow-popover)',
               borderRadius: 'var(--radius-xl)',
@@ -281,7 +281,7 @@ export function AgentSharePopover({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 8px 8px 12px' }}>
               <div
                 data-testid="agent-share-name"
-                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--text-primary)' }}
+                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)' }}
               >
                 {t('agentShare.dialog', { name })}
               </div>

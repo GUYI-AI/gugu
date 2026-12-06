@@ -273,7 +273,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   const overlay = !content ? null : mobile ? (
     <Sheet mobileFitContent onClose={() => { setPrompt(null); setAppFiles(null); setUnopened(null) }}>{content}</Sheet>
   ) : (
-    <div className="absolute inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--bg-primary)] shadow-lift">{content}</div>
+    <div className="absolute inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] shadow-lift">{content}</div>
   )
 
   return { overlay, openWith }

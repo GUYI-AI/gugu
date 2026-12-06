@@ -388,7 +388,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       ) : null}
       {offer ? (
         <div className="flex flex-col items-start gap-2 border-b border-[var(--border)] !p-4" data-testid="group-app-slot-offer" data-offer-from={offer.from.kind}>
-          <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.openWith.offer', { name: offer.appName })}</div>
+          <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.openWith.offer', { name: offer.appName })}</div>
           <div className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">
             {t('chatArea.openWith.offerWhy', { name: offer.appName })}
             {offer.from.kind === 'market' ? ' ' + t('chatArea.openWith.offerFromMarket') : null}

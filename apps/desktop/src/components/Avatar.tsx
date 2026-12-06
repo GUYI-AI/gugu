@@ -126,7 +126,7 @@ export function Avatar({
     // 没设头像是正常空态，只有已设头像加载失败或无效才进错误态。
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
     const emptyStyle: React.CSSProperties = {
-      ...circle, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+      ...circle, background: 'var(--card)', border: '1px solid var(--border-subtle)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none',
     }
     return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined}

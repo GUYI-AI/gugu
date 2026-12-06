@@ -9,7 +9,7 @@ import { drawnItems, type FileSelectionAction, type SelectionMenuItem } from './
  */
 const CSS = `
 .gugu-selection-menu { position: fixed; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; margin: 0; border: none; border-radius: var(--em-radius-control, var(--radius-control));
-  background: var(--em-background, var(--bg-primary)); color: var(--em-foreground, var(--text-primary));
+  background: var(--em-background, var(--bg)); color: var(--em-foreground, var(--fg));
   box-shadow: var(--em-shadow-dialog, var(--shadow-popover)); font: inherit; font-size: 14px; line-height: 20px; }
 .gugu-selection-menu[hidden] { display: none; }
 .gugu-selection-menu > button { all: unset; box-sizing: border-box; height: 32px; padding: 0 10px; cursor: pointer; white-space: nowrap;

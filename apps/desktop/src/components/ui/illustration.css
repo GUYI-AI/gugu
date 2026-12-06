@@ -1,7 +1,7 @@
 /* Ink-line spot illustrations for empty pages. Each image carries only alpha (the ink); the colour is the text token,
    so one file serves light and dark. Width comes from the caller; the height follows the drawing's own ratio. */
 .gg-illustration {
-  background-color: var(--text-primary);
+  background-color: var(--fg);
   opacity: 0.82;
   mask-position: center;
   mask-size: contain;

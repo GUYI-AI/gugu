@@ -35,10 +35,10 @@ export function SessionExpiredNotice({ mobile = false }: { mobile?: boolean }) {
         position: 'fixed', top: 'var(--window-titlebar-height)', left: 0, right: 0, zIndex: 'var(--z-banner)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
         padding: '9px 16px',
-        background: 'var(--bg-elevated)',
+        background: 'var(--card)',
         borderBottom: '1px solid var(--border-strong)',
         boxShadow: 'var(--shadow-lift)',
-        color: 'var(--text-primary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)',
+        color: 'var(--fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)',
         WebkitAppRegion: 'no-drag',
         // A phone's persistent page state owns a row; modal headers can cover it without losing their back controls.
         ...(mobile ? { position: 'relative', top: 'auto', left: 'auto', right: 'auto', zIndex: 'auto', flexShrink: 0 } : {}),

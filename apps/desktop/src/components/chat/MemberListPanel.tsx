@@ -100,7 +100,7 @@ const MEMBER_LIST_ROWS_STYLE: React.CSSProperties = { padding: '0 8px' }
 // 后面的分区与前一段之间:8px 留白。
 const MEMBER_LIST_NEXT_SECTION_STYLE: React.CSSProperties = { ...MEMBER_LIST_ROWS_STYLE, paddingTop: 'var(--spacing-sm)' }
 const MEMBER_LIST_PANEL_STYLE: React.CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
-const MEMBER_LIST_TITLE_STYLE: React.CSSProperties = { fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--text-primary)' }
+const MEMBER_LIST_TITLE_STYLE: React.CSSProperties = { fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--fg)' }
 // 话题改名那一格:占满标题与右侧动作之间的余量。与本文件其余样式同形走常量 ——
 // ❌ 不就地写内联样式块(check-ui-visual-spec 的那条棘轮是纯文本计数,连注释里的字面量都算)。
 const TOPIC_NAME_EDIT_STYLE: React.CSSProperties = { flex: 1, minWidth: 0 }
