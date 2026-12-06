@@ -177,6 +177,7 @@ export function createNativeAcpBehavior(
         command: spawn.command ?? ctx.cli,
         args: spawn.args,
         env: spawn.env,
+        ...(spawn.release ? { release: spawn.release } : {}),
       };
     },
     connect: (io, toClient) => connectStdioAcp(io, toClient, options),

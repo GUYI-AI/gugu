@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { dataClient } from '../supabase'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
+import { rejoinStaleChannelsOnOpen } from './realtimeRejoinOnOpen'
 
 type RealtimeAuthChangeEvent = {
   event: string
@@ -13,6 +14,7 @@ type RealtimeAuthPushedListener = () => void
 const authListeners = new Set<RealtimeAuthListener>()
 const authPushedListeners = new Set<RealtimeAuthPushedListener>()
 let listenerInstalled = false
+let rejoinInstalled = false
 let pushed: { token: string | null; expiresAt: number | null } | undefined
 let authQueue: Promise<void> = Promise.resolve()
 
@@ -58,6 +60,11 @@ function pushedTokenExpired(): boolean {
 
 export async function ensureRealtimeAuth(): Promise<void> {
   installAuthListener()
+  // Every channel subscribes through here (subscribeRegistryEntry), so the hook is in place before the first join.
+  if (!rejoinInstalled) {
+    rejoinInstalled = true
+    rejoinStaleChannelsOnOpen(dataClient.realtime)
+  }
   await pushRealtimeAuth(getRendererSession())
 }
 
