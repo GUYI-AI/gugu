@@ -1946,11 +1946,23 @@ body.barcode-scanner-active #root {
   animation-timing-function: var(--mobile-motion-ease);
 }
 /* The phone tab bar sits outside the page: unnamed, the opaque page group above covered it until the transition ended,
-   so it appeared late on every return to the list (owner 11-22). Its own group is drawn above the page and never animates:
-   it is there from the first frame when it arrives, and gone at once when it leaves. */
-:root[data-mobile-direction] [data-phone-tabbar] { view-transition-name: phone-tabbar; }
-::view-transition-group(phone-tabbar), ::view-transition-new(phone-tabbar) { animation: none; }
-::view-transition-old(phone-tabbar) { display: none; }
+   so it appeared late on every return to the list (owner 11-22). Its two glass capsules get their own groups, drawn above
+   the page and never animated: there from the first frame when they arrive, gone at once when they leave.
+   A named element is its own backdrop root, so a capsule's backdrop-filter blurs nothing inside its snapshot and the rows
+   behind showed through sharp for the whole transition (owner 12-06). The blur goes on the group instead, which is drawn
+   over the page snapshots: 20px = --ta-glass-blur, written out because the transition pseudo-elements inherit from :root,
+   where the phone shell's tokens do not reach. Under an open conversation the bar is inert and stays unnamed: named, it
+   would be drawn over that conversation. */
+:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
+:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
+  animation: none;
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+::view-transition-new(phone-tabbar-destinations), ::view-transition-new(phone-tabbar-search) { animation: none; }
+::view-transition-old(phone-tabbar-destinations), ::view-transition-old(phone-tabbar-search) { display: none; }
 ::view-transition-old(mobile-page) { animation-name: gg-mobile-leave; }
 ::view-transition-new(mobile-page) { animation-name: gg-mobile-enter; }
 :root[data-mobile-direction='pop'] { --mobile-motion-distance: calc(-1 * var(--spacing-xl)); }

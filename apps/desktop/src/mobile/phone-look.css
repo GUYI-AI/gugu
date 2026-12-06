@@ -32,9 +32,10 @@
 
 /* ── 玻璃:底栏、搜索框 ── */
 
+/* No z-index: it paints in document order, after the list pages (an isolated stacking context, MobileTabPager) and before
+   the conversation page and pushed layers, which therefore lie over it. */
 [data-phone-shell] [data-phone-tabbar] {
   position: fixed;
-  z-index: 3;
   inset-inline: var(--spacing-lg);
   top: calc(var(--phone-nav-viewport-height, 100lvh) - var(--phone-nav-height) - var(--spacing-lg) - env(safe-area-inset-bottom));
   height: var(--phone-nav-height);
