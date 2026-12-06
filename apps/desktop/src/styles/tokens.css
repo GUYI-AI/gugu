@@ -2344,6 +2344,10 @@ body.barcode-scanner-active #root {
 }
 @keyframes gg-placeholder-in { from { opacity: 0; } to { opacity: 1; } }
 .gg-unknown, .gg-loading-line { animation: gg-placeholder-in var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+/* A placeholder whose value cannot answer within the reveal's wait shows from its first frame (`.gg-unknown-now`): the
+   wait only leaves its place empty. A just-created agent's face (gugu-dev#2337): its identity is minted while the host
+   prepares the task, never within 150 ms, and the reveal left the row's avatar slot empty for ~0.6 s. */
+.gg-unknown.gg-unknown-now { animation: none; }
 @keyframes gg-stale-dim { from { opacity: 1; } to { opacity: 0.6; } }
 .gg-stale { animation: gg-stale-dim var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
 
