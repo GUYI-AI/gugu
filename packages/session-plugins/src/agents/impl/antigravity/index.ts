@@ -181,7 +181,7 @@ const plugin = definePlugin(
     vendorAccount: {
       kind: 'not-required',
       evidence:
-        'agy 1.5.2, fresh profile with no Google sign-in (catalog probe: auth-required): a new agent on a custom API-key model ran a full turn through the gateway auth, the requests reached a local fake genai endpoint (2026-12-06, juma3)',
+        'agy 1.5.25 (agy_acp_server 1.5.2), fresh profile with no Google sign-in (catalog probe: auth-required): a new agent on a custom API-key model ran a full turn through the gateway auth, the requests reached a local fake genai endpoint (2026-12-06, juma3)',
     },
     /**
      * `agy_acp_server` 本身就是 stdio JSON-RPC 服务,不带参数直接说 ACP。`initialize` 实测回
