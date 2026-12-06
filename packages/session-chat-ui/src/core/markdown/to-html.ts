@@ -109,7 +109,8 @@ function imageChip(image: Element, slot: boolean): Element {
     [{ type: 'text', value: alt }]);
 }
 
-function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
+/** `wholeDocument`: an App page's (`documentToHtml`): its images are slots the page fills, its links stay links it routes. */
+function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false) {
   return () => (tree: HastRoot) => {
     const visit = (parent: HastRoot | Element) => {
       parent.children = parent.children.map((child) => {
@@ -118,8 +119,9 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
         const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
         if (mention) return mentionChip(mention);
-        if (child.tagName === 'img') return imageChip(child, imageSlots);
-        const file = child.tagName === 'a' ? fileLinkChip(child) : null;
+        if (child.tagName === 'img') return imageChip(child, wholeDocument);
+        // A transcript's file link is the file's pill; an App page routes its links itself.
+        const file = child.tagName === 'a' && !wholeDocument ? fileLinkChip(child) : null;
         if (file) return file;
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
