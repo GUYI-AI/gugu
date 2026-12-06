@@ -10,12 +10,14 @@ const io = vi.hoisted(() => ({
   notify: vi.fn(),
   dismiss: vi.fn(),
   follow: vi.fn(),
+  sampleWaiting: false as boolean | null,
 }))
 vi.mock('../../../../apps/desktop/src/lib/groupTour', async (original) => ({
   ...await original<Record<string, unknown>>(),
   useGroupTourState: () => (io.state ? { state: 'value', value: io.state } : { state: 'unknown' }),
   saveGroupTourState: io.save,
 }))
+vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ useSampleProjectWaiting: () => io.sampleWaiting }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss }))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: io.follow }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ identityDb: {} }))
@@ -44,6 +46,7 @@ beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   await i18n.changeLanguage('zh-CN')
   io.state = { buildEnded: false, insideSeen: false }
+  io.sampleWaiting = false
   sidebar = el('div', box(60, 0, 260, 700), { 'data-region': 'left-sidebar' })
   plus = el('button', box(280, 52, 32, 32), { 'data-testid': 'sidebar-create-menu' })
   sidebar.append(plus)
@@ -147,11 +150,29 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     h.cleanup()
   })
 
-  it('does not show before the progress is read', async () => {
+  it('does not show before the progress is read, nor before the sample is read', async () => {
     io.state = null
-    const h = await mount()
+    let h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
+    io.state = { buildEnded: false, insideSeen: false }
+    io.sampleWaiting = null
+    h = await mount()
+    expect(card()).toBeNull()
+    h.cleanup()
+  })
+
+  it('waits while the sample group is in the list (its shade would cover the sample row), and shows once it is gone', async () => {
+    io.sampleWaiting = true
+    const h = await mount()
+    try {
+      expect(card()).toBeNull()
+      expect(document.querySelector('.product-tour-shade')).toBeNull()
+      expect(io.save).not.toHaveBeenCalled()
+      io.sampleWaiting = false
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: null }))
+      await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
+    } finally { h.cleanup() }
   })
 
   it('created: lands in the new group and goes on with the four steps; a missing target drops out of the count', async () => {

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS, saveGroupTourState, useGroupTourState, type GroupBuildStep, type GroupInsideStep, type GroupTourState } from '../../lib/groupTour'
 import { rendererLogger } from '../../lib/log'
+import { useSampleProjectWaiting } from '../../lib/sampleProject'
 import { dismissNotice, notify } from '../../lib/notices'
 import { setTourOnScreen, useSidebarChatSignals, useSidebarChatView } from '../../lib/sidebarChatsBridge'
 import { openGroupMemberPicker } from '../../lib/uiEvents'
@@ -38,7 +39,8 @@ type Running = { kind: 'build' } | { kind: 'inside'; chatId: string }
 /**
  * 群引导(lib/groupTour)。首次引导走完以后才挂上(FirstRunGate),所以不会和功能栏导览同时出。
  * - 屏幕上是一个群、进群那段还没出过 → 进群四步。
- * - 屏幕上不是群、建群那段还没出过 → 建群三步(出来就记下,只自动出这一次);建好落到新群里,接着进群四步。
+ * - 屏幕上不是群、建群那段还没出过、示例群也不在列表里等着 → 建群三步(出来就记下,只自动出这一次);建好落到新群里,接着进群四步。
+ *   示例群还在:它就是这个人的第一个群(发一句就变成真的群),建群那段等它 —— ❌ 遮罩盖住示例那一行,点不到。
  * - 「群导览」:在群里就重走进群四步;不在群里先去最近的那个群再走;一个群都没有,从建群走起。
  * 进度读不到时不出(❌ 当成没看过再弹一遍)。
  */
@@ -66,7 +68,8 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
   }
 
   const latestGroup = signals?.latestGroup ?? null
-  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, latestGroup })
+  const sampleWaiting = useSampleProjectWaiting(userId)
+  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, sampleWaiting, latestGroup })
   if (next?.kind !== running?.kind) setRunning(next)
   useOpenLatestGroup(!!asked && !focusedGroup && running?.kind !== 'inside' ? latestGroup : null)
 
@@ -107,17 +110,18 @@ function useOpenLatestGroup(chatId: string | null) {
  * 两段一旦开始都钉住,走完 / 结束才放下(出来那一刻已经记成看过了);建群那段建好了、落到新群里,就换成进群四步。
  * 「群导览」:在群里重走进群四步;不在群里、有群,先去最近的那个群(useOpenLatestGroup);一个群都没有,才从建群走起。
  */
-function nextRunning(running: Running | null, { focusedGroup, asked, stored, latestGroup }: {
+function nextRunning(running: Running | null, { focusedGroup, asked, stored, sampleWaiting, latestGroup }: {
   focusedGroup: string | null
   asked: boolean
   stored: GroupTourState | null
+  sampleWaiting: boolean | null
   latestGroup: string | null
 }): Running | null {
   if (running?.kind === 'inside') return running
   if (focusedGroup) return asked || (stored !== null && !stored.insideSeen) ? { kind: 'inside', chatId: focusedGroup } : null
   if (running?.kind === 'build') return running
   if (asked && latestGroup) return null
-  return asked || (stored !== null && !stored.buildEnded) ? { kind: 'build' } : null
+  return asked || (stored !== null && !stored.buildEnded && sampleWaiting === false) ? { kind: 'build' } : null
 }
 
 /**
