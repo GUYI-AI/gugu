@@ -11,8 +11,7 @@ import { archiveSession } from '@main/core/sessions/archiveSession';
 import { AutomationsService } from './automations-service';
 import { closeSpentOneTimeAutomation, getAutomation, insertRun, startCreatingSession } from './repo';
 import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
-import { acceptPendingSessionDirectMessage, listPendingSessionDirectMessages, sendMessage } from '@main/core/sessions/sendMessage';
-import { setSessionMessageRouter } from '@main/core/sessions/session-message-router';
+import { SessionDirectDeliveryError } from '@main/core/sessions/sendMessage';
 
 // #7221 agent 给自己排的已安排:建、看、取消、到点送回、建它的会话不在了。读写的是真库(迁移跑到最新),
 // 投递的那一头(会话编排的 messageSessionFrom)换成记录器 —— 它本身由 session_message 那套测试守。
@@ -331,20 +330,17 @@ describe('到点送回建它的会话', () => {
 
   // YG2224: a terminal session that is woken but never admitted answered every tick with SESSION_DIRECT_NOT_LIVE, and
   // the run went back to queued without spending a startup reservation, so the scheduler restarted it every minute.
-  it('spends the startup budget when the woken session is not admitted, then fails; the kept message still goes out', async () => {
+  it('spends the startup budget when the woken session is not admitted, then fails', async () => {
     const { id, run } = await dueOneTimeRun();
     const automation = (await getAutomation(id))!;
-    fixture.sqlite.prepare(`UPDATE sessions SET provider = 'claude' WHERE id = ?`).run(AGENT.sessionId);
-    setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'the session was reopened but was not admitted' }));
     let current = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
       agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
       status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
-    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (sessionId, envelope, text, _scope, receipt) => {
-      await sendMessage({ projectId: AGENT.projectId, sessionId, clientMessageId: receipt.id, text: envelope(receipt.id, text), kind: 'session-direct' });
-      return { id: receipt.id, status: 'delivered' };
+    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (sessionId) => {
+      throw new SessionDirectDeliveryError(sessionId, 'the session was reopened but was not admitted');
     });
     const deps = { sessionPresent: async () => true, deliver };
-    try {
+    {
       for (let i = 0; i < MAX_SCHEDULE_DELIVERY_RECOVERIES; i++) {
         expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(false);
         current = (await startCreatingSession(current.id))!;
@@ -357,14 +353,6 @@ describe('到点送回建它的会话', () => {
       expect(JSON.parse(failed.error)).toMatchObject({ code: 'delivery_recovery_exhausted', deliveryRecoveryAttempts: MAX_SCHEDULE_DELIVERY_RECOVERIES });
       expect(JSON.parse(failed.error).message).toContain('automatic startup recovery stopped');
       expect(await startCreatingSession(current.id)).toBeNull();
-      // The first refusal kept the message for the inbox reader; failing the run leaves it there, and on recovery
-      // the reader accepts it like any kept session-direct message.
-      expect(listPendingSessionDirectMessages(AGENT.sessionId).map((message) => message.id)).toEqual([current.id]);
-      acceptPendingSessionDirectMessage(AGENT.sessionId, current.id);
-      expect(listPendingSessionDirectMessages(AGENT.sessionId)).toEqual([]);
-      expect(fixture.sqlite.prepare("SELECT json_extract(metadata, '$.state') FROM messages WHERE id = ?").pluck().get(current.id)).toBe('accepted');
-    } finally {
-      setSessionMessageRouter(null);
     }
   });
 

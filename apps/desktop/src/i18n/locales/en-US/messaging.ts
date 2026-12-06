@@ -682,6 +682,9 @@ export default {
     },
     "memberList": {
       "agentLeave": "Remove the Agent from this group",
+      "removeOwnAgentTitle": "Remove {{name}} from this group?",
+      "removeOwnAgentConfirm": "Remove",
+      "removeOwnAgentStays": "It stays in \"{{group}}\".",
       "clearSearch": "Clear search",
       "add": "Add",
       "addMembers": "Add members",

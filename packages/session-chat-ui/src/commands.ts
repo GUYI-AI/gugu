@@ -271,6 +271,12 @@ export type ChatCommands = {
   onOpenOutput?: (arg: { output: OpenedOutput; itemId: string }) => void;
 
   /**
+   * An opened image's bytes for its card's thumbnail, read where the file is. null or a failed read: no thumbnail, the
+   * card keeps its icon. Not given: every card keeps its icon.
+   */
+  readOutputImage?: (output: OpenedOutput) => Promise<Blob | null>;
+
+  /**
    * 这一份在这一端打不开时,卡上说为什么(手机上那台电脑的 localhost 网页:手机够不着)。
    * 返回 null = 打得开。不接 = 都打得开。打不开的卡只看不点,❌ 摆一枚点了没反应的「打开」。
    */

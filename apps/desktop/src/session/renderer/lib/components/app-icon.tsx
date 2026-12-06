@@ -1,6 +1,6 @@
 import { cn } from '@renderer/utils/utils';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
-import { agentIconOf } from '../stores/use-agents';
+import { agentIconOf } from './agent-icon-table';
 import { PluginIcon } from './plugin-icon';
 
 /** Plate for a vendor that has not declared one: a dark plate with the mark knocked out to white. */

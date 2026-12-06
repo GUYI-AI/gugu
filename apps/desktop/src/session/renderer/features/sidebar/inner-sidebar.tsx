@@ -28,7 +28,7 @@ import {
   type ChatAgentEntry,
 } from './chat-agents';
 import { innerSidebarChat, type InnerSidebarRoomAnchor } from './inner-sidebar-anchor';
-import { chatScope, sidebarFamilies } from './inner-sidebar-scope';
+import { chatScope, homeGroupOf, sidebarFamilies } from './inner-sidebar-scope';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import {
   InnerHeadRowLayout,
@@ -321,17 +321,19 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
           {list.overflow > 0 ? <SidebarMoreRow foldKey={foldKey} expanded={showAll} hiddenCount={list.overflow} /> : null}
         </SidebarMenu>
       )}
-      {collapsed || joined.length === 0 ? null : <JoinedAgentsBlock agents={joined} open={open} />}
+      {collapsed || joined.length === 0 ? null : <JoinedAgentsBlock chatId={anchor.chatId} agents={joined} open={open} />}
     </SidebarGroup>
   );
 });
 
 /**
- * 「其他群加入」(owner 12-05 稿):「我的智能体」下面单独一块,行同上面那块。点一行停在这个群(staysInGroup):主区开它的会话,
- * 侧栏仍是这个群 —— 只有这一行这样开;别的入口照旧回到建它的那个群。
+ * 「其他群加入」(owner 12-05 稿):「我的智能体」下面单独一块,行同上面那块。点一行停在这个群(joined):主区开它的会话,
+ * 侧栏仍是这个群 —— 只有这一行这样开;别的入口照旧回到建它的那个群。行尾是去它的群、移出本群(owner 12-06)。
  */
-const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ agents, open }: { agents: readonly ChatAgentEntry[]; open: string | null }) {
+const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, open }: { chatId: string; agents: readonly ChatAgentEntry[]; open: string | null }) {
   const { translate } = useSessionMessages();
+  const summaries = useChatSummaries();
+  const bornIn = new Map(agents.map((agent) => [agent.id, agent.bornInChatId]));
   const list = chatAgentSection(agents, { expanded: sidebarStore.expandedSessionIds, showAll: true, open });
   return (
     <div data-inner-joined-agents="">
@@ -352,7 +354,7 @@ const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ agents, open }: 
             onToggle={() => sidebarStore.toggleSessionExpanded(row.sessionId)}
             sidebarPinMark
             agentAvatar
-            staysInGroup
+            joined={{ chatId, home: homeGroupOf(bornIn.get(row.sessionId), summaries) }}
           />
         ))}
       </SidebarMenu>

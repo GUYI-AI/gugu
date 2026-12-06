@@ -12,15 +12,14 @@ import {
 } from '../../helpers/subscription';
 import { ANTIGRAVITY_CLI_SETTINGS_PATH, antigravityCliAuthStatus } from './auth';
 import { readAgyAcpTier, readCachedAgyTier } from './acp-tier';
+import { readAntigravityCloudQuota } from './cloud-quota';
 
 /**
  * Antigravity 的「订阅」读数(product spec)。读的是终端版 `agy` 那条登录(能力里声明
  * `program: antigravity-cli`,宿主据此把 `ctx.cli` 解析成 `agy`)。
  *
- * 用量:不报。agy 能给剩余量的只有打印模式 `agy -p /usage`,而打印模式读额度之前先过它自己的资格闸
- * (agy 1.5.24 `printmode.run → printmode.waitForEligibility`):loadCodeAssist 答 ineligible(如
- * 「not currently available in your location」)就退出，哪怕这个账号在对话里照常能用。ACP 只给档位
- * (`session/new._meta.antigravity.tier`)和上下文窗口(`usage_update`),17 个方法里没有一个读额度。
+ * 用量:直接问 agy 的 `/usage` 背后那个接口(见 ./cloud-quota.ts),不起 agy 的打印模式 —— 打印模式先过它自己的
+ * 资格闸，被判地区不符的号直接退出，哪怕这个号在对话里照常能用。
  *
  * 套餐:优先读同一登录的 `agy acp` 的 `session/new._meta.antigravity.tier.name`(ACP 1.4+官方扩展),
  * 只握手、不开推理、不触发登录。旧 CLI 不提供此字段时，Antigravity 桌面版(IDE)的旧缓存仍作后备:
@@ -106,8 +105,10 @@ function tierFromUserStatus(value: string): { id: string; name: string; tierUnkn
 }
 
 export async function readAntigravityUsage(
-  _ctx: AgentAuthContext,
+  ctx: AgentAuthContext,
   plan: SubscriptionPlanReading
 ): Promise<SubscriptionUsageReading> {
-  return usageUnavailable(plan.payer === 'not-signed-in' ? 'not-signed-in' : 'not-reported');
+  if (plan.payer === 'not-signed-in') return usageUnavailable('not-signed-in');
+  if (plan.payer !== 'subscription') return usageUnavailable('not-reported');
+  return readAntigravityCloudQuota(ctx);
 }

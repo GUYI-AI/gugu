@@ -269,10 +269,9 @@ export class PageSessionsStore implements IDisposable {
     void this.ptySessions.get(sessionId)?.connect();
   }
 
+  /** No page shows the session any more: its viewer lets go of the terminal. The engine runs on until idle reclaim rests it. */
   async dehydrateSession(sessionId: string): Promise<void> {
-    const session = this.ptySessions.get(sessionId);
-    session?.dispose();
-    await rpc.sessions.dehydrateSession(this.projectId, sessionId);
+    this.ptySessions.get(sessionId)?.dispose();
   }
 
   /**

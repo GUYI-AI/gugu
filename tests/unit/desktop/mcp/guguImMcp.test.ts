@@ -2386,7 +2386,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       const injected = {
         ...h.deps,
         restGet: async (path: string) => path.startsWith('users?id=eq.agent-1&select=avatar') ? [row] : h.deps.restGet(path),
-        restPatchReturning: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body }; return [row] },
+        restPatch: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body } },
         uploadPublicObject: async (bucket: string, path: string, file: File) => { uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
         removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
         scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
@@ -2413,7 +2413,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(uploads).toHaveLength(1)
       expect(uploads[0][0]).toBe('avatars')
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
-      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1&select=avatar', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
+      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
       expect(h.calls.patches[1]).toEqual(['users?id=eq.agent-1', { bio: 'new bio' }])
       expect(removes).toEqual([['avatars', `${OWNER}.agent-1-old.webp`]])
       await client.close()
