@@ -18,12 +18,15 @@ import {
 } from '../test-support';
 import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-calls';
 import { createCodexJsonlSource } from './codex-jsonl';
+import { readRecordImage } from './record-images';
 import { sentMessageOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+/** One turn of a Codex 0.174.0 rollout whose `exec` code made a picture (juma3, Beta 0.3.19, 2026-12-06); ids kept, base64 cut. */
+const EXTENSION_IMAGE_FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-0174-image-extension.jsonl', import.meta.url));
 
 const disposers: Array<() => void | Promise<void>> = [];
 
@@ -606,6 +609,37 @@ describe('codex rollout 记录源', () => {
         { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
         { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
       ]);
+    });
+
+    it('Codex 0.174 records an exec-made picture as an Extension item: drawn while the turn runs and after reopening from the archive', async () => {
+      const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
+      const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { id: string; result: string };
+      const picture = { mimeType: 'image/jpeg', data: generation.result };
+      const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
+      const { root, file } = await stage(lines.slice(0, running));
+      const open = async (archive?: TimelineArchive) => {
+        const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { pollIntervalMs: 50 });
+        const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', archive, readRecordImage });
+        disposers.push(() => timeline.dispose());
+        return timeline;
+      };
+      const generated = (timeline: Awaited<ReturnType<typeof open>>) => collectItems(timeline.getSnapshot().turns)
+        .filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'))
+        .filter((item) => item.title === 'image_gen.imagegen');
+
+      const live = await open();
+      expect(live.getSnapshot().turns.at(-1)?.outcome).toBeUndefined();
+      expect(generated(live)).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
+      await expect(live.readToolImage(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
+
+      await appendFile(file, lines.slice(running).join('\n') + '\n');
+      await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
+      const archive = JSON.parse(JSON.stringify(await live.archive!())) as TimelineArchive;
+      live.dispose();
+
+      const reopened = await open(archive);
+      expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
+      await expect(reopened.readToolImage(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
     });
 
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
