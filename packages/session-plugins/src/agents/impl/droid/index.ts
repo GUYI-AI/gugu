@@ -23,39 +23,22 @@ const validateProviderSessionId = (id: string) => DROID_SESSION_ID_PATTERN.test(
 const DROID_SOURCE = 'Factory droid 1.28.0, measured on Linux 2026-12-06';
 
 const sessionBundle = {
-  /**
-   * Gugu runs droid with its own `FACTORY_HOME_OVERRIDE`, which replaces the home directory droid resolves `~/.factory`
-   * from: sessions, state, history and logs land in Gugu's home, and an import without Sign-in starts signed out.
-   *
-   * With Sign-in, droid's credential files are linked to the person's. droid writes them by resolving the link first
-   * and renaming a temp file onto the real path, so a link survives (measured on mcp.json, which takes the same
-   * path). With a desktop keyring, the file holds only ciphertext and the key is a keyring item that does not depend
-   * on the home. Its write lock is made in Gugu's `.factory`, not shared with the person's droid. Signing out inside
-   * Gugu removes only the links (measured).
-   */
   injectionMode: 'managed-config-root' as const,
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['FACTORY_API_KEY', 'FACTORY_HOME_OVERRIDE'] },
   configRoot: {
     env: { FACTORY_HOME_OVERRIDE: '' },
     userPath: '.factory',
-    evidence: `${DROID_SOURCE}: FACTORY_HOME_OVERRIDE replaces homedir(); with it, every .factory file landed under the override and none under HOME.`,
-    signIn: {
-      link: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring'],
-      evidence: `${DROID_SOURCE}: encrypted sign-in written by realpath + temp file + rename (the link survives); ACP logout unlinked the link and left the person's files.`,
-    },
+    evidence: DROID_SOURCE,
+    signIn: { link: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring'], evidence: DROID_SOURCE },
     importGroups: [
-      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, 'config.json'], evidence: 'https://docs.factory.ai/cli/configuration/settings: ~/.factory/settings.json (legacy config.json).' },
-      { id: 'mcp', paths: ['mcp.json'], evidence: 'https://docs.factory.ai/cli/configuration/mcp: ~/.factory/mcp.json.' },
-      { id: 'rules', paths: ['AGENTS.md'], evidence: 'https://docs.factory.ai/cli/configuration/agents-md: ~/.factory/AGENTS.md.' },
-      { id: 'agents', paths: ['droids/', 'commands/'], evidence: 'https://docs.factory.ai/cli/configuration/custom-droids and custom slash commands under ~/.factory.' },
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, 'config.json'], evidence: DROID_SOURCE },
+      { id: 'mcp', paths: ['mcp.json'], evidence: DROID_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: DROID_SOURCE },
+      { id: 'agents', paths: ['droids/', 'commands/'], evidence: DROID_SOURCE },
     ],
-    credentialPaths: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring', 'auth.v2.pending', 'auth.encrypted', 'api-key-identity', 'mcp-oauth.v2.file', 'mcp-oauth.v2.key'].map((path) => ({
-      path, evidence: `${DROID_SOURCE}: sign-in and MCP OAuth stores; never copied.`,
-    })),
-    carryExclusions: ['sessions', 'state', 'history.json', 'logs', 'cache', 'certs', 'telemetry', 'host.json'].map((path) => ({
-      path, evidence: `${DROID_SOURCE}: session records, runtime state, logs and caches.`,
-    })),
+    credentialPaths: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring', 'auth.v2.pending', 'auth.encrypted', 'api-key-identity', 'mcp-oauth.v2.file', 'mcp-oauth.v2.key'].map((path) => ({ path, evidence: DROID_SOURCE })),
+    carryExclusions: ['sessions', 'state', 'history.json', 'logs', 'cache', 'certs', 'telemetry', 'host.json'].map((path) => ({ path, evidence: DROID_SOURCE })),
   },
   surfaces: ['acp', 'tui'],
   sessionpage: {

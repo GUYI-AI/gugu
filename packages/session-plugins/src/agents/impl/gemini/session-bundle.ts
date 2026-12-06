@@ -62,44 +62,29 @@ const autonomyViaAcpModes: Degradation = {
 const GEMINI_SOURCE = '@google/gemini-cli 0.72.0, measured on Linux 2026-12-06';
 
 export const geminiSessionBundleDescriptor = {
-  /**
-   * Gugu runs Gemini CLI with its own `GEMINI_CLI_HOME`, which replaces the home directory Gemini resolves `~/.gemini`
-   * from: its chats (`tmp/<project>/chats`), history and project list land in Gugu's root, never in the person's.
-   * This also separates it from Antigravity, whose default root is the same `~/.gemini` (owner: Gugu always runs in
-   * its own directory). An API key Gemini keeps in the OS keyring stays shared; a Google sign-in is written to
-   * `oauth_creds.json` by temp file + rename in the root itself, so it cannot be referenced: sign in inside Gugu.
-   */
   injectionMode: 'managed-config-root',
   shellEnv: { passThrough: ['GEMINI_CLI_HOME'] },
   configRoot: {
     env: { GEMINI_CLI_HOME: '' },
     userPath: '.gemini',
-    evidence: `${GEMINI_SOURCE}: GEMINI_CLI_HOME=<d> moved every file to <d>/.gemini and wrote none under HOME (its homedir() helper).`,
+    evidence: GEMINI_SOURCE,
     importGroups: [
-      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['security'] }], evidence: 'https://geminicli.com/docs/get-started/configuration (~/.gemini/settings.json); security.auth holds the sign-in choice.' },
-      { id: 'rules', paths: ['GEMINI.md'], evidence: 'https://geminicli.com/docs/cli/gemini-md (~/.gemini/GEMINI.md).' },
-      { id: 'skills', paths: ['commands/', 'extensions/'], evidence: 'https://geminicli.com/docs/cli/custom-commands (~/.gemini/commands) and extensions (~/.gemini/extensions).' },
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['security'] }], evidence: GEMINI_SOURCE },
+      { id: 'rules', paths: ['GEMINI.md'], evidence: GEMINI_SOURCE },
+      { id: 'skills', paths: ['commands/', 'extensions/'], evidence: GEMINI_SOURCE },
     ],
-    credentialPaths: ['oauth_creds.json', 'google_accounts.json', 'gemini-credentials.json'].map((path) => ({
-      path, evidence: `${GEMINI_SOURCE}: Google sign-in and the file fallback of the keyring API key; never copied.`,
-    })),
-    // A chat Gugu started before its root moved lives in the person's ~/.gemini; the upgrade copies Gugu's own chats
-    // (and the project names Gemini finds them by), never the person's other chats.
+    credentialPaths: ['oauth_creds.json', 'google_accounts.json', 'gemini-credentials.json'].map((path) => ({ path, evidence: GEMINI_SOURCE })),
     historySession: (path: string) => {
       const match = /^tmp\/[^/]+\/chats\/session-[^/]*-([0-9a-f]{8})\.jsonl$/.exec(path);
       if (match) return { id: match[1]!, primary: true };
-      // A project's marker is shared (Gemini needs it to find the chats); anything else under tmp is the person's own
-      // (their logs and checkpoints): it gets no Gugu session, so the upgrade leaves it.
       return path.startsWith('tmp/') && !path.endsWith('/.project_root') ? { id: '', primary: false } : null;
     },
     carryExclusions: [
       ...['tmp', 'projects.json'].map((path) => ({
         path, upgradeHistory: true,
-        evidence: `${GEMINI_SOURCE}: chats are tmp/<project>/chats/session-<time>-<first 8 of id>.jsonl (first line holds the full sessionId); projects.json names <project> for a working directory.`,
+        evidence: GEMINI_SOURCE,
       })),
-      ...['history', 'installation_id', 'trustedFolders.json'].map((path) => ({
-        path, evidence: `${GEMINI_SOURCE}: shell history and per-install state.`,
-      })),
+      ...['history', 'installation_id', 'trustedFolders.json'].map((path) => ({ path, evidence: GEMINI_SOURCE })),
     ],
   },
   platform: harnessPlatform,

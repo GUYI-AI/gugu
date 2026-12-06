@@ -44,30 +44,28 @@ const noNativePackage: Degradation = {
     + 'session/new and through the <gugu_apps> platform block.',
 };
 
+const KIRO_SOURCE = 'kiro-cli 3.8.2, measured on Linux 2026-12-05';
+
 export const kiroSessionBundleDescriptor = {
-  /**
-   * Gugu runs Kiro in its own `KIRO_HOME`, so Gugu's sessions never show in the person's Kiro. The sign-in stays in
-   * `XDG_DATA_HOME/kiro-cli/data.sqlite3` (`auth_kv`), shared with theirs.
-   */
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   shellEnv: { passThrough: ['KIRO_HOME'] },
   configRoot: {
     importGroups: [
-      { id: 'settings', paths: ['settings/cli.json', 'themes/'], evidence: 'kiro-cli 3.8.2: settings/cli.json is written under KIRO_HOME (juma3, 2026-12-05); themes are <Kiro config folder>/themes.' },
-      { id: 'mcp', paths: ['settings/mcp.json'], evidence: 'kiro.dev/docs/mcp: the user-level MCP config is ~/.kiro/settings/mcp.json.' },
-      { id: 'rules', paths: ['steering/'], evidence: 'kiro.dev/docs/cli/steering: global steering in ~/.kiro/steering/.' },
-      { id: 'skills', paths: ['skills/'], evidence: 'Kiro skills directory under its config folder.' },
-      { id: 'agents', paths: ['agents/', 'prompts/'], evidence: 'kiro.dev/docs/cli/custom-agents: ~/.kiro/agents; saved prompts in ~/.kiro/prompts.' },
+      { id: 'settings', paths: ['settings/cli.json', 'themes/'], evidence: KIRO_SOURCE },
+      { id: 'mcp', paths: ['settings/mcp.json'], evidence: KIRO_SOURCE },
+      { id: 'rules', paths: ['steering/'], evidence: KIRO_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: KIRO_SOURCE },
+      { id: 'agents', paths: ['agents/', 'prompts/'], evidence: KIRO_SOURCE },
     ],
     credentialPaths: [],
     env: { KIRO_HOME: '.kiro' },
     userPath: '.kiro',
-    evidence: 'kiro-cli 3.8.2 (juma3, 2026-12-05): an absolute KIRO_HOME holds settings/cli.json, created when missing; a relative one is ignored ("ignoring KIRO_HOME; using the default Kiro home").',
+    evidence: KIRO_SOURCE,
     carryExclusions: [
-      { path: 'sessions', evidence: 'kiro-cli 3.8.2 export-session: "Sessions root. Defaults to KIRO_HOME/.kiro/sessions", bucketed by workspace.' },
-      { path: 'logs', evidence: 'Kiro runtime logs.' },
-      { path: 'settings/cli.json.lock', evidence: 'kiro-cli 3.8.2 writes this lock beside settings/cli.json (juma3, 2026-12-05).' },
+      { path: 'sessions', evidence: KIRO_SOURCE },
+      { path: 'logs', evidence: KIRO_SOURCE },
+      { path: 'settings/cli.json.lock', evidence: KIRO_SOURCE },
     ],
   },
   platform: PLATFORM_NOT_WIRED,

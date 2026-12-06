@@ -32,50 +32,28 @@ const HERMES_DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research. Be di
 const isHermesDefaultSoul = (existing: string) => existing.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').trim() === HERMES_DEFAULT_SOUL;
 
 export const hermesSessionBundleDescriptor = {
-  /**
-   * Gugu runs `hermes serve` in its own `HERMES_HOME`, so Gugu's sessions (`state.db`, `sessions/`) never show in the
-   * person's Hermes Desktop or CLI. Their configuration is copied at import; their sign-in is linked, never copied.
-   */
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   shellEnv: { passThrough: ['HERMES_HOME'] },
   configRoot: {
     importGroups: [
-      // One YAML file holds providers, model, agent settings and `mcp_servers`; the import splits only JSON and TOML
-      // files by key, so it travels whole with the settings.
-      { id: 'settings', paths: ['config.yaml'], evidence: `${HERMES_SOURCE} cli-config.yaml.example: providers, model, agent settings and mcp_servers.` },
-      { id: 'rules', paths: [{ path: 'SOUL.md', isLegacyGeneratedTarget: isHermesDefaultSoul }, 'memories/'], evidence: `${HERMES_SOURCE}: SOUL.md is loaded only from HERMES_HOME; memories/ holds MEMORY.md and USER.md.` },
-      { id: 'skills', paths: ['skills/'], evidence: `${HERMES_SOURCE}: skills/ under HERMES_HOME.` },
+      { id: 'settings', paths: ['config.yaml'], evidence: HERMES_SOURCE },
+      { id: 'rules', paths: [{ path: 'SOUL.md', isLegacyGeneratedTarget: isHermesDefaultSoul }, 'memories/'], evidence: HERMES_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: HERMES_SOURCE },
     ],
-    // hermes_cli/home_data_layout.py lists the home's credential stores (HOME_ENV_FILES, SECRET_CACHE_FILES,
-    // CREDENTIAL_STORE_DIRS); backup.py adds auth.json, vault.key and vault.json.enc. None is ever copied.
-    credentialPaths: [
-      ...['auth.json', '.env', '.op.env', 'vault.key', 'vault.json.enc', 'shared', 'bws_cache.json', 'bws_cache.enc.json',
-        'op_cache.json', 'photon-sidecar.json', 'mcp-tokens', 'vault', 'pairing', 'platforms', 'whatsapp', 'matrix',
-        'backend_migration', 'browser-profile', 'browser_profiles', 'webapp', 'portal-recovery'].map((path) => ({
-        path, evidence: `${HERMES_SOURCE} hermes_cli/home_data_layout.py and backup.py list it as a credential store.`,
-      })),
-    ],
-    signIn: {
-      link: ['auth.json', '.env'],
-      evidence: `${HERMES_SOURCE}: utils/files.atomic_replace resolves a symlink and replaces the real file ("the symlink`
-        + ` survives"); hermes_cli/auth_store_paths.store_lock_path locks beside the link's target, and`
-        + ` auth_oauth_grants treats a linked auth.json as the shared store ("a deliberate way to share one grant").`,
-    },
+    credentialPaths: ['auth.json', '.env', '.op.env', 'vault.key', 'vault.json.enc', 'shared', 'bws_cache.json', 'bws_cache.enc.json',
+      'op_cache.json', 'photon-sidecar.json', 'mcp-tokens', 'vault', 'pairing', 'platforms', 'whatsapp', 'matrix',
+      'backend_migration', 'browser-profile', 'browser_profiles', 'webapp', 'portal-recovery'].map((path) => ({ path, evidence: HERMES_SOURCE })),
+    signIn: { link: ['auth.json', '.env'], evidence: HERMES_SOURCE },
     env: { HERMES_HOME: HERMES_USER_PATH },
     userPath: HERMES_USER_PATH,
-    evidence: `${HERMES_SOURCE} hermes_constants.get_hermes_home; hermes serve and hermes auth both read HERMES_HOME.`,
+    evidence: HERMES_SOURCE,
     carryExclusions: [
       ...['state.db', 'sessions', 'checkpoints', 'response_store.db', 'memory_store.db', 'projects.db', 'kanban.db', 'kanban',
         'verification_evidence.db', 'cron', 'gateway', 'gateway_state.json', 'channel_directory.json', 'channel_aliases.json',
-        'processes.json', 'feishu_comment_pairing.json', 'webhook_subscriptions.json'].map((path) => ({
-        path, evidence: `${HERMES_SOURCE} backup.py _QUICK_STATE_FILES: session store and per-home runtime state, not configuration.`,
-      })),
+        'processes.json', 'feishu_comment_pairing.json', 'webhook_subscriptions.json'].map((path) => ({ path, evidence: HERMES_SOURCE })),
       ...['hermes-agent', 'models', 'runtimes', 'node', 'installs', 'tools', 'cache', 'runtime', 'logs', 'backups',
-        'profiles', 'lost+found'].map((path) => ({
-        path, evidence: `${HERMES_SOURCE} backup.py _EXCLUDED_DIRS / home_data_layout.py: the codebase, downloads, caches,`
-          + ' logs, backups and other profiles; regenerated or not this home\'s configuration.',
-      })),
+        'profiles', 'lost+found'].map((path) => ({ path, evidence: HERMES_SOURCE })),
     ],
   },
   platform: harnessPlatform,

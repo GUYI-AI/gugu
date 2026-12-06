@@ -34,33 +34,19 @@ import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session
 const ZCODE_SOURCE = 'ZCode 4.1.2 Linux deb, CLI 0.18.3 (resources/glm/zcode.cjs), measured on Linux 2026-12-06';
 
 export const zcodeSessionBundleDescriptor = {
-  /**
-   * Gugu runs ZCode's CLI with its own `ZCODE_STORAGE_DIR` (sessions `cli/db`, config, plugins) and
-   * `ZCODE_DATA_BASE_DIR` (its `.zcode/v2`: sign-in and provider runtime), so Gugu's sessions never show in the
-   * person's ZCode and an import without Sign-in starts signed out.
-   *
-   * With Sign-in, `ZCODE_CREDENTIALS_FILE` points at the person's `credentials.json`. ZCode writes it by temp file +
-   * rename under a lock directory, both beside that file (measured), so no link is needed. The file is encrypted with a
-   * secret from the OS keyring (or `ZCODE_CREDENTIAL_SECRET`).
-   */
   injectionMode: 'managed-config-root',
   shellEnv: { passThrough: ['ZCODE_STORAGE_DIR', 'ZCODE_DATA_BASE_DIR', 'ZCODE_CREDENTIALS_FILE'] },
   configRoot: {
     env: { ZCODE_STORAGE_DIR: '.zcode', ZCODE_DATA_BASE_DIR: '' },
-    signIn: {
-      env: { ZCODE_CREDENTIALS_FILE: 'v2/credentials.json' },
-      evidence: `${ZCODE_SOURCE}: readAssignedCredentialsFile = ZCODE_CREDENTIALS_FILE (absolute); logout rewrote credentials.json by a temp file + rename under credentials.json.lock in its own directory.`,
-    },
+    signIn: { env: { ZCODE_CREDENTIALS_FILE: 'v2/credentials.json' }, evidence: ZCODE_SOURCE },
     userPath: '.zcode',
-    evidence: `${ZCODE_SOURCE}: storage dir = ZCODE_STORAGE_DIR || ~/.zcode (cli/db sessions, cli/config.json, cli/plugins); with it set, cli/ landed there.`,
+    evidence: ZCODE_SOURCE,
     importGroups: [
-      { id: 'settings', paths: ['cli/config.json'], evidence: `${ZCODE_SOURCE}: CLI settings and user MCP servers in <storage>/cli/config.json.` },
-      { id: 'rules', paths: ['AGENTS.md'], evidence: `${ZCODE_SOURCE}: the user default ~/.zcode/AGENTS.md (init command text).` },
+      { id: 'settings', paths: ['cli/config.json'], evidence: ZCODE_SOURCE },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: ZCODE_SOURCE },
     ],
-    credentialPaths: [{ path: 'v2/credentials.json', evidence: `${ZCODE_SOURCE}: encrypted sign-in; referenced through ZCODE_CREDENTIALS_FILE, never copied.` }],
-    carryExclusions: ['cli/db', 'cli/exec', 'cli/plugins', 'v2/runtime', 'cli/browser-state.json'].map((path) => ({
-      path, evidence: `${ZCODE_SOURCE}: sessions, command logs, plugin caches and provider runtime state.`,
-    })),
+    credentialPaths: [{ path: 'v2/credentials.json', evidence: ZCODE_SOURCE }],
+    carryExclusions: ['cli/db', 'cli/exec', 'cli/plugins', 'v2/runtime', 'cli/browser-state.json'].map((path) => ({ path, evidence: ZCODE_SOURCE })),
   },
   platform: harnessPlatform,
   // 平台令牌在桥进程环境里那份 provider 表中(桥启动时落成它自己的 0600 文件),spawn 后换不了值 ⇒ 到期按原形态重开。

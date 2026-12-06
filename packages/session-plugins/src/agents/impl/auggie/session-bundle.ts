@@ -30,33 +30,21 @@ const unverifiedExtension = unverified('extension');
 const AUGGIE_SOURCE = '@augmentcode/auggie 1.2.3, measured on Linux 2026-12-06';
 
 export const auggieSessionBundleDescriptor = {
-  /**
-   * Gugu runs Auggie in its own `AUGMENT_CACHE_DIR`, which moves its whole root: sessions (`sessions-v2/`), plans and
-   * provider keys land in Gugu's home. With Sign-in, `session.json` (a long-lived access token, no refresh token) and
-   * `auth.json` are linked to the person's. A sign-in made inside Gugu replaces the `session.json` link with Gugu's own
-   * (temp file + rename), and a sign-out inside Gugu removes only the link (measured), so the import says the person
-   * stays signed in.
-   */
   injectionMode: 'managed-config-root',
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH', 'AUGMENT_CACHE_DIR'] },
   configRoot: {
     env: { AUGMENT_CACHE_DIR: '.augment' },
-    signIn: {
-      link: ['session.json', 'auth.json'],
-      evidence: `${AUGGIE_SOURCE}: session.json is read through the link; auth.json is written in place; logout renamed the linked session.json aside and unlinked it, leaving the person's.`,
-    },
+    signIn: { link: ['session.json', 'auth.json'], evidence: AUGGIE_SOURCE },
     userPath: '.augment',
-    evidence: `${AUGGIE_SOURCE}: AUGMENT_CACHE_DIR=<dir> moved auth.json and sessions-v2 to <dir>; HOME got no file.`,
+    evidence: AUGGIE_SOURCE,
     importGroups: [
-      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }], evidence: 'https://docs.augmentcode.com/cli/config: ~/.augment/settings.json.' },
-      { id: 'rules', paths: ['rules/'], evidence: 'https://docs.augmentcode.com/cli/rules.md: user rules in ~/.augment/rules/.' },
-      { id: 'agents', paths: ['commands/', 'agents/'], evidence: 'https://docs.augmentcode.com/cli: custom commands and subagents under ~/.augment.' },
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }], evidence: AUGGIE_SOURCE },
+      { id: 'rules', paths: ['rules/'], evidence: AUGGIE_SOURCE },
+      { id: 'agents', paths: ['commands/', 'agents/'], evidence: AUGGIE_SOURCE },
     ],
-    credentialPaths: ['session.json', 'auth.json'].map((path) => ({ path, evidence: `${AUGGIE_SOURCE}: sign-in stores; linked, never copied.` })),
-    carryExclusions: ['sessions-v2', 'sessions', 'plans', 'subagent-schedules'].map((path) => ({
-      path, evidence: `${AUGGIE_SOURCE}: session records and per-run state written at ACP session/new.`,
-    })),
+    credentialPaths: ['session.json', 'auth.json'].map((path) => ({ path, evidence: AUGGIE_SOURCE })),
+    carryExclusions: ['sessions-v2', 'sessions', 'plans', 'subagent-schedules'].map((path) => ({ path, evidence: AUGGIE_SOURCE })),
   },
   surfaces: ['acp', 'tui'],
   sessionpage: {

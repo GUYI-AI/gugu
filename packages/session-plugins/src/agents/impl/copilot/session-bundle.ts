@@ -27,58 +27,40 @@ const unverified = (unit: string): Degradation => ({
   reason: `GitHub Copilot CLI ${COPILOT_ACP_VERSION} ${unit} delivery has not been verified from its published agent bytes.`,
 });
 
-/**
- * Copilot's own split of its home (1.0.121 cli-main.js, the XDG migration lists): configuration is
- * config.json, mcp-config.json, lsp-config.json, permissions-config.json, copilot-instructions.md, instructions,
- * agents, skills, mcp-oauth-config, hooks; session state is session-state, session-store.db, command-history-state
- * and installed-plugins. User settings moved to settings.json; config.json is state Copilot manages itself.
- */
 const COPILOT_SOURCE = '@github/copilot 1.0.121';
 
 export const copilotSessionBundleDescriptor = {
-  /**
-   * Gugu runs Copilot in its own `COPILOT_HOME`, so Gugu's sessions (`session-state/`) never show in the person's
-   * Copilot. Its token stays in the system keychain; a referenced sign-in only carries which account is signed in.
-   */
   injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   configRoot: {
     importGroups: [
-      { id: 'settings', paths: ['settings.json', 'lsp-config.json', 'permissions-config.json'], evidence: `${COPILOT_SOURCE} copilot help config: user settings live in settings.json.` },
-      { id: 'mcp', paths: ['mcp-config.json'], evidence: `${COPILOT_SOURCE}: the user MCP servers file.` },
-      { id: 'rules', paths: ['copilot-instructions.md', 'instructions/'], evidence: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions' },
-      { id: 'skills', paths: ['skills/'], evidence: `${COPILOT_SOURCE}: skills directory.` },
-      { id: 'agents', paths: ['agents/'], evidence: `${COPILOT_SOURCE}: custom agents directory.` },
-      { id: 'hooks', paths: ['hooks/'], evidence: `${COPILOT_SOURCE}: user hooks directory.` },
+      { id: 'settings', paths: ['settings.json', 'lsp-config.json', 'permissions-config.json'], evidence: COPILOT_SOURCE },
+      { id: 'mcp', paths: ['mcp-config.json'], evidence: COPILOT_SOURCE },
+      { id: 'rules', paths: ['copilot-instructions.md', 'instructions/'], evidence: COPILOT_SOURCE },
+      { id: 'skills', paths: ['skills/'], evidence: COPILOT_SOURCE },
+      { id: 'agents', paths: ['agents/'], evidence: COPILOT_SOURCE },
+      { id: 'hooks', paths: ['hooks/'], evidence: COPILOT_SOURCE },
     ],
     credentialPaths: [
-      { path: 'config.json', evidence: `${COPILOT_SOURCE}: holds authTokens when no keychain is available ("in config.json under the active Copilot home if it was stored as plain text").` },
-      { path: 'mcp-oauth-config', evidence: `${COPILOT_SOURCE}: MCP OAuth state.` },
-      { path: 'mcp-secrets', evidence: `${COPILOT_SOURCE}: MCP secrets store (config/mcp-secrets).` },
+      { path: 'config.json', evidence: COPILOT_SOURCE },
+      { path: 'mcp-oauth-config', evidence: COPILOT_SOURCE },
+      { path: 'mcp-secrets', evidence: COPILOT_SOURCE },
     ],
-    // The account pointer, copied once at import; the token stays in the system keychain shared with the person's Copilot.
-    signIn: {
-      keys: [{ path: 'config.json', keys: ['loggedInUsers', 'lastLoggedInUser'] }],
-      evidence: `${COPILOT_SOURCE} with a Secret Service keyring (juma3, 2026-12-05, rig GitHub stub): a moved COPILOT_HOME with`
-        + ' only these two keys uses the person\'s keychain token (5 API calls, as in their own home); an empty one is signed out (0).',
-    },
+    signIn: { keys: [{ path: 'config.json', keys: ['loggedInUsers', 'lastLoggedInUser'] }], evidence: COPILOT_SOURCE },
     env: { COPILOT_HOME: '.copilot' },
     userPath: '.copilot',
-    evidence: `${COPILOT_SOURCE}: COPILOT_HOME replaces ~/.copilot for configuration, state and sessions (juma3 and mac1, 2026-12-05).`,
+    evidence: COPILOT_SOURCE,
     historySession: (path: string) => {
       const parts = path.split('/');
-      // Each session directory holds workspace.yaml from its first start (mac1, 2026-12-05); the rest belongs to it.
       if (parts[0] === 'session-state' && /^[0-9a-f-]{36}$/i.test(parts[1] ?? '')) {
         return { id: parts[1]!.toLowerCase(), primary: parts.length === 3 && parts[2] === 'workspace.yaml' };
       }
       return null;
     },
     carryExclusions: [
-      { path: 'session-state', upgradeHistory: true, evidence: `${COPILOT_SOURCE}: one directory per session; copied when migrating existing Gugu tasks.` },
-      ...['session-store.db', 'command-history-state', 'command-history-state.json', 'installed-plugins'].map((path) => ({
-        path, evidence: `${COPILOT_SOURCE}: listed by Copilot itself as state, not configuration.`,
-      })),
-      ...['logs', 'pkg', 'cache'].map((path) => ({ path, evidence: `${COPILOT_SOURCE}: logs and the downloaded CLI package cache.` })),
+      { path: 'session-state', upgradeHistory: true, evidence: COPILOT_SOURCE },
+      ...['session-store.db', 'command-history-state', 'command-history-state.json', 'installed-plugins'].map((path) => ({ path, evidence: COPILOT_SOURCE })),
+      ...['logs', 'pkg', 'cache'].map((path) => ({ path, evidence: COPILOT_SOURCE })),
     ],
   },
   platform: harnessPlatform,
