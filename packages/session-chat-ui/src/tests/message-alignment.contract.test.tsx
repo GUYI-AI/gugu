@@ -124,7 +124,7 @@ it('folds only the scheduled part of a mixed delivery batch', async () => {
   const { host, state } = mount(390, 'light');
   state.transcript.history.seed([{ id: 'mixed', seq: 1, initiator: 'user', trigger: { kind: 'owner' },
     outcome: { kind: 'done' }, items: [{ kind: 'message', id: 'mixed-input', seq: 0, role: 'user',
-      text: `${scheduled}\n${incoming}`, _meta: { guguOwnerInput: false } }] }]);
+      text: `${scheduled}\n${incoming}`, _meta: { guguOrigin: 'communication' } }] }]);
   await until('mixed scheduled disclosure mounts', () => !!host.querySelector('[data-scheduled-prompt]'));
   const card = () => host.querySelector<HTMLElement>('[data-scheduled-prompt]')!;
   expect(card().textContent).toBe('定时任务：三图 + 合并账 每小时整点更新 + 任务对账');
