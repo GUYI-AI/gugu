@@ -145,6 +145,8 @@ let latestSession: SearchSession | null = null
 function SessionProbe() { latestSession = useSearchSession(); return null }
 const sessionSnapshot = () => latestSession
 const options = () => [...host.querySelectorAll<HTMLElement>('[role=option]')]
+/** The task turn's row: it matches the words where the fixture's chat rows do not, so relevance can put it anywhere. */
+const taskOption = () => host.querySelector<HTMLElement>('[role=option][data-id^="t:"]')!
 const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-recent] button:not([data-testid=global-search-recent-clear])')].map((button) => button.textContent)
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
@@ -250,7 +252,7 @@ describe('global search panel', () => {
     await render('private')
     expect(host.innerHTML).not.toContain('private owner group reply')
     expect(host.textContent).not.toContain('private owner group reply')
-    expect(options()[1]!.textContent).toContain('搜索测试群甲')
+    expect(taskOption().textContent).toContain('搜索测试群甲')
   })
 
   it('keeps an activity search hit without rendering its body in text, title or accessible labels', async () => {
@@ -261,8 +263,8 @@ describe('global search panel', () => {
     expect(host.innerHTML).not.toContain('private folded body')
     expect(host.textContent).not.toContain('private folded body')
     expect(options()).toHaveLength(3)
-    expect(options()[1]!.textContent).toContain('Worker')
-    await act(async () => options()[1]!.click())
+    expect(taskOption().textContent).toContain('Worker')
+    await act(async () => taskOption().click())
     expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
@@ -415,7 +417,7 @@ describe('global search panel', () => {
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
   })
-  it('lists chat messages and task content newest first, grouped by where they were said, the whole word highlighted', async () => {
+  it('lists chat messages and task content, equally matched ones newest first, grouped by where they were said, the whole word highlighted', async () => {
     await render('回滚')
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
@@ -424,6 +426,17 @@ describe('global search panel', () => {
     expect(tab('globalSearch.facet.all').textContent).toBe('globalSearch.facet.all3')
     expect(tab('globalSearch.facet.message').textContent).toBe('globalSearch.facet.message2')
     expect(tab('globalSearch.facet.file').textContent).toBe('globalSearch.facet.file1')
+  })
+
+  it('searching everywhere puts a whole-word hit before a newer one inside a longer word; one conversation stays newest first', async () => {
+    const whole = { ...rows[0]!, id: 'whole-word', content: 'the deploy is done', created_at: '2026-10-20T09:00:00Z' }
+    const inside = { ...rows[0]!, id: 'inside-word', content: 'redeployed again', created_at: '2026-10-31T09:00:00Z' }
+    remote.messages.mockResolvedValue({ data: [inside, whole], error: null })
+    await render('deploy', false)
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('the deploy is done'), expect.stringContaining('redeployed again')])
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await settle()
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('redeployed again'), expect.stringContaining('the deploy is done')])
   })
 
   it('Tab moves through the filters; a filter shows only its hits', async () => {

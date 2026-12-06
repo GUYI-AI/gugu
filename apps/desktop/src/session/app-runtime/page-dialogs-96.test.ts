@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { EXTENSION_API_VERSION } from '@shared/extensions/bridge-protocol';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { noPageDialog } from '@shared/extensions/app-runtime-protocol';
 
 /**
@@ -13,6 +14,8 @@ import { noPageDialog } from '@shared/extensions/app-runtime-protocol';
 const reported: string[] = [];
 
 beforeAll(async () => {
+  // The page's own window, as an App page has: the runtime fixes `window.gugu` there for good and listens on it.
+  vi.stubGlobal('window', new JSDOM('', { url: 'https://app.test/' }).window);
   (window as unknown as { __guguHost: unknown }).__guguHost = {
     apiVersion: EXTENSION_API_VERSION,
     reportError: async (message: string) => {

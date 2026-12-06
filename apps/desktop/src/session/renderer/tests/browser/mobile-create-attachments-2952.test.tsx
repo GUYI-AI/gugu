@@ -145,7 +145,7 @@ async function mount(theme: 'light' | 'dark', inGroup = false) {
   )
   await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
   const mounted = surface()!
-  expect(mounted.textContent).toContain('创建智能体')
+  expect(mounted.textContent).toContain(inGroup ? '创建智能体' : '新建智能体')
   expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted
@@ -160,6 +160,27 @@ async function send() {
   await until('real send control ready', () => host?.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-phone-send]')!).click()
 }
+
+// Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
+// state (ink illustration, one hint, starters into the composer), and the machine control names the machine, not 「工作」.
+it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the machine', async theme => {
+  const surface = await mount(theme)
+  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
+  const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
+  expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
+  expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
+  // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
+  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
+  expect(hero.querySelector('h1')).toBeNull()
+  const machine = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
+  expect(machine.textContent).toBe('Test device')
+  await page.elementLocator(machine).click()
+  await expect.element(page.getByRole('heading', { name: '在哪台电脑上干活', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
+  await page.elementLocator(starter).click()
+  await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
+})
 
 const voiceSurfaces = [
   { name: 'full page', theme: 'light', inGroup: false },

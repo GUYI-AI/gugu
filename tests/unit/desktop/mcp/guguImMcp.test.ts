@@ -556,7 +556,6 @@ describe('the gugu MCP server requires an explicit chat target', () => {
       ['message_send', { text: 'x' }],
       ['message_send', { text: 'x', reply_to_message_id: 'msg:m1' }],
       ['message_history', {}],
-      ['message_search', { query: 'x' }],
       ['message_members', {}],
       ['message_rules', {}],
     ] as const
@@ -2038,9 +2037,34 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 主人凭证的 messages_view 直读一条都不许再有。
     expect(paths.filter((path) => path.startsWith('messages_view'))).toEqual([])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search']) {
+    for (const name of ['message_send', 'message_history']) {
       expect(toolRequiresChatId(tools.find((tool) => tool.name === name)?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search without chat_id searches every chat the agent is in.
+    expect(toolRequiresChatId(tools.find((tool) => tool.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
+    await client.close()
+  })
+  test('message_search without chat_id searches every chat the agent itself is in, read as the agent', async () => {
+    const h = harness()
+    const rpcs: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'message_search_as') {
+        rpcs.push([name, body])
+        return [{ id: 'm2', seq: 3, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy is done', content_type: 'text' }]
+      }
+      return restRpc(name, body, profile)
+    }
+    const client = await connect(h.deps)
+    const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
+    expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
+    // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5 }]])
+    // before_seq pages one chat's sequence: across chats it is refused before any read.
+    const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
+    expect(paged.isError).toBe(true)
+    expect(text(paged)).toContain('give its chat_id too')
+    expect(rpcs).toHaveLength(1)
     await client.close()
   })
   test.each(['dm'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {
@@ -2071,7 +2095,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   // Owner 11-16 (msg:db712725): a reply in a group addresses the replied message's author, as in a DM; `to_user_ids: []`
-  // addresses no one; a reply to the agent's own message never addresses the agent itself.
+  // addresses no one and is stored as {}, apart from "not given" (NULL); a reply to the agent's own message never
+  // addresses the agent itself.
   const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}) => {
     const h = harness(['agent-1', 'owner-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: sourceSender, is_whisper: false }])
@@ -2098,7 +2123,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const { result, inserts } = await groupReply('owner-1', { to_user_ids: [] })
     expect(result.isError).not.toBe(true)
     expect(inserts).toHaveLength(1)
-    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
+    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+  })
+  test('group reply to the agent\'s own message stores to_user_ids: [] as an empty list, and leaves it out as NULL', async () => {
+    const empty = await groupReply('agent-1', { to_user_ids: [] })
+    expect(empty.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+    const unset = await groupReply('agent-1')
+    expect(unset.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
   })
   test('group reply to the agent\'s own message never addresses the agent itself', async () => {
     const { result, inserts } = await groupReply('agent-1')
@@ -3394,11 +3425,13 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search', 'message_members', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules', 'message_send']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search 不带 chat_id = 搜 agent 自己在的全部会话。
+    expect(toolRequiresChatId(tools.find((candidate) => candidate.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
     await client.close()
   })
   test('route provenance names the delivery envelope, without restating the discipline', async () => {

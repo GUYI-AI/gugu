@@ -1297,6 +1297,10 @@ function patchBackgroundCommandOutsideActiveTurn(
   // 里面,会先**尽力而为**地发 `stopped`,紧接着由 task_notification 纠正成 completed/failed
   // (async-tasks.js `backgroundTasksChanged` 注释原话)。所以顺序应用、后到的赢,❌ 别把第一条
   // `stopped` 当定论去做不可逆的事。
+  //
+  // 派生的「跑完了」一行同理是**已落定那一轮的尾巴**(`tail`):没有活跃轮时 ❌ 别为它懒开一轮 ——
+  // 懒开的轮只有 agent 再报一次结束才收得掉,Codex 不因命令跑完而醒,那一轮就一直「执行中」。
+  // 醒来的 agent(Claude)另开一轮,页面照 #2587 接到上一轮后面(conversation-segments `continuesPreviousTurn`)。
   if (
     resolvedEvent.kind === 'tool_update' &&
     (resolvedEvent.backgroundTaskDone !== undefined || resolvedEvent.backgroundTaskId !== undefined) &&
@@ -1311,13 +1315,13 @@ function patchBackgroundCommandOutsideActiveTurn(
     if (stepPatch !== null) {
       const patched: ParserState = { ...s, transcript: t, segment, agents: stepPatch, plan };
       const done = backgroundCommandDone(resolvedEvent, t, agents);
-      return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
+      return done ? reduce(patched, { kind: 'tail', event: done, at: input.at }, deps) : patched;
     }
     const committed = patchToolCallInTurns(t.committed, resolvedEvent);
     if (committed !== null) {
       const patched: ParserState = { ...s, transcript: { ...t, committed }, segment, agents, plan };
       const done = backgroundCommandDone(resolvedEvent, t, agents);
-      return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
+      return done ? reduce(patched, { kind: 'tail', event: done, at: input.at }, deps) : patched;
     }
   }
   return undefined;

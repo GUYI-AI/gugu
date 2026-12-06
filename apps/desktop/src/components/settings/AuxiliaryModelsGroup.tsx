@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { platform } from '@/platform';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { useReplica } from '@/lib/replica';
+import { useReplica, type Reading } from '@/lib/replica';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { Unknown } from '@/components/ui/Unknown';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
@@ -19,13 +19,21 @@ import { SettingsChoice } from './SettingsChoice';
 import { useMobileShell } from '@/hooks/useMobileShell';
 import { SettingsInfoTitle } from './SettingsInfoTitle';
 import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
-import { chooseVoiceModel, voiceModels } from '@/lib/voice/voice-models';
+import { chooseVoiceModel, voiceModels, type VoiceModelList } from '@/lib/voice/voice-models';
 
 /** Naming and review run on a desktop host; voice input runs wherever the composer records, phones included. */
 export function AuxiliaryModelsGroup() {
+  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : <VoiceOnlyAuxiliaryModelsGroup />;
+}
+
+/** The service read and offers no voice model: the voice row, and a group holding only that row, are not shown. */
+const noVoiceModels = (list: Reading<VoiceModelList>) => list.state === 'value' && list.value.models.length === 0;
+
+/** Without a desktop host only the voice row applies; the group note is about naming and review, so it is left out. */
+function VoiceOnlyAuxiliaryModelsGroup() {
   const { translate } = useSessionMessages();
-  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
-    title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
+  if (noVoiceModels(useReplica(voiceModels, []))) return null;
+  return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models" title={translate('customModels.auxiliaryTitle')}>
     <VoiceInputModelRow />
   </SettingsGroup>;
 }
@@ -40,7 +48,7 @@ function VoiceInputModelRow() {
   const mobile = useMobileShell();
   const list = useReplica(voiceModels, []);
   const picked = useDevicePreferences().voiceInputModel;
-  if (list.state === 'value' && list.value.models.length === 0) return null;
+  if (noVoiceModels(list)) return null;
   const label = translate('customModels.voiceInput');
   return <SettingsRow data-testid="settings-voice-input-model"
     title={<SettingsInfoTitle label={label} hint={translate('customModels.voiceInputHint')} />}

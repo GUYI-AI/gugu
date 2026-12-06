@@ -61,7 +61,7 @@ function ReadyImportSyncSettings({ ownerId, reading }: {
         description={available ? t('settings.dataImport.syncDescription') : t('settings.dataImport.syncPrerequisite')}
         control={<Switch aria-label={t('settings.dataImport.autoSync')} checked={reading.automatic}
           disabled={!available || saving} onCheckedChange={(value) => { void change(value) }} />} />
-      <SettingsRow title={t('settings.dataImport.syncScope')} description={(reading.categories ?? ['tasks']).length < ENVIRONMENT_IMPORT_CATEGORIES.length ? t('settings.dataImport.selectedScopes', { count: (reading.categories ?? ['tasks']).length }) : t('settings.dataImport.scopeCategories')}
+      <SettingsRow title={t('settings.dataImport.syncScope')} description={(reading.categories ?? ['tasks']).length < ENVIRONMENT_IMPORT_CATEGORIES.length ? t('settings.dataImport.selectedScopes', { count: (reading.categories ?? ['tasks']).length }) : t('settings.dataImport.scopeCategories', { count: ENVIRONMENT_IMPORT_CATEGORIES.length })}
         control={<Button variant="secondary" size="sm" disabled={!available} onClick={() => { setCategories([...(reading.categories ?? ['tasks'])]); setCustomizing(true) }}>
           {t('settings.dataImport.customize')}
         </Button>} />

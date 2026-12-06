@@ -32,6 +32,7 @@ import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
 import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 const log = rendererLogger('chat/member-picker')
 
@@ -80,6 +81,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
+  const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
   const live = useLiveDeviceSessions()
@@ -89,9 +91,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   // 打开时再取一次权威快照(通讯录那份 replica 经它的 store 读),在第一次渲染里就发出(❌ 等挂载后的 effect)。
   useState(() => { void reload() })
 
-  const model = useMemo(() => pickerModel({ contacts, currentUserId, devices, live,
+  const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
-  [contacts, currentUserId, devices, live, chats, openedAt, peopleDenied])
+  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
     if (source.kind === 'recent') return t('memberPicker.recent')

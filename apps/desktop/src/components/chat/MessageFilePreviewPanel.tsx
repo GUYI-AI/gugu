@@ -24,7 +24,6 @@ import { Button as ToolbarButton } from '@renderer/lib/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CsvTable } from '@renderer/lib/editor/csv-renderer'
-import { ImageRenderer } from '@renderer/lib/editor/image-renderer'
 import { createFileZoomView, FileZoomViewContext, useFileZoom, type FileZoomKind } from '../preview/file-content-zoom'
 import { ZoomMenuRow } from '../preview/ZoomMenuRow'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
@@ -68,7 +67,7 @@ interface MessageFilePreviewPanelProps {
   selectable?: FileTextSelection
   annotation?: Omit<HtmlPreviewAnnotationContext, 'toolbar'>
 }
-const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { image: 'image', markdown: 'markdown', text: 'text-code', html: 'html', pdf: 'pdf', docx: 'docx' }
+const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { markdown: 'markdown', text: 'text-code', html: 'html', pdf: 'pdf', docx: 'docx' }
 
 export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { viewerRef, file, kind, content, error, mobile = false, fill = false, selectable, annotation, folders, connection,
@@ -82,8 +81,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const [annotationToolbar, setAnnotationToolbar] = useState<HTMLSpanElement | null>(null)
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined
   const annotationAction = htmlAnnotation ? <span ref={setAnnotationToolbar} className="inline-flex" /> : null
-  const [undrawable, setUndrawable] = useState<string | null>(null)
-  const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
+  const failure = error
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
   useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
@@ -149,9 +147,9 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
     if (kind === 'video') return <PreviewVideo src={videoUrl} onError={onVideoError} />
-    if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
+    // A picture is never drawn here (an image tab an older layout kept, an agent's): it says so, its next step the viewer.
+    if (kind === 'unsupported' || kind === 'image') return <div style={statusStyle}>{t(kind === 'image' ? 'chatArea.filePreview.imageInViewer' : 'chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
-    if (kind === 'image') return <ImageRenderer file={{ path: file.fileName, content }} onError={() => setUndrawable(content)} />
     if (!isTextKind(kind)) return null
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }

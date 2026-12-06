@@ -35,7 +35,7 @@ const invoke = vi.fn(async (channel: string, decision?: string) => {
   if (channel === 'error-summary:consent-write') return host.write(decision!)
   throw new Error(`unexpected ${channel}`)
 })
-Object.assign(window, { electronAPI: { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() } })
+vi.stubGlobal('electronAPI', { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() })
 const consent = await import('../../../../apps/desktop/src/lib/diagnostics/errorSummaryConsent')
 consent.installErrorSummaryConsent()
 const { FirstRunGate } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunGate')
@@ -54,7 +54,8 @@ beforeEach(async () => {
 afterEach(() => { vi.clearAllMocks() })
 
 describe('help improve Gugu on the first-run profile page', () => {
-  it('sits under Continue, checked by default, and unchecking it turns reporting off for this account', async () => {
+  // With Continue in the frame's bottom row (owner 12-05): beside it on the desktop, under it on the phone's card.
+  it('sits in the bottom row with Continue, checked by default, and unchecking it turns reporting off for this account', async () => {
     const harness = createReactHarness()
     try {
       await renderWithAppProviders(harness, createNode(FirstRunGate, { user }, createNode('div', {})), { auth: user })
@@ -63,8 +64,9 @@ describe('help improve Gugu on the first-run profile page', () => {
       const continueButton = byTestId(harness.container, 'first-run-profile-continue')!
       expect(box.checked).toBe(true)
       expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容')
-      expect(continueButton.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(continueButton.parentElement).toBe(box.closest('label')!.parentElement)
+      expect(box.closest('.first-run-foot-start')).not.toBeNull()
+      expect(continueButton.closest('.first-run-foot-end')).not.toBeNull()
+      expect(box.closest('.first-run-foot')).toBe(continueButton.closest('.first-run-foot'))
 
       await clickElement(box)
       await waitForCondition(() => !box.checked, 'unchecked after saving')

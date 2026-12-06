@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
+import { setLocalePreference } from '@/i18n';
 import type { Expert } from '@/lib/experts';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
@@ -14,7 +15,7 @@ import '@renderer/lib/stores/app-state';
 const row = (id: string, values: Record<string, unknown>) => ({
   id, slug: id, kind: 'expert', profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
   quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: `${id} works`, team_lead_id: null, team_member_ids: null,
-  owner_user_id: null, name: id, ...values,
+  owner_user_id: null, name: id, localized: {}, ...values,
 });
 // Only the database's reply is a fixture; the catalog, its search and the page are real.
 const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[] }));
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  host.remove(); queryClient.clear(); followRendererSession('SIGNED_OUT', null); vi.unstubAllGlobals();
+  host.remove(); queryClient.clear(); followRendererSession('SIGNED_OUT', null); vi.unstubAllGlobals(); setLocalePreference('system');
 });
 
 function Market({ query = '', installedOnly = false }: { query?: string; installedOnly?: boolean }) {
@@ -117,4 +118,31 @@ it('a search that hides the open card closes its page', async () => {
   await render({ query: '护航' });
   await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
   expect(host.querySelector('[data-testid=expert-market-page]')).toBeNull();
+});
+
+it('reads a platform expert in the UI language where it has that language, and finds it by those words', async () => {
+  db.experts = [
+    row('designer', { name: 'UI 设计师', profession: '界面设计', category: 'product_design', tags: ['设计系统', '组件库', '多端适配'], localized: { 'en-US': {
+      name: 'UI Designer', profession: 'Interface design', description: 'High-fidelity mocks', tags: ['Design systems', 'Component libraries', 'Responsive layout'],
+      quick_prompts: ['Draw three screens', 'Set button rules', 'Lay it out on a phone'], summary: 'Asks who it is for first.',
+    } } }),
+    row('mine', { name: '我的周报助手', owner_user_id: 'owner' }),
+  ];
+  setLocalePreference('en-US');
+  await render({ query: 'responsive' });
+  await until('the English words find it', () => cards().length > 0);
+  expect(cards()).toEqual(['designer']);
+  await click(host.querySelector('[data-testid=expert-market-card-designer]'));
+  const page = host.querySelector('[data-testid=expert-market-page]')!;
+  expect(page.textContent).toContain('UI Designer');
+  expect(page.textContent).toContain('Asks who it is for first.');
+  expect(page.textContent).toContain('Lay it out on a phone');
+  expect(page.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+  // An account's own expert has one language: shown as written.
+  await render();
+  await until('both are listed', () => cards().length === 2);
+  expect(host.textContent).toContain('我的周报助手');
+  setLocalePreference('zh-CN');
+  await render();
+  await until('the Chinese name is back', () => host.textContent!.includes('UI 设计师'));
 });

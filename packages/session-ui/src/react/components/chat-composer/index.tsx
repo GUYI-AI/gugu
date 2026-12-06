@@ -6,7 +6,7 @@
  */
 import { Button } from '@session-ui/react/primitives/button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, Search, ShieldCheck } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, ShieldCheck } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
@@ -26,6 +26,7 @@ import type { ComposerPermissionRequest } from './permission-band';
 import { QueuedPromptsBand } from './queued-prompts-band';
 import type { ComposerQueuedPrompt } from './queued-prompts-band';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import './composer-contract.css';
 import { splitDroppedFiles } from './composer-drop-files';
 import { useMessages } from '../../localization/message-provider';
@@ -72,6 +73,7 @@ export {
 export type { AttachmentPreviewKind, AttachmentPreviewText } from './composer-attachment-preview';
 export {
   ComposerModelMenu,
+  modelMatchesSearch,
   resolveComposerModelPanel,
 } from './composer-model-menu';
 export { ComposerAgentSelector } from './composer-agent-selector';
@@ -985,14 +987,9 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
       contentStyle={{ minWidth: '12rem' }}
       openRequest={permissionMenuOpenRequest}
-      // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
-      contentClassName={styles.composerPanelContent}
       // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
       // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
-      // 与模型面板同一族的行与搜索框 —— 见 @@@composer-panel-row。
-      itemClassName={styles.composerPanelItem}
-      searchLeftAddon={<Search />}
       renderTrigger={(selected) => (
         <span
           data-slot="composer-permission-mode"
@@ -1032,12 +1029,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       )}
       renderItemDetail={renderComposerPermissionDetail}
       renderItem={(item) => (
-        <div
-          className={styles.composerPanelItemText}
-          data-permission-mode-id={item.id}
-        >
-          <span className={styles.composerPanelItemName}>{item.name}</span>
-        </div>
+        <span className={menu.menuRowLabel} data-permission-mode-id={item.id}>{item.name}</span>
       )}
     />
   );

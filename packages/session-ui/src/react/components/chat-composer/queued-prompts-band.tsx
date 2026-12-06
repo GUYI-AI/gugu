@@ -1,5 +1,6 @@
 import { Button } from '@session-ui/react/primitives/button';
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowRight, Ellipsis, GripVertical, ListTree, Pencil, X } from '../../../icons';
 import * as React from 'react';
@@ -237,8 +238,8 @@ export function QueuedPromptsBand({
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Content align="end" side="top" width="content">
                       <DropdownMenu.Item onClick={() => onEdit(prompt.id, prompt.text)}>
-                        <Pencil className={styles.actionIcon} />
-                        {label.edit}
+                        <span className={menu.menuRowIcon}><Pencil /></span>
+                        <span className={menu.menuRowLabel}>{label.edit}</span>
                       </DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu.Root>

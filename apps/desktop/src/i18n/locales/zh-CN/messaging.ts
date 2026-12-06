@@ -169,7 +169,7 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "loading": "读取文件中…", "stalled": "连接卡住了，恢复后从断点接着读…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "loading": "读取文件中…", "stalled": "连接卡住了，恢复后从断点接着读…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "imageInViewer": "图片在查看器里打开。", "openInViewer": "用查看器打开", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -529,9 +529,9 @@ export default {
     "attachmentPersistenceFailed": "附件 {{fileName}} 保存失败。",
     "attach": "添加",
     "attachmentsMenu": "附件",
-    "cancelQuote": "取消引用",
+    "cancelQuote": "取消回复",
     "disabled": "当前对话不可发送",
-    "exitWhisper": "退出悄悄话",
+    "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
     "file": "文件",
     "photos": "照片",
@@ -565,8 +565,9 @@ export default {
       "timeout": "发送超时，请稍后重新发送",
       "unavailable": "发送未完成，请稍后重新发送"
     },
-    "whisperBanner": "给 {{name}} 发悄悄话，仅你与对方可见。",
-    "whisperPlaceholder": "悄悄话给 {{name}}…"
+    "whisperOnlyYouTwo": "只有你们两人能看到",
+    "whisperPlaceholder": "悄悄话给 {{name}}…",
+    "whisperTo": "悄悄话给 {{name}}"
   },
   "emoji": {
     "moreReactions": "更多表情",
@@ -581,7 +582,7 @@ export default {
     "send": "发送",
     "sendTo": "发送给：",
     "several": "多选",
-    "fileFailed": "{{name}} 转发失败",
+    "fileGone": "这个文件已从它的文件夹里删掉了",
     "batchPreview": "转发 {{count}} 条消息",
     "batchPreview_one": "转发 {{count}} 条消息",
     "batchPreview_other": "转发 {{count}} 条消息",
@@ -987,7 +988,7 @@ export default {
     "webhookCardManage": "在群管理里查看",
     "agentOwnerUnavailableTag": "主人信息不可用",
     "agentOwnerTag": "{{owner}} 的智能体",
-    "agentOwnerSuffix": "（{{owner}} 的智能体）",
+    "agentOwner": "{{owner}} 的智能体",
     "actions": {
       "copy": "复制",
       "copyLink": "复制链接",
@@ -1027,6 +1028,7 @@ export default {
       "title": "已读回执"
     },
     "retracted": "消息已撤回",
+    "unreadable": "消息无法显示",
     "deliveredFrom": "来自 {{name}}",
     "sendStatus": {
       "resend": "重发",
@@ -1092,6 +1094,7 @@ export default {
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "已置顶", "open": "打开小窗", "inWindow": "在小窗中", "fold": "收起", "close": "不再显示（仅自己）" },
     "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
     "widgetUnavailable": zhCNWidgetUnavailable
   },

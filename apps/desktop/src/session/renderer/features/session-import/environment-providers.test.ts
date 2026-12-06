@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ImportProvider } from '@/components/settings/data-import/import-providers';
-import { codexEnvironmentProviders, outsideEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
-import { categoryHistoryReading, currentCategoryResults, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
+import { outsideEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
+import { categoryHistoryReading, currentCategoryResults, groupCategories, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
 
 const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanSessions: vi.fn(), sessions: vi.fn(), cancelSessions: vi.fn(), preparation: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessionImport: {
@@ -16,7 +16,7 @@ const item = (id: string, status = 'ready') => ({ localSourceId: id, fingerprint
 const progress = () => vi.fn();
 
 it('freezes IDs and fingerprints when queued, even if another scan finishes later', async () => {
-  const provider = codexEnvironmentProviders.find(p => p.category === 'skills')!;
+  const provider = outsideEnvironmentProviders.find(p => p.id === 'workbuddy:skills')!;
   calls.scan.mockResolvedValueOnce({ count: 1, items: [item('first')] });
   await provider.scan(null);
   const queued = provider.capture!();
@@ -30,7 +30,7 @@ it('freezes IDs and fingerprints when queued, even if another scan finishes late
 });
 
 it('imports only ready items and retains existing, conflict and invalid counts', async () => {
-  const provider = codexEnvironmentProviders.find(p => p.category === 'connectors')!;
+  const provider = outsideEnvironmentProviders.find(p => p.id === 'workbuddy:connectors')!;
   calls.scan.mockResolvedValue({ count: 4, items: [item('ready'), item('exists', 'existing'), item('conflict', 'conflict'), item('invalid', 'skipped')] });
   await provider.scan(null);
   calls.run.mockResolvedValue({ items: [item('ready', 'imported')] });
@@ -40,7 +40,7 @@ it('imports only ready items and retains existing, conflict and invalid counts',
 });
 
 it('cancels only the request it started', async () => {
-  const provider = codexEnvironmentProviders[0]!;
+  const provider = outsideEnvironmentProviders[0]!;
   calls.scan.mockResolvedValue({ count: 1, items: [item('one')] });
   await provider.scan(null);
   let finish!: (value: { items: unknown[] }) => void;
@@ -53,7 +53,7 @@ it('cancels only the request it started', async () => {
 });
 
 it('does not start an aborted import or route environment files to a remote host', async () => {
-  const provider = codexEnvironmentProviders[0]!;
+  const provider = outsideEnvironmentProviders[0]!;
   const controller = new AbortController(); controller.abort();
   await expect(provider.importAll(null, progress(), controller.signal)).rejects.toThrow();
   expect(await provider.scan('another-machine')).toBeNull();
@@ -61,7 +61,7 @@ it('does not start an aborted import or route environment files to a remote host
 });
 
 it('automatic snapshots exclude previously attempted IDs, including changed revisions', async () => {
-  const provider = codexEnvironmentProviders[0]!;
+  const provider = outsideEnvironmentProviders[0]!;
   calls.scan.mockResolvedValue({ count: 2, items: [item('known'), item('new')] });
   await provider.scan(null);
   calls.run.mockResolvedValue({ items: [item('new', 'imported')] });
@@ -90,11 +90,13 @@ it('an unsupported or unexplained native failure remains a read failure', async 
   await expect(withCodexTaskImport(transcript()).scan(null)).rejects.toThrow();
 });
 
-it('groups the five native categories once without merging unrelated read-only history sources', () => {
-  const providers = [withCodexTaskImport(transcript()), ...codexEnvironmentProviders,
+it('groups one app’s categories once without merging unrelated read-only history sources', () => {
+  const sessions = withCodexTaskImport(transcript());
+  const providers = [sessions, { ...transcript(), id: 'codex:configuration', sourceId: 'codex', category: 'configuration' as const },
     { ...transcript(), id: 'cursor', label: 'Cursor' }];
   const groups = groupImportProviders(providers);
-  expect(groups.map(group => [group.id, group.providers.length])).toEqual([['codex', 5], ['cursor', 1]]);
+  expect(groups.map(group => [group.id, group.providers.length])).toEqual([['codex', 2], ['cursor', 1]]);
+  expect(groupCategories(groups[0]!.providers)).toEqual(['tasks', 'configuration']);
 });
 
 it('keeps legacy automatic scope limited to tasks and honors an explicitly empty or selected scope', () => {
@@ -102,7 +104,7 @@ it('keeps legacy automatic scope limited to tasks and honors an explicitly empty
   expect(syncCategoryEnabled(undefined, 'skills')).toBe(false);
   expect(syncCategoryEnabled([], 'tasks')).toBe(false);
   expect(syncCategoryEnabled(['skills'], 'skills')).toBe(true);
-  expect(syncCategoryEnabled(['skills'], 'projects')).toBe(false);
+  expect(syncCategoryEnabled(['skills'], 'configuration')).toBe(false);
 });
 
 it('forwards actual history preparation and stops its poll after completion', async () => {
@@ -147,12 +149,12 @@ it('only treats a read owner without category results as a confirmed empty histo
 
 it('merges history when a background read recovers and shows one current result per category', () => {
   const earlier = { ...completedHistory, finishedAt: 1 }
-  const memories = { providerId: 'codex:memories', finishedAt: 0, items: [{ id: 'memory', title: 'Memory', category: 'memories' as const, status: 'imported' as const }] }
+  const configuration = { providerId: 'codex:configuration', finishedAt: 0, items: [{ id: 'config.toml', title: 'config.toml', category: 'configuration' as const, status: 'imported' as const }] }
   const read = categoryHistoryReading([completedHistory], { state: 'value', value: { owners: { owner: {
-    automatic: false, sources: [], categoryResults: [completedHistory, earlier, memories],
+    automatic: false, sources: [], categoryResults: [completedHistory, earlier, configuration],
   } } } }, 'owner')
   expect(read.state).toBe('value')
-  expect(read.items).toEqual([completedHistory, memories])
+  expect(read.items).toEqual([completedHistory, configuration])
 })
 
 it('keeps no result for an import that found everything already here, and drops such runs already stored', () => {

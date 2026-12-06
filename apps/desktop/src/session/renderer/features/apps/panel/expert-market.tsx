@@ -7,7 +7,7 @@ import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { ExpertFace, teamPeople } from '@renderer/features/sessions/composer-expert-picker';
+import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 
 type Kind = Expert['kind'];
@@ -29,7 +29,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
 }) {
   const { translate } = useSessionMessages();
   const reading = useReplica(expertCatalog, []);
-  const catalog = valueOf(reading);
+  const catalog = useLocalizedCatalog(valueOf(reading));
   const [category, setCategory] = useState<ExpertCategory | 'all'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');
@@ -134,7 +134,7 @@ function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
   const { translate } = useSessionMessages();
   return (
     <button type="button" data-testid={`expert-market-card-${expert.slug ?? expert.id}`} aria-current={selected || undefined} onClick={onOpen}
-      className="flex h-[124px] w-full min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] p-5 text-left transition-colors hover:border-[var(--foreground-passive)] aria-[current]:border-[var(--accent)] aria-[current]:shadow-[0_0_0_1px_var(--accent)]">
+      className="flex h-[132px] w-full min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] p-5 text-left transition-colors hover:border-[var(--foreground-passive)] aria-[current]:border-[var(--accent)] aria-[current]:shadow-[0_0_0_1px_var(--accent)]">
       <span className="flex min-w-0 items-center gap-3">
         <ExpertFace catalog={catalog} expert={expert} size={40} ring="var(--background)" />
         <span className="flex min-w-0 flex-col">
@@ -145,7 +145,8 @@ function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
         </span>
       </span>
       <span className="mt-3 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
-      <span className="mt-auto flex gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
+      {/* One line of whole tags: a tag that does not fit wraps to a second line the card's height hides, so none is cut mid-word. */}
+      <span className="mt-auto flex h-[18px] flex-wrap gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
         {installed && <span className="inline-flex items-center gap-px"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
         {expert.tags.map((tag) => <span key={tag}>{tag}</span>)}
       </span>

@@ -3,7 +3,7 @@ function stripGitSuffix(value: string): string {
 }
 
 export function normalizeGitRemoteSlug(slug: string): string | null {
-  const value = stripGitSuffix(slug.trim()).replace(/^\/+/, '').replace(/\/+$/, '');
+  const value = stripGitSuffix(slug.trim().replace(/^\/+|\/+$/g, ''));
   if (!value || value.includes('\\')) return null;
   const parts = value.split('/').filter(Boolean);
   if (parts.length < 2) return null;

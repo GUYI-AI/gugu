@@ -185,5 +185,5 @@ it('follows a caption link from its message, so it opens in the chat the message
   const message = sent('captioned')
   await renderWithAppProviders(view, <MediaAttachmentBubble meta={{ ...file, caption: '[plan](gugu-file://plan-id)' }} message={message} isMine={false} />)
   view.container.querySelector<HTMLAnchorElement>('a[href="gugu-file://plan-id"]')!.click()
-  expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message, via: 'message-body' })
+  expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message })
 })
