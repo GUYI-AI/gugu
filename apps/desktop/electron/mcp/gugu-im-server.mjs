@@ -37,6 +37,8 @@ import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, content
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
+import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
+import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
@@ -584,15 +586,25 @@ function createDeps(context, injected = {}, state = createSessionState()) {
     restPatch: (path, body, profile) => restPatch(context, path, body, profile, fetchImpl),
     restPatchReturning: (path, body, profile) => restPatch(context, path, body, profile, fetchImpl, true),
     restRpc: (name, body, profile) => restRpc(context, name, body, profile, fetchImpl),
-    uploadGroupAvatar: async (path, file) => {
+    // A picture in a public bucket (a group's or an agent's face): a new key each time whose bytes never change, cached a year.
+    uploadPublicObject: async (bucket, path, file) => {
       const token = await context.getAccessToken()
       const storagePath = path.split('/').map(encodeURIComponent).join('/')
       const base = context.supabaseUrl.replace(/\/$/, '')
-      const res = await fetchImpl(`${base}/storage/v1/object/chat-media/${storagePath}`, {
-        method: 'POST', headers: restHeaders(context, token, null, { 'Content-Type': file.type, 'x-upsert': 'false' }), body: file,
+      const res = await fetchImpl(`${base}/storage/v1/object/${bucket}/${storagePath}`, {
+        method: 'POST', body: file,
+        headers: restHeaders(context, token, null, { 'Content-Type': file.type, 'x-upsert': 'false', 'cache-control': 'max-age=31536000' }),
       })
-      if (!res.ok) throw new Error(`Group avatar upload failed: ${res.status} ${await res.text()}`)
-      return `${base}/storage/v1/object/public/chat-media/${storagePath}`
+      if (!res.ok) throw new Error(`Picture upload failed: ${res.status} ${await res.text()}`)
+      return `${base}/storage/v1/object/public/${bucket}/${storagePath}`
+    },
+    removePublicObject: async (bucket, path) => {
+      const token = await context.getAccessToken()
+      const base = context.supabaseUrl.replace(/\/$/, '')
+      const res = await fetchImpl(`${base}/storage/v1/object/${bucket}`, {
+        method: 'DELETE', headers: restHeaders(context, token, null), body: JSON.stringify({ prefixes: [path] }),
+      })
+      if (!res.ok) throw new Error(`Picture removal failed: ${res.status} ${await res.text()}`)
     },
     attachmentsEndpoint: () => attachmentsEndpoint(context, fetchImpl),
     attachments: context.attachments,
@@ -2414,7 +2426,7 @@ async function manageGroupFromTool(args, deps) {
   if (args.action === 'avatar') {
     const bytes = await readUploadBytes('group_avatar_set', args, 5 * 1024 * 1024)
     const file = new File([bytes], basename(args.file_path), { type: resolveAttachmentMimeType(args.file_path) })
-    const url = await setGroupAvatar(admin, chatId, await currentAuthUserId(deps), file, deps.uploadGroupAvatar)
+    const url = await setGroupAvatar(admin, chatId, await currentAuthUserId(deps), file, (path, picture) => deps.uploadPublicObject('chat-media', path, picture))
     return JSON.stringify({ chat_id: chatId, avatar_url: url })
   }
   throw new Error(`gugu_group: unknown action ${args.action}`)
@@ -2572,16 +2584,57 @@ async function handleProfile(args, deps) {
   if (args.action === 'update') {
     const patch = {}
     if (args.display_name !== undefined) patch.display_name = args.display_name
-    if (args.avatar !== undefined) patch.avatar = args.avatar
     if (args.bio !== undefined) patch.bio = args.bio
-    if (!Object.keys(patch).length) throw new Error('profile_update: give at least one of display_name / avatar / bio')
-    await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
-    return `profile updated (${Object.keys(patch).join(', ')})`
+    if (!Object.keys(patch).length && args.avatar_path === undefined) throw new Error('profile_update: give at least one of display_name / avatar_path / bio')
+    // The picture first: it is the part that can be refused, and a refusal then changes nothing.
+    if (args.avatar_path !== undefined) await setOwnAvatar(await ownAvatarPicture(args.avatar_path, deps), deps)
+    if (Object.keys(patch).length) await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
+    return `profile updated (${[...Object.keys(patch), ...(args.avatar_path !== undefined ? ['avatar'] : [])].join(', ')})`
   }
   throw new Error(`gugu_profile: unknown action ${args.action}`)
 }
 
 
+
+// An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
+// agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
+// sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
+const AVATAR_EDGE = 512
+const AVATAR_MAX_BYTES = 500 * 1024
+async function ownAvatarPicture(filePath, deps) {
+  const args = { file_path: filePath }
+  const name = basename(String(filePath))
+  const { size } = await uploadTarget('profile_update', args)
+  if (size > AGENT_AVATAR_MAX_BYTES) {
+    throw new Error(`profile_update: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
+  }
+  const bytes = new Uint8Array(await readUploadBytes('profile_update', args, AGENT_AVATAR_MAX_BYTES))
+  const notPicture = `profile_update: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
+  if (!imagePixelSize(bytes)) throw new Error(notPicture)
+  if (!deps.scaleImage) throw new Error('profile_update: this host cannot scale pictures, so it cannot set an avatar')
+  for (const quality of [0.9, 0.7, 0.5]) {
+    const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
+      .catch((error) => { throw new Error(`${notPicture} (${error instanceof Error ? error.message : String(error)})`) })
+    if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
+  }
+  throw new Error(`profile_update: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+}
+async function setOwnAvatar(file, deps) {
+  const agentId = deps.context.agentId
+  const row = `users?id=eq.${enc(agentId)}`
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const [current] = await deps.restGet(`${row}&select=avatar`, 'identity')
+      const [saved] = await deps.restPatchReturning(row, { avatar: url }, 'identity')
+      if (saved?.avatar !== url) throw new Error('profile_update: the avatar was not saved')
+      const replaced = replacedAgentAvatarPath(current?.avatar, url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), agentId, file)
+}
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
 /** An uploaded file's bytes when it goes up as a document: a replacement of one, or a new text file the classifier makes one. */
@@ -3561,10 +3614,10 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar / bio.',
+    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 512×512 px and becomes your face everywhere.',
     schema: z.object({
       display_name: z.string().optional(),
-      avatar: z.string().optional(),
+      avatar_path: uploadFilePathSchema.optional(),
       bio: z.string().nullable().optional(),
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
