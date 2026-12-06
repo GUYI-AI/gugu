@@ -142,6 +142,19 @@ describe('hermes state.db 记录源', () => {
     expect(results).toEqual(['call_11', 'call_10']);
   });
 
+  // mac1 12-06: sent an image block, Hermes saved it and stored `<words>\n@image:<saved path>` as the user message.
+  it('reads a message that carried a picture as the person\'s words, without Hermes\'s own `@image:` line', async () => {
+    const fixture = await loadFixture();
+    const said = 'what colour is this?\n\n[pic.png](gugu-file://file-1)';
+    const index = fixture.messages.findIndex((row) => row.role === 'user' && !row.content?.startsWith('[System:'));
+    const rows = fixture.messages.map((row, at) => at === index ? { ...row, content: `${said}\n@image:/Users/me/.hermes/images/upload_1.png` } : row);
+    const { path } = await stageDb(fixture, rows, true);
+    const { entries, started } = collect(createHermesSqliteSource({ harness: 'hermes', providerSessionId: fixture.session.id, roots: [path] }));
+    await started;
+    expect(texts(entries, 'user')).toContain(said);
+    expect(texts(entries, 'user').some((text) => text.includes('@image:'))).toBe(false);
+  });
+
   it('接到时间线上：打断按下一句用户话到来时上一轮的形状认;截断后续写完的一轮是 done;会话关了还没回话的一轮是 cancelled', async () => {
     const fixture = await loadFixture();
     const { path } = await stageDb(fixture, fixture.messages, true);

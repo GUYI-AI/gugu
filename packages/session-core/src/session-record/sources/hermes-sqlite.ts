@@ -146,7 +146,8 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       // 上一轮没收尾就来了下一句用户话 ⇒ 上一轮停在了它最后一行的形状上。
       if (this.openTurn) out.push(this.close(this.openTurn, at));
       // The row id is Hermes' own id for the message: its live answer gives the same one (`userMessageId`).
-      if (text) push({ kind: 'message', role: 'user', messageId: String(row.id), text });
+      const words = personWords(text);
+      if (words) push({ kind: 'message', role: 'user', messageId: String(row.id), text: words });
       this.openTurn = { rowId: row.id, kind: 'user' };
       return out;
     }
@@ -197,6 +198,15 @@ function isSyntheticUser(row: MessageRow, text: string): boolean {
   if (row.display_kind && SYNTHETIC_USER_KINDS.has(row.display_kind)) return true;
   const head = text.trimStart();
   return SYNTHETIC_USER_PREFIXES.some((prefix) => head.startsWith(prefix));
+}
+
+/**
+ * The person's words of a user row. Sent an image block, Hermes saves the picture (`~/.hermes/images/upload_…`) and
+ * appends its own `@image:<path>` line to the message it stores; that line is Hermes's, not the person's — their picture
+ * is already in their words as its link.
+ */
+function personWords(text: string): string {
+  return text.replace(/(?:\n+@image:[^\n]*)+\s*$/, '');
 }
 
 /** 字符串原样;多模态(`\0json:` + 片段数组)取其中的文本片段。 */
