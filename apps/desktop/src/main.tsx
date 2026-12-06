@@ -47,6 +47,11 @@ import { installPerfCounterResponder } from './lib/platform/perfCounterResponder
 import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
+import { setCoreLoggerFactory } from '@gugu/core/log'
+import { rendererLogger } from './lib/log'
+
+// Core's logs written in this window go where the renderer's own logs go (the main log), not only to devtools.
+setCoreLoggerFactory((scope) => rendererLogger(`core/${scope}`))
 
 // The shell supplies its previews and the phone's on-demand App host before rendering.
 wireMainRendererViews()

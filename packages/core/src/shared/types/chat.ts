@@ -137,6 +137,8 @@ export interface MessageItem {
   annotations?: import('../turnAnnotations').TurnAnnotation[] | null
   seq: number
   content: string | null
+  /** The row is in the conversation but a field could not be read: why. It keeps its place and shows this instead of its body. */
+  unreadable?: string
   content_type: MessageContentType
   reply_to_message_id: string | null
   reply_to_sender_user_id?: string | null

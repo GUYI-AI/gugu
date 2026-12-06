@@ -30,6 +30,22 @@ describe('a message as its conversation\'s channel carries it', () => {
     expect(messageFromChannelRow(row({ ev: 7, deleted_at: '2026-11-29T07:00:00Z', content: '' }), B)).toEqual({ id: 'm-1', chat_id: 'chat-1', seq: 1, ev: 7, message: null })
   })
 
+  it('a row with a field the client cannot read keeps its place, says why, and is reported once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const bad = row({ id: 'm-bad', content_type: 'attachment', file_metadata: { status: 'ready', source: 'managed-object', sha256: null } })
+    for (let read = 0; read < 2; read++) {
+      const { id, message } = messageFromChannelRow(bad, B)
+      expect(id).toBe('m-bad')
+      expect(message).toMatchObject({ id: 'm-bad', chat_id: 'chat-1', seq: 1, file_metadata: null })
+      expect(message?.unreadable).toEqual(expect.any(String))
+      expect(message?.unreadable).not.toBe('')
+    }
+    expect(messageFromChannelRow(row({ id: 'm-no-sender', sender_user_id: '' }), B).message).toMatchObject({ id: 'm-no-sender', sender_user_id: null, unreadable: 'sender_user_id is missing' })
+    expect(messageFromChannelRow(row(), B).message?.unreadable).toBeUndefined()
+    expect(warn.mock.calls.filter(([line]) => String(line).includes('message row unreadable')).map(([, fields]) => (fields as { messageId: string }).messageId)).toEqual(['m-bad', 'm-no-sender'])
+    warn.mockRestore()
+  })
+
   it('a row outside the contract fails loudly', () => {
     expect(() => messageFromChannelRow(row({ ev: undefined }), B)).toThrow('numeric seq and ev')
     expect(() => messageFromChannelRow(row({ reactions: undefined }), B)).toThrow('no reactions')
