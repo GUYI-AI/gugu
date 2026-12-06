@@ -630,7 +630,7 @@ describe('codex rollout 记录源', () => {
       const live = await open();
       expect(live.getSnapshot().turns.at(-1)?.outcome).toBeUndefined();
       expect(generated(live)).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
-      await expect(live.readToolImage(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
+      await expect(live.readToolImage!(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
 
       await appendFile(file, lines.slice(running).join('\n') + '\n');
       await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
@@ -639,7 +639,7 @@ describe('codex rollout 记录源', () => {
 
       const reopened = await open(archive);
       expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
-      await expect(reopened.readToolImage(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
+      await expect(reopened.readToolImage!(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
     });
 
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
