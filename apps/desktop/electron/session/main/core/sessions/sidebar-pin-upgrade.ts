@@ -12,7 +12,7 @@ const MIGRATION_KEY = 'migration.sidebar-pin-upgrade-v1';
  * #2548「Upgrade」(owner decision): the first start with the one-list desktop sidebar, every top-level session that is
  * 置顶 inside a project (the old Projects tab's Pinned section) is also 固定到左侧栏, so it stays at the top of the one
  * left list. It stays 置顶 too. Standalone pinned sessions need nothing: they are rows of that
- * list already. One-shot like migrate-lifecycle-outbox: the marker is written in the same transaction, so it never
+ * list already. One-shot: the marker is written in the same transaction, so it never
  * runs again and the person's later choices (unpinning one of them) are never undone. Archived ones are included:
  * restored later, they come back where they were.
  */

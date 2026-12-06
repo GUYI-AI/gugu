@@ -3,7 +3,6 @@ import { openRuntimeFork, runtimeFork, type RuntimeFork } from './session-life-f
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { archiveSession, restoreSession } from './archiveSession';
 import { permanentlyDeleteSessions } from './permanently-delete-session';
-import { dehydrateSession } from './dehydrateSession';
 import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { getUnarchivedSession } from './getUnarchivedSession';
@@ -55,7 +54,6 @@ export const sessionController = createRPCController({
     hydrateSession(projectId, sessionId).catch((error: unknown) => {
       throw startupFailureForUser(error);
     }),
-  dehydrateSession,
   renameSession,
   setSessionPinned,
   setSessionPinnedToSidebar,

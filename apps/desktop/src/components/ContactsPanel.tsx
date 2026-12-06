@@ -55,6 +55,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
 import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
+import { isOwnedAgent } from '../lib/ownedAgentConversation'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
@@ -559,7 +560,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }, [requestingAgentId, sendRequest])
   const getContactRemoveLabel = (contact: ContactUser) =>
-    contact.type === 'agent' && contact.owner_user_id === user?.id
+    isOwnedAgent(contact, user?.id)
       ? ct('contextMenu.deleteAgent')
       : ct('contextMenu.deleteContact')
 
@@ -797,15 +798,15 @@ export const ContactsPanel = memo(function ContactsPanel({
 
   const handleRemoveContact = async (contact: ContactUser) => {
     const name = displayName(contact)
-    const isOwnedAgent = contact.type === 'agent' && contact.owner_user_id === user?.id
-    if (!isOwnedAgent && !(await confirmConversationAction('remove-contact', 'dm', name))) return
+    const owned = isOwnedAgent(contact, user?.id)
+    if (!owned && !(await confirmConversationAction('remove-contact', 'dm', name))) return
     try {
-      if (isOwnedAgent) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
+      if (owned) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
       else await removeContact(contact.id)
-      toast(ct(isOwnedAgent ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
+      toast(ct(owned ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
     } catch (error) {
       toast(
-        isOwnedAgent ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
+        owned ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
         'error', messageForUser(error)
       )
     }
@@ -879,9 +880,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         )
       }
       if (selectedSidebarContact) {
-        const isOwnedAgent =
-          selectedSidebarContact.type === 'agent' &&
-          selectedSidebarContact.owner_user_id === user?.id
+        const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
           const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
           const requestState = requestStateForAgent({
@@ -918,10 +917,10 @@ export const ContactsPanel = memo(function ContactsPanel({
                   不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
               <AgentContactProfileCard
                 contact={selectedSidebarContact}
-                onSwitchToChat={isOwnedAgent && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
-                onShare={isOwnedAgent ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
-                onSettings={isOwnedAgent ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
-                onDelete={isOwnedAgent ? () => handleRemoveContact(selectedSidebarContact) : undefined}
+                onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
+                onShare={owned ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
+                onSettings={owned ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
+                onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
                 requestState={requestState}
                 onRequest={() => requestAgent(selectedSidebarContact)}
                 onOpenGroup={commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}

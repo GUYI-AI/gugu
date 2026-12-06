@@ -66,6 +66,7 @@ import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
+import { AgentSettingsHost } from '../components/AgentSettingsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
@@ -1182,6 +1183,7 @@ function renderMainShell(view: ShellView) {
       <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
+      <AgentSettingsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
       <ChatFileForwardHost />
