@@ -243,12 +243,11 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     return !target;
   });
   const ended = remaining.filter(endedDelivery);
-  if (!bindings.size && !inserted.size && !ended.length) return { committed, active, waiting };
-  const decorated = bindings.size || inserted.size ? committed.map(decorate) : committed;
+  if (!(bindings.size + inserted.size + ended.length)) return { committed, active, waiting };
   return {
-    committed: ended.length ? atSendTime(decorated, ended) : decorated,
-    active: active && (bindings.size || inserted.size) ? decorate(active) : active,
-    waiting: ended.length ? remaining.filter(input => !endedDelivery(input)) : remaining,
+    committed: atSendTime(committed.map(decorate), ended),
+    active: active ? decorate(active) : null,
+    waiting: remaining.filter(input => !endedDelivery(input)),
   };
 
   function decorate(turn: TranscriptTurn): TranscriptTurn {
@@ -274,8 +273,7 @@ const endedTurns = new WeakMap<PendingPrompt, TranscriptTurn>();
  * A delivery the host settled as failed or unknown reached no run of the agent: it is a closed turn of its own at the time it
  * was sent, among the committed turns. ❌ After them: an old failure would sit under today's history with its old date.
  */
-function atSendTime(committed: readonly TranscriptTurn[], ended: readonly PendingPrompt[]): TranscriptTurn[] {
-  const turns = [...committed];
+function atSendTime(turns: TranscriptTurn[], ended: readonly PendingPrompt[]): TranscriptTurn[] {
   for (const input of ended) {
     let turn = endedTurns.get(input);
     if (!turn) endedTurns.set(input, turn = pendingPromptTurn(input));
