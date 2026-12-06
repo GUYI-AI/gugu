@@ -10,7 +10,7 @@ import { AgentHomeSkippedFiles } from './AgentHomeSkippedFiles'
 import { SettingsGroup, SettingsRow } from '../SettingsPrimitives'
 import type { AgentHomeDiff, AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { importSourceCounts } from './import-replicas'
-import { pickGroups, pickedGroups } from './terminal-configuration-provider'
+import { pickGroups, pickedGroups, pickSignIn, pickedSignIn } from './terminal-configuration-provider'
 
 /** The Terminal configuration section of a terminal that has no app row of its own (Qwen). */
 export function AgentConfigImport({ providerId, machine = null }: { providerId: string; machine?: string | null }) {
@@ -28,7 +28,6 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
   const [picked, setPicked] = useState<Set<string>>()
   const [issues, setIssues] = useState<AgentHomeScan['issues']>([])
   const [diff, setDiff] = useState<AgentHomeDiff | null>(null)
-  const [signIn, setSignIn] = useState(true)
   if (reading.state === 'error') return <p role="status" className="gg-import-meta">{t('agentHome.migrationReadFailed')}</p>
   if (reading.state !== 'value' || !reading.value?.sourceReadable || preparing) return null
   const home = reading.value
@@ -47,7 +46,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
         return
       }
       const client = await getAgentConfigRuntimeClient(machine)
-      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds, ...(home.offersSignIn ? { signIn } : {}) })
+      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds })
       if (!result.success) throw new Error('Could not import terminal configuration')
       setIssues(result.data.issues)
       await agentHome.refresh(machine, providerId)
@@ -77,10 +76,6 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
               }} />
               {t(`agentHome.groups.${id}`)}
             </label>)}
-            {home.offersSignIn && <label className="flex items-center gap-2" title={t('agentHome.signInNote')}>
-              <input type="checkbox" checked={signIn} onChange={(event) => setSignIn(event.target.checked)} />
-              {t('agentHome.signIn')}
-            </label>}
           </fieldset>}
           {failed && <span role="alert" className="text-[var(--danger-fg)]">{t('agentHome.configurationImportFailed')}</span>}
           <AgentHomeSkippedFiles issues={issues} />
@@ -120,6 +115,14 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
       }} />
       {t(`agentHome.groups.${id}`)}
     </label>)}
+    {home.offersSignIn && <label className="flex items-center gap-2" title={t('agentHome.signInNote')}>
+      <input type="checkbox" checked={pickedSignIn(machine, cli)} onChange={(event) => {
+        pickSignIn(machine, cli, event.target.checked)
+        picked((count) => count + 1)
+        void importSourceCounts.refresh(providerId, machine)
+      }} />
+      {t('agentHome.signIn')}
+    </label>}
   </fieldset>
 }
 

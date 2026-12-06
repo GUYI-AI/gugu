@@ -23,8 +23,14 @@ export function pickedGroups(machine: string | null, cli: string, available: rea
 export function pickGroups(machine: string | null, cli: string, groups: Iterable<GroupId>) {
   picks.set(`${machine ?? ''}:${cli}`, new Set(groups))
 }
+/** Whether the first import references the terminal's sign-in (a CLI that declares one); ticked until the person unticks it. */
+const signIns = new Map<string, boolean>()
+export const pickedSignIn = (machine: string | null, cli: string) => signIns.get(`${machine ?? ''}:${cli}`) ?? true
+export function pickSignIn(machine: string | null, cli: string, signIn: boolean) {
+  signIns.set(`${machine ?? ''}:${cli}`, signIn)
+}
 
-type Preview = { first: GroupId[] } | { diff: AgentHomeDiff; groups: ReadonlySet<string> }
+type Preview = { first: GroupId[]; signIn?: boolean } | { diff: AgentHomeDiff; groups: ReadonlySet<string> }
 
 /**
  * A CLI's terminal configuration, as one category of its app. Before the first import it offers the groups the person
@@ -50,7 +56,7 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
         const available = home.groups.filter(({ count }) => count > 0)
         if (!available.length) return null
         const first = pickedGroups(deviceId, cli, available.map(({ id }) => id))
-        previews.set(deviceId, { first })
+        previews.set(deviceId, { first, ...(home.offersSignIn ? { signIn: pickedSignIn(deviceId, cli) } : {}) })
         return { count: available.filter(({ id }) => first.includes(id)).reduce((sum, { count }) => sum + count, 0), pending: false, manualOnly: true }
       }
       const groups = new Set(home.groups.filter((group) => group.imported).map(({ id }) => id))
@@ -73,7 +79,7 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
     if ('first' in snapshot) {
       onProgress(0, snapshot.first.length)
       if (!snapshot.first.length) return result
-      const read = await client.importAgentHome({ providerId: cli, groups: snapshot.first })
+      const read = await client.importAgentHome({ providerId: cli, groups: snapshot.first, ...(snapshot.signIn === undefined ? {} : { signIn: snapshot.signIn }) })
       if (!read.success) throw new Error(errorText(read.error))
       for (const group of snapshot.first) {
         const entity = { id: `${cli}:${group}`, title: i18n.t(`agentHome.groups.${group}`, { ns: 'main' }), category: 'configuration' as const }
