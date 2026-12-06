@@ -1,4 +1,4 @@
-import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
+import { requireAgentFileAccess, requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, WORKSPACE_CONFLICT_CODE } from '@gugu/session-core/session-record/contract';
@@ -115,7 +115,8 @@ export async function listWorkingCopy(place: WorkspacePlace, folder: string | un
 export async function listAppFolder(appId: string, place: WorkspacePlace, folder: string | undefined, pageId: number | null): Promise<AppFileEntry[]> {
   if (!folder || !path.isAbsolute(folder)) return listWorkingCopy(place, folder, pageId);
   if (appId !== 'workspace') throw new AppFileError('denied', 'Not permitted: only the Folder App lists a folder outside the working copy');
-  await requireAgentFileTreeAccess(folder);
+  // Its names only: a folder that holds private storage (home, the machine's top) lists; one inside it does not.
+  await requireAgentFileAccess(folder);
   const { listDeviceDirectory } = await import('@gugu/core/cloud/deviceFs');
   const listed = await listDeviceDirectory({ path: folder, show_hidden: true });
   if (!listed.result) {
