@@ -43,7 +43,7 @@ const openFolder = async (machine: string | null, path: string) => (await openFo
  * nothing is asked until send is pressed (design review 12-05, the New Agent page and a group's Create Agent page
  * alike): then the folder menu when a folder here can be used, else the folder dialog (askFolder).
  */
-function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: { memoryKey: string; chatId: string | null; required?: boolean; initial?: Selection }) {
+function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initial }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initial?: Selection }) {
   const { translate, locale } = useSessionMessages();
   const [selection, setSelection] = useState<Selection | undefined>(initial);
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
@@ -111,7 +111,7 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
   const choice = selection ? selection.folder : path && sameFolder(opened, defaultPlace) ? opened : null;
   const target = choice?.projectId;
   useEnsureMounted(target ? [target] : []);
-  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target } : null);
+  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
   // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
   const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice && !defaultFailed));
   // A send with no folder asks for one: the folder menu when a folder it offers can be used now, else the folder dialog.
@@ -274,7 +274,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
 }) {
   const { translate } = useSessionMessages();
   const dock = useRef<HTMLDivElement>(null);
-  const place = useAgentFolderChoice({ memoryKey, chatId, initial, required: Boolean(chatId) });
+  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initial, required: Boolean(chatId) });
   const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
     <section data-testid={testId} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -325,7 +325,7 @@ export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, g
   composer: ComposerExtras;
   onCreated: (result: Created) => void;
 }) {
-  const place = useAgentFolderChoice({ memoryKey: chatId, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
+  const place = useAgentFolderChoice({ memoryKey: chatId, draftKey, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
   return (
     <>
       <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />
