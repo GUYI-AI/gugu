@@ -19,7 +19,7 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
+  # Docs-only PRs skip tests and packaging. Other PRs run Source checks, the unit shards and the tooling tests; builds
   # and non-browser extra tests run only when `full` is true: on workflow_dispatch, and on PRs that
   # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
   # e2e specs. Two test jobs have their own switch, always on when `full` is: the session database tests
@@ -332,6 +332,24 @@ jobs:
           key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
       - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+  # The CI governance tests (tests/unit/scripts: the gates, the classifier, the verdict) on every source PR, beside the
+  # unit shards: neither unit runner includes the tooling project, and session-db runs it only when db is due.
+  tooling:
+    name: Tooling tests
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-community
+        with:
+          electron: 'false'
+      - name: Fetch the pinned reusable workflow commits the CI tests read
+        run: |
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+      - run: pnpm exec vitest run --project tooling
   unit-mac:
     name: macOS unit tests
     needs: changes
@@ -635,7 +653,7 @@ jobs:
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}
-    needs: [changes, policy, unit, unit-mac, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
+    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every due test job to have passed
@@ -658,6 +676,11 @@ jobs:
               not_due "${{ needs.unit.result }}"
               not_due "${{ needs.unit-mac.result }}"
               ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.changes.outputs.tests }}" in
+            true) test "${{ needs.tooling.result }}" = success ;;
+            false) not_due "${{ needs.tooling.result }}" ;;
             *) exit 1 ;;
           esac
           # The database and contract jobs have their own switches (both true whenever full is).
