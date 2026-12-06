@@ -119,7 +119,7 @@ export interface IssuedModelAccess {
    * 这枚会话令牌在每条网关路由上能调哪些模型(#6921,服务端 gugu-supabase#95):键是网关路由原文
    * (`/v1/responses`、`/v1/images/generations`…),值是那条路由上能调的模型。
    *
-   * 只给 harness 判断要不要打开它自己的内置工具(codex 出图打 `/v1/images/generations` 的 `gpt-image-2`),
+   * 宿主据此判断这枚令牌能不能用 generate_image(出图路由上给的模型)和联网搜索,
    * ❌ 不进模型选择器 —— 选择器仍只认 `switchableModels`。
    * 老服务端不带这一项 ⇒ 空表 = 没有任何额外能力,行为与改动前逐字一致;❌ 不因缺席报错。
    */

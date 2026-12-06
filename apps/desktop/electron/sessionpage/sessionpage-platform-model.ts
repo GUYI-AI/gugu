@@ -24,7 +24,6 @@ import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } 
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
   codexPlatformProviderArgs,
   pluginRegistry,
   resolveSessionpageCredentialLifecycle,
@@ -398,9 +397,6 @@ function credentialRequestAuthorized(request: import('node:http').IncomingMessag
   return authorization === `Bearer ${secret}`
 }
 
-// These local capability hints must not reach the model gateway.
-const LOCAL_ONLY_REQUEST_HEADERS = new Set([CODEX_ACTOR_AUTHORIZATION_HEADER])
-
 /** 宿主听「这条会话的哪些模型被会员档收掉了」(#7056):界面据此刷新目录、在下一轮之前停下说清。 */
 let membershipListener: ((change: { sessionId: string; locked: readonly string[] }) => void) | null = null
 
@@ -446,7 +442,7 @@ async function proxyPlatformRequest(
   }
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
-    localOnlyHeaders: LOCAL_ONLY_REQUEST_HEADERS,
+    localOnlyHeaders: new Set(),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
