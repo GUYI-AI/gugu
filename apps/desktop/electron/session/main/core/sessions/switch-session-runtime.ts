@@ -13,8 +13,6 @@ import {
   sessionpageLegOfView,
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
-import { dehydrateSession } from './dehydrateSession';
-import { isLifeSession } from './session-pending';
 import { sessionRowInProject } from './session-row-in-project';
 
 /**
@@ -79,15 +77,10 @@ export async function switchSessionRuntime(
     descriptor: getPlugin(providerId).capabilities.sessionBundle,
   });
 
-  // 先停,再改记录。反过来的话,停的那一刻记录已经说自己是另一条腿了 —— dehydrate 会当场
-  // 提前返回(它对 acp 会话不做事),伪终端就留在那里活着,而界面已经切走。
-  if (isLifeSession(sessionId)) {
-    // session-life stops it without a barrier; the next start runs the leg the switched record names.
-    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
-    if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`Session ${sessionId} could not be stopped for the runtime switch`);
-  } else {
-    await dehydrateSession(projectId, sessionId);
-  }
+  // 先停,再改记录:停的那一刻记录还说着旧的那条腿,停的就是正在跑的那个引擎。
+  // session-life stops it without a barrier; the next start runs the leg the switched record names.
+  await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+  if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`Session ${sessionId} could not be stopped for the runtime switch`);
 
   // 从通用模式搬走时,`session_id` 里那个 id 是 ACP 适配器铸的;编程腿续跑本来就只认 `session_id`
   // (`resolveAgentSessionCommandArgs`),不必另记来历。

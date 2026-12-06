@@ -96,8 +96,7 @@ import {
   planSystemBootstrap,
   setPtyStartupGate,
 } from './keystroke-injection';
-import { drainSessionMessageOutbox } from '../sendMessage';
-import { lifeRunsPtyEngine, ptyEngineExited } from '../pty-engine-life';
+import { ptyEngineExited } from '../pty-engine-life';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
@@ -109,7 +108,6 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
-const RESPAWN_DELAY_MS = 500;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -157,10 +155,6 @@ function notifySessionpageEndedFromExit(sessionId: string): void {
       error: String(error),
     });
   });
-}
-
-function lifeOwnsSession(session: Session): boolean {
-  return lifeRunsPtyEngine(session.id);
 }
 
 function engineExited(sessionId: string, info: PtyExitInfo, cause: Error): void {
@@ -305,7 +299,6 @@ export class LocalSessionProvider implements SessionProvider {
       initialSize,
       isResuming,
       initialPrompt,
-      false,
       forkFromProviderSessionId
     );
   }
@@ -324,7 +317,6 @@ export class LocalSessionProvider implements SessionProvider {
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
-    requireDesired: boolean,
     forkFromProviderSessionId?: string
   ): Promise<void> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
@@ -336,7 +328,6 @@ export class LocalSessionProvider implements SessionProvider {
       initialSize,
       isResuming,
       initialPrompt,
-      requireDesired,
       forkFromProviderSessionId
     ).finally(() => {
       if (this.startsInFlight.get(ptySessionId) === run) this.startsInFlight.delete(ptySessionId);
@@ -357,7 +348,6 @@ export class LocalSessionProvider implements SessionProvider {
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
-    requireDesired: boolean,
     // Only the initial fork spawn carries the source id; later spawns resume the child id.
     forkFromProviderSessionId?: string
   ): Promise<void> {
@@ -376,10 +366,7 @@ export class LocalSessionProvider implements SessionProvider {
     this.detachedPtySessionIds.delete(ptySessionId);
 
     const spawnSize = ptySessionRegistry.getLastSize(ptySessionId) ?? initialSize;
-    const spawnToken = this.supervisor.beginStart(ptySessionId, {
-      requireDesired,
-      mode: isResuming ? 'resume' : 'fresh',
-    });
+    const spawnToken = this.supervisor.beginStart(ptySessionId);
     if (!spawnToken) return;
     const plugin = getPlugin(session.providerId);
     // #5331 启动台账:TUI 腿 spawn 之前每一段各花多少。与 ACP 腿的 `sessionpage/acp-start` 同形,
@@ -470,7 +457,7 @@ export class LocalSessionProvider implements SessionProvider {
       await assertTmuxAvailable(this.ctx, `session ${session.id}`);
     }
     // A detached tmux attachment does not prove that its child process ended, so
-    // onExit cannot validate identity there. The next hydrate/replacement is the
+    // onExit cannot validate identity there. The next start is the
     // fail-loud boundary: a fork lineage must never resume-last or start fresh.
     if (isResuming && session.forkedFrom) {
       resolveForkResumeCommandArgs(session);
@@ -981,10 +968,8 @@ export class LocalSessionProvider implements SessionProvider {
     attempt.admission = this.openLocalSessionAdmission(attempt, preparation, hookSource);
     const port = agentHookService.getPort();
     const token = hookSource.token;
-    // The supervisor's replacement reuses this `conversation` object, so it must carry the native
-    // id this spawn reported. A fork mints a child id, and a provider that learns its id only after
-    // spawn reports it the same way; without it the replacement cannot name the session to resume
-    // and degrades to resume-last or whatever the provider does with an id-less resume flag.
+    // This start's `session` carries the native id this spawn reported: a fork mints a child id, and a provider that
+    // learns its id only after spawn reports it the same way.
     const currentHookSourceId = hookSource.id;
     // 这一发 harness 的会话 id(会话在场文件按它找):续跑 / 存档分叉起的就是 argv 上那个 id;
     // fork 的子 id 由 harness 自己铸,等 hook 报上来 —— ❌ 用源会话的 id,那会找到源会话活着的那份文件。
@@ -1032,7 +1017,7 @@ export class LocalSessionProvider implements SessionProvider {
       rows: spawnSize.rows,
     });
     recordSessionProcess(session.id, { home: tmuxEnabled ? 'tmux' : 'host', start });
-    // 宿主说「这条会话还没就绪」⇒ 门开之前写进这条 pty 的一切都等着(首句、outbox、用户刚发的)。
+    // 宿主说「这条会话还没就绪」⇒ 门开之前写进这条 pty 的一切都等着(首句、排队的消息、用户刚发的)。
     // ⚠️ 只在这一发真的起了引擎时挂:tmux 重连只是接回一个早已就绪的会话,等不到第二次就绪信号;
     //    开了 tmux 的**首次**启动照样新起引擎,照样要等。
     if (sessionpageOverride?.startupGate && start === 'fresh') {
@@ -1079,7 +1064,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private watchPtyExit(attempt: LocalStart, pty: Pty): void {
-    const { session, ptySessionId, spawnSize, tmuxEnabled, forkFromProviderSessionId } = attempt;
+    const { session, ptySessionId, tmuxEnabled, forkFromProviderSessionId } = attempt;
     const resumeProviderSessionId = session.providerSessionId;
     pty.onExit((info) => {
       attempt.stopPresence?.();
@@ -1092,9 +1077,8 @@ export class LocalSessionProvider implements SessionProvider {
       void attempt.spill?.cleanup();
       const decision = this.supervisor.handleExit(ptySessionId, pty);
       if (decision.kind === 'stale') return;
-      // Keep the offline binding while the supervisor waits for a replacement PTY so delivery stays pending.
+      // Keep the offline binding so delivery stays pending until the next engine binds it.
       this.restoreDeliveryAfterPtyLoss(attempt);
-      const replacementSize = ptySessionRegistry.getLastSize(ptySessionId) ?? spawnSize;
       const sessionTmux = (sessionProcess(session.id)?.home ?? (tmuxEnabled ? 'tmux' : 'host')) === 'tmux';
 
       ptySessionRegistry.unregister(ptySessionId, { pty, exitInfo: info });
@@ -1107,9 +1091,7 @@ export class LocalSessionProvider implements SessionProvider {
       }
 
       // A detached tmux client tells us nothing about whether its engine is still running.
-      const settleEngineGone = () => this.settleExitedEngine(
-        attempt, info, decision.kind, resumeProviderSessionId, replacementSize
-      );
+      const settleEngineGone = () => this.settleExitedEngine(attempt, info, resumeProviderSessionId);
       if (sessionTmux) {
         this.inspectDetachedTmuxEngine(attempt, settleEngineGone);
         return;
@@ -1134,78 +1116,32 @@ export class LocalSessionProvider implements SessionProvider {
       notifySessionpageEndedFromExit(session.id);
       // Shown where a failed spawn is, like a crash: nothing can resume this fork.
       emitSessionSpawnFailure(session, error);
-      if (lifeOwnsSession(session)) engineExited(session.id, info, error instanceof Error ? error : new Error(String(error)));
+      engineExited(session.id, info, error instanceof Error ? error : new Error(String(error)));
       return true;
     }
     return false;
   }
 
-  private settleExitedEngine(
-    { session, ptySessionId }: LocalStart,
-    info: PtyExitInfo,
-    decisionKind: ReturnType<SessionPtySupervisor['handleExit']>['kind'],
-    resumeProviderSessionId: Session['providerSessionId'],
-    replacementSize: PtySize,
-  ): void {
-    if (lifeOwnsSession(session)) {
-      // Life decides what an ended engine means (rest, start again, or a failed start): nothing restarts here.
-      this.supervisor.stop(ptySessionId);
-      void agentStatusWriter.settleSessionExited({ sessionId: session.id }).catch((error: unknown) => {
-        log.error('LocalSessionProvider: agent exited but its status could not be settled', { sessionId: session.id, error: String(error) });
-      });
-      notifySessionpageEndedFromExit(session.id);
-      if (!isUnexpectedPtyExit(info)) {
-        engineExited(session.id, info, new Error(`The agent process exited (${info.signal !== undefined ? `signal ${String(info.signal)}` : `exit code ${info.exitCode ?? 'unknown'}`})`));
-        return;
-      }
-      // A crash is shown where a failed spawn is, whether Life starts it again or rests it, and the open task page
-      // gets the failure with its retry (its start already answered at the channel stage, before this exit).
-      const failure = describeStartupExit(info, resumeProviderSessionId);
-      emitSessionSpawnFailure(session, failure);
-      events.emit(sessionDeliveryFailedChannel, { sessionId: session.id, projectId: session.projectId, message: failure.message });
-      engineExited(session.id, info, failure);
-      return;
-    }
-    if (decisionKind === 'failed' && isUnexpectedPtyExit(info)) {
-      // A PTY can spawn successfully while its helper fails to exec the requested command.
-      // Once recovery is exhausted, end the parallel app-server lifecycle before publishing
-      // the durable error so a later turn/completed event cannot overwrite it.
-      notifySessionpageEndedFromExit(session.id);
-      const failure = describeStartupExit(info, resumeProviderSessionId);
-      emitSessionSpawnFailure(session, failure);
-      events.emit(sessionDeliveryFailedChannel, {
-        sessionId: session.id,
-        projectId: session.projectId,
-        message: failure.message,
-      });
-      return;
-    }
-
+  /** Life decides what an ended engine means (rest, start again, or a failed start): nothing restarts here. */
+  private settleExitedEngine({ session, ptySessionId }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
+    this.supervisor.stop(ptySessionId);
     // @@@exit-settles-in-process (#6380) —— 进程真的没了,harness 不会再打回任何一条 hook 边沿 ⇒ 这一轮在不在跑
-    // 交给唯一的写入者落 idle,与 stopSession 同一条进程内调用;会话页渲染层随写入者的输出更新,❌ 自己改状态。
-    void agentStatusWriter
-      .settleSessionExited({ sessionId: session.id })
-      .catch((error: unknown) => {
-        log.error('LocalSessionProvider: agent exited but its status could not be settled', {
-          sessionId: session.id,
-          error: String(error),
-        });
-      });
-
-    if (this.supervisor.isDesired(ptySessionId)) {
-      this.scheduleReplacement({
-        session,
-        initialSize: replacementSize,
-      });
+    // 交给唯一的写入者落 idle,与 stopSession 同一条进程内调用。
+    void agentStatusWriter.settleSessionExited({ sessionId: session.id }).catch((error: unknown) => {
+      log.error('LocalSessionProvider: agent exited but its status could not be settled', { sessionId: session.id, error: String(error) });
+    });
+    // @@@2503 Every ended engine tears its session-page side down, or its platform credential stays renewed forever.
+    notifySessionpageEndedFromExit(session.id);
+    if (!isUnexpectedPtyExit(info)) {
+      engineExited(session.id, info, new Error(`The agent process exited (${info.signal !== undefined ? `signal ${String(info.signal)}` : `exit code ${info.exitCode ?? 'unknown'}`})`));
       return;
     }
-
-    // @@@2503 正常退出(用户 /exit、agent 跑完自退)也要 teardown。此前只有「失败且非预期退出」
-    // (上面那条)和 destroySession 会通知宿主,于是最常见的那条退出路径根本不通知 —— 宿主那边
-    // 这条会话的平台凭据就一直挂着:续期循环每半个 TTL 续一次,会话永远 expires_at > now() 且
-    // revoked_at 为空,永远进不了结算巡检队列,真实用量永远结不上账。
-    // 只在**不再重启**时通知:上面 isDesired 的分支是要接着起替身进程,那条会话并没有结束。
-    notifySessionpageEndedFromExit(session.id);
+    // A crash is shown where a failed spawn is, whether Life starts it again or rests it, and the open task page
+    // gets the failure with its retry (its start already answered at the channel stage, before this exit).
+    const failure = describeStartupExit(info, resumeProviderSessionId);
+    emitSessionSpawnFailure(session, failure);
+    events.emit(sessionDeliveryFailedChannel, { sessionId: session.id, projectId: session.projectId, message: failure.message });
+    engineExited(session.id, info, failure);
   }
 
   private inspectDetachedTmuxEngine(attempt: LocalStart, settleEngineGone: () => void): void {
@@ -1396,12 +1332,6 @@ export class LocalSessionProvider implements SessionProvider {
         text: bootstrap.readyText,
       });
     }
-    // A session Life owns has no legacy outbox: its queue is session_pending, delivered once the channel is live.
-    if (lifeOwnsSession(session)) return;
-    void drainSessionMessageOutbox({
-      projectId: session.projectId,
-      sessionId: session.id,
-    });
   }
 
   private failPtyStart(attempt: LocalStart, error: unknown): boolean {
@@ -1581,24 +1511,5 @@ export class LocalSessionProvider implements SessionProvider {
       ptySessionRegistry.unregister(ptySessionId);
     }
     this.ptysBySession.clear();
-  }
-
-  private scheduleReplacement({
-    session,
-    initialSize,
-  }: {
-    session: Session;
-    initialSize: PtySize;
-  }): void {
-    setTimeout(() => {
-      this.startSessionInternal(session, initialSize, true, undefined, true).catch(
-        (e: unknown) => {
-          log.error('LocalSessionProvider: replacement failed', {
-            sessionId: session.id,
-            error: String(e),
-          });
-        }
-      );
-    }, RESPAWN_DELAY_MS);
   }
 }

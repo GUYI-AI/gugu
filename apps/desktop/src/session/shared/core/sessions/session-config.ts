@@ -23,15 +23,6 @@ const initialQueuePromptSchema = z.preprocess((stored) => typeof (stored as { te
   kind: z.literal('session-direct').optional(),
 }));
 
-const sessionMessageSchema = z.object({
-  id: z.string().min(1),
-  text: z.string().min(1),
-  kind: z.enum(['ordinary', 'session-direct']).optional(),
-  state: z.enum(['pending', 'dispatching']).optional(),
-});
-
-const spawnStartupStateSchema = z.enum(['starting', 'ready']);
-
 /**
  * 由**另一台机器**上的会话派出来的(agent 的 session_* 跨机器,owner 2026-09-30 拍板)。
  * `parent_session_id` / `spawned_by_session_id` 是本机库的外键,装不下别的机器上的会话,所以记在这里;
@@ -148,10 +139,6 @@ const sessionLaunchFields = {
   birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
   /** The expert its agent was created carrying (create-session BirthExpert): put on at its first mint. */
   birthExpert: z.object({ expertId: z.string(), teamId: z.string().optional() }).optional(),
-  /** Typed session messages queued through sessions.sendMessage before the process is ready. */
-  messageOutbox: z.array(sessionMessageSchema).optional(),
-  /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
-  spawnStartupState: spawnStartupStateSchema.optional(),
   /** 由另一台机器上的会话派出来的(见 spawnedByRemoteSchema)。Additive optional。 */
   spawnedByRemote: spawnedByRemoteSchema.optional(),
   /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-life/types';
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
@@ -123,15 +123,8 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/** Whether Life owns a session of this runtime: every ACP and terminal session. The one gate the SQL filters below repeat. */
-export function lifeOwns(row: { runtime: string | null }): boolean {
-  return row.runtime === 'acp' || row.runtime === 'pty';
-}
-
-const lifeOwned: SQL = inArray(sessions.runtime, ['acp', 'pty']);
-
 export function lifeSessions(): readonly string[] {
-  return db.select({ id: sessions.id }).from(sessions).where(lifeOwned).all().map(row => row.id);
+  return db.select({ id: sessions.id }).from(sessions).all().map(row => row.id);
 }
 
 /** Queued and dispatching seqs of Life sessions that hold any (of one session when given), in one read: idle sessions cost nothing (#3340). */
@@ -139,7 +132,7 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   const pending = new Map<string, { queued: Seq[]; dispatching: Seq[] }>();
   for (const row of db.select({ sessionId: sessionPending.sessionId, seq: sessionPending.seq, state: sessionPending.state }).from(sessionPending)
     .innerJoin(sessions, eq(sessions.id, sessionPending.sessionId))
-    .where(and(sessionId === undefined ? lifeOwned : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+    .where(and(sessionId === undefined ? undefined : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
     .orderBy(asc(sessionPending.seq)).all()) {
     const entry = pending.get(row.sessionId) ?? pending.set(row.sessionId, { queued: [], dispatching: [] }).get(row.sessionId)!;
     (row.state === 'queued' ? entry.queued : entry.dispatching).push(row.seq as Seq);
@@ -153,9 +146,9 @@ export function sessionRuntimeOf(sessionId: string): string | null {
   return row.runtime;
 }
 
+/** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
-  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  return row !== undefined && lifeOwns(row);
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
 export const lifeStore: LifeStore = {

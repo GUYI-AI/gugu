@@ -1,6 +1,4 @@
 import { sessionLife } from './session-life';
-import { isLifeSession } from './session-pending';
-import { spawnPtySession } from './hydrateSession';
 import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
@@ -201,8 +199,7 @@ export async function attachAgentToSession(
     if (!mounted) throw new Error(`Session ${id} is not mounted`);
     try {
       // The first prompt and the fork source are on the row: Life starts a session it owns, the mechanism the rest.
-      if (isLifeSession(id)) await sessionLife().startAndAwait(id);
-      else await spawnPtySession(params.projectId, id);
+      await sessionLife().startAndAwait(id);
     } catch (error) {
       log.error('attachAgentToSession: first spawn failed; keeping the session row for retry', {
         sessionId: id,

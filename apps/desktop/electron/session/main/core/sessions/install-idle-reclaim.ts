@@ -83,8 +83,8 @@ function readFacts(sessionId: string): SessionFacts | null {
   const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
   if (!row || row.archivedAt) return null;
   const config = row.config;
-  // 恢复不回来的一律不停:provider session 已丢 / 等着重开 / 还在起动。
-  const settled = !config?.providerSessionState && !config?.pendingRestart && config?.spawnStartupState !== 'starting';
+  // 恢复不回来的一律不停:provider session 已丢 / 等着重开。
+  const settled = !config?.providerSessionState && !config?.pendingRestart;
   let resumable = false;
   if (settled) {
     if (row.runtime === 'acp') {

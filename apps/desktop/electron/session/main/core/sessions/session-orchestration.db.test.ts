@@ -52,7 +52,6 @@ const mocks = vi.hoisted(() => ({
     }
   },
   recordDeliveredSessionDirectMessage: vi.fn(),
-  drainSessionMessageOutbox: vi.fn(),
   /** 挂载着的会话(按会话 id):pty 会话的进程经它起停。 */
   mounted: new Map<string, { sessionPath: string | undefined; sessions: { startSession: unknown; stopSession: unknown; sendMessage: unknown; ownsSession: (id: string) => boolean } }>(),
   ensureSessionMounted: vi.fn(),
@@ -160,7 +159,6 @@ vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: mocks.readAcceptedMessage,
   recordDeliveredSessionDirectMessage: mocks.recordDeliveredSessionDirectMessage,
-  drainSessionMessageOutbox: mocks.drainSessionMessageOutbox,
   SessionDirectDeliveryError: mocks.SessionDirectDeliveryError,
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
@@ -329,7 +327,6 @@ describe('session orchestration', () => {
       meta: { available: false, reason: null },
     });
     mocks.recordDeliveredSessionDirectMessage.mockReset();
-    mocks.drainSessionMessageOutbox.mockReset();
     mocks.sendMessage.mockResolvedValue({ id: 'delegation', status: 'accepted' });
     mocks.ptyStartSession.mockResolvedValue(undefined);
     mocks.ptyStopSession.mockResolvedValue(undefined);
@@ -1936,7 +1933,7 @@ describe('session orchestration', () => {
     expect(childRows()).toHaveLength(1);
     const sessionId = childRows()[0]!.id;
     expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      sessionId, kind: 'session-direct', queuedStartupDelegation: true, text: expect.stringContaining('Queue the first turn.'),
+      sessionId, kind: 'session-direct', text: expect.stringContaining('Queue the first turn.'),
     }));
     expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
       .toEqual({ archived_at: expect.any(String) });
@@ -2202,14 +2199,12 @@ describe('session orchestration', () => {
     });
   });
 
-  // ACP spawn writes no spawnStartupState gate; get projects starting from session-life's projection.
+  // get projects starting from session-life's projection.
   it('projects starting through get while the provider startup is still pending', async () => {
     const child = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Keep the stable id while starting.',
     })) as { session_id: string; status: string };
-    const { config } = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(child.session_id) as { config: string | null };
-    expect(config ? JSON.parse(config) : {}).not.toHaveProperty('spawnStartupState');
 
     mocks.lifeKinds = { [child.session_id]: 'starting' };
     await expect(runSessionAction(context, {
@@ -2891,28 +2886,6 @@ describe('session orchestration', () => {
     } finally {
       mocks.readSessionPreview.mockImplementation(original!);
     }
-  });
-
-  // 停在启动途中的那一格:`spawnStartupState` 还挂着 starting,而传输已经没了。
-  // 报 starting 会让编排方以为再等等就好了 ⇒ stop 连同起动门一起关上。
-  it('closes the startup gate when a spawning pty child is stopped mid-startup', async () => {
-    insertPtyChild('pty-child', 'working', 'caller');
-    fixture.sqlite
-      .prepare('UPDATE sessions SET config = ? WHERE id = ?')
-      .run(JSON.stringify({ version: '1', type: 'pty', agentDisplayName: 'Terminal child', spawnStartupState: 'starting' }), 'pty-child');
-    await expect(
-      runSessionAction(context, { action: 'get', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'starting' }));
-
-    mocks.lifeInterrupt.mockImplementation(async (id: string) => {
-      markInterrupted(id);
-    });
-    await expect(
-      runSessionAction(context, { action: 'stop', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'idle' }));
-    await expect(
-      runSessionAction(context, { action: 'get', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'idle' }));
   });
 
   // 同一条规则的 ACP 面:它有一份真的 live summary,所以 stop 的回执要读**那一份**。

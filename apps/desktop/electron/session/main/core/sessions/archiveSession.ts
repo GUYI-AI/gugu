@@ -1,7 +1,4 @@
-import { sessionBootTasks } from '../boot-tasks';
-import { drainSessionMessageOutbox } from './sendMessage';
 import { sessionLife } from './session-life';
-import { isLifeSession, lifeOwns } from './session-pending';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { projects, sessions } from '@main/db/schema';
@@ -87,7 +84,7 @@ async function archiveOne(projectId: string, sessionId: string, skipTransportSto
 /** Caller holds serializeSessionArchival. */
 export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   const [row] = await db
-    .select({ runtime: sessions.runtime, provider: sessions.provider, archivedAt: sessions.archivedAt })
+    .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
@@ -99,7 +96,7 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   const removedIdentity = previous.removedIdentity ?? (removeSocialIdentity ? await sessionIdentityHost().archive(sessionId, confirmedRemoval) : null);
   if (row.archivedAt && !removedIdentity) return [];
   // session-life archives first: it refuses later deliveries and fails the queued rows before the flag lands.
-  if (lifeOwns(row) && !row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
+  if (!row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
   const archivedAt = row.archivedAt && previous.removedIdentity
     ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
 
@@ -116,8 +113,8 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
 }
 
 /**
- * 恢复同一个任务;已移除的身份经宿主共用 provisioning 换成新身份。若存在持久 pending 消息，锁释放后仅排一次自己的 outbox；
- * 没有 pending 消息不启动运行时，dispatching 收据不重放。
+ * 恢复同一个任务;已移除的身份经宿主共用 provisioning 换成新身份。session-life 在同一把锁里把它放回(休眠,不启动运行时),
+ * 排着的消息照它的规则投,dispatching 收据不重放。
  *
  * spec session-graph:会话列表那一片**没有**恢复入口(owner 2026-09-11:「程序内部可以有 restore session 的
  * 接口,但 UI 上的这个区域不需要」)。入口在**另一个区域** —— 「会话历史」面板(#6083),已归档的行从那里
@@ -132,18 +129,13 @@ export async function restoreSession(
   projectId: string,
   sessionId: string
 ): Promise<Session> {
-  const restored = await serializeSessionArchival(sessionId, () => restoreSessionLocked(projectId, sessionId));
-  // A session Life owns was restored together with its archival metadata while holding the lock.
-  if (isLifeSession(sessionId)) return restored;
-  // Run after releasing the archival lock: the existing router may wake this task through that lock.
-  // Restore admits the retained outbox exactly once, without replaying any dispatching receipt.
-  await sessionBootTasks.run('restore-outbox', sessionId, () => drainSessionMessageOutbox({ projectId, sessionId }));
-  return restored;
+  // session-life was restored together with its archival metadata while holding the lock.
+  return serializeSessionArchival(sessionId, () => restoreSessionLocked(projectId, sessionId));
 }
 
 async function restoreSessionLocked(projectId: string, sessionId: string): Promise<Session> {
   const [row] = await db
-    .select({ runtime: sessions.runtime, provider: sessions.provider, archivedAt: sessions.archivedAt })
+    .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
@@ -157,7 +149,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     tx.update(projects).set({ archivedAt: null }).where(eq(projects.id, projectId)).run();
     commitLife();
   });
-  if (lifeOwns(row) && row.archivedAt) await sessionLife().restore(sessionId, commit);
+  if (row.archivedAt) await sessionLife().restore(sessionId, commit);
   else commit();
   const restored = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;
 

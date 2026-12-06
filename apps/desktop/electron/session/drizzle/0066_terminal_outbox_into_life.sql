@@ -2,6 +2,10 @@
 -- config's legacy outbox from the version before, become its session_pending rows in the old array's order. A row
 -- that was being dispatched stays dispatching; Life's boot claim turns it unknown (never replayed). A receipt already
 -- written on the message row wins over the outbox.
+-- A row from before the runtime column was always written is a terminal session (every reader read null as pty): it
+-- says so now, as Life runs every session by its runtime.
+UPDATE `sessions` SET runtime = 'pty' WHERE runtime IS NULL;
+--> statement-breakpoint
 INSERT OR IGNORE INTO `messages` (`id`,`session_id`,`content`,`sender`,`metadata`)
 SELECT json_extract(j.value,'$.id'), s.id, json_extract(j.value,'$.text'), 'user',
   json_object('kind',CASE WHEN json_extract(j.value,'$.kind')='session-direct' THEN 'session-direct' ELSE 'ordinary-message' END)

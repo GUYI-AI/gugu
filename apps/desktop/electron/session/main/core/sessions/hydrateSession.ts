@@ -7,7 +7,6 @@ import { resolveSession } from '../projects/utils';
 import { mapSessionRowToSession } from './utils';
 import { markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
-import { lifeOwns } from './session-pending';
 import { sessionLife } from './session-life';
 
 /**
@@ -20,8 +19,7 @@ export async function hydrateSession(
 ): Promise<void> {
   const row = await sessionRowInProject(projectId, sessionId);
   if (row.runtime === 'acp') return;
-  if (lifeOwns(row)) return sessionLife().startAndAwait(sessionId);
-  await spawnPtySession(projectId, sessionId);
+  return sessionLife().startAndAwait(sessionId);
 }
 
 /**

@@ -7,7 +7,7 @@ describe('0066 terminal outbox into life', () => {
   afterEach(() => fixture?.close());
 
   // A message queued for a terminal session in the version before goes out after the upgrade: it is Life's row now.
-  it('moves a migrated terminal session outbox into session_pending, of every provider, leaving ACP sessions alone', async () => {
+  it('moves a migrated terminal session outbox into session_pending, of every provider and of a runtime-less row, leaving ACP sessions alone', async () => {
     fixture = await openFixture('empty', { through: '0065_drop_orphaned_agent_schedules' });
     const sql = fixture.sqlite;
     const outbox = (prefix: string) => JSON.stringify({ version: '1', type: 'pty', messageOutbox: [
@@ -21,7 +21,8 @@ describe('0066 terminal outbox into life', () => {
       INSERT INTO sessions (id, project_id, workspace_id, config, runtime, provider) VALUES
         ('claude', 'p', 'root', '${outbox('c')}', 'pty', 'claude'),
         ('amp', 'p', 'root', '${outbox('x')}', 'pty', 'amp'),
-        ('other', 'p', 'root', '${outbox('o')}', 'acp', 'claude');
+        ('other', 'p', 'root', '${outbox('o')}', 'acp', 'claude'),
+        ('legacy', 'p', 'root', '${outbox('l')}', NULL, 'claude');
       INSERT INTO messages (id, session_id, content, sender, metadata) VALUES
         ('c-accepted', 'claude', 'done', 'user', '{"kind":"session-direct","state":"accepted","nativeReceiptId":"r1"}');
     `);
@@ -39,6 +40,10 @@ describe('0066 terminal outbox into life', () => {
       { message_id: 'x-dispatching', state: 'dispatching' },
       { message_id: 'x-direct', state: 'queued' },
     ]);
+    // A row from before the runtime column was always written is a terminal session, and Life's.
+    expect(sql.prepare("SELECT runtime FROM sessions WHERE id = 'legacy'").get()).toEqual({ runtime: 'pty' });
+    expect(sql.prepare('SELECT message_id FROM session_pending WHERE session_id = ? ORDER BY seq').all('legacy'))
+      .toEqual([{ message_id: 'l-queued' }, { message_id: 'l-dispatching' }, { message_id: 'l-direct' }]);
     expect(sql.prepare('SELECT content FROM messages WHERE id = ?').get('c-direct')).toEqual({ content: 'third' });
     expect(JSON.parse((sql.prepare("SELECT config FROM sessions WHERE id = 'claude'").get() as { config: string }).config))
       .toEqual({ version: '1', type: 'pty', initialPrompt: 'kept' });

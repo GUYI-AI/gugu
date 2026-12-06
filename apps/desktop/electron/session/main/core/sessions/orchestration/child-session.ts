@@ -1,5 +1,4 @@
 import { sessionLife } from '../session-life';
-import { isLifeSession } from '../session-pending';
 import { sessionNameFor } from '../session-name';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -24,14 +23,14 @@ import { recordDeliveredSessionDirectMessage, sendMessage } from '../sendMessage
 import { storedParent } from '../utils';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from '../unattended-session-autonomy';
 import type { DeliveryEnvelope, SessionRow } from './types';
-import { setSpawnStartupState, stopSessionTransport } from '../session-transport-stop';
+import { stopSessionTransport } from '../session-transport-stop';
 import { rememberActivitySource, withActivitySource } from './activity-link';
 
 // Spawn returns after the local row and first turn are durable. Runtime startup has its own budget.
 export const SPAWN_ACTION_BUDGET_MS = 3_000;
 const SPAWN_STARTUP_BUDGET_MS = 30_000;
 
-async function startSpawnedSession(projectId: string, session: Session, transport: SessionRuntime, initialPrompt?: string): Promise<void> {
+async function startSpawnedSession(projectId: string, session: Session, transport: SessionRuntime): Promise<void> {
   // Session life owns ACP startup and keeps failed sessions available for retry.
   if (transport === 'acp') {
     await admitCreationTurns(session);
@@ -52,13 +51,9 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
     const mounted = resolveSession(projectId, sessionId);
     if (!mounted) throw new Error('spawned session workspace is not mounted');
     // Life starts a session it owns; its first prompt is on the row (config.initialPrompt).
-    if (isLifeSession(sessionId)) await sessionLife().startAndAwait(sessionId);
-    else await mounted.sessions.startSession(session, undefined, false, initialPrompt, undefined);
+    await sessionLife().startAndAwait(sessionId);
     transportStarted = true;
     ledger.mark('transport-started');
-    await setSpawnStartupState(sessionId, 'ready');
-    ledger.mark('startup-state-ready');
-    // Each transport signals its own readiness to the outbox.
     ledger.settle({ outcome: 'started' });
   } catch (error) {
     ledger.settle({ outcome: 'failed' });
@@ -133,7 +128,7 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
   const { provider, transport } = input;
   const sessionId = randomUUID();
   const messageId = randomUUID();
-  // PTY uses the provider's startup slot when available, otherwise its durable outbox.
+  // PTY uses the provider's startup slot when available, otherwise its first turn queues in session-life.
   const initialPrompt = transport === 'pty' && providerConsumesStartupPrompt(getPlugin(provider).capabilities.prompt, transport)
     ? input.envelope(messageId, prompt)
     : undefined;
@@ -212,8 +207,6 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   try {
     signal?.throwIfAborted();
     if (input.sourceLink) await rememberActivitySource(sessionId, input.sourceLink);
-    // ACP startup state comes from session life.
-    if (transport !== 'acp') await setSpawnStartupState(sessionId, 'starting');
   } catch (error) {
     await archiveSession(projectId, sessionId, { skipTransportStop: true, removeSocialIdentity: false });
     ledger.settle({ outcome: 'failed' });
@@ -230,8 +223,6 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
         clientMessageId: messageId,
         text: input.envelope(messageId, prompt),
         kind: 'session-direct',
-        // The child is still offline. Its first turn is allowed in the startup outbox.
-        queuedStartupDelegation: true,
       });
     } catch (error) {
       await archiveSession(projectId, sessionId, { skipTransportStop: true, removeSocialIdentity: false });
@@ -246,7 +237,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   }
   if (!resolveSession(projectId, sessionId)) throw new Error('spawned session is not mounted');
   // The child and its delegation are already durable. MCP can return the id while the runtime starts.
-  const started = startSpawnedSession(projectId, session, transport, initialPrompt);
+  const started = startSpawnedSession(projectId, session, transport);
   if (input.awaitStart) await started;
   ledger.settle({ sessionId });
   return row;

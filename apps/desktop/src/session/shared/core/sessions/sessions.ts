@@ -230,8 +230,6 @@ export type Session = {
   initialMessageId?: string;
   /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
-  /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
-  messageOutbox?: SessionMessage[];
   agentStatus?: AgentStatus | null;
   /** spec agent-status「附属态」:只给显示;null / 缺席 = 退回基础态的画法。 */
   agentStatusDetail?: AgentStatusDetail | null;

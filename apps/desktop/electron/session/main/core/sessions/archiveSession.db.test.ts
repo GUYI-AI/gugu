@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drainSessionMessageOutbox } from './sendMessage';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
@@ -40,7 +39,6 @@ vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: 
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
 
-vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
 vi.mock('./session-life', async importOriginal => ({
   ...await importOriginal<typeof import('./session-life')>(),
   sessionLife: () => mocks.owner ?? mocks.life,
@@ -447,22 +445,13 @@ describe('archiveSession', () => {
     expect(archivedAt('acp-refused')).toBeNull();
   });
 
-  it('Life 管的终端会话同样先经 session-life 归档', async () => {
+  it('终端会话同样先经 session-life 归档', async () => {
     fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider) VALUES ('claude-tui', 'p1', 'claude-tui', 'pty', 'claude')`).run();
 
     await archiveSession('p1', 'claude-tui');
 
     expect(archivedByLife()).toEqual(['claude-tui']);
     expect(archivedAt('claude-tui')).not.toBeNull();
-  });
-
-  it('非 ACP 会话不经 session-life 归档', async () => {
-    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime) VALUES ('pty-task', 'p1', 'pty-task', NULL)`).run();
-
-    await archiveSession('p1', 'pty-task');
-
-    expect(archivedAt('pty-task')).not.toBeNull();
-    expect(mocks.life.interrupt).not.toHaveBeenCalled();
   });
 
   it('已经归档过的会话再归档是空动作,不会二次停 runtime', async () => {
@@ -813,40 +802,22 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
       session: expect.objectContaining({ id: 'a', archivedAt: null }),
     });
   });
-  // Retargeted to PTY (runtime null): the legacy outbox drain on restore now applies only to non-ACP sessions.
-  it('drains only the restored task once after releasing its archival lock', async () => {
-    insert('restore-owner', null); insert('other-owner', null);
-    await archiveSession('p1', 'restore-owner');
-    vi.mocked(drainSessionMessageOutbox).mockClear();
-    vi.mocked(drainSessionMessageOutbox).mockImplementationOnce(async () => {
-      const { serializeSessionArchival } = await import('./session-archival');
-      await serializeSessionArchival('restore-owner', async () => undefined);
-    });
-    await restoreSession('p1', 'restore-owner');
-    expect(drainSessionMessageOutbox).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'restore-owner' });
-    expect(mocks.life.restore).not.toHaveBeenCalled();
-  });
-
-  it('a terminal session Life owns is restored by session-life and never drains the legacy outbox', async () => {
+  it('a terminal session is restored by session-life', async () => {
     fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider, config) VALUES ('tui-restore', 'p1', 'tui-restore', 'pty', 'claude', json_object('version', '1', 'type', 'pty', 'agentDisplayName', 'tui-restore'))`).run();
     await archiveSession('p1', 'tui-restore');
-    vi.mocked(drainSessionMessageOutbox).mockClear();
 
     await expect(restoreSession('p1', 'tui-restore')).resolves.toMatchObject({ id: 'tui-restore', archivedAt: null });
 
     expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('tui-restore', expect.any(Function));
-    expect(drainSessionMessageOutbox).not.toHaveBeenCalled();
   });
 
-  it('ACP restore hands the session back to session-life (dormant, not started) and never drains the legacy outbox', async () => {
+  it('ACP restore hands the session back to session-life (dormant, not started)', async () => {
     insert('acp-restore'); insert('acp-other');
     await archiveSession('p1', 'acp-restore');
-    vi.mocked(drainSessionMessageOutbox).mockClear();
 
     await expect(restoreSession('p1', 'acp-restore')).resolves.toMatchObject({ id: 'acp-restore', archivedAt: null });
 
     expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('acp-restore', expect.any(Function));
-    expect(drainSessionMessageOutbox).not.toHaveBeenCalled();
   });
 
 });

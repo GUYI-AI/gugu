@@ -195,7 +195,7 @@ export const ptyController = createRPCController({
     const isSession = session?.sessions.ownsSession(leafId) ?? false;
     // 停止是用户动作,成功时也要留一行:否则「停到了会话」与「落到了别的分支、什么都没停」读起来一模一样。
     log.info('ptyController.stopSession', { ptySessionId, sessionMounted: Boolean(session), isSession });
-    // A session Life owns stops on its one path (a person's stop holds; nothing restarts it on its own), spawned or not.
+    // A session stops on its one path through Life (a person's stop holds; nothing restarts it on its own), spawned or not.
     if (isLifeSession(leafId)) {
       await stopSessionByPerson(leafId);
       return ok();
