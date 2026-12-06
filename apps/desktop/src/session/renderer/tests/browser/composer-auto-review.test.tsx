@@ -137,12 +137,13 @@ it('lists five modes without a search field, still picked by the keyboard; twelv
   const highlighted = popup.querySelector('[role="option"][data-highlighted]')!.textContent
   await userEvent.keyboard('{Enter}')
   await until('picked', () => changed.mock.calls.length === 1)
+  await until('menu closed', () => document.querySelector('[data-slot="combobox-content"]') == null)
   expect(Object.entries(short).find(([id]) => id === changed.mock.calls[0][0])?.[1].name).toBe(highlighted)
 
   const long = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`mode-${i}`, { name: `模式 ${i + 1}` }]))
   root.render(<SessionLocalizationProvider><ChatComposer permissionModeOptions={long} selectedPermissionMode="mode-0"
     onPermissionModeChange={changed} onSubmit={() => {}} onStop={() => {}} /></SessionLocalizationProvider>)
-  await page.getByText('模式 1', { exact: true }).click()
+  await page.elementLocator(container.querySelector<HTMLElement>('.gg-composer-permission-trigger')!).click()
   await until('long menu mounted', () => document.querySelectorAll('[data-slot="combobox-content"] [role="option"]').length === 12)
   const longPopup = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
   expect(longPopup.querySelector('input')).not.toBeNull()

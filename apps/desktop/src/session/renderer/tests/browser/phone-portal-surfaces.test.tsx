@@ -43,8 +43,9 @@ it('desktop portalled menus preserve their original density', async () => {
   await harness.render(<><button data-anchor>Open menu</button><Menu anchor={anchor}><MenuItem>Desktop item</MenuItem></Menu></>)
   await until('portal painted', () => !!document.querySelector('.gg-menu-item'))
   const style = getComputedStyle(document.querySelector('.gg-menu-item')!)
-  expect(style.paddingLeft).toBe('10px')
-  expect(style.paddingTop).toBe('6px')
+  // The desktop menu row (@@@one-menu-look: 8px 12px), not the phone's touch row above.
+  expect(style.paddingLeft).toBe('12px')
+  expect(style.paddingTop).toBe('8px')
 })
 
 it('the search surface stays steady under hover and a keyboard press', async () => {
