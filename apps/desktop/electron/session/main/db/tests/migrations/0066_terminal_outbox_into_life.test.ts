@@ -20,6 +20,7 @@ describe('0066 terminal outbox into life', () => {
       INSERT INTO projects (id, name, path, repository_workspace_id) VALUES ('p', 'P', '/repo', 'root');
       INSERT INTO sessions (id, project_id, workspace_id, config, runtime, provider) VALUES
         ('claude', 'p', 'root', '${outbox('c')}', 'pty', 'claude'),
+        ('codex', 'p', 'root', '${outbox('x')}', 'pty', 'codex'),
         ('other', 'p', 'root', '${outbox('o')}', 'pty', 'amp');
       INSERT INTO messages (id, session_id, content, sender, metadata) VALUES
         ('c-accepted', 'claude', 'done', 'user', '{"kind":"session-direct","state":"accepted","nativeReceiptId":"r1"}');
@@ -27,11 +28,16 @@ describe('0066 terminal outbox into life', () => {
     const migration = bundledMigrations().find(entry => entry.tag === '0066_terminal_outbox_into_life');
     expect(migration).toBeDefined();
     applyMigrations(sql, [migration!]);
-    expect(sql.prepare('SELECT session_id, message_id, kind, state, native_receipt_id FROM session_pending ORDER BY seq').all()).toEqual([
+    expect(sql.prepare('SELECT session_id, message_id, kind, state, native_receipt_id FROM session_pending WHERE session_id = ? ORDER BY seq').all('claude')).toEqual([
       { session_id: 'claude', message_id: 'c-queued', kind: 'ordinary', state: 'queued', native_receipt_id: null },
       { session_id: 'claude', message_id: 'c-dispatching', kind: 'ordinary', state: 'dispatching', native_receipt_id: null },
       { session_id: 'claude', message_id: 'c-direct', kind: 'session-direct', state: 'queued', native_receipt_id: null },
       { session_id: 'claude', message_id: 'c-accepted', kind: 'session-direct', state: 'accepted', native_receipt_id: 'r1' },
+    ]);
+    expect(sql.prepare('SELECT message_id, state FROM session_pending WHERE session_id = ? ORDER BY seq').all('codex')).toEqual([
+      { message_id: 'x-queued', state: 'queued' },
+      { message_id: 'x-dispatching', state: 'dispatching' },
+      { message_id: 'x-direct', state: 'queued' },
     ]);
     expect(sql.prepare('SELECT content FROM messages WHERE id = ?').get('c-direct')).toEqual({ content: 'third' });
     expect(JSON.parse((sql.prepare("SELECT config FROM sessions WHERE id = 'claude'").get() as { config: string }).config))

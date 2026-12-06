@@ -127,7 +127,7 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
  * Legs move into Life one by one (③: ACP, then the terminal leg provider by provider). The providers whose terminal
  * sessions Life owns; every other terminal session keeps the legacy outbox until its commit.
  */
-export const LIFE_PTY_PROVIDERS: readonly string[] = ['claude'];
+export const LIFE_PTY_PROVIDERS: readonly string[] = ['claude', 'codex'];
 
 /** Whether Life owns a session of this runtime and provider: the one gate the SQL filters below repeat. */
 export function lifeOwns(row: { runtime: string | null; provider: string | null }): boolean {

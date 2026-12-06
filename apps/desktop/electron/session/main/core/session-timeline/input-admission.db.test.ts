@@ -75,13 +75,15 @@ describe('task input custody from the real write receipts', () => {
   });
 
   it.each(['accepted', 'failed'] as const)('retains the original PTY file payload when a queued receipt becomes %s', async state => {
+    // The legacy outbox's pending session-direct custody: a terminal harness not yet run by session-life.
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'opencode' WHERE id = 's'").run();
     publications = startNativeConversationPublicationHost({
       context: async () => ({ ownerUserId: 'owner', deviceId: 'device' }),
       address: async () => ({ chatId: 'dm', agentUserId: 'agent' }),
       publish: async () => { throw Error('offline'); }, failed: () => {},
     });
     setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'codex' } as SessionWriteTarget;
+    const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'opencode' } as SessionWriteTarget;
     await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input' })).rejects.toThrow('kept');
     const publication = nativeInputPublication('s', 'input');
     expect(publication).toMatchObject({ sessionId: 's', ownerUserId: 'owner' });

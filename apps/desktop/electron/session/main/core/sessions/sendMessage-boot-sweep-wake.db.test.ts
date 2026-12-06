@@ -38,7 +38,7 @@ describe('the boot sweep wakes a terminal session that holds a pending ordinary 
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
       INSERT INTO sessions (id, project_id, provider, runtime, config)
-        VALUES ('conv-tui', 'project-1', 'codex', 'pty', '{"version":"1","type":"pty"}');
+        VALUES ('conv-tui', 'project-1', 'opencode', 'pty', '{"version":"1","type":"pty"}');
     `);
   });
 
@@ -56,7 +56,7 @@ describe('the boot sweep wakes a terminal session that holds a pending ordinary 
       deliveryTargetName: 'tui-owner',
       boundSessionIdByAgent: () => null,
       deliveryKeyForSession: (sessionId) => (sessionId === target.sessionId ? sessionId : null),
-      sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
+      sessionProviderSurface: () => ({ providerId: 'opencode', surface: 'tui' }),
       // Not live yet: the engine is not running, nothing is taken.
       tryInjectSessionMessage: async () => false,
     }], { wakeSession, processRunning: () => false });
@@ -82,7 +82,7 @@ describe('the boot sweep wakes a terminal session that holds a pending ordinary 
 
   it('continues boot with archived pending data preserved and active delivery still eligible', async () => {
     fixture.sqlite.exec(`INSERT INTO sessions (id,project_id,provider,runtime,config)
-      VALUES ('archived','project-1','codex','pty','{"version":"1","type":"pty"}');`);
+      VALUES ('archived','project-1','opencode','pty','{"version":"1","type":"pty"}');`);
     await holdMessage('archived', 'archived-held');
     await holdMessage(target.sessionId, 'active-held');
     fixture.sqlite.prepare('UPDATE sessions SET archived_at=? WHERE id=?').run('2026-10-29T00:00:00Z', 'archived');
@@ -138,7 +138,7 @@ describe('the boot sweep wakes a terminal session that holds a pending ordinary 
 
   it.each(['dispatch-recovery', 'deferred-recovery'])('isolates a real SQLite refusal in %s and recovers another task', (operation) => {
     fixture.sqlite.exec(`INSERT INTO sessions (id,project_id,provider,runtime,config)
-      VALUES ('bad','project-1','codex','pty','{"version":"1","type":"pty"}');`);
+      VALUES ('bad','project-1','opencode','pty','{"version":"1","type":"pty"}');`);
     for (const id of ['bad', target.sessionId]) {
       const messageId = `${id}-receipt`;
       fixture.sqlite.prepare('INSERT INTO messages (id,session_id,content,sender,metadata) VALUES (?,?,?,?,?)')

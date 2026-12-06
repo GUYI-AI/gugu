@@ -140,6 +140,8 @@ vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit, on: mocks.on } 
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   interrupt: mocks.lifeInterrupt, restore: mocks.lifeRestore, enqueue: mocks.lifeEnqueue, start: mocks.lifeStart,
   recoverQueuedDelivery: mocks.lifeRecover,
+  // A terminal session's start is Life's; the provider start stands in for the engine it spawns.
+  startAndAwait: (sessionId: string) => mocks.ptyStartSession(sessionId),
   // The projection an ACP session's status is composed from: at rest unless a case says otherwise.
   status: (sessionId: string) => ({ kind: mocks.lifeKinds[sessionId] ?? 'dormant', stage: null }),
 }) }));
@@ -634,7 +636,7 @@ describe('session orchestration', () => {
       }
     });
 
-    it('recovers the same host update twice through real orchestration and persists one accepted notice', async () => {
+    it('recovers the same host update twice through real orchestration and queues one notice', async () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       mocks.sendMessage.mockImplementation(actual.sendMessage);
       mocks.readAcceptedMessage.mockImplementation(actual.readAcceptedMessage);
@@ -647,7 +649,9 @@ describe('session orchestration', () => {
         await resumeHostUpdate(['caller'], lastExit, '0.3.1-beta.1129');
         await resumeHostUpdate(['caller'], lastExit, '0.3.1-beta.1129');
         expect(sessionBootTasks.snapshot().filter(failure => failure.operation === 'update-resume')).toEqual([]);
-        expect(receive).toHaveBeenCalledOnce();
+        // A terminal caller is Life's: the notice is its one pending row, delivered when Life runs it.
+        expect(fixture.sqlite.prepare("SELECT count(*) FROM session_pending WHERE session_id='caller'").pluck().get()).toBe(1);
+        expect(receive).not.toHaveBeenCalled();
         const rows = fixture.sqlite.prepare("SELECT content FROM messages WHERE session_id='caller'").all() as { content: string }[];
         expect(rows).toHaveLength(1);
         expect(rows[0].content).toContain('Your work was interrupted');
