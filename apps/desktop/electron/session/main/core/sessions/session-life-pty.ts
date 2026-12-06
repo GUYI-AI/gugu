@@ -49,7 +49,6 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
       row = await sessionRow(sessionId);
-      if (transportOf(row).messageTransport === 'none') throw new Error(`Session ${sessionId} does not declare a session message transport`);
       return { kind: 'private' };
     },
     async workspace(): Promise<WorkspaceLease> {
@@ -69,7 +68,8 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       return lease<Spawned>({ projectId: known().projectId }) as ProcessLease;
     },
     async channel(_have, signal, gen): Promise<AdmittedChannel> {
-      await untilDeliveryLive(sessionId, signal);
+      // A harness without a message transport never comes up for delivery and is never handed a row (sendMessage refuses).
+      if (transportOf(known()).messageTransport !== 'none') await untilDeliveryLive(sessionId, signal);
       const timing = declaredInjectionTiming(transportOf(known()));
       if (timing === 'idle-only') {
         stopWatchingTurns();

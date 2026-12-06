@@ -494,6 +494,11 @@ async function drain(params: {
  */
 const directAdmissions = new Map<string, { signature: string; flight: Promise<SendSessionMessageResult> }>();
 function enqueueIntoLife(params: SendSessionMessageParams): SendSessionMessageResult {
+  const row = readSessionRow(db, params);
+  // A terminal harness that declares no message transport takes no input: refused before a row exists.
+  if (row?.runtime === 'pty' && row.provider && resolveSessionpageSessionIntegration(row.provider, 'tui').messageTransport === 'none') {
+    throw new Error(`session ${params.sessionId} does not declare a session message transport`);
+  }
   const receipt = sessionLife().enqueue({
     sessionId: params.sessionId, messageId: params.clientMessageId, text: params.text,
     kind: params.kind === 'session-direct' ? 'session-direct' : 'ordinary',

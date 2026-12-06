@@ -18,7 +18,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => t
 
 import { enqueuePending } from '../sessions/session-pending';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
-import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';
+import { readAcceptedMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
 import { priorInputAdmission, sessionSendInput } from './input-admission';
@@ -72,29 +72,6 @@ describe('task input custody from the real write receipts', () => {
     }, fixture.db);
     expect(settled.items[0]).toMatchObject({ _meta: { guguPublicationId: admission!.id, guguPublicationAt: admission!.occurredAt } });
     expect(pendingNativePublications()).toHaveLength(1);
-  });
-
-  it.each(['accepted', 'failed'] as const)('retains the original PTY file payload when a queued receipt becomes %s', async state => {
-    // The legacy outbox's pending session-direct custody: a terminal harness not yet run by session-life.
-    fixture.sqlite.prepare("UPDATE sessions SET provider = 'opencode' WHERE id = 's'").run();
-    publications = startNativeConversationPublicationHost({
-      context: async () => ({ ownerUserId: 'owner', deviceId: 'device' }),
-      address: async () => ({ chatId: 'dm', agentUserId: 'agent' }),
-      publish: async () => { throw Error('offline'); }, failed: () => {},
-    });
-    setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'opencode' } as SessionWriteTarget;
-    await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input' })).rejects.toThrow('kept');
-    const publication = nativeInputPublication('s', 'input');
-    expect(publication).toMatchObject({ sessionId: 's', ownerUserId: 'owner' });
-    const input = { conversationId: 's', clientMessageId: 'input', text: 'caption' };
-    expect(priorInputAdmission(input)).toBe('accepted');
-    if (state === 'accepted') acceptPendingSessionDirectMessage('s', 'input');
-    else rejectPendingSessionDirectMessage('s', 'input', new Error('native startup failed'));
-    expect(JSON.parse(readAcceptedMessage('input')!.metadata!).state).toBe(state);
-    expect(nativeInputPublication('s', 'input')?.id).toBe(publication!.id);
-    expect(priorInputAdmission(input)).toBe('accepted');
-    expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
   });
 
   it.each(['delivery', 'sourceInput'] as const)('matches a persisted attachment receipt from the previous client (%s)', where => {

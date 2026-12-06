@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-life/types';
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
@@ -123,18 +123,12 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/**
- * Legs move into Life one by one (③: ACP, then the terminal leg provider by provider). The providers whose terminal
- * sessions Life owns; every other terminal session keeps the legacy outbox until its commit.
- */
-export const LIFE_PTY_PROVIDERS: readonly string[] = ['claude', 'codex'];
-
-/** Whether Life owns a session of this runtime and provider: the one gate the SQL filters below repeat. */
-export function lifeOwns(row: { runtime: string | null; provider: string | null }): boolean {
-  return row.runtime === 'acp' || (row.runtime === 'pty' && row.provider !== null && LIFE_PTY_PROVIDERS.includes(row.provider));
+/** Whether Life owns a session of this runtime: every ACP and terminal session. The one gate the SQL filters below repeat. */
+export function lifeOwns(row: { runtime: string | null }): boolean {
+  return row.runtime === 'acp' || row.runtime === 'pty';
 }
 
-const lifeOwned: SQL = or(eq(sessions.runtime, 'acp'), and(eq(sessions.runtime, 'pty'), inArray(sessions.provider, [...LIFE_PTY_PROVIDERS])))!;
+const lifeOwned: SQL = inArray(sessions.runtime, ['acp', 'pty']);
 
 export function lifeSessions(): readonly string[] {
   return db.select({ id: sessions.id }).from(sessions).where(lifeOwned).all().map(row => row.id);
@@ -160,7 +154,7 @@ export function sessionRuntimeOf(sessionId: string): string | null {
 }
 
 export function isLifeSession(sessionId: string): boolean {
-  const row = db.select({ runtime: sessions.runtime, provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
   return row !== undefined && lifeOwns(row);
 }
 

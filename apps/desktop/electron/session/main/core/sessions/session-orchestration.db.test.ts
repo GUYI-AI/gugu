@@ -1817,11 +1817,8 @@ describe('session orchestration', () => {
     // 升档为 serve/attach 后,attach 的 argv 是 `attach <url> --session <id>`,没有 prompt 槽:
     // opencode tui 的首轮不再烤进 spawn argv,而是与后续消息一样走 router 的 session-direct 投递。
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
-    const [, , isResuming, initialPrompt] = mocks.ptyStartSession.mock.calls[0] ?? [];
-    expect(isResuming).toBe(false);
-    expect(initialPrompt).toBeUndefined();
 
-    // 首轮经普通 outbox(session-direct)投递,不是 argv 快捷路径的 recordDelivered。
+    // 首轮经 session-direct 排进 session-life 的队列,不是 argv 快捷路径的 recordDelivered。
     expect(mocks.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
       projectId: 'project-1',
       sessionId: result.session_id,
