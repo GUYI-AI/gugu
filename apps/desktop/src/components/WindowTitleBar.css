@@ -63,14 +63,12 @@
   color: var(--text-secondary);
   font: inherit;
   cursor: default;
+  /* 焦点环画在按钮里面:菜单栏贴着窗口顶,往外扩的环会被窗口边裁掉。 */
+  outline-offset: -2px;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-/* 键盘在菜单栏里左右走时,落点是文字色的焦点环(@@@focus-ring-ink,tokens.css),画在按钮里面:菜单栏贴着窗口顶,
-   往外扩的环会被窗口边裁掉。悬浮和打开时靠底色。 */
-:root .gg-titlebar-menu-trigger:focus-visible {
-  outline-offset: -2px;
-}
+/* 键盘在菜单栏里左右走时,落点是文字色的焦点环(@@@focus-ring-ink,tokens.css);悬浮和打开时靠底色。 */
 :root .gg-titlebar-menu-trigger:hover,
 :root .gg-titlebar-menu-trigger[data-popup-open] {
   background: var(--press);
