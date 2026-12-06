@@ -9,12 +9,12 @@ import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, resolve as resolvePath } from 'node:path'
+import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, saveToFileStore, writeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -43,6 +43,7 @@ import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -2836,6 +2837,21 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
+// A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
+// the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
+async function generateImage({ prompt, size = '1024x1024' }, deps) {
+  const adapter = deps.context.generateImage
+  if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
+  const { bytes, contentType } = await adapter.run({ prompt, size }, deps.signal ?? new AbortController().signal)
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const filePath = join(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`)
+  await writeFileBytes({ size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) }, filePath, 0o444)
+  return JSON.stringify({ file_path: filePath, content_type: contentType, size_bytes: bytes.byteLength,
+    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
+}
+
 async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
@@ -3292,6 +3308,13 @@ export const TOOL_DEFS = [
         ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
+  },
+  {
+    name: GENERATE_IMAGE_TOOL,
+    writer: true,
+    description: 'Generate a picture from a text prompt; it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar.',
+    schema: imageGenerationArgs,
+    handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
   {
     name: GENERATE_VIDEO_TOOL,
