@@ -2,6 +2,7 @@
 import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
 import * as attachmentsApi from '@gugu/core/cloud/attachmentsApi'
 import * as fileAccess from '../../../../apps/desktop/src/lib/fileAccess'
+import { fileOnDisk } from '../../../../apps/desktop/src/lib/fileOnDisk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -474,6 +475,37 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   expect(read).toHaveBeenCalledWith(persisted.id, 'owner-1')
   expect(publish).not.toHaveBeenCalled()
   expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
+  f.wiring.dispose()
+})
+
+it('publishes a native send again from its disk path after a restart when its message was never committed', async () => {
+  const f = wiringHarness('native-resume')
+  const persisted = { ...persistedMessage('native-resume'), content_type: 'attachment' as const }
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const committed = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment')
+  const publish = vi.spyOn(attachmentEndpoint, 'publishDiskFile').mockResolvedValue(persisted as unknown as Record<string, unknown>)
+  const onDisk = { name: 'native.txt', path: '/Users/someone/native.txt', size: 5, contentType: 'text/plain' }
+  const now = new Date().toISOString()
+  // What a previous run left: queued for native publication, its File gone with that run, its disk path kept.
+  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt'), file: onDisk },
+    state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
+  expect(publish).toHaveBeenCalledWith(onDisk, nativeCommit(persisted.id, 'native.txt'))
+  expect(committed).not.toHaveBeenCalled()
+  f.wiring.dispose()
+})
+
+it('keeps where a kept file is on disk with its queued send, never its bytes', async () => {
+  const f = wiringHarness('native-path')
+  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const native = { ...optimisticMessage('native-path'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: fileOnDisk(new File(['bytes'], 'kept.txt', { type: 'text/plain' }), '/Users/someone/kept.txt') }, nativeCommit(native.id, 'kept.txt'))
+  expect(box.get<ChatSend>('native-path')?.payload.operation).toEqual({ kind: 'nativeAttachment', commit: nativeCommit(native.id, 'kept.txt'),
+    file: { name: 'kept.txt', path: '/Users/someone/kept.txt', size: 5, contentType: 'text/plain' } })
   f.wiring.dispose()
 })
 
