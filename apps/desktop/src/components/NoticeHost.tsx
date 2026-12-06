@@ -145,7 +145,7 @@ export function NoticeCard({ notice, pager, onLater, onClose, onClear }: {
   const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? (TierIcon && <TierIcon size={16} />)
   const canPostpone = onLater && !onClear
   const close = onClear ?? onClose
-  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key} data-read={onClear && notice.read ? '' : undefined}
+  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key} data-read={notice.read}
     role={ALERT_TIERS.includes(tier) ? 'alert' : 'status'}>
     {icon && <div className="gugu-notice-card-icon">{icon}</div>}
     <div className="gugu-notice-card-body">

@@ -125,7 +125,7 @@
   font-weight: var(--font-weight-medium);
 }
 /* 铃铛里已读的卡(点过 ✕):同铃铛里已读的行,常规字重、灰色。 */
-.gugu-notice-card[data-read] .gugu-notice-card-title {
+.gugu-notice-card[data-read="true"] .gugu-notice-card-title {
   font-weight: var(--font-weight-regular);
   color: var(--text-secondary);
 }

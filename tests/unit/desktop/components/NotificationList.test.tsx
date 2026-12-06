@@ -330,8 +330,8 @@ it('a deck card closed with ✕ is in the bell as read and not counted; one put 
     expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
     await open()
     const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-testid="notification-notices"] [data-notice-key="${key}"]`)
-    expect(card('closed-card')?.hasAttribute('data-read')).toBe(true)
-    expect(card('later-card')?.hasAttribute('data-read')).toBe(false)
+    expect(card('closed-card')?.getAttribute('data-read')).toBe('true')
+    expect(card('later-card')?.getAttribute('data-read')).not.toBe('true')
   } finally {
     dismissNotice('closed-card'); dismissNotice('later-card')
   }
