@@ -116,7 +116,8 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
           ? <Button size="sm" variant="outline" className="mt-4" onClick={download}>{translate('file.downloadInstead')}</Button>
           : <OpenWithSystemButton absolutePath={absolutePath} {...(workspace ? { workspace } : {})} />,
         folders,
-        ...(sessionId && ['html', 'csv', 'svg'].includes(getFileKind(path)) ? { edit: () => getSessionView(projectId, sessionId)?.paneLayout.open(FOLDER_APP_FILE_TAB, { filePath: absolutePath }, { from: tabId ?? null, intent: 'navigate' }) } : {}),
+        // A file outside the working copy is only read (`@@@outside-file`): no edit.
+        ...(sessionId && inWorkspace && ['html', 'csv', 'svg'].includes(getFileKind(path)) ? { edit: () => getSessionView(projectId, sessionId)?.paneLayout.open(FOLDER_APP_FILE_TAB, { filePath: absolutePath }, { from: tabId ?? null, intent: 'navigate' }) } : {}),
         download,
       },
     };
