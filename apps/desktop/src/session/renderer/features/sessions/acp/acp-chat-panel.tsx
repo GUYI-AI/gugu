@@ -36,7 +36,6 @@ import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import {
   makeFileLinkHandlers,
   openFileBesideConversation,
-  readSessionOutputThumbnail,
   reopenSessionOutput,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
 // TODO(conversations-extraction): Pass task state into ACP chat instead of importing task stores.
@@ -66,6 +65,7 @@ import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
+import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
 import { openDiagramViewer } from '@/lib/imageViewer';
 import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
@@ -92,7 +92,7 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
-import { guguReasonOf } from '@gugu/session-core/session-record/contract';
+import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useBoundChatView } from './use-bound-chat-view';
 import { useSessionHeroCopy } from './use-session-hero-copy';
@@ -625,7 +625,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   });
   const openWebLink = useOpenWebLink();
   const transcriptCommands = useMemo<ChatCommands>(
-    () => ({
+    () => {
+      // A file this session opened or sent, read on the machine the session runs on.
+      const readSessionFile = (request: SessionpageOpenedFileReadRequest) => {
+        const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null;
+        return readConversationFile(!machine, machine ?? '', request);
+      };
+      return ({
       ...outputMenu.commands,
       onHeldShown: (itemId) => store?.fillHeldTurn(itemId),
       onConversationReply: sourceMessage.reveal,
@@ -635,7 +641,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       conversationAgentSession: () => store?.sessionId ?? null,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
-      readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
+      readConversationFile: readSessionFile,
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
@@ -761,9 +767,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);
       },
+      // The card exists because this session opened the file: its machine reads it under that same record, as the phone does.
       readOutputImage: async (output) => {
         if (!store || output.kind !== 'file') return null;
-        return readSessionOutputThumbnail(store.projectId, store.sessionId, output.path);
+        return readOpenedImageThumbnail(readSessionFile, store.sessionId, output.path);
       },
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;
@@ -792,7 +799,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onDismissBackgroundTask: ({ entryId }) => {
         if (store) dismissSubagent(store.sessionId, entryId);
       },
-    }),
+      });
+    },
     [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink]
   );
 
