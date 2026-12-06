@@ -129,6 +129,8 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
   'commandHelp.app.commandPalette': '打开命令面板，运行可用的命令',
   'commandHelp.app.quickSwitcher': '在智能体、群和联系人之间切换',
   'commandHelp.app.globalSearch': '搜索所有对话和智能体里说过的话',
+  'command.app.searchPanel': '显示搜索面板',
+  'commandHelp.app.searchPanel': '按当前的搜索显示搜索面板',
   'commandHelp.app.toggleLeftSidebar': '显示或隐藏左侧栏',
   'commandHelp.app.zenMode': '隐藏两侧的侧栏',
   'commandHelp.app.closeModal': '关闭当前弹窗或对话框',

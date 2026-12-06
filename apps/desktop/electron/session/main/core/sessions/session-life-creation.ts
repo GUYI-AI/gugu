@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { Session } from '@shared/core/sessions/sessions';
-import { creationMessageId } from '@shared/core/sessions/session-life';
 import { sessionLife } from './session-life';
 import { mapSessionRowToSession } from './utils';
 import { nativePublicationContext } from './native-publication-host';
@@ -39,6 +38,10 @@ export async function admitFirstMessages(sessionId: string): Promise<void> {
   if (session.runtime === 'acp' && session.initialQueue?.length) await admitCreationTurns(session);
 }
 
+/** A creation turn's message id. The first keeps the stable id its creation surface minted (the landed gugu message uses it too). */
+export function creationMessageId(session: Pick<Session, 'id' | 'initialMessageId'>, index: number): string {
+  return index === 0 && session.initialMessageId ? session.initialMessageId : `${session.id}:creation:${index}`;
+}
 
 /**
  * The creation turns as the session's first pending rows (idempotent: stable message ids). Returns how many there are;
