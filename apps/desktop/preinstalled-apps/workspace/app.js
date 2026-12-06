@@ -4387,6 +4387,33 @@ async function showDocPath(entry) {
     if (part) nav.append(Object.assign(document.createElement('span'), { className: 'doc-path-sep', textContent: separator }))
   })
   nav.hidden = false
+  fitDocPath()
+}
+
+// @@@doc-path-fit - the file's name is cut last (design review 12-06): where the row is short, the path's folders after
+// its top go into one 「…」 from the left; only when all of them are in it does the name give way (.doc-name-cut).
+function fitDocPath() {
+  const nav = $('doc-path')
+  const head = nav.closest('.doc-head')
+  nav.querySelector('.doc-path-more')?.remove()
+  head.classList.remove('doc-name-cut')
+  const folders = []
+  for (const el of nav.children) {
+    el.hidden = false
+    if (el.tagName === 'BUTTON') folders.push([el])
+    else folders.at(-1)?.push(el)
+  }
+  if (nav.hidden || folders.length < 2) return
+  const overflows = () => [...nav.children].reduce((width, el) => width + el.getBoundingClientRect().width, 0) > nav.clientWidth + 1
+  if (!overflows()) return
+  const more = Object.assign(document.createElement('span'), { className: 'doc-path-more' })
+  more.append('…', Object.assign(document.createElement('span'), { className: 'doc-path-sep', textContent: folders[1].at(-1).textContent }))
+  folders[0].at(-1).after(more)
+  for (const folder of folders.slice(1)) {
+    for (const el of folder) el.hidden = true
+    if (!overflows()) return
+  }
+  head.classList.add('doc-name-cut')
 }
 
 function showDocMessage(message) {
@@ -5046,6 +5073,9 @@ function start() {
   gugu.getContext().then(applyContext).catch(contextFailed)
   const bar = document.querySelector('.files-toolbar')
   new ResizeObserver(() => fitTools(bar, $('sort-label'))).observe(bar)
+  const fitPath = new ResizeObserver(() => fitDocPath())
+  fitPath.observe(document.querySelector('.doc-head'))
+  fitPath.observe($('doc-title'))
 }
 
 start()
