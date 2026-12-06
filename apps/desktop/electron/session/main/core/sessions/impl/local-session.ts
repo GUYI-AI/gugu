@@ -16,7 +16,7 @@ import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session
 import { db } from '@main/db/client';
 import { nativePublicationContext } from '@main/core/sessions/native-publication-host';
 import { queueNativeInput } from '@main/core/sessions/native-publication-journal';
-import { creationMessageId } from '@main/core/sessions/session-life-creation';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import {
   applySessionRuntimeCommand,
   assertSessionSurfaceDeclared,
