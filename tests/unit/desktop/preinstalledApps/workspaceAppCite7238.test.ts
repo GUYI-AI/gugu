@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
 import { fingerprint } from '../../../../apps/desktop/preinstalled-apps/workspace/lines.js'
 import { until } from '../../../support/awaitCondition'
@@ -143,16 +144,17 @@ async function edit(change: { from: number; to?: number; insert: string }) {
   await until('the preview is drawn again', () => md.render.mock.calls.length > 0)
 }
 
+let leavePage = () => {}
+afterAll(() => leavePage())
 beforeAll(async () => {
   // jsdom lays nothing out: a range has no boxes (the selection bar then has no place, as a hidden pane's).
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML
-  Object.assign(globalThis, { gugu })
-  Object.assign(window, { gugu })
+  vi.stubGlobal('gugu', gugu)
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the file is in the editor', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === TEXT)
 })
 
@@ -261,8 +263,9 @@ describe("a link's find= opens the file at its words", () => {
 
   test('in the preview, the words within their block are what the page highlights', () => {
     const ranges: Range[] = []
-    Object.assign(globalThis.CSS ??= {} as typeof CSS, { highlights: { set: (_: string, h: { r: Range }) => ranges.push(h.r), delete: () => true } })
-    Object.assign(globalThis, { Highlight: class { r: Range; constructor(r: Range) { this.r = r } } })
+    const css = globalThis.CSS
+    vi.stubGlobal('CSS', { ...css, highlights: { set: (_: string, h: { r: Range }) => ranges.push(h.r), delete: () => true } })
+    vi.stubGlobal('Highlight', class { r: Range; constructor(r: Range) { this.r = r } })
     try {
       find({ find: '十月上线' })
       expect(ranges.at(-1)?.toString()).toBe('十月上线')
@@ -271,7 +274,7 @@ describe("a link's find= opens the file at its words", () => {
       expect(words()).toBe('API')
       expect(ranges.at(-1)?.toString()).toBe('API')
     } finally {
-      delete (globalThis.CSS as { highlights?: unknown }).highlights
+      vi.stubGlobal('CSS', css)
     }
   })
 

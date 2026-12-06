@@ -102,7 +102,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}
-                className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] text-(--em-foreground-muted)',
+                className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] gg-focus-ring-ink text-(--em-foreground-muted) hover:bg-(--em-surface-base-hover)',
                   kind === value && 'bg-(--em-surface-base-hover) font-medium text-(--em-foreground)')}
                 onClick={() => setKind(value)} data-testid={`composer-expert-tab-${value}`}>
                 {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}
@@ -120,7 +120,9 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             className="min-w-0 flex-1 bg-transparent text-[length:var(--font-body)] text-inherit outline-none placeholder:text-[var(--menu-icon)]"
             data-testid="composer-expert-search" />
         </label>
-        <div className="min-h-0 flex-1 overflow-y-auto p-1"
+        {/* Not a Tab stop: Chromium makes a scroller whose rows take no Tab focus a stop of its own, ringing the whole
+            list. The keys move along the rows (↑ ↓). */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-1" tabIndex={-1}
           onScroll={() => { if (expertPreviewCard.activeKey) expertPreviewCard.close(expertPreviewCard.activeKey); }}>
           {!query.trim() ? (
             <MenuItem className={row} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
@@ -140,8 +142,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             </div>
           ) : null}
         </div>
-        <div className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-          <MenuItem className="!h-auto !min-h-0 !px-1 !py-px text-[length:var(--font-caption)] text-(--em-foreground-muted)" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
+        <div className="flex items-center gap-2 border-t border-[var(--border)] py-1 ps-1 pe-3 text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+          <MenuItem className="w-auto" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
             {translate('expert.toMarket')}
           </MenuItem>
           <span className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>

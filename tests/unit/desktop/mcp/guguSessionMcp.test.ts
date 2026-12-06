@@ -22,7 +22,7 @@ import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/u
 
 const SESSION_TOOL_NAMES = [
   'session_devices', 'device_actions', 'device_call', 'session_list_harnesses', 'session_list_models',
-  'session_spawn', 'session_ask_user', 'session_children', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
+  'session_spawn', 'session_ask_user', 'session_children', 'session_search', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
   'session_get', 'session_stop', 'session_archive', 'session_set_parent',
 ] as const
 const PROJECT_TOOL_NAMES = GROUP_FOLDER_TOOLS.map((def) => def.name)
@@ -138,6 +138,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       session_spawn: 'spawn',
       session_ask_user: 'ask_user',
       session_children: 'children',
+      session_search: 'session_search',
       session_message: 'message',
       session_open_in_tab: 'open_in_tab',
       session_list_tabs: 'list_tabs',
@@ -290,6 +291,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
       { tool: 'session_ask_user', args: { questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] }, dispatched: { action: 'ask_user', questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] } },
       { tool: 'session_children', args: {}, dispatched: { action: 'children', metadata_only: true } },
+      { tool: 'session_search', args: { query: 'deploy', limit: 5 }, dispatched: { action: 'session_search', query: 'deploy', limit: 5 } },
       {
         // #4562 union 寻址:to 条目保持 typed 穿过注册机,由宿主分派器按前缀拆腿。
         tool: 'session_message',

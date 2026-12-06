@@ -138,7 +138,8 @@ export function runStaleSubscriptionCheck(now: number = Date.now()): void {
   }
 }
 
-const staleWatchdogTimer = setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
+// Runs while any channel is registered: started by the first registration, stopped when the last one is removed.
+let staleWatchdogTimer: ReturnType<typeof setInterval> | undefined
 
 export function subscribePrivateUserEventBus(
   userId: string,
@@ -342,6 +343,10 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
         .then((status) => {
           if (status === 'ok') {
             registry.delete(id)
+            if (registry.size === 0) {
+              clearInterval(staleWatchdogTimer)
+              staleWatchdogTimer = undefined
+            }
             return
           }
           markRemoveChannelFailure(id, entry?.label ?? id, status)
@@ -392,6 +397,7 @@ export function _resetRealtimeChannelRegistryForTesting(): void {
   nextChannelId = 1
   nextPrivateUserEventBusListenerId = 1
   clearInterval(staleWatchdogTimer)
+  staleWatchdogTimer = undefined
 }
 
 /**
@@ -435,6 +441,7 @@ function ensureRegistryEntry(
   nextChannelId += 1
   const now = Date.now()
   channelIds.set(channel as object, id)
+  staleWatchdogTimer ??= setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
   registry.set(id, {
     id,
     label,

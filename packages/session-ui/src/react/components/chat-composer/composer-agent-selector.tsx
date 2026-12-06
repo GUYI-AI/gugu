@@ -13,8 +13,8 @@ import { Button } from '@session-ui/react/primitives/button';
 import type React from 'react';
 import { useState } from 'react';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
-import { Search } from '../../../icons';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import type { ComposerAgentOption } from './composer-options';
 
 /**
@@ -155,16 +155,11 @@ export function ComposerAgentSelector({
           名字后面若还挂着常驻的「Beta」标(#6335),同一行再多出标签那一截(约 2.75rem),
           不加宽就轮到「Antigravity」被截成「Antigr…」—— 所以按清单里有没有标来定宽。 */}
       <Combobox.Content
-        // 面板自己不留内距 —— 与模型/权限面板同一族,见 @@@composer-panel-row。
-        className={styles.composerPanelContent}
         style={{ minWidth: options.some((o) => o.badge) ? '17.25rem' : '14.5rem' }}
         positionerStyle={popupZIndex === undefined ? undefined : { zIndex: popupZIndex }}
       >
+        {/* The menu's search field, with its magnifier (@@@one-menu-look). */}
         <Combobox.Input
-          showTrigger={false}
-          // 与模型面板同一枚放大镜(上游 CommandInput 自带)—— 少了它这一格看着像个普通文本框,
-          // 而旁边那个面板有,三个面板一排点开就是三种长相(owner 2026-09-07「不搭」)。
-          leftAddon={<Search />}
           aria-label={searchPlaceholder}
           data-testid={searchTestId}
           placeholder={searchPlaceholder}
@@ -178,17 +173,11 @@ export function ComposerAgentSelector({
                     key={item.id}
                     value={item}
                     disabled={item.disabled}
-                    // 与模型/权限面板同一族的行 —— 见 chat-composer.css.ts 的 @@@composer-panel-row。
-                    // ⚠️ 类名挂在 Item 自己身上:内距是原语给的,写在里面那层会叠成双份。
-                    className={styles.composerPanelItem}
                     data-testid={optionTestIdPrefix ? `${optionTestIdPrefix}-${item.id}` : undefined}
                   >
-                    {/* ❌ 别退回内联 style:名字那一格原来没有字重、也不定色,而模型面板那边是
-                        medium + 正文色 —— 两套写法正是"三个面板三种长相"的来源。 */}
-                    {item.icon && <span className={styles.composerPanelItemIcon}>{item.icon}</span>}
-                    <span className={styles.composerPanelItemText}>
-                      <span className={styles.composerPanelItemName}>{item.name}</span>
-                    </span>
+                    {/* The menu's row (@@@one-menu-look): icon slot, then the name. */}
+                    {item.icon && <span className={`${menu.menuRowIcon} ${menu.menuRowLogo}`}>{item.icon}</span>}
+                    <span className={styles.composerRowName}>{item.name}</span>
                     {item.badge && <span className={styles.agentRowBadge}>{item.badge}</span>}
                     {/* 行动作(目前只有「安装」)。静息时不显示 —— 32 行各挂一枚同样的标签是
                         噪声;指到哪行、或那行正在安装,才把它显出来。 */}

@@ -364,6 +364,14 @@ export function HoverCard({
   const { open } = state;
   const anchor = anchorProp === undefined ? state.anchor : anchorProp;
 
+  // The row the card is open beside stays marked while the pointer is in the card, as a menu's submenu row
+  // (`data-popup-open`, the attribute Base UI puts on an open trigger).
+  useEffect(() => {
+    if (!open || !anchor) return;
+    anchor.setAttribute('data-popup-open', '');
+    return () => anchor.removeAttribute('data-popup-open');
+  }, [open, anchor]);
+
   // A scroll that moves the anchor row would drag the card along with it, even past the list's edge.
   // Close instead; the row under the pointer opens its own card once the scroll ends.
   useEffect(() => {
