@@ -35,7 +35,8 @@ describe('platform image generation', () => {
     const picture = await tool().run({ prompt: 'a red fox', size: '1024x1024' }, signal())
     const [url, request] = fetch.mock.calls[0]!
     expect(url).toBe('https://staging.example.test/v1/images/generations')
-    expect(request).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer fixture-token' }, redirect: 'error' })
+    // No egress header deadline: the upstream takes about a minute; the tool's own 180 s signal bounds it.
+    expect(request).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer fixture-token' }, redirect: 'error', timeoutMs: 0 })
     expect(JSON.parse(String(request!.body))).toEqual({ model: 'gpt-image-2', prompt: 'a red fox', size: '1024x1024', n: 1, response_format: 'b64_json' })
     expect(relay).toHaveBeenLastCalledWith('session-id', '/v1/images/generations', ['gpt-image-2'])
     expect(picture).toEqual({ bytes: PNG, contentType: 'image/png' })

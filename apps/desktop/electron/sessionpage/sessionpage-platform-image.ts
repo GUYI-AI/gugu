@@ -33,6 +33,9 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
         response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${IMAGE_ROUTE}`, {
           method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: granted, prompt, size, n: 1, response_format: 'b64_json' }), signal, redirect: 'error',
+          // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
+          // signal above is this call's only deadline.
+          timeoutMs: 0,
         })
       } catch {
         throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
