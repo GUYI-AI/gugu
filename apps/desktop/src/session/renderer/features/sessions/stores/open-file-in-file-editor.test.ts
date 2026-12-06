@@ -259,17 +259,21 @@ describe('task file preview routing', () => {
       expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
     });
 
-    it('an App that claims it, an agent\'s open: a tab, as before', async () => {
+    it('an App that claims it: its tab, as before', async () => {
       mocks.installedManifests.push({ id: 'paint', defaultLocale: 'en', contributes: { tabs: [{ name: 'edit', title: 'Paint', opensFiles: { session: ['.png'] } }] } });
       await openFileInSessionEditor('project-1', 'session-1', 'shots/a.png');
       expect(mocks.paneLayoutOpen).toHaveBeenLastCalledWith('paint.edit', { filePath: '/repo/shots/a.png' }, expect.anything());
       mocks.installedManifests.length = 0;
+      expect(viewer.open).not.toHaveBeenCalled();
+    });
+
+    it("an agent's open (the host's, beside the conversation): the viewer too, never a tab", async () => {
       const onResult = vi.fn();
       const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: 'shots/a.png', external: false, intent: 'navigate', onResult });
       await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, openedWith: null }));
-      expect(mocks.paneLayoutOpen).toHaveBeenLastCalledWith('file-view', { path: 'shots/a.png' }, expect.objectContaining({ activate: false }));
       dispose();
-      expect(viewer.open).not.toHaveBeenCalled();
+      expect(viewer.open).toHaveBeenCalledOnce();
+      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
     });
   });
 

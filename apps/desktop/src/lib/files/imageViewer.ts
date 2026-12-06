@@ -8,8 +8,8 @@ import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { drawnSvgImage } from '@gugu/session-chat-ui/svg'
 
 /**
- * A file the person opens (a click, a link, an App page's `files.openWith`, 「在新标签页打开」, 「在旁边打开」) that no App
- * claims opens here when it is an image this viewer draws: a picture is never a tab. What an agent opens is not this.
+ * A file opened (the person's click or link, an App page's `files.openWith`, 「在新标签页打开」, 「在旁边打开」, an agent's
+ * open in the working copy) that no App claims opens here when it is an image this viewer draws: a picture is never a tab.
  */
 export function opensInImageViewer(name: string, contentType: string | null | undefined): boolean {
   return isRenderableImage(name, contentType ?? undefined)

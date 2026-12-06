@@ -116,7 +116,7 @@ async function openResolvedFileInPane(
   const opener = await pickSessionOpener(resolvedPath, options.ask === true);
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
-  // The person's (or an App's) open of an image nothing claims: over the session in the image viewer, not a tab.
+  // An open of an image nothing claims (the person's, an App's, an agent's): over the session in the image viewer, not a tab.
   if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
     await viewImages(resolvedPath, options.view);
     return null;
@@ -146,8 +146,7 @@ async function openResolvedFileInPane(
 }
 
 /**
- * Asked by the person or an App, never by an agent (`open_in_tab` opens beside the conversation, not over what the
- * person looks at): what an image opens in. `asked`: the path as asked, its place among the images an App page showed
+ * What an image opens in. `asked`: the path as asked, its place among the images an App page showed
  * (`among`, paths of this working copy, spelled as `asked` is); `origin`: the clicked picture on the window.
  */
 type ImageView = { projectId: string; workspaceId: string; asked: string; among?: string[]; origin?: ViewBox; first?: BegunRead };
@@ -429,8 +428,22 @@ export function openHostRequestedFileInSessionWhenReady({
         // not land in a different tab depending on who asked for it. An outside path
         // is a read-only external file and consults nobody, which is also where the
         // click path draws the line.
+        // A picture opens in the image viewer whoever asked (owner 12-05): the person's own open (`openSessionFile`), which
+        // takes it there, or to the App that claims it — ❌ a tab of its own drawn beside the conversation.
+        const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
+          (openedWith) =>
+            onResult(
+              openedWith === undefined
+                ? { success: false, error: 'The person did not pick an App to open it with' }
+                : { success: true, openedWith }
+            ),
+          (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
+        );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
-        if (external) {
+        if (!tabKind && opensInImageViewer(path, null)) {
+          // Outside the working copy: the outside file's open, which reads it as its tab would (main checked the agent's access).
+          reportOpened(external ? openExternalFilePath(projectId, sessionId, path, { beside: true }).then(() => null) : openSessionFile(projectId, sessionId, path, 'beside', undefined, ask === true));
+        } else if (external) {
           // The tab a person's click opens an outside file in (`openExternalFilePath`), with the same reading rights: the
           // agent's own access to it was checked on its machine (`requireAgentFileAccess`). Never handed to a program here.
           const tab = fileTabTarget(path, true);
@@ -447,20 +460,12 @@ export function openHostRequestedFileInSessionWhenReady({
         } else {
           // Reported, not predicted: the host says what actually opened because the
           // renderer is the one that opened it — after the person picked, when they had to.
-          void openResolvedFileInPane(session.viewModel, path, {
+          reportOpened(openResolvedFileInPane(session.viewModel, path, {
             from: sessionConversationTabId(session.viewModel.paneLayout, sessionId),
             intent: 'beside',
             activate: false,
             ...(ask ? { ask } : {}),
-          }).then(
-            (openedWith) =>
-              onResult(
-                openedWith === undefined
-                  ? { success: false, error: 'The person did not pick an App to open it with' }
-                  : { success: true, openedWith }
-              ),
-            (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
-          );
+          }));
         }
       } catch (error) {
         onResult({
