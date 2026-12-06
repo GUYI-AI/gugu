@@ -212,12 +212,12 @@ const plugin = definePlugin(
         },
         effort: {
           channel: 'acp-config-option',
-          // The depth option's id, so the catalog and the live session find it under whatever category agy files it
-          // (inferred from agy 1.5.24's sessionconfig code: `ResolveThoughtLevelSelection`, "Thinking level %q is not
-          // offered for model %q"; not yet read from a signed-in session).
-          configId: 'thinking_level',
+          // The depth option's id. A signed-in agy 1.5.25 reports it on `session/new` as
+          // `{id:'thought_level', category:'thought_level', options: low|medium|high|xhigh}` (juma3, 2026-12-06).
+          configId: 'thought_level',
           ack: 'ack-read-back',
-          busy: 'reject',
+          // agy answers `set_config_option` at once while a prompt runs (same reading) and the next turn uses it.
+          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
