@@ -46,7 +46,7 @@ afterEach(() => {
   clearLocalSessionMentions(URI)
 })
 
-function mount(text: string, {
+async function mount(text: string, {
   locked = false,
   renderPromptText = (value) => queuedPromptView(value, URI),
 }: Pick<QueuedPromptsBandProps, 'renderPromptText'> & { locked?: boolean } = {}) {
@@ -69,10 +69,14 @@ function mount(text: string, {
       />
     </SessionLocalizationProvider>,
   )
+  // The rows are in the tray, which opens by hand (@@@queue-tray).
+  await until('the queue tray mounts', () => host!.querySelector('[data-slot="composer-queued-prompts"] > button') != null)
+  host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!.click()
+  await until('the queue tray opens', () => host!.querySelector('[data-slot="composer-queued-prompts"][data-open]') != null)
 }
 
 test('显示成名字,Agent ID 不出现在界面上', async () => {
-  mount(`@[Claude 1](${ADDRESS}) 你联系一下他`)
+  await mount(`@[Claude 1](${ADDRESS}) 你联系一下他`)
   await until('你联系一下他 is in the document', () => page.getByText('你联系一下他', { exact: false }).query() != null)
 
   const shown = host!.innerText
@@ -82,13 +86,13 @@ test('显示成名字,Agent ID 不出现在界面上', async () => {
 })
 
 test('名册里查不到的 token 原样留着 —— ❌ 不把不认识的字猜成某个人', async () => {
-  mount('@user:00000000-0000-4000-8000-000000000000 谁')
+  await mount('@user:00000000-0000-4000-8000-000000000000 谁')
   await until('谁 is in the document', () => page.getByText('谁', { exact: false }).query() != null)
   expect(host!.innerText).toContain('@user:00000000-0000-4000-8000-000000000000')
 })
 
 test('点进去编辑,看到的仍是原文', async () => {
-  mount(`@[Claude 1](${ADDRESS}) 你联系一下他`)
+  await mount(`@[Claude 1](${ADDRESS}) 你联系一下他`)
   await until('@Claude 1 is in the document', () => page.getByText('@Claude 1', { exact: false }).query() != null)
 
   await userEvent.click(page.getByText('@Claude 1', { exact: false }))
@@ -97,14 +101,14 @@ test('点进去编辑,看到的仍是原文', async () => {
 
 test.each([false, true])('uses the image-only label for whitespace with locked=%s', async (locked) => {
   const renderPromptText = vi.fn(() => 'unexpected rendered text')
-  mount(' \t ', { locked, renderPromptText })
+  await mount(' \t ', { locked, renderPromptText })
   const imageOnly = page.getByText(/^(仅图片提示|Image-only prompt)$/)
   await expect.element(imageOnly).toBeVisible()
   expect(renderPromptText).not.toHaveBeenCalled()
 })
 
 test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', async () => {
-  mount(`@${LEGACY_ADDRESS} 你联系一下他`)
+  await mount(`@${LEGACY_ADDRESS} 你联系一下他`)
   await until('你联系一下他 is in the document', () => page.getByText('你联系一下他', { exact: false }).query() != null)
   expect(host!.innerText).toContain('@Claude 1')
   expect(host!.innerText).not.toContain(LEGACY_ADDRESS)
@@ -112,7 +116,7 @@ test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', a
 
 test('words with pictures placed in them show each picture as its chip, not its file link', async () => {
   const text = 'First: ![Image 1](gugu-file://44d49788-0000-4000-8000-000000000001) then: ![Image 2](gugu-file://5b0c1d2e-0000-4000-8000-000000000002) ok'
-  mount(text)
+  await mount(text)
   await until('the chips are in the document', () => host!.querySelectorAll('[data-label]').length === 2)
   await until('the first chip shows its picture', () => host!.querySelector('[data-label] img')?.getAttribute('src') === PIXEL)
   const [first, second] = host!.querySelectorAll('[data-label]')
@@ -130,7 +134,7 @@ test('words with pictures placed in them show each picture as its chip, not its 
 
 test('files linked after the words show by their names, never their file links', async () => {
   const text = 'Name the attached file.\n\n[notes.txt](gugu-file://5b0c1d2e-0000-4000-8000-000000000003)'
-  mount(text)
+  await mount(text)
   await until('the file name is in the document', () => host!.innerText.includes('notes.txt'))
   expect(host!.innerText).toContain('Name the attached file.')
   expect(host!.innerText).not.toContain('gugu-file://')

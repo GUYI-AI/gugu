@@ -218,6 +218,7 @@ it('keeps an asynchronous runtime edit in the main editor until acknowledgement,
   }
   host = document.createElement('div'); document.body.append(host); root = createRoot(host); root.render(<Controlled />);
   await until('controlled composer ready', () => editor.current != null);
+  host!.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!.click();
   editor.current!.setText('原草稿');
   await page.getByRole('button', { name: '编辑第 1 条提示', exact: true }).click();
   await until('controlled queued text loaded', () => editor.current?.getText() === PROMPTS[0].text);
@@ -237,10 +238,10 @@ it('keeps a not-yet-connected queue entry read-only without restoring an inline 
   const h = await mount([{ ...PROMPTS[0], locked: true }, PROMPTS[1], { id: 'q3', text: '第三条', origin: 'manual' }]);
   // Positive control: the unlocked rows of this same band keep every action.
   expect(h.row('q2').querySelectorAll('button').length).toBeGreaterThanOrEqual(4);
-  expect(h.row('q2').querySelector('[draggable="true"]')).not.toBeNull();
+  expect(h.row('q2').draggable).toBe(true);
   expect(h.row('q1').querySelector('button')).toBeNull();
   expect(h.row('q1').textContent).toContain('第一条原文');
-  expect(h.row('q1').querySelector('[draggable="true"]')).toBeNull();
+  expect(h.row('q1').draggable).toBe(false);
   h.row('q1').querySelector<HTMLElement>('[data-locked="true"]')!.click();
   expect(host!.querySelector('textarea')).toBeNull();
   for (const handler of [h.onEdit, h.onDelete, h.onReorder, h.onSendNow]) expect(handler).not.toHaveBeenCalled();
@@ -290,6 +291,7 @@ it('offers send-now in the menu only where the hover button inserts', async () =
   const h = await mount();
   await page.getByRole('button', { name: '第 1 条排队消息的操作' }).click();
   const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+  await until('first menu open', () => items().length === 3);
   expect(items()).toEqual(['立即发送会取消正在进行的回复;队列里能与它合并的条目会随它同发', '编辑', '删除']);
   await page.getByRole('menuitem', { name: /^立即发送/ }).click();
   expect(h.onCancelAndSend).toHaveBeenCalledExactlyOnceWith('q1');

@@ -21,7 +21,8 @@ export type ComposerQueuedPrompt = {
 };
 
 type QueuedRowLabels = { reorder: string; edit: string; imageOnly: string; sendNowLabel: string;
-  sendNowTitle: string; sendNow: string; cancelAndSend: string; cancelAndSendNote: string; remove: string; actions: string };
+  sendNowTitle: string; sendNow: string; cancelAndSend: string; cancelAndSendNote: string; remove: string; actions: string;
+  editShort: string; removeShort: string };
 
 export interface QueuedPromptsBandProps {
   prompts: ComposerQueuedPrompt[];
