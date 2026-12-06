@@ -342,13 +342,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The CI tests read earlier and pinned workflow versions with git show, as in session-db.
+          fetch-depth: 0
       - uses: ./.github/actions/setup-community
         with:
           electron: 'false'
-      - name: Fetch the pinned reusable workflow commits the CI tests read
-        run: |
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
       - run: pnpm exec vitest run --project tooling
   unit-mac:
     name: macOS unit tests
