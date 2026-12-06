@@ -1591,8 +1591,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
      底边(use-browse-list 量出起点和高度);滚到头也不带动外面那层,❌ 一边滚、另一边跟着走。 */
   container-type: inline-size;
   position: sticky;
-  top: var(--mk-browse-top, 0);
-  height: var(--mk-browse-height, auto);
+  top: var(--fit-top, 0);
+  height: var(--fit-height, auto);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 4px 24px 0;
