@@ -399,7 +399,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const model = modelName.trim();
   const [enabledModels, setEnabledModels] = useState(() => connection?.models.map(({ id }) => id) ?? []);
   const [modelEdits, setModelEdits] = useState<Map<string, CustomModelEntry>>(() => new Map());
-  const [limitDrafts, setLimitDrafts] = useState<Partial<Record<LimitKey, string>>>({});
+  /** What the person has typed into a limit field, per applicable model (or all of them), until it is saved. */
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, Partial<Record<LimitKey, string>>>>({});
+  const [scopeModel, setScopeModel] = useState<string | null>(null);
   const catalogEntries = new Map([...(connection?.disabledModels ?? []), ...(connection?.models ?? []), ...modelEdits.values()].map(entry => [entry.id, entry]));
   const checkedModel = catalog ? enabledModels[0] ?? connection?.models[0]?.id : model;
 
@@ -519,7 +521,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return editedModel ? models : [entry, ...models];
   }
   function catalogModelsToSave(saved: CustomModelMeta['endpoints']) {
-    if (catalog) validateLimits(limitDrafts);
+    if (catalog) Object.values(limitDrafts).forEach(validateLimits);
     // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
     const catalogStored = (id: string) => {
       const item = stored(catalogEntries.get(id) ?? { id });
@@ -729,22 +731,38 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </label>;
   }
   function renderCatalogFields() {
-    return enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
-      <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>} fastSupported={fastSupported}
-        limitDrafts={limitDrafts} onLimitDraft={(key, text) => setLimitDrafts(({ [key]: _replaced, ...rest }) => text === undefined ? rest : { ...rest, [key]: text })}
+    if (!enabledModels.length) return null;
+    // The models these settings apply to: one model, or every model on. Which models are on is the picker's alone.
+    const scope = scopeModel && enabledModels.includes(scopeModel) ? [scopeModel] : enabledModels;
+    const scopeKey = scope.join('\n');
+    const allModels = translate('customModels.allModels');
+    const label = (id: string) => catalogEntries.get(id)?.label || id;
+    return <div className="gg-model-advanced-fields">
+      {enabledModels.length > 1 && <div className="gg-model-field gg-model-scope">
+        <span className="gg-model-field-label" id="custom-model-scope-label">{translate('customModels.applicableModel')}</span>
+        <Select value={scope.length === 1 ? scope[0]! : ''} onValueChange={value => setScopeModel(value || null)}>
+          <SelectTrigger className="w-full" data-testid="custom-model-scope" aria-labelledby="custom-model-scope-label"><SelectValue>{scope.length === 1 ? label(scope[0]!) : allModels}</SelectValue></SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} align="start"><SelectItem value="">{allModels}</SelectItem>
+            {enabledModels.map(id => <SelectItem key={id} value={id}>{label(id)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>}
+      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} fastSupported={fastSupported}
+        limitDrafts={limitDrafts[scopeKey] ?? {}} onLimitDraft={(key, text) => setLimitDrafts(({ [scopeKey]: { [key]: _replaced, ...rest } = {}, ...others }) =>
+          ({ ...others, [scopeKey]: text === undefined ? rest : { ...rest, [key]: text } }))}
         onChange={patch => setModelEdits(current => {
-          // Only the field changed here is written to every model on; what each had otherwise stays its own.
+          // Only the field changed here is written, and only to the models it applies to; what each had otherwise stays its own.
           const next = new Map(current);
-          for (const id of enabledModels) {
+          for (const id of scope) {
             const entry = current.get(id) ?? catalogEntries.get(id);
             next.set(id, { ...entry, ...(typeof patch === 'function' ? patch(entry) : patch), id });
           }
           return next;
         })} />
-    </div> : <div className="gg-model-checks">{protocolRow}{routesFieldset}</div>;
+    </div>;
   }
   function renderSingleModelFields() {
-    return <>
+    return <div className="gg-model-advanced-fields">
       <div className="gg-model-checks">
         {feature('toolCall', 'tool-call')}
         {feature('image', 'image')}
@@ -753,9 +771,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         {advanced.thinking && feature('thinkingOptional', 'thinking-optional')}
         <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
         <Checkbox checked={advanced.fast && fastSupported} disabled={!fastSupported} onCheckedChange={checked => check('fast', checked)} />{translate('customModels.fast')}</label>
-        {protocolRow}
       </div>
-      {routesFieldset}
       {advanced.thinking && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {!advanced.efforts.length && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
@@ -778,7 +794,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key] })}
         choose={chooseLimit} settle={settleLimit} adjusted={adjusted ? formatTokenLimit(adjusted) : undefined}
         hint={fromCodexConfig && limits.maxContext === editedModel?.contextWindow ? translate('customModels.contextFromCodex') : undefined} />
-    </>;
+    </div>;
   }
   function shouldDisableSave() {
     if (busy || !presetId) return true;
@@ -843,6 +859,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       {renderModelSelection()}
       {(connection || enabledModels.length > 0) && <div className="gg-model-advanced" data-testid="custom-model-advanced">
         <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
+        {/* The connection's own settings first; below them, the settings of the models they apply to. */}
+        <div className="gg-model-checks">{protocolRow}</div>
+        {routesFieldset}
         {catalog ? renderCatalogFields() : renderSingleModelFields()}
       </div>}
     </form>;

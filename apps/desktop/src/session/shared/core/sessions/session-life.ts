@@ -2,6 +2,7 @@ import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local
 import type { AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
+import type { Session } from '@shared/core/sessions/sessions';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -102,4 +103,13 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
     case 'ready': case 'stopping': return activity;
   }
+}
+
+/**
+ * A creation turn's message id, the same on the host (its first pending rows) and on the page that created the session
+ * (its first message drawn before the host has the row). The first keeps the stable id its creation surface minted (the
+ * landed gugu message uses it too).
+ */
+export function creationMessageId(session: Pick<Session, 'id' | 'initialMessageId'>, index: number): string {
+  return index === 0 && session.initialMessageId ? session.initialMessageId : `${session.id}:creation:${index}`;
 }
