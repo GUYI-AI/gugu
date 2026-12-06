@@ -228,6 +228,18 @@ function readImageGeneration(payload: Record<string, unknown> | null, starting: 
   return { kind: 'image_generation', id, status, result: payload?.result, savedPath: payload?.saved_path }
 }
 
+/**
+ * Codex 0.174 records a picture its `exec` code made (`tools.image_gen__imagegen`) as one completed `Extension` item,
+ * not as image_generation_begin/_end: the same result and saved file, keyed by the generation's own id
+ * (`generated_images/<thread>/<id>.png`), with no image tool call of its own before it.
+ */
+function readExtensionImage(item: Record<string, unknown>): CodexRecordItem | null {
+  const id = nonEmptyString(item.id)
+  const status = item.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: item.result, savedPath: item.savedPath }
+}
+
 /** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */
 function readCompletedItem(record: CodexRecord, payload: Record<string, unknown> | null): void {
   const item = asRecord(payload?.item)
@@ -235,6 +247,7 @@ function readCompletedItem(record: CodexRecord, payload: Record<string, unknown>
   const { id, type } = item
   if (type === 'FileChange') record.item = readFileChange(item)
   else if (type === 'McpToolCall') record.item = readMcpCall(item)
+  else if (type === 'Extension' && item.kind === 'image_gen.generation') record.item = readExtensionImage(item)
   else if (type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string') {
     record.item = { kind: 'subagent', id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
   } else if (!id) return
