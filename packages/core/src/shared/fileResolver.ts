@@ -1,5 +1,5 @@
 import { anySignal } from './anySignal'
-import { copyVerifiedFile, fileSha256, type FileSink } from './fileDigest'
+import { copyVerifiedFile, type FileSink } from './fileDigest'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision, type FileBytes, type FilePreview, type FileRevision } from './fileRevision'
 export { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision }
 export type { FileBytes, FilePreview, FileRevision }
@@ -145,7 +145,7 @@ export interface FileProviders {
   expiredPreview?(preview: FilePreview, context: FileContext): Promise<Blob>
 }
 
-type FileMetadataRow = FileRevision & { status: string; code?: string; bucket_id?: string; object_name?: string; message_id?: string; upload?: string; live_document?: boolean }
+type FileMetadataRow = Omit<FileRevision, 'sha256'> & { sha256: string | null; status: string; code?: string; upload?: string; live_document?: boolean }
 
 /** The resolver response and an authorized message projection carry the same display metadata. */
 export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
@@ -170,10 +170,6 @@ function readyRevision(row: FileMetadataRow, ref?: FileRef): FileRevision {
   const { item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path, updated_at, read_only } = row
   const revision = { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path,
     ...(typeof updated_at === 'string' && ref && 'item_id' in ref ? { updated_at } : {}), ...(typeof read_only === 'boolean' ? { read_only } : {}) }
-  if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
-    ref && 'message_id' in ref && row.message_id === ref.message_id) {
-    Object.assign(revision, { legacy_object: Object.freeze({ bucket_id: 'chat-media', object_name: row.object_name, message_id: row.message_id }) })
-  }
   requireFileRevision(revision)
   return revision
 }
@@ -307,7 +303,6 @@ export function createFileResolver(providers: FileProviders) {
     if (metadata.status !== 'ready') return unavailable(metadata)
     const revision = Object.freeze({ ...metadata.revision })
     requireFileRevision(revision)
-    if (revision.legacy_object && (!('message_id' in context.ref) || context.ref.message_id !== revision.legacy_object.message_id)) throw new Error('Historical file reference changed')
     context.signal = anySignal([options.signal, cancellation.signal])
     return snapshot()
 
@@ -457,21 +452,7 @@ export async function snapshotBlob(file: FileBytes, contentType: string): Promis
 
 type FileStageSource = { revision: Pick<FileRevision, 'size_bytes' | 'sha256' | 'content_type'>; stream(): AsyncIterable<Uint8Array>; dispose(): Promise<void> }
 export type FileStageCommand = { op: 'begin'; name: string; revision: FileStageSource['revision'] } | { op: 'chunk'; id: string; bytes: Uint8Array } | { op: 'commit' | 'abort'; id: string }
-/** Existing native caches receive bounded frames, then verify and atomically publish a private file token. */
-export async function stageFileHandle(file: FileHandle, name: string, send: (command: FileStageCommand) => Promise<unknown>): Promise<string> {
-  if (file.revision.sha256 !== null) return stageFileSource(file, name, send)
-  // A historical source keeps its unhashed revision. Verify the native copy against a local checksum of its snapshot.
-  const hash = fileSha256.create()
-  let observedSha: string
-  try {
-    requireFileRevision(file.revision)
-    for await (const bytes of file.stream()) hash.update(bytes)
-    observedSha = Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('')
-  } catch (error) { await file.dispose(); throw error } finally { hash.destroy() }
-  return stageFileSource({ revision: { size_bytes: file.revision.size_bytes, content_type: file.revision.content_type, sha256: observedSha },
-    stream: () => file.stream(), dispose: () => file.dispose() }, name, send)
-}
-/** Generated Blob saves use the same sink protocol, without inventing a message/file authority. */
+/** Native caches receive a file's or a generated Blob's bounded frames, then verify and atomically publish a private file token. */
 export async function stageFileSource(file: FileStageSource, name: string, send: (command: FileStageCommand) => Promise<unknown>): Promise<string> {
   let id: string | undefined, written = 0
   try {
