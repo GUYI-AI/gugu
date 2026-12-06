@@ -321,7 +321,7 @@ export function ensureMachineWorkspaceBackend(): void {
     if (versionNotice) return versionNotice;
     if (state === 'connected' || state === 'connecting') return null;
     // Older desktops report their protocol when opening the link, without heartbeat notices.
-    if (state && (device?.sshLink || state === 'outdated')) {
+    if (state && (device?.sshLink || state === 'outdated' || state === 'updating' || state === 'update-failed')) {
       return hostStatusLabel(state, deviceLabel(deviceId), device?.lastSeenAt, Date.now(), translateSessionMessage, device?.signInExpiredAt);
     }
     const reach = remoteToolReach(device, Date.now(), translateSessionMessage);
