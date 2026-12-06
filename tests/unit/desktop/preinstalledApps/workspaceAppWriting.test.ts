@@ -240,6 +240,21 @@ describe('markdown redesign: the real document page', () => {
     expect($('mode-edit').hidden).toBe(false)
   })
 
+  test('a read-only file of a chat folder is changed by a writable copy: its pencil makes one', async () => {
+    Object.assign(entry, { readOnly: true })
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(false)
+      expect($('mode-edit').title).toBe('Make a writable copy')
+    } finally {
+      Object.assign(entry, { readOnly: false })
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').title).toBe('Edit')
+  })
+
   test('M7 the open document offers the same permitted file actions in the approved order', async () => {
     $('more').click()
     await frame()

@@ -3086,6 +3086,8 @@ async function openHanded(maxBytes) {
     // A text file is edited in place, every keystroke shared as it is typed; a JSON object's changes wait for Apply.
     const current = { entry: file.entry, file, view: null, unbind: null, offs: [], liveText: file.type === 'text' }
     state.current = current
+    // Its pencil is this file's: to edit it, to copy a read-only one, or none (`applyMode`).
+    applyMode()
     showDoc(file.entry)
     watchStatus(current)
     watchPresence(current)
