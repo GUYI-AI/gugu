@@ -53,11 +53,8 @@ export function machineNotice(input: {
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
     action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
-      : deviceId && isSshAttention(connection) ? {
+      : deviceId && (isSshAttention(connection) || connection === 'update-failed') ? {
           label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
-        }
-      : deviceId && connection === 'update-failed' ? {
-          label: translate('remoteHost.openSettings'), onClick: () => openDeviceRecovery(deviceId),
         } : undefined,
     delayed: trying,
   };
