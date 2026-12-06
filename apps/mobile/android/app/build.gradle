@@ -166,11 +166,12 @@ android {
             buildConfigField "boolean", "GUGU_ALLOW_LOCAL_HTTP", "false"
             buildConfigField "String", "GUGU_MARKET_ROOT", "\"${guguMarketRoot}\""
             manifestPlaceholders.guguUsesCleartextTraffic = false
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             if (hasGuguReleaseSigning) {
                 signingConfig signingConfigs.release
             }
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     packagingOptions {
