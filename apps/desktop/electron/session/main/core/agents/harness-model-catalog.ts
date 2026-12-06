@@ -385,11 +385,13 @@ async function probeOnce(
   const cwd = await realpath(await mkdtemp(join(tmpdir(), `gugu-model-probe-${pluginId}-`)));
   let probe: OwnedChild<ChildProcessWithoutNullStreams> | null = null;
   let stopPreparation = () => {};
+  let release = () => {};
   try {
     try {
       const spec = await resolveAcpSpawn(pluginId, leg, cwd, probeCredentials?.platform, connectionId);
       if (spec === 'not-found') return { kind: 'not-installed' };
       if (!spec) return { kind: 'unsupported' };
+      if (spec.release) release = spec.release;
 
       // ⚠️ 叠放顺序与真会话逐字一致(plugin-host 的 buildAcpSpawn 把 `capabilitySpawnEnv` 放最后)。
       // ⚠️ 只有第二遍(占位)与选中的模型注入连接(会话真用的那份)才加 —— 第一遍必须照用户自己的真实环境读,
@@ -464,6 +466,7 @@ async function probeOnce(
     } finally {
       stopPreparation();
       if (probe) await stopProbeProcess(probe, pluginId);
+      release();
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
