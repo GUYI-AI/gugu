@@ -65,7 +65,12 @@ export const chevron = style({
   selectors: { [`${tray}[data-open] &`]: { transform: 'rotate(180deg)' } },
 });
 
-export const body = style({ minHeight: 0, overflow: 'hidden' });
+// Folded, the rows are still laid out (for the open transition) but add nothing to the tag's width: the tag is as
+// wide as its own line.
+export const body = style({
+  minHeight: 0, overflow: 'hidden',
+  selectors: { [`${tray}:not([data-open]) &`]: { width: 0 } },
+});
 export const list = style({
   display: 'flex',
   flexDirection: 'column',

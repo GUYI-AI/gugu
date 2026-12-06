@@ -268,7 +268,9 @@ it('is a tag on the composer by default: the first prompt, and the count only fo
   expect(h.tab().getAttribute('aria-expanded')).toBe('false');
   expect(h.tab().textContent).toBe('第一条原文\n保留换行 · 共 2 条');
   expect(band.querySelector('[role="list"]')!.parentElement!.inert).toBe(true);
-  expect(band.getBoundingClientRect().width).toBeLessThan(400);
+  // The tag is as wide as its own line: the folded rows (one of them long) add nothing.
+  const line = [...h.tab().children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+  expect(band.getBoundingClientRect().width).toBeLessThan(line + 12 + 8 + 4 * 8 + 4);
   h.replace([PROMPTS[1]]);
   await until('one prompt shows no count', () => h.tab().textContent === '第二条消息');
   // The first prompt's words are at most 200px wide.
