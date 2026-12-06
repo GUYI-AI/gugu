@@ -1591,8 +1591,10 @@ function renderCrumbs() {
   const up = document.createElement('button')
   up.type = 'button'
   up.className = 'back'
+  // An icon only, named on hover (design review 12-06): a word here read as the path's first folder.
   up.innerHTML = '<gugu-icon name="chevron-left"></gugu-icon>'
-  up.append(Object.assign(document.createElement('span'), { textContent: t.up }))
+  up.title = t.up
+  up.setAttribute('aria-label', t.up)
   up.disabled = outsideFolder(state.folder) ? !parentPath(state.folder) : !state.folder && !(choosesFolder() && copyOf()) && !aboveCopy()
   up.onclick = goUp
   const crumb = (text, folderId, current) => {
@@ -1620,8 +1622,9 @@ function renderCrumbs() {
     const path = []
     for (let at = state.folder; at; at = parentPath(at)) path.unshift(at)
     const parts = [up, ...lead]
+    const separator = state.folder.includes('\\') && !state.folder.includes('/') ? '\\' : '/'
     path.forEach((at, i) => {
-      if (i > 1) parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }))
+      if (i > 1) parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: separator }))
       parts.push(crumb(i ? at.replace(/[/\\]+$/, '').split(/[/\\]/).pop() : at, at, i === path.length - 1))
     })
     parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
@@ -2372,7 +2375,8 @@ function listItem(entry, now = new Date(Date.now())) {
   if (folder) dropOnto(li, entry.id)
   // At the row's end: how long its cloud copy has left, and the machine it stays on.
   li.append(open)
-  const marks = [entry.readOnly ? readOnlyMark() : null, expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
+  // Above the working copy every file is read-only and the path line says so once (`@@@above-the-copy`): no lock per row.
+  const marks = [entry.readOnly && !outsideFolder(entry.id) ? readOnlyMark() : null, expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
   if (marks.length) {
     const box = Object.assign(document.createElement('span'), { className: 'file-marks' })
     box.append(...marks)
@@ -4377,8 +4381,10 @@ async function showDocPath(entry) {
     const here = parts.slice(0, index + 1).join(separator)
     // A folder above the working copy is listed by its path there (`@@@above-the-copy`).
     const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : here || separator
-    const segment = Object.assign(document.createElement('button'), { type: 'button', textContent: part, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
-    nav.append(segment, Object.assign(document.createElement('span'), { textContent: separator }))
+    // The machine's top is its own segment, written as the list's path line writes it: `/ Users / mac1 /`.
+    const segment = Object.assign(document.createElement('button'), { type: 'button', textContent: part || separator, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
+    nav.append(segment)
+    if (part) nav.append(Object.assign(document.createElement('span'), { className: 'doc-path-sep', textContent: separator }))
   })
   nav.hidden = false
 }
