@@ -30,15 +30,17 @@ it('reaches an old copied-OAuth migration even after its original notice was dis
   expect(calls.storage.has(notice.key)).toBe(false);
   notice.action.onClick();
   expect(calls.open).toHaveBeenCalledWith('model');
-  notice.onDismiss();
-  expect(calls.storage.get(notice.key)).toBe('1');
+  expect(notice.onDismiss).toBeUndefined();
 });
 
-it('does not repeat a persistently dismissed OAuth warning after restart', () => {
+// A warning closed before stays closed through restarts in lib/notices (the notification centre takes over the old
+// localStorage flag); this module only says the warning is due, under the same key.
+it('says a persistently dismissed OAuth warning is due under its old key; keeping it closed is the notification centre\'s', () => {
   const old = home('dismissed-oauth', 'copied');
   calls.storage.set(`gugu.codexUpgradeRelogin:${old.importedAt}`, '1');
   showAgentHomeUpgradeNotice([old]);
-  expect(calls.notify).not.toHaveBeenCalled();
+  expect(calls.notify).toHaveBeenCalledOnce();
+  expect(calls.notify.mock.calls[0]![0]).toMatchObject({ key: 'gugu.codexUpgradeRelogin:dismissed-oauth' });
 });
 
 it('prompts a newly skipped OAuth sign-in but leaves API-key migrations on the ordinary notice', () => {

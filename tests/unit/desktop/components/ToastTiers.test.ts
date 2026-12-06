@@ -243,6 +243,17 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     localStorage.clear()
   })
 
+  it('a card closed before the notification centre existed (its own localStorage flag) stays closed: read, in the bell', () => {
+    localStorage.setItem('gugu.codexUpgradeRelogin:old-oauth', '1')
+    setNotificationAccount('user-2')
+    notify({ key: 'gugu.codexUpgradeRelogin:old-oauth', title: () => 'Sign in to Codex again', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'gugu.codexUpgradeRelogin:old-oauth', deferred: true, read: true }])
+    expect(unreadCount()).toBe(0)
+    dismissNotice('gugu.codexUpgradeRelogin:old-oauth')
+    setNotificationAccount(null)
+    localStorage.clear()
+  })
+
   it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
     notify({ title: 'Upload failed', tier: 'error' })
     notify({ title: 'Copied', tier: 'success' })

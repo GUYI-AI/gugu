@@ -11,7 +11,8 @@ const noticeLog = rendererLogger('notice')
 /**
  * 唯一提示出口(#137)。NoticeHost 画提示并统一给关闭钮，调用方用同一个 key 更新原条或切换位置。
  * 转瞬提示默认在输入区上方，也可放右下角。`duration: Infinity` 留在原位，等用户处理。
- * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」收到铃铛，从铃铛清掉才回调 onDismiss。
+ * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」和 ✕ 都收进铃铛（通知中心，lib/notification-center），
+ * 铃铛里没有「清除」:常驻提示不回调 onDismiss,关过的会不会再出来由通知中心决定。
  * NoticeHost 独自负责位置与层级，见 noticeOutlets.test.ts。
  */
 /**
@@ -48,7 +49,7 @@ export interface Notice {
   duration?: number
   position?: 'bottom-right'
   /**
-   * 用户亲手关掉了这一条(关闭钮 / 滑走)。`dismissNotice` 收的、同 key 换内容 / 换位置的都**不**算 ——
+   * 用户亲手关掉了这一条转瞬提示(关闭钮 / 滑走);常驻提示不回调。`dismissNotice` 收的、同 key 换内容 / 换位置的都**不**算 ——
    * sonner 对程序收的那条也会回调,而且晚一帧:那时同 key 可能已经是新的一条,调用方按 key 记的状态分不出是哪一条。
    */
   onDismiss?: () => void
