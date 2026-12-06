@@ -177,7 +177,7 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
         <span className="gg-me-row-key">{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
       </ButtonPrimitive>
       {!folded && (
-        <div className="gg-me-apps">
+        <div className="gg-me-apps gg-focus-ring-ink">
           {docked.map((app) => (
             <DockItem key={app.extensionId} apps={apps} app={app}
               active={typeof place === 'object' && place.app === app.extensionId}

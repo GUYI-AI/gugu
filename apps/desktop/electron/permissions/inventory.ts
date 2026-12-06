@@ -9,7 +9,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
     session_list_harnesses session_list_models`),
   ...entries('read', 'medium', `activity_chat_list activity_context activity_list
     message_conversations download_file message_history message_invitations message_search owner_friends_list
-    group_folder_list schedule_list session_children session_get session_list_tabs session_peers group_join_requests
+    group_folder_list schedule_list session_children session_get session_list_tabs session_peers session_search group_join_requests
     profile_lookup profile_whoami session_devices message_members message_rules topic_list topic_members group_info group_list
     widget_get expert_list expert_get`),
   ...entries('write', 'medium', `profile_update expert_save expert_use schedule_cancel schedule_create

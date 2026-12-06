@@ -1180,6 +1180,11 @@ button, [role="button"] {
 :focus:not(:focus-visible) { outline: none; }
 @layer base {
   :focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* @@@focus-ring-ink — a button on its own in or beside a menu (the title bar's menu buttons, the browser ⋯ zoom
+     buttons, the expert picker's tabs, the account popover's app icons): the same ring in the text colour, the line
+     of the group guide's highlight. The class goes on the button or on the row holding such buttons. Options in a
+     column are menu rows instead: keyboard focus is the row highlight, no ring. */
+  :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
@@ -2461,3 +2466,11 @@ body.barcode-scanner-active #root {
 .gg-unknown, .gg-loading-line { animation: gg-placeholder-in var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
 @keyframes gg-stale-dim { from { opacity: 1; } to { opacity: 0.6; } }
 .gg-stale { animation: gg-stale-dim var(--gg-placeholder-duration) var(--gg-placeholder-easing) var(--gg-placeholder-delay) both; }
+
+/* gugu-dev#2304 — the value arriving where `.gg-unknown` stood: it fades in on the spot, ❌ growing or sliding in, so the
+   row around it does not move. A just-created agent's face (its identity is minted while the host prepares it). */
+@keyframes gg-face-in { from { opacity: 0; } to { opacity: 1; } }
+.gg-face-in { animation: gg-face-in var(--dur-fast) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gg-face-in { animation: none; }
+}

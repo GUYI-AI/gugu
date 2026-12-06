@@ -216,6 +216,12 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     present: presentSessionList,
   },
   {
+    name: 'session_search',
+    description: 'Search what was said in your owner\'s sessions on this machine, as their task search finds it; newest first, each hit with session_id, title and the matched excerpt. Chats: message_search.',
+    schema: z.object({ query: z.string().trim().min(1), limit: z.number().int().min(1).max(100).optional() }).strict(),
+    action: 'session_search',
+  },
+  {
     name: 'session_message',
     description: 'Message sessions across devices: session:<id>, aid:<Agent ID>, gugu:<number> from session_peers. Resumes stopped recipients (to stop one: catalog session_stop); reports delivery. Owner sees task exchanges. Chat members: message_send. Files: write a path on the same computer; else file_put into a group you share and send its link.',
     schema: z.strictObject({

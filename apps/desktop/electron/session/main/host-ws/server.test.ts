@@ -1,7 +1,7 @@
 // 真连接:node 内起 WebSocket 宿主,用浏览器侧客户端(src/lib/session-host-ws-client.ts)连上,
 // 走完 preload 五个方法里过网的四个。浏览器全局(window / localStorage / history)用最小桩,
 // WebSocket 与 MessageChannel 用 node 自带的。
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionHostWsClient } from '@/lib/session-host-ws-client';
 import { startSessionHostWsServer, type SessionHostWsServer } from './server';
 
@@ -9,14 +9,13 @@ type Posted = { data: unknown; ports: MessagePort[] };
 
 function installBrowserShims(): Posted[] {
   const posted: Posted[] = [];
-  const g = globalThis as unknown as Record<string, unknown>;
-  g.window = {
+  vi.stubGlobal('window', {
     location: { hash: '', pathname: '/', search: '' },
     postMessage: (data: unknown, _origin: string, transfer?: unknown[]) =>
       void posted.push({ data, ports: (transfer ?? []) as MessagePort[] }),
-  };
-  g.localStorage = { getItem: () => null, setItem: () => {} };
-  g.history = { replaceState: () => {} };
+  });
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+  vi.stubGlobal('history', { replaceState: () => {} });
   return posted;
 }
 

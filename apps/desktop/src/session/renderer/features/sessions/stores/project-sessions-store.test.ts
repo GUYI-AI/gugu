@@ -355,6 +355,22 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  // Its sidebar row reads "Generating name…" from its first frame (agentNamingUntil needs the creation time).
+  it('gives the optimistic session its creation time, the moment of the send', async () => {
+    const manager = makeSessionManager();
+    const before = Date.now();
+    await manager.createSession({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'unnamed', initialSession: { id: 'unnamed', provider: 'claude', type: 'acp', initialQueue: [{ text: 'hi' }] } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never);
+    const data = manager.sessions.get('unnamed')?.data;
+    expect(data?.title).toBe('');
+    expect(Date.parse(data?.createdAt ?? '')).toBeGreaterThanOrEqual(before);
+    expect(data?.createdAt).toBe(data?.lastInteractedAt);
+    manager.dispose();
+  });
+
   // 归档 = 这条会话离开列表:收起它在会话页的那一份,❌ 另走一条「软拆」。
   it('drops an archived session from the page when the archive arrives', () => {
     const manager = makeSessionManager();
