@@ -850,10 +850,12 @@ function renderChrome() {
   $('more').setAttribute('aria-label', t.more)
   $('more').title = t.more
   // The mode toggle is an icon; its words are its name and tooltip.
-  for (const mode of ['edit', 'split', 'preview']) {
+  // The pencil's words are its file's (`applyMode`): a read-only one's makes a copy.
+  for (const mode of ['split', 'preview']) {
     $(`mode-${mode}`).title = t[mode]
     $(`mode-${mode}`).setAttribute('aria-label', t[mode])
   }
+  labelPencil()
   for (const fmt of ['bold', 'italic', 'code', 'link']) {
     $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
     $(`fmt-${fmt}`).title = t[fmt]
@@ -4498,18 +4500,24 @@ function setMode(mode) {
   applyMode()
 }
 
+/** The pencil's icon and words for the file shown: true when it makes a writable copy (`copiesToChange`), not an editor. */
+function labelPencil() {
+  const copyInstead = !!state.current && copiesToChange(state.current.entry)
+  const edit = $('mode-edit')
+  edit.title = copyInstead ? state.t.writableCopy : state.t.edit
+  edit.setAttribute('aria-label', edit.title)
+  edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')
+  return copyInstead
+}
+
 function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
   // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
   // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode, where it can
   // (`copiesToChange`); where it cannot (one outside a working copy, not UTF-8, another machine's) it has none.
-  const copyInstead = !!state.current && copiesToChange(state.current.entry)
-  const edit = $('mode-edit')
-  edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost() || !!state.current?.file?.readOnly
-  edit.title = copyInstead ? state.t.writableCopy : state.t.edit
-  edit.setAttribute('aria-label', edit.title)
-  edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')
+  const copyInstead = labelPencil()
+  $('mode-edit').hidden = copyInstead ? false : mode !== 'preview' || readInHost() || !!state.current?.file?.readOnly
   $('mode-preview').hidden = mode === 'preview' && !readInHost()
   $('mode-split').hidden = true
   document.body.classList.toggle('read-in-host', readInHost())
