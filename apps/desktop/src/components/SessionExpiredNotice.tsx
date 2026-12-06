@@ -44,7 +44,7 @@ export function SessionExpiredNotice({ mobile = false }: { mobile?: boolean }) {
         ...(mobile ? { position: 'relative', top: 'auto', left: 'auto', right: 'auto', zIndex: 'auto', flexShrink: 0 } : {}),
       } as React.CSSProperties}
     >
-      <AlertTriangle size={16} aria-hidden="true" style={{ color: 'var(--text-error)', flexShrink: 0 }} />
+      <AlertTriangle size={16} aria-hidden="true" style={{ color: 'var(--danger-fg)', flexShrink: 0 }} />
       <span style={{ minWidth: 0 }}>
         <strong style={{ fontWeight: 600 }}>{t('shell.sessionExpired.title')}</strong>
         <span style={{ color: 'var(--text-secondary)', marginLeft: 8 }}>{t('shell.sessionExpired.description')}</span>

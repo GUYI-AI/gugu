@@ -1477,7 +1477,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   gap: 5px;
   border-radius: 11px;
   background: var(--card);
-  box-shadow: 0 0 0 0.5px var(--glass-border), var(--shadow-glass);
+  box-shadow: 0 0 0 0.5px var(--border), var(--shadow-glass);
   color: var(--faint-fg);
   cursor: grab;
   -webkit-app-region: no-drag;

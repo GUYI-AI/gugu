@@ -533,7 +533,6 @@
   /* Auth / login page surfaces */
 
   /* Status / feedback text */
-  --text-error: var(--danger-fg);        /* @@@one-red 别名;报错是字 → --danger-fg */
 
   /* 浮起来的那层面(toast / modal 卡片 / switch 旋钮)。名字是历史的,值早就该跟主题走。 */
 
@@ -657,7 +656,6 @@
      「The paper here is a structural register, never a texture」。
      三个名字**保留**(消费点 MainLayout.tsx 由第二阶段改),但取值已经不是玻璃了:
      实色面 + 同一条 hairline + 唯一那档 lift。❌ 别把 rgba + backdrop-filter 加回来。 */
-  --glass-border: var(--border);
   --shadow-glass: var(--shadow-lift);
   /* #7333 气泡也回到纯灰:别人的一档、自己的高一档(左右位置 + 明度区分,不靠色相)。 */
   /* --r / --r-lg / --r-xl / --r-bubble / --r-pill 这批短名**已经删了**(见上方 shape 表的说明)。
@@ -783,7 +781,6 @@
   --bg-transparent: transparent;
 
 
-  --text-error: var(--danger-fg);        /* @@@one-red 别名;报错是字 → --danger-fg */
 
 
   /* @@@live-accent (Refs #6104) — 「信息」= live,全 app 同一个蓝。暗色侧上一轮已经改了,
@@ -868,7 +865,6 @@
   --state-press-amount: 6%;
   --state-selected-amount: 7.5%;
   /* @@@no-glass — 见 :root 那段。实色面 + hairline + 唯一那档 lift。 */
-  --glass-border: var(--border);
   --shadow-glass: var(--shadow-lift);
   --listen-mode-active-bg: var(--bg);
   --listen-mode-active-shadow: none; /* @@@shadow-lift —— 分段控件不是浮层,浅色侧也不给 */
