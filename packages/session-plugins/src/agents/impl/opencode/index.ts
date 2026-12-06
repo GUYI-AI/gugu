@@ -96,14 +96,12 @@ export const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           // 见上:这一格管的是启动期降档,与「能不能热改」无关。
@@ -112,7 +110,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },

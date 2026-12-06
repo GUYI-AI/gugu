@@ -101,7 +101,6 @@ const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -120,14 +119,12 @@ const plugin = definePlugin(
           // pi 侧的确认是:未知档位它当场 `invalidParams` 抛(`isThinkingLevel` 校验),
           // 调用成功即已应用;read-back 随后以 `config_option_update` 广播过来。
           ack: 'ack',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },

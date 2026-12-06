@@ -155,7 +155,6 @@ export const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           configId: 'model',
@@ -163,7 +162,6 @@ export const plugin = definePlugin(
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -172,14 +170,12 @@ export const plugin = definePlugin(
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         fast: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

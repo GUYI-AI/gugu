@@ -105,7 +105,6 @@ const plugin = definePlugin(
           channel: 'acp-config-option',
           configId: 'model',
           ack: 'ack',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },

@@ -96,14 +96,12 @@ const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -111,7 +109,6 @@ const plugin = definePlugin(
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },

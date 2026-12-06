@@ -1112,11 +1112,10 @@ describe('pluginRegistry', () => {
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
   it('declares the qwen permission dimension on the measured config channel (#6953)', () => {
     expect(pluginRegistry.get('qwen')!.capabilities.acp.liveSettings).toEqual({
-      model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+      model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1130,14 +1129,12 @@ describe('pluginRegistry', () => {
       model: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
       },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1145,7 +1142,6 @@ describe('pluginRegistry', () => {
       effort: {
         channel: 'unsupported',
         ack: 'none',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'unsupported',
       },

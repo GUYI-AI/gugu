@@ -114,12 +114,6 @@ function settleModelChange(
   store: SettingsHost,
   result: Result<LiveSettingResult, unknown>,
 ): LiveSettingOutcome {
-  // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
-  // model or the session, so nothing stays on the picker.
-  if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-    toast({ title: translateSessionMessage('composer.modelBusy') });
-    return null;
-  }
   const rejection = result.success ? null : modelSettingRejection(result.error);
   const reason = result.success ? undefined : describeFailureCause(result.error);
   const displayReason = rejection ? reason?.split('\n')[0] : reason;
@@ -184,9 +178,7 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
     const result = await session.setModeOption(modeId);
     if (!result.success) {
       clearPending();
-      if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-        toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
-      } else store._toastError('acpFailure.changeSetting', result.error);
+      store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
     const setting = result.data;

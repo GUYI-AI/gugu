@@ -17,21 +17,18 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
@@ -2056,7 +2053,7 @@ describe('SessionCell config options', () => {
     async (dimension) => {
       const { cell, agent } = makeCell(new FakeAcpAgent(), {
         liveSettings: {
-          [dimension]: { channel: 'unsupported', ack: 'none', busy: 'reject', reloadRequired: false, recovery: 'unsupported' },
+          [dimension]: { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
         },
       });
       try {
@@ -2158,7 +2155,6 @@ describe('SessionCell config options', () => {
           channel: 'acp-config-option',
           configId: 'model',
           ack: 'ack',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -2198,7 +2194,7 @@ describe('SessionCell config options', () => {
 
   it('an acked session/set_mode moves the selected mode, at startup and later, for a provider that sends no current_mode_update', async () => {
     const liveSettings = {
-      permission: { channel: 'acp-mode', ack: 'ack', busy: 'reject', reloadRequired: false, recovery: 'none' },
+      permission: { channel: 'acp-mode', ack: 'ack', reloadRequired: false, recovery: 'none' },
     } as const satisfies LiveSettingsCapability;
     const { cell, agent } = makeCell(new FakeAcpAgent(), { providerId: 'hermes', liveSettings });
     cell.applySessionMeta({
@@ -2244,7 +2240,7 @@ describe('SessionCell config options', () => {
     expect(cell.config.modelOptions?.selected).toBe('model-a');
   });
 
-  it('applies a queue-next-turn mutation while the current turn is still in flight', async () => {
+  it('sends a live mutation at once while the current turn is still in flight', async () => {
     const { cell, agent } = makeCell();
     cell.applySessionMeta({
       configOptions: [{
@@ -2295,61 +2291,6 @@ describe('SessionCell config options', () => {
     expect(cell.turnEnvelope).toMatchObject({ model: 'model-b', turnSequence: 2 });
   });
 
-  it('rejects a live mutation while a busy=reject turn is in flight', async () => {
-    const { cell, agent } = makeCell(new FakeAcpAgent(), {
-      liveSettings: {
-        model: {
-          channel: 'acp-config-option',
-          ack: 'ack-read-back',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'none',
-        },
-        permission: {
-          channel: 'unsupported',
-          ack: 'none',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'unsupported',
-        },
-        effort: {
-          channel: 'unsupported',
-          ack: 'none',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'unsupported',
-        },
-      },
-    });
-    cell.applySessionMeta({
-      configOptions: [{
-        id: 'model',
-        name: 'Model',
-        category: 'model',
-        type: 'select',
-        currentValue: 'model-a',
-        options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }],
-      }],
-    });
-    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
-    agent.prompt = vi.fn().mockImplementationOnce(
-      () => new Promise((resolve) => { resolveFirst = resolve; }),
-    );
-    agent.setSessionConfigOption = vi.fn();
-
-    const first = cell.prompt({ text: 'first', origin: 'typed' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    await expect(cell.setConfigOption('model', 'model-b')).resolves.toMatchObject({
-      success: false,
-      error: { type: 'set_config_failed', cause: { name: 'LiveSettingBusy' } },
-    });
-    expect(agent.setSessionConfigOption).not.toHaveBeenCalled();
-
-    resolveFirst({ stopReason: 'end_turn' });
-    await first;
-  });
-
   /**
    * 一条生产会话（0.2.46，真实用户）因为这条判据整条打不开：用户选的 `opus` 被 claude 的 ACP
    * 适配器规范化成它目录里的正式写法 `opus[1m]`，模型一字不差地换对了，而咕咕拿
@@ -2370,21 +2311,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2428,21 +2366,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2475,21 +2410,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2533,21 +2465,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'reload-session',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: true,
           recovery: 'runtime-restart',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },

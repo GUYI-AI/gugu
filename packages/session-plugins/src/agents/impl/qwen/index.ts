@@ -66,7 +66,6 @@ const plugin = definePlugin(
         model: {
           channel: 'reload-session',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: true,
           recovery: 'runtime-restart',
         },
@@ -74,15 +73,13 @@ const plugin = definePlugin(
          * permission = `session/set_config_option {configId:'mode'}`,有回读 —— 2026-10-06 mac1 实测(#6953),
          * qwen 0.24.4,裸 ACP + #6221 的假端点:设 default 写文件问 1 次、设 yolo 不问写成、设 plan 被拦,
          * 响应里 `mode.currentValue` 都是设进去的那一档。
-         * · busy = reject:一轮在跑时切档 qwen 当场收下、**当轮**就生效(这一轮后面的写文件已不再问),
-         *   ❌ 写成 queue-next-turn(那是「下一轮才生效」)。
+         * · 一轮在跑时切档 qwen 当场收下、**当轮**就生效(这一轮后面的写文件已不再问)。
          * · 缺了这一维时,Work 会话除了完全访问一档都起不来,完全访问又悄悄停在 qwen 无 flag 的 `auto`
          *   (不在档位表里,人看不到也选不到)。选「编辑」按档位表落到 `default`(见 QWEN_PERMISSION_MODES)。
          */
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,

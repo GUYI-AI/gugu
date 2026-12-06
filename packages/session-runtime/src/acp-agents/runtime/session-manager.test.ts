@@ -126,7 +126,7 @@ function startupSettingsConfig(effort = 'medium', fast = 'off'): SessionConfigOp
 
 function startupSettingsHarness() {
   const setter: LiveSettingsCapability['effort'] = {
-    channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn',
+    channel: 'acp-config-option', ack: 'ack-read-back',
     reloadRequired: false, recovery: 'none',
   };
   const h = makeAcpHarness({ liveSettings: { permission: setter, model: setter, effort: setter, fast: setter } });
@@ -152,7 +152,7 @@ describe('a depth option filed outside thought_level', () => {
 
   it('shows the declared depth option as the effort levels and switches it through set_config_option', async () => {
     const effort: LiveSettingsCapability['effort'] = {
-      channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none',
+      channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none',
       configId: 'thinking_level',
     };
     const h = makeAcpHarness({ liveSettings: { effort } });
@@ -2568,8 +2568,8 @@ describe('AcpRuntime session manager', () => {
       'full-access': { id: 'bypassPermissions' },
     };
     const live = {
-      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
-      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
+      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
+      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
     };
     const options = (mode: string, model: string, offered = ['default', 'acceptEdits', 'auto', 'bypassPermissions']) => [
       { id: 'mode', name: 'Mode', category: 'mode' as const, type: 'select' as const, currentValue: mode,
@@ -3055,7 +3055,7 @@ describe('AcpRuntime session manager', () => {
       const h = makeAcpHarness({
         autoApprove: 'supported',
         bundleAutonomy: 'native',
-        liveSettings: { permission: { channel, ack: 'none', busy: 'reject', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
+        liveSettings: { permission: { channel, ack: 'none', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
       });
       const rt = new AcpRuntime(h.deps);
       h.agent.newSession.mockResolvedValueOnce({ sessionId: `session-dsh-${permissionMode}-${channel}` });
@@ -3259,7 +3259,6 @@ describe('AcpRuntime session manager', () => {
   const qwenPermission = {
     channel: 'acp-config-option',
     ack: 'ack-read-back',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
     allowStartupDowngrade: true,
@@ -4062,7 +4061,6 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
   const liveModel = {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
   };

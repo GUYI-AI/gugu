@@ -52,7 +52,6 @@ export type LiveSettingChannel =
 export interface LiveSettingCapability {
   channel: LiveSettingChannel;
   ack: 'ack' | 'ack-read-back' | 'pending-next-turn' | 'none';
-  busy: 'queue-next-turn' | 'reject';
   reloadRequired: boolean;
   recovery: 'none' | 'runtime-restart' | 'unsupported';
   /**
@@ -106,7 +105,6 @@ export interface LiveSettingsCapability {
 const unsupportedLiveSetting: LiveSettingCapability = {
   channel: 'unsupported',
   ack: 'none',
-  busy: 'reject',
   reloadRequired: false,
   recovery: 'unsupported',
 };
@@ -128,7 +126,6 @@ const liveSettingSchema = z.object({
     'unsupported',
   ]),
   ack: z.enum(['ack', 'ack-read-back', 'pending-next-turn', 'none']),
-  busy: z.enum(['queue-next-turn', 'reject']),
   reloadRequired: z.boolean(),
   recovery: z.enum(['none', 'runtime-restart', 'unsupported']),
   allowStartupDowngrade: z.boolean().optional(),

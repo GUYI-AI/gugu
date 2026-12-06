@@ -198,14 +198,12 @@ const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -217,7 +215,6 @@ const plugin = definePlugin(
           configId: 'thought_level',
           ack: 'ack-read-back',
           // agy answers `set_config_option` at once while a prompt runs (same reading) and the next turn uses it.
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

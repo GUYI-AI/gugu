@@ -117,7 +117,6 @@ const plugin = definePlugin(
         fast: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           // Codex Fast uses twice the tokens (owner 2026-11-25).
@@ -126,7 +125,6 @@ const plugin = definePlugin(
         model: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -136,7 +134,6 @@ const plugin = definePlugin(
           // the thread/settings/updated notification and reports the selected profile back to ACP.
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -144,7 +141,6 @@ const plugin = definePlugin(
         effort: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

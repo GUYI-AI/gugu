@@ -77,13 +77,11 @@ const plugin = definePlugin(
        * 模型 ❌ 走热切:`model=<任意 id>` 它也收、下一轮主请求就换了,但 `CODEBUDDY_SMALL_FAST_MODEL` 那些后台槽位
        * 留在旧模型上,而平台令牌在网关上只白名单一个 ⇒ 按新模型重新物化 `--settings` 文档(所有槽位一起)再
        * `session/load`:实测换进程后 `session/load` 跟随新的 `CODEBUDDY_MODEL`(读回 model-b、下一轮请求也是 model-b)。
-       *
-       * 忙时一律 `reject`:运行中改配置这一层没量过,❌ 先声明更松的。
        */
       liveSettings: {
-        model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     /**

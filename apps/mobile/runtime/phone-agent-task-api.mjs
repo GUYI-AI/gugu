@@ -77,7 +77,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,
-        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' } } }
+        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
     if (agent.status === 'working' || Object.values(store.state.jobs).some((job) => job.agentUserId === agent.agentUserId && job.status === 'queued')) throw failure('session_busy', '手机任务正在运行，请结束或取消后再更换模型')

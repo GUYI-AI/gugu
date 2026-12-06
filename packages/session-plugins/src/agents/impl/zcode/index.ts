@@ -89,12 +89,11 @@ const plugin = definePlugin(
       /**
        * 三维都走 `session/set_config_option`(桥报 `model` / `mode` / `thought` 三个 configOption),
        * 应答带回新的 `currentValue`(实测 `mode=build` → 读回 `build`)⇒ `ack-read-back`。
-       * 忙时一律 `reject`:运行中改配置在 app-server 里「影响下一轮」,这一层没量过,❌ 先声明更松的。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {

@@ -32,7 +32,6 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 const HOT_SETTING = {
   channel: 'acp-config-option',
   ack: 'ack-read-back',
-  busy: 'reject',
   reloadRequired: false,
   recovery: 'none',
 } as const;
