@@ -164,6 +164,8 @@ export const composerDrafts = {
     drafts.delete(key);
   }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
+  /** Whether the draft under this key is being sent; reading it never makes one. */
+  creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
   /** Move the object itself: a running request keeps the same lock, retry and error destination. */
   moveToEmpty: action((from: string, to: string): void => {

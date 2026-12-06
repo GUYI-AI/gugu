@@ -59,6 +59,8 @@ import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from 
 // 是同一个动作的第三条驱动 ⇒ 用同一个实现。
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
 import { cacheString } from './roster-cache'
+import { events } from '@main/lib/events'
+import { sessionAgentBoundChannel } from '@shared/core/sessions/sessionEvents'
 import {
   prepareSessionpageDeliveryOwner,
   type SessionpageDeliveryOwnerKind,
@@ -959,6 +961,9 @@ async function provisionNewSessionpageAgentBinding(
   )
 
   mark('roster-binding-stamped')
+  // The session list reads this binding for its rows' `agent`, and the roster is not the sessions table: without this
+  // the row keeps `agent: null` until some unrelated change pushes the list again (gugu-dev#2322).
+  events.emit(sessionAgentBoundChannel, { sessionId: info.sessionId, agentUserId: guguAgentUserId })
   // Register the live binding — the whole point (was: only the test hook did this).
   await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId,
