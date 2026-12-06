@@ -249,6 +249,18 @@ describe('the folder on screen', () => {
     expect(names()).toEqual(['附件', '合同', 'notes.md'])
   })
 
+  test('a file the host asks to show (「在群文件夹中显示」): its folder entered, the file picked and scrolled to', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const changed = gugu.onContextChanged.mock.calls.at(-1)![0] as (ctx: unknown) => unknown
+    await changed({ ...context, tabId: 'reveal', viewState: { root: 'chat', folder: 'y2026', reveal: 'deal' } })
+    await until('the file picked', () => row('deal')?.classList.contains('picked') === true)
+    expect(crumbs()).toEqual(['聊天文件', '合同', '2026'])
+    expect([...document.querySelectorAll<HTMLElement>('.file.picked')].map((e) => e.dataset.id)).toEqual(['deal'])
+    expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
+    await changed({ ...context })
+  })
+
   test('filtering searches every folder, each match saying the folder it is in', async () => {
     $('filter').setAttribute('value', '甲方')
     ;($('filter') as HTMLInputElement).value = '甲方'
