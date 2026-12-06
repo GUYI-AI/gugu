@@ -5,6 +5,7 @@
  * 全从这里取;scripts/gugu-server/install.sh 里同一条规则写成 shell(改这里那边一起改)。
  */
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
+import { desktopServerChannel } from '../foundation/server-channel'
 
 export const UNINSTALL_ARCHIVE_RECEIPT = 'uninstall-archive-ready'
 export const UNINSTALL_ARCHIVE_PENDING = 'uninstall-archive-pending'
@@ -52,13 +53,6 @@ export function ownServerNames(): ServerNames {
   return serverNames(typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production')
 }
 
-/** vite define 换成字面量:这台桌面给别的机器装哪条通道的 server(vite.config.mts serverChannelForDb)。单测里没有,按正式版。 */
-declare const __GUGU_SERVER_CHANNEL__: 'stable' | 'beta' | undefined
-
-/** 这台桌面经 SSH 装、找、连的是哪条通道的 server。 */
-export function desktopServerChannel(): 'stable' | 'beta' {
-  return typeof __GUGU_SERVER_CHANNEL__ === 'string' ? __GUGU_SERVER_CHANNEL__ : 'stable'
-}
 
 /** 远端 shell 里的数据目录与命令(桌面经 SSH 拼脚本用):显式 GUGU_SERVER_HOME 最大,否则按通道的默认目录。 */
 export function remoteServerPaths(channel: string): { home: string; bin: string; binTilde: string } {

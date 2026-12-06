@@ -133,7 +133,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
             flexShrink: 0,
           }}
         >
-          <span style={{ fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--text-primary)' }}>
+          <span style={{ fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--fg)' }}>
             {heading ?? t('sharing.posterTitle')}
           </span>
           <button
@@ -177,7 +177,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
             width: '100%',
             maxWidth: 360,
             aspectRatio: posterVariant === 'contact' ? '360 / 376' : '3 / 4',
-            background: 'var(--bg-elevated)',
+            background: 'var(--card)',
             borderRadius: 'var(--radius-xl)',
             border: '1px solid var(--border-subtle)',
             display: 'flex',
@@ -224,8 +224,8 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
             height: 36,
             border: '1px solid var(--border-subtle)',
             borderRadius: 'var(--radius-control)',
-            background: copyState === 'copied' ? 'var(--bg-accent-soft)' : 'var(--bg-elevated)',
-            color: copyState === 'copied' ? 'var(--accent)' : 'var(--text-primary)',
+            background: copyState === 'copied' ? 'var(--bg-accent-soft)' : 'var(--card)',
+            color: copyState === 'copied' ? 'var(--primary)' : 'var(--fg)',
             fontSize: 'var(--font-body)',
             fontWeight: 500,
             cursor: copyDisabled ? 'default' : 'pointer',
@@ -244,8 +244,8 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
             borderRadius: 'var(--radius-control)',
             // Completed downloads use the semantic success color.
             // 2026-09-22 design.md：已下载是完成态，用 --ok；旧硬编码橙与公开落地页是同一个第二 accent（A-06）。
-            background: downloadDone ? 'var(--ok)' : 'var(--accent)',
-            color: downloadDone ? 'var(--color-white)' : 'var(--text-on-accent)',
+            background: downloadDone ? 'var(--ok)' : 'var(--primary)',
+            color: downloadDone ? 'var(--color-white)' : 'var(--primary-fg)',
             fontSize: 'var(--font-body)',
             fontWeight: 500,
             cursor: posterDataUrl ? 'pointer' : 'default',

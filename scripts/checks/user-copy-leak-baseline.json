@@ -130,11 +130,6 @@
     "count": 1
   },
   {
-    "rule": "copy-leaks-raw-error-field",
-    "file": "packages/session-runtime/src/acp-agents/runtime/start-failure-message.ts",
-    "count": 1
-  },
-  {
     "rule": "copy-leaks-raw-error-slot",
     "file": "apps/desktop/src/session/renderer/features/browser/browser-toolbar-actions.ts",
     "count": 1

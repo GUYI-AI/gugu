@@ -56,7 +56,7 @@ it.each([false, true])('draws two scoped images as one card group with clickable
 it.each([false, true])('shows session_message words and recipient count and retains the message_send control (conversation=%s)', async conversation => {
   const relay = tool('relay', 'session_message', { to: ['session:a', 'session:b'], text: 'Sent to two sessions' },
     { route: 'session-direct', recipients: ids.map(message_id => ({ status: 'delivered', message_id: `msg:${message_id}` })) });
-  const message = tool('text-send', 'message_send', { chat_id: chat, text: 'Group message control' }, { message_id: '8417511d-8f36-4cbc-8cbb-81ce9f97df73' });
+  const message = tool('text-send', 'message_send', { chat_id: chat, text: 'Group message control' }, { message_id: '8417511d-8f36-4cbc-8cbb-81ce9f97df73', source_link: `gugu-chat://${chat}/8417511d-8f36-4cbc-8cbb-81ce9f97df73` });
   const { host } = await mount(conversation, [relay, message]);
   await expect.poll(() => host.textContent).toContain('Sent to two sessions');
   // A message_send is a chat message: its words land in the host's MessageBody slot.

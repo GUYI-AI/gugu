@@ -208,7 +208,7 @@ function renderUpdateNotice(
               style={{
                 height: '100%',
                 width: `${percent === null ? 0 : Math.round(percent)}%`,
-                background: 'var(--accent)',
+                background: 'var(--primary)',
                 // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
                 transition: 'width var(--transition-normal)',
               }}
@@ -285,7 +285,7 @@ function primaryBtnStyle(busy: boolean): React.CSSProperties {
   return {
     flex: 1, height: 32, borderRadius: 'var(--radius-control)', border: 'none',
     cursor: busy ? 'default' : 'pointer',
-    background: 'var(--accent)', color: 'var(--text-on-accent)',
+    background: 'var(--primary)', color: 'var(--primary-fg)',
     fontSize: 'var(--font-body)', fontWeight: 600, opacity: busy ? 0.6 : 1,
   }
 }

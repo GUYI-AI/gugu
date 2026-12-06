@@ -71,7 +71,7 @@ it.each([false, true])('fills the wave between cancel and stop, and stop is a bo
   expect([ring.borderTopWidth, box(stop).width === box(stop).height, ring.borderTopLeftRadius]).toEqual(['1px', true, '50%'])
   expect(stop.querySelector('svg')).toBeNull()
   expect([box(glyph).width, box(glyph).height]).toEqual(mobile ? [8, 8] : [6, 6])
-  const text = stop.appendChild(document.createElement('span')); text.style.color = 'var(--text-primary)'
+  const text = stop.appendChild(document.createElement('span')); text.style.color = 'var(--fg)'
   expect(getComputedStyle(glyph).backgroundColor).toBe(getComputedStyle(text).color)
   text.remove()
 })

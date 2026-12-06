@@ -1113,7 +1113,9 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
   const capabilities = appsService().grantedCapabilities(binding.extensionId);
   const { locale, themeMode, themeColors, fullscreen } = requireHost().presentation();
   const drawnIn = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
-  const file = handedFileOf(binding);
+  const handed = handedFileOf(binding);
+  // Still absolute once bound (`workspaceRelativeFile`): outside the working copy, only read (`@@@outside-file`). The page is told so.
+  const file = handed && 'workspace' in handed && path.isAbsolute(handed.id) ? { ...handed, readOnly: true as const } : handed;
   return {
     apiVersion: EXTENSION_API_VERSION,
     ...(binding.navigation ? { navigation: binding.navigation } : {}),

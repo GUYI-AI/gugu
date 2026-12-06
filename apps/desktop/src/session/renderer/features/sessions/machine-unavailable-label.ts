@@ -25,10 +25,15 @@ export function machineUnavailableLabel(projectId: string): string | null {
 }
 
 /**
- * A session listed here whose machine does not answer opens as its usual page, with no workspace until that machine is
- * back (owner 11-24: one page, the machine's state in its strip). Its conversation reads the record without one; the
- * workspace's own tabs wait (PaneContent `conversationsOnly`). A project that never mounted has no session to draw.
+ * A session listed here whose workspace is not there yet opens as its usual page when there is something to draw: its
+ * machine does not answer (owner 11-24: one page, the machine's state in its strip; its conversation reads the record),
+ * or this page created it and it is being created or prepared (`bornHere`: its first message is drawn from the send, its
+ * conversation opens nothing until it is prepared, @@@creation-before-the-host). The workspace's own tabs wait (PaneContent
+ * `conversationsOnly`). Any other session being prepared says so; a project that never mounted has no session to draw.
  */
 export function drawnWithoutWorkspace(store: SessionPageStore | undefined): boolean {
-  return store?.state === 'unprovisioned' && !store.data.archivedAt && machineUnavailableLabel(store.data.projectId) !== null;
+  if (!store || store.data.archivedAt) return false;
+  if (store.state === 'unregistered') return store.bornHere && store.phase === 'creating';
+  return store.state === 'unprovisioned'
+    && ((store.bornHere && store.phase === 'provision') || machineUnavailableLabel(store.data.projectId) !== null);
 }

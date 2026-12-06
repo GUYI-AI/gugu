@@ -66,7 +66,7 @@
   height: 7px;
   border: 1.5px solid transparent;
   border-radius: var(--radius-capsule);
-  background: var(--badge-red);
+  background: var(--danger);
   background-clip: padding-box;
   position: absolute;
   inset-block-start: 7px;
