@@ -291,7 +291,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
-    glyph = <span className="flex h-5 items-center justify-center gap-[3px] px-0.5 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
+    glyph = <span className="flex h-5 items-center justify-center gap-[3px] text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
       <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
       {running > 0 ? <span>{running}</span> : null}
     </span>;
