@@ -1,11 +1,10 @@
 import { useReplica, type Reading } from '@/lib/replica';
-import type { AgentIconAsset, AgentPayload } from '@shared/core/agents/agent-payload';
+import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { useHostMachine, useHostReplica } from './host-replica';
-import { agentIcons } from '@gugu/session-plugins/agent-icons';
 import { agentMetadata, agentsMetadata, managementAgent, managementAgents } from './agent-replicas';
 
 /**
- * The agents offered for new tasks on the host's machine (name, description, icon, capabilities).
+ * The agents offered for new tasks on the host's machine (name, description, capabilities).
  * #6264 会话 / 新建框在别的机器上:名单与装没装都是那台机器的(一套工作台,同一个控制器)。
  */
 export function useAgents(): Reading<AgentPayload[]> {
@@ -35,18 +34,4 @@ export function useManagementAgent(id: string) {
     ? { state: 'value', value: row, stale: true, error: detail.state === 'error' ? detail.error : null, retry: detail.state === 'error' ? detail.retry : () => managementAgent.refresh(machine, id) }
     : detail;
   return reading;
-}
-
-/**
- * 图标表:**每个注册过的家**都有一份,与「上架给用户挑」那两道闸无关。
- *
- * ❌ 别改回从 `useAgents()`(= `agents.list()`)里按 id 找 —— 那份名单是「能不能新建」的闸,
- * 本机装了但没上架的家(Amp / Grok / Kimi / Qoder…)不在里面,于是资源库的智能体列表、侧栏会话行、
- * 会话标签、MCP 卡片上这些家全都画不出图标(owner 2026-09-15)。图标是查表,不是入口。
- *
- * The table ships with this page (the same plugin assets the host has), so no machine is asked: a viewer on another
- * machine or on the phone draws the same mark, and `agents.list` carries no icons. `null` = no such plugin.
- */
-export function agentIconOf(id: string): AgentIconAsset | null {
-  return agentIcons[id] ?? null;
 }

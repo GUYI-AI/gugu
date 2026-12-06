@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { inspectMobileElf } from './mobile-runtime-libraries.mts'
+// @ts-expect-error -- phone runtime module is untyped native ESM.
+import { WHATWG_ENCODINGS } from '../../apps/mobile/runtime/intl-smoke.mjs'
 
 /** ICU's derb/genrb own the binary format. Only replace the flat InstalledLocales table. */
 export function filterIcuLocaleIndex(source: string, languages: string[]): { source: string; locales: string[] } {
@@ -91,13 +93,17 @@ export async function trimMobileIcu({ input, output, work, languages, version }:
   }
   // Locale resource trees are declared by their res_index, not guessed from arbitrary data names.
   const trees = new Set(indexes.map((index) => index.slice(0, -'res_index.res'.length)))
+  // Node opens charset converters only for TextDecoder, which takes the WHATWG encodings; it exposes neither ICU
+  // transliteration nor character names. uconv resolves each encoding to the converter ICU opens for it.
+  const converters = new Set((WHATWG_ENCODINGS as string[]).map((encoding) => `${run('uconv', ['--list-code', encoding]).trim().split(/\s+/)[0]}.cnv`))
   const removed = new Set(items.filter((name) => {
+    if (name.startsWith('translit/') || name === 'unames.icu' || (name.endsWith('.cnv') && !converters.has(name))) return true
     if (indexes.includes(name)) return false
     const prefix = name.slice(0, name.length - basename(name).length)
     const locale = /^([a-z]{2,3})(?:_[A-Za-z0-9]*)*\.res$/.exec(basename(name))
     return trees.has(prefix) && locale && !languages.includes(locale[1])
   }))
-  if (!removed.size) throw new Error('ICU locale filter removed no data')
+  if (!removed.size) throw new Error('ICU filter removed no data')
   let smallDat = ''
   const candidates = removed.size
   // Derive a dependency-closed selection with ICU's checker, always from the immutable input.
