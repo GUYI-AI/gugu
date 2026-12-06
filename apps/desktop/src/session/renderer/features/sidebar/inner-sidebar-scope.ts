@@ -39,6 +39,24 @@ export function chatScope(
   return { bornHere: (chatId) => chatId === anchor.chatId || summaries.get(chatId)?.sourceChatId === anchor.chatId };
 }
 
+/**
+ * The group an agent lives in (#2599: where it was created; created in a topic = that topic's group, as chatScope), as I
+ * see it: null when that is not a group in my chat list (I am no longer in it, or it was not created in a group).
+ */
+export function homeGroupOf(bornInChatId: string | null | undefined, summaries: ReadonlyMap<string, ChatSummary>): { chatId: string; name: string } | null {
+  const born = bornInChatId ? summaries.get(bornInChatId) : undefined;
+  if (!bornInChatId || !born) return null;
+  const chatId = born.kind === 'topic' && born.sourceChatId ? born.sourceChatId : bornInChatId;
+  const group = summaries.get(chatId);
+  return group?.kind === 'group' ? { chatId, name: group.alias || group.name || '' } : null;
+}
+
+/** The group my agent lives in (homeGroupOf of its newest top-level session on my machines); null = not known here. */
+export function agentHomeGroup(agentUserId: string, summaries: ReadonlyMap<string, ChatSummary>): { chatId: string; name: string } | null {
+  const own = sidebarFamilies.get().topLevelOf.get(agentUserId)?.[0];
+  return own ? homeGroupOf(own.bornInChatId, summaries) : null;
+}
+
 /** 侧栏里我的会话与它们的父子,数据变了才重编一遍(这一列每次渲染都要读;在跑的 agent 每跳一下状态它就重画一次)。 */
 export const sidebarFamilies = computed(() => agentFamilies(mySidebarAgents()));
 
