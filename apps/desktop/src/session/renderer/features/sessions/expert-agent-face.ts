@@ -5,16 +5,17 @@ import { onSessionpageIdentityEvent } from '@renderer/lib/shell-port';
 import { log } from '@renderer/utils/logger';
 
 /**
- * An agent created carrying a market expert shows that expert's face wherever it appears (in a group, to everyone): once
- * its identity exists, the face becomes its avatar picture, the same upload as a person setting it by hand. The identity
- * is minted after creation (provisioning), so the session waits here until `sessionpage-agent-provisioned` names it.
- * An account's own expert has no face of its own: its agent keeps the default one.
+ * An agent created carrying an expert shows that expert's face wherever it appears (in a group, to everyone): once its
+ * identity exists, the face becomes its avatar picture, the same upload as a person setting it by hand. The identity is
+ * minted after creation (provisioning), so the session waits here until `sessionpage-agent-provisioned` names it. The face
+ * is the expert's own picture when it has one, else the market's drawn one; an account's own expert without a picture
+ * leaves its agent the default face.
  */
 const waiting = new Map<string, Expert>();
 let unsubscribe: (() => void) | null = null;
 
 export function giveExpertFaceAtBirth(sessionId: string, expert: Expert | null): void {
-  if (!expert?.slug) return;
+  if (!expert?.avatar && !expert?.slug) return;
   waiting.set(sessionId, expert);
   unsubscribe ??= onSessionpageIdentityEvent(({ conversationId, agentUserId }) => {
     const carried = waiting.get(conversationId);
@@ -30,6 +31,13 @@ export function giveExpertFaceAtBirth(sessionId: string, expert: Expert | null):
 }
 
 async function setAgentFace(agentUserId: string, expert: Expert): Promise<void> {
+  if (expert.avatar) {
+    const response = await fetch(expert.avatar);
+    if (!response.ok) throw new Error(`the expert's picture answered ${response.status}`);
+    const picture = await response.blob();
+    await contactsService.uploadOwnedAgentAvatar(agentUserId, new File([picture], `expert-${expert.id}.${picture.type.split('/')[1] ?? 'png'}`, { type: picture.type }));
+    return;
+  }
   const svg = await expertFacePicture(expert);
   if (!svg) throw new Error(`no face for ${expert.slug}`);
   await contactsService.uploadOwnedAgentAvatar(agentUserId, new File([await pngOf(svg, 256)], `${expert.slug}.png`, { type: 'image/png' }));

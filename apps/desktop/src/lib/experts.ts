@@ -27,6 +27,8 @@ export type Expert = {
   quickPrompts: string[]
   /** How it works, in a line or two: the market's own; an account's own expert has none. */
   summary: string | null
+  /** Its picture (a public URL), set when its agent saved it; null: drawn (the market's from its slug). */
+  avatar: string | null
   teamLeadId: string | null
   teamMemberIds: string[]
   /** The account's own (saved by its agents), not the market's. */
@@ -48,19 +50,19 @@ export type ExpertCatalog = {
 
 type ExpertRow = {
   id: string; slug: string | null; kind: 'expert' | 'team'; name: string; profession: string; category: ExpertCategory
-  description: string; tags: string[]; quick_prompts: string[]; summary: string | null; team_lead_id: string | null; team_member_ids: string[] | null
+  description: string; tags: string[]; quick_prompts: string[]; summary: string | null; avatar: string | null; team_lead_id: string | null; team_member_ids: string[] | null
   owner_user_id: string | null
   localized: Partial<Record<SupportedLocale, { name: string; profession: string; description: string; tags: string[]; quick_prompts: string[]; summary: string | null }>>
 }
 
 export const expertCatalog = replica({
-  // .v2: an expert gained `localized`; an older build's kept catalog has none.
-  name: 'expertCatalog.v2',
+  // .v3: an expert gained `avatar` (.v2: `localized`); an older build's kept catalog has neither.
+  name: 'expertCatalog.v3',
   scope: 'account',
   read: async (): Promise<ExpertCatalog> => {
     const [experts, uses] = await Promise.all([
       dataClient.schema('identity').from('experts')
-        .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,team_lead_id,team_member_ids,owner_user_id,localized')
+        .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,avatar,team_lead_id,team_member_ids,owner_user_id,localized')
         .order('sort_order').order('created_at'),
       dataClient.schema('identity').from('expert_uses').select('expert_id,used_at'),
     ])
@@ -68,7 +70,7 @@ export const expertCatalog = replica({
     if (uses.error) throw uses.error
     const list = (experts.data as ExpertRow[]).map((row): Expert => ({
       id: row.id, slug: row.slug, kind: row.kind, name: row.name, profession: row.profession, category: row.category,
-      description: row.description, tags: row.tags, quickPrompts: row.quick_prompts, summary: row.summary, teamLeadId: row.team_lead_id,
+      description: row.description, tags: row.tags, quickPrompts: row.quick_prompts, summary: row.summary, avatar: row.avatar, teamLeadId: row.team_lead_id,
       teamMemberIds: row.team_member_ids ?? [], mine: row.owner_user_id !== null,
       localized: Object.fromEntries(Object.entries(row.localized).map(([locale, texts]) => [locale, {
         name: texts.name, profession: texts.profession, description: texts.description, tags: texts.tags,
