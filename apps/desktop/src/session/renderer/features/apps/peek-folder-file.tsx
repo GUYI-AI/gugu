@@ -99,7 +99,6 @@ function useHeldWorkspace(target: FolderPeek): 'ready' | string | null {
       disposed = true;
       letGo?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the held workspace is named by its project and id
   }, [project, workspaceId]);
   return held;
 }
