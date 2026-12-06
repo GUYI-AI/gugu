@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MissingProviderSessionError } from '@gugu/session-core/acp';
 import type { AcpSpawnContext, IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import { openAntigravityStateView } from './mcp-state-view';
 
 function hasConversationDatabase(path: string): boolean {
   try {
@@ -49,5 +50,8 @@ export function buildAntigravityAcpSpawn(ctx: AcpSpawnContext) {
   }
   const root = ctx.env.GEMINI_HOME?.trim();
   if (!root) throw new Error('Antigravity CLI ACP requires the managed GEMINI_HOME');
-  return { command: ctx.cli, args: ['acp', '--stdio', '--gemini-dir', root], env: ctx.env };
+  // A sign-in writes the shared dir itself; every other process gets its own MCP state (./mcp-state-view.ts).
+  if (ctx.authProgram !== undefined) return { command: ctx.cli, args: ['acp', '--stdio', '--gemini-dir', root], env: ctx.env };
+  const view = openAntigravityStateView(root);
+  return { command: ctx.cli, args: ['acp', '--stdio', '--gemini-dir', view.dir], env: ctx.env, release: view.release };
 }

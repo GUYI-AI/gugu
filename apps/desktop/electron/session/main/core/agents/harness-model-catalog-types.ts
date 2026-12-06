@@ -218,6 +218,8 @@ export type AcpSpawnSpec = {
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */
   readSignIn?: () => Promise<AgentAuthStatus | null>;
+  /** The plugin's `AcpSpawnResult.release`: run once the probe process has stopped. */
+  release?: () => void;
 };
 
 /** 第二遍探测要叠上去的东西(由宿主按这家的 Chat UI 注入信封生成,见 `harness-catalog-probe-env.ts`)。 */

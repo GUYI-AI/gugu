@@ -1,11 +1,13 @@
 import { rpcOn } from '@renderer/lib/ipc';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { basenameFromAnyPath } from '@shared/path-name';
+import { isMountedProject } from '@renderer/features/projects/stores/project-guards';
 
 /**
  * The folder at `path` on that machine as one an agent can start in: the engine's workspace for it there (its existing
- * project's folder, or a new project made of it). This is the engine's own path registry, nothing on the account: no
- * group, no mount.
+ * project's folder, or a new project made of it), open: an existing project whose last open failed (its folder was gone
+ * then) is opened again now that the folder is there, and one that cannot be opened is an error, not a folder. This is
+ * the engine's own path registry, nothing on the account: no group, no mount.
  */
 export async function openFolderProject(machine: string | null, path: string) {
   const host = rpcOn(machine);
@@ -21,8 +23,10 @@ export async function openFolderProject(machine: string | null, path: string) {
   if (started.kind === 'creating') {
     const completion = await started.completion;
     if (!completion.success) throw new Error(path);
-    if (machine) await appState.projects.ensureMounted(projectId);
   }
+  await appState.projects.ensureProjectLoaded(projectId);
+  const project = appState.projects.projects.get(projectId);
+  if (!project || !isMountedProject(project)) throw new Error(project?.error ?? path);
   const result = await host.projects.listProjectFolders(projectId);
   if (!result.success) throw new Error(result.error.message);
   const folder = started.kind === 'creating'

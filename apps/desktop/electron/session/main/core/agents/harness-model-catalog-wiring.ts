@@ -184,6 +184,7 @@ export async function resolveHarnessModelCatalogSpawn(
   return {
     command: spawn.command,
     args: [...spawn.args, ...(overlay?.args ?? [])],
+    ...(spawn.release ? { release: spawn.release } : {}),
     // 占位中转凭据的环境与 `_meta` **不在这里**叠 —— 它们住在宿主 bundle,由 `setProbePlatformEnvResolver`
     // 注入,在 `harness-model-catalog.ts` 的第二遍探测里合进来(平台载荷是插件 buildSpawn 的入参,所以走上面那格)。
     // 理由见那边抬头:会话页相对路径 import 宿主模块会被 esbuild 复制一份,
