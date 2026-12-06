@@ -164,14 +164,19 @@ it('combines first-import settings with unrelated defaults already initialized b
   });
 });
 
-it('replaces a whole file the harness wrote in its managed root before the first import', async () => {
+it('replaces a whole file the harness wrote in its managed root before the first import, and keeps its chats', async () => {
   const { home, source } = await fixture();
   await source('config.toml', 'model = "mine"\n');
   await mkdir(home.configRoot, { recursive: true });
   await writeFile(join(home.configRoot, 'config.toml'), 'model = "cli-default"\n');
 
+  // A chat run in Gugu before the import stays as it is.
+  await mkdir(join(home.configRoot, 'sessions'), { recursive: true });
+  await writeFile(join(home.configRoot, 'sessions', 'before.jsonl'), '{"turn":1}\n');
+
   await importAgentHome(home, { groups: new Set(['settings']) });
   expect(await readFile(join(home.configRoot, 'config.toml'), 'utf8')).toBe('model = "mine"\n');
+  expect(await readFile(join(home.configRoot, 'sessions', 'before.jsonl'), 'utf8')).toBe('{"turn":1}\n');
 });
 
 it('requires an explicit conflict decision after Skip', async () => {
