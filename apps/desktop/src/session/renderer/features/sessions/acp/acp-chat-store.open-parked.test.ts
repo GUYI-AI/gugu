@@ -20,7 +20,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { observable, reaction, runInAction } from 'mobx';
-import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
+import type { AgentState, QueuedPrompt, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
@@ -210,7 +210,7 @@ const turn = (id: string, seq: number): TranscriptTurn =>
 const page = (...turns: TranscriptTurn[]): StoredPage => ({ turns, originTurnIds: turns.map((t) => `origin-${t.id}`), nextCursor: null });
 
 
-const readyState = {
+const readyState: { queuedPrompts: QueuedPrompt[]; [key: string]: unknown } = {
   lifecycle: 'ready',
   activeTurnId: null,
   pendingPermissions: [],
