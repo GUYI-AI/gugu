@@ -1177,7 +1177,7 @@ describe('app_check', () => {
     expect(result.ok).toBe(true);
     expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', sessionId: 'session-1', filePath: 'docs/TODO.md', timeoutMs: 15_000, caller: 'session-1', operator: { kind: 'agent', id: 'user:agent-1' } });
     await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md', item_id: 'item-1' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow('app_check: file_path is a file of your working copy, in a session — give it without chat_id and item_id');
+      .rejects.toThrow('app_check: file_path is a file of your working copy, in a session — give it without chat_id and file');
     await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: '../secrets.txt' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow(/is not a file of your working copy/);
     // L11 R19: the same file by its absolute path (an agent's usual way of naming it) is that file; one outside is not.
@@ -1272,7 +1272,8 @@ describe('app_create { template: "group-json" }', () => {
     expect(created.next).toContain("No need to read main.html or style.css; /_gugu/1/glue.js is gugu's (it opens the file and shows offline and errors); gugu's look is already in the page: write semantic HTML");
     expect(created.next).toContain('<gugu-avatar user="…">');
     // F40 The rest is one call: install here + the group's data file + the check on it + the card; nothing to consent to.
-    expect(created.next).toContain(`app_install {"source_dir":${JSON.stringify(created.source_dir)},"chat_id":"<the chat>","data":{"title":"<what the chat calls it>","content":<what it starts with, as JSON>}}`);
+    // data is what the tool takes ({file_path} or {file}), as the schema says: never a shape the call would refuse.
+    expect(created.next).toContain(`app_install {"source_dir":${JSON.stringify(created.source_dir)},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}} (or "data":{"file":"<its gugu-file:// link>"}: one in the chat)`);
     expect(created.next).not.toMatch(/Call app_install with this source_dir|workspace_create_document|app_check \{/);
     expect(created.next).toContain('Next time pass app.js in this same call, as files {"app.js": "…"}');
   });
@@ -1477,7 +1478,7 @@ describe('app_install: what comes next', () => {
   it("a group App: check it on a group file, and send it to the group — the owner's computer already has it", async () => {
     const result = await install([groupTab], async () => { throw new Error('not called'); });
     expect(result.tabs).toEqual([{ name: 'main', tab_kind: 'dinner-vote.main', chat_files: ['.dinner-vote.json'] }]);
-    expect(result.next).toContain('app_check {"tab_kind":"dinner-vote.main","item_id":"<a file of the chat it opens>"}');
+    expect(result.next).toContain('app_check {"tab_kind":"dinner-vote.main","file":"<the gugu-file:// link of a chat file it opens>"}');
     expect(result.next).toMatch(/Your owner's computer — this one — has it installed now; nobody else in the chat has it yet/);
     expect(result.next).toContain(`app_install {"source_dir":${JSON.stringify(path.join(workDir, 'vote'))},"chat_id":"<the chat>"} again sends it into the chat`);
     // 集体记忆对账第 6 条:进群只有一条路。

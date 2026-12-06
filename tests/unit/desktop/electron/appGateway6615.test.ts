@@ -523,17 +523,17 @@ describe('who called, and the files a call hands its program (F16)', () => {
     const { edit } = (await import(/* @vite-ignore */ folderTools)) as Record<string, { inputSchema: Tool['inputSchema'] }>
     toolList = [{ name: 'edit', inputSchema: edit!.inputSchema }]
     visibleTo.set(AGENT, new Map([[ITEM, CHAT]]))
-    const viaCatalog = await (await catalog().tools('s1', 'conv-a', AGENT))[0]!.run({ item_id: ITEM, chat_id: 211178 }, extra)
+    const viaCatalog = await (await catalog().tools('s1', 'conv-a', AGENT))[0]!.run({ file: ITEM, chat_id: 211178 }, extra)
     expect(viaCatalog).toMatchObject({ content: [{ type: 'text', text: 'saved' }] })
     const host = hostOf()
     hosts.push(host)
     const gateway = await buildAppGateway(host, { grantKey: 'surface:conv-a', ownerUserId: 'owner-1', subjectId: AGENT, agentId: 'conv-a' }, [notes], (message) => {
       throw new Error(message)
     })
-    const native = await (await connect(gateway.servers[0]!)).callTool({ name: 'edit', arguments: { item_id: ITEM, chat_id: CHAT } })
+    const native = await (await connect(gateway.servers[0]!)).callTool({ name: 'edit', arguments: { file: ITEM, chat_id: CHAT } })
     expect(native.isError).not.toBe(true)
     expect(handedPerCall).toEqual([[{ itemId: ITEM, chatId: CHAT, agentUserId: AGENT }], [{ itemId: ITEM, chatId: CHAT, agentUserId: AGENT }]])
-    expect(calls.map((call) => call.arguments)).toEqual([{ item_id: ITEM, chat_id: 211178 }, { item_id: ITEM, chat_id: CHAT }])
+    expect(calls.map((call) => call.arguments)).toEqual([{ file: ITEM, chat_id: 211178 }, { file: ITEM, chat_id: CHAT }])
   })
 
   it('counter-cells: a file the agent cannot open, or a caller with no agent id, is refused and the program never called', async () => {

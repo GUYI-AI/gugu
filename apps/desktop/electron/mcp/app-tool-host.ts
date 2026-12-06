@@ -2,7 +2,7 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 // app_* 在宿主这一侧的前后处理(App 体检 10-17 #15 第二步):主进程看到动作之前,宿主以这个 agent 的身份读卡片、
 // 判 chat / item;装完、打包之后,把卡片发进群、造数据文件并检测;`device` 指另一台机器时整趟交给那一台。
 // 从 acp-engine-utils.ts 搬来 —— 它们用的是宿主的社交上下文(gugu-im-server),所以留在宿主这个包里,❌ 进会话页的 core/apps。
-import { parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
+import { groupFileLink, parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
@@ -352,7 +352,7 @@ async function groupDataFile(
     if (!claiming) {
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
       return {
-        answer: { data_file: { file: file.link, reused: true } },
+        answer: { data_file: { file: groupFileLink(file.item.id), reused: true } },
         refused: `this App does not open ${name} in a chat: it claims ${claims}. Claim that file by its name or its ` +
           `suffix — opens_files {"chat":["${name.toLowerCase()}"]} — app_create again, then app_install with ` +
           'the same data; the file keeps its name.',
@@ -374,7 +374,7 @@ async function groupDataFile(
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }
   }
-  const dataFile = { file: file.link, reused: file.reused }
+  const dataFile = { file: groupFileLink(file.item.id), reused: file.reused }
   if (!isAppCheckAvailable()) return { answer: { data_file: dataFile } }
   try {
     const { next: _next, pictures, ...check } = await run({ action: 'check', tab_kind: tab.tab_kind, chat_id: file.item.chat_id, item_id: file.item.id }) as { ok?: boolean; next?: string; pictures?: unknown }
