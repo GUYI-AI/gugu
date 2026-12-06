@@ -37,7 +37,6 @@ vi.mock('@renderer/lib/stores/agent-replicas', () => ({
 
 const agent: AgentPayload = {
   id: 'sample-provider', name: 'Sample Provider', description: '', websiteUrl: '', installDocs: null,
-  icon: { kind: 'svg', variants: [] },
   capabilities: {
     auth: {
       kind: 'supported',

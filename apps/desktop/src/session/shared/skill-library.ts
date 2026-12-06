@@ -1,7 +1,5 @@
 /** 资源库技能进会话时挂在哪个「扩展」名下(Claude 插件目录里的文件夹前缀、平台块里的来源)。 */
 export const LIBRARY_SKILL_APP_ID = 'library';
-/** 智能体带着的专家自己的技能进会话时挂在哪个「扩展」名下(identity.experts.skills,见 electron/expert-skills.ts)。 */
-export const EXPERT_SKILL_APP_ID = 'expert';
 
 /**
  * #1800 资源库 → 技能。不另存一份技能:列表是实时视图(引用原目录),分两类(owner msg:2eed1d6f、msg:0ae0d0b4):

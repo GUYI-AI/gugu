@@ -117,7 +117,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
 
     '@main/core/projects/operations/migrate-project-kind': { migrateProjectKind: () => [] },
     '@main/core/usage/run-interval-recorder': { closeInterruptedRunIntervals: fault('interval'), installRunIntervalRecorder: noop },
-    '@main/core/sessions/sendMessage': { claimInterruptedDispatches: fault('dispatch') },
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
@@ -398,7 +397,7 @@ describe('real session host boot entry', () => {
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })
 
-  it.each(['interval', 'status', 'dispatch', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
+  it.each(['interval', 'status', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])

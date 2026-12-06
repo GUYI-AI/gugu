@@ -1,44 +1,49 @@
-import { createHash } from 'node:crypto'
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+// The skills of the expert an agent carries (`identity.agent_expert_skills_as`): written as SKILL.md files under
+// `$GUGU_HOME/expert-skills/<expert>/<skill>/` and handed to the session like an App's or the skill library's
+// (`ExtensionSkill`), so each harness mounts them its own way. The cloud rows are the source; the files are a cache,
+// rewritten at every session start. Only the carried expert's skills: an agent wearing nothing gets none.
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { stringify as stringifyYaml } from 'yaml'
-import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuthProvider } from '@gugu/core'
+import { resolveGuguHome } from '@gugu/core'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { EXPERT_SKILL_APP_ID } from '@shared/skill-library'
-import { makeIdentityClient } from './supabase'
 
-type ExpertSkill = { name: string; description: string; body: string }
+export const EXPERT_SKILL_APP_ID = 'expert'
 
-/**
- * The skills of the expert an agent carries (identity.experts.skills, read as the agent), laid out as skill folders so they
- * reach the session the way an App's do (`appSkills` → the harness's own mount, or the catalog line). They live in the row,
- * so each set is written once under `<GUGU_HOME>/expert-skills/<digest of the set>/<name>/SKILL.md`: a running session's
- * folders are never rewritten under it, and a changed set is a new folder.
- */
-export async function expertSkillsForAgent(authProvider: RuntimeAuthProvider, agentUserId: string): Promise<ExtensionSkill[]> {
-  const { accessToken } = await requireRuntimeAuth(authProvider, 'expert skills')
-  const identity = makeIdentityClient(accessToken)
-  const carried = await identity.rpc('agent_expert_as', { p_as_user_id: agentUserId })
-  if (carried.error) throw new Error(`agent_expert_as: ${carried.error.message}`)
-  const expertId = (carried.data as { expert_id: string }[] | null)?.[0]?.expert_id
-  if (!expertId) return []
-  const rows = await identity.rpc('experts_as', { p_as_user_id: agentUserId, p_ids: [expertId] })
-  if (rows.error) throw new Error(`experts_as: ${rows.error.message}`)
-  const skills = ((rows.data as { skills?: ExpertSkill[] }[] | null)?.[0]?.skills) ?? []
-  if (!skills.length) return []
-  const root = join(resolveGuguHome(), 'expert-skills', createHash('sha256').update(JSON.stringify(skills)).digest('hex').slice(0, 16))
-  if (!(await stat(root).catch(() => null))) {
-    const staging = `${root}.${process.pid}.${Date.now()}`
-    for (const skill of skills) {
-      await mkdir(join(staging, skill.name), { recursive: true })
-      await writeFile(join(staging, skill.name, 'SKILL.md'),
-        `---\n${stringifyYaml({ name: skill.name, description: skill.description })}---\n\n${skill.body.trim()}\n`)
-    }
-    // Another session may have laid out the same set meanwhile: theirs is identical, keep it.
-    await rename(staging, root).catch(async (error: NodeJS.ErrnoException) => {
-      await rm(staging, { recursive: true, force: true })
-      if (!(await stat(root).catch(() => null))) throw error
-    })
+export type ExpertSkillRow = { expert_id: string; name: string; description: string; body: string }
+
+const NAME = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/
+const SAFE_ID = /^[A-Za-z0-9_-]+$/
+
+export function expertSkillsRoot(): string {
+  return join(resolveGuguHome(), 'expert-skills')
+}
+
+/** SKILL.md as the harnesses read it: our name and description in front, the stored text (its own front matter dropped). */
+export function skillDocument(row: ExpertSkillRow): string {
+  const text = row.body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').replace(/^\s+/, '')
+  return `---\nname: ${row.name}\ndescription: ${JSON.stringify(row.description)}\n---\n\n${text}${text.endsWith('\n') ? '' : '\n'}`
+}
+
+export function writeExpertSkills(rows: readonly ExpertSkillRow[], root: string): ExtensionSkill[] {
+  const skills: ExtensionSkill[] = []
+  for (const row of rows) {
+    // The database already holds these shapes; a row that is not one never becomes a path.
+    if (!NAME.test(row.name) || !SAFE_ID.test(row.expert_id)) throw new Error(`expert skill ${row.expert_id}/${row.name} has an unsafe name`)
+    const dir = join(root, row.expert_id, row.name)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'SKILL.md')
+    writeFileSync(`${file}.tmp`, skillDocument(row))
+    renameSync(`${file}.tmp`, file)
+    skills.push({ extensionId: EXPERT_SKILL_APP_ID, name: row.name, description: row.description, dir })
   }
-  return skills.map((skill) => ({ extensionId: EXPERT_SKILL_APP_ID, name: skill.name, description: skill.description, dir: join(root, skill.name) }))
+  return skills
+}
+
+export async function expertSkillsForAgent(input: {
+  agentUserId: string
+  rows: (agentUserId: string) => Promise<ExpertSkillRow[]>
+  root?: string
+}): Promise<ExtensionSkill[]> {
+  const rows = await input.rows(input.agentUserId)
+  return rows.length ? writeExpertSkills(rows, input.root ?? expertSkillsRoot()) : []
 }

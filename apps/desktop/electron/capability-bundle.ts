@@ -39,7 +39,6 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
-import { expertSkillsForAgent } from './expert-skills'
 import { appLine, skillLine } from './sessionpage/app-agent-lines'
 
 export { PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugins/agents'
@@ -545,11 +544,39 @@ export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Pro
   sessionLibrarySkillBridge = bridge
 }
 
+/**
+ * The skills of the expert this agent carries (`identity.agent_expert_skills_as`), on the same path as the library's.
+ * The host registers it; a failed read leaves them out and says so, like the library's.
+ */
+let sessionExpertSkillBridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionExpertSkillBridge(bridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionExpertSkillBridge = bridge
+}
+
+/**
+ * The carried expert's skills for one session. A backend without expert skills (the RPC is missing) or any failed read
+ * leaves them out and says so: the expert itself still reaches the session through its body; the session starts.
+ */
+export async function sessionExpertSkills(agentUserId: string): Promise<ExtensionSkill[]> {
+  if (!sessionExpertSkillBridge || !agentUserId) return []
+  return sessionExpertSkillBridge(agentUserId).catch((error: unknown) => {
+    createLogger('capability-bundle').warn({ error: (error as Error).message }, 'expert skills left out of the session')
+    return []
+  })
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
 let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
 
 export function setSessionWebSearchBridge(bridge: typeof sessionWebSearchBridge): void {
   sessionWebSearchBridge = bridge
+}
+
+/** Skills that reach one session by name: a later source never repeats a name an earlier one already brought. */
+function withoutTakenNames(skills: readonly ExtensionSkill[], later: readonly ExtensionSkill[]): ExtensionSkill[] {
+  const taken = new Set(skills.map((skill) => skill.name))
+  return [...skills, ...later.filter((skill) => !taken.has(skill.name))]
 }
 
 export async function buildSessionBundle(
@@ -580,11 +607,7 @@ export async function buildSessionBundle(
       return []
     })
     : []
-  // The expert this agent carries brings its own skills, on top of the others (never in place of them).
-  const expertSkills = await expertSkillsForAgent(deps.runtime.authProvider, deps.agentUserId).catch((error: unknown) => {
-    createLogger('capability-bundle').error({ agentUserId: deps.agentUserId, error: (error as Error).message }, 'expert skills left out of the session')
-    return []
-  })
+  const expertSkills = await sessionExpertSkills(deps.agentUserId)
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
@@ -601,7 +624,7 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    appSkills: [...expertSkills, ...apps.skills, ...integrationSkills, ...librarySkills],
+    appSkills: withoutTakenNames([...apps.skills, ...integrationSkills, ...librarySkills], expertSkills),
     apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
     appServerOrigins: apps.origins,
@@ -1251,7 +1274,7 @@ export function guguAppsBlock(apps: readonly AgentAppContribution[], skills: rea
   }
   if (skills.length > 0) {
     const lines = skills.map(skillLine)
-    parts.push(["Skills in Gugu (from installed Apps, the person's skill library and the expert you carry). When a task matches one, read its SKILL.md first and follow it.", ...lines].join('\n'))
+    parts.push(["Skills in Gugu (from installed Apps and the person's skill library). When a task matches one, read its SKILL.md first and follow it.", ...lines].join('\n'))
   }
   if (!off.includes('apps')) parts.push(GUGU_APPS_SEARCH_LINE)
   if (parts.length === 0) return ''

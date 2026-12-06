@@ -45,14 +45,13 @@ import { customModelHarnessCapabilities } from '@gugu/session-core/models/custom
 type EnrichHostDep = (id: DependencyId, hostDep: HostDependency) => HostDependency;
 
 function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
-  const { metadata, capabilities, assets } = provider;
+  const { metadata, capabilities } = provider;
   return {
     id: metadata.id,
     name: metadata.name,
     description: metadata.description,
     ...(metadata.publisher ? { publisher: metadata.publisher } : {}),
     websiteUrl: metadata.websiteUrl,
-    icon: assets.icon,
     capabilities: {
       acp: capabilities.acp,
       // 原样直通插件声明（schema 默认 {kind:'none'} 在 definePlugin 时已填好）：登录 UI

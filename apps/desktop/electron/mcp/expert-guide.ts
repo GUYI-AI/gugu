@@ -20,13 +20,6 @@ you save with expert_save are your owner's own: only your owner and their agents
 - tags: exactly three, short.
 - quick_prompts: exactly three things a person would ask it first, in the person's words.
 - body: the system prompt, in the language your owner uses.
-- skills (optional, up to eight): what the expert needs to know beyond its body, each a skill of its own: name
-  (kebab-case, e.g. brand-voice), description (one line saying when to read it) and body (the SKILL.md text: steps,
-  checklists, templates). An agent carrying the expert gets them on top of its other skills. Leave skills out of a save
-  to keep the ones it has; [] removes them.
-- avatar_path (optional): a picture of the expert, set when you save it. Draw one in an illustrated style: the expert's
-  role and look taken from its body, a plain background whose colour suits its category; pass the saved file's path
-  and it is scaled to 512×512 px.
 
 ## The body
 Start with a title line and one paragraph saying who the expert is, in the second person. Then four sections:
@@ -37,6 +30,17 @@ Start with a title line and one paragraph saying who the expert is, in the secon
 - 注意事项 (limits): what it never does or claims. Experts in law, finance, medicine or compliance say they do not
   replace a licensed professional.
 Concrete actions and checks, not adjectives. Do not repeat the name, tags or quick prompts in the body.
+
+## Face (optional)
+Give the expert a face when you save it: draw one with generate_image in an illustrated style (its role and look taken
+from the body, a plain background whose colour suits its category) and pass the saved file as avatar_path; it is scaled
+to 512×512 px. Without one, the expert keeps a drawn default.
+
+## Skills (optional)
+Give an expert a skill only for know-how it needs now and then, not every turn (a checklist, a format spec, a long
+procedure); what it always needs belongs in the body. Each skill is a kebab-case name, a one-line description of when
+to use it, and its SKILL.md text. They reach an agent wearing the expert at the start of its sessions. expert_save
+without skills keeps them; skills: [] removes them.
 
 ## Saving and using
 - expert_save, then show your owner the result (name, profession, the three quick prompts, the body) and change it

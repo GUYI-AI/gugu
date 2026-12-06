@@ -2,14 +2,14 @@
  * delivery-routing S2b —— 聊天消息的读者(pull/收件箱模型)。
  *
  * agent 的会话是一个读者:云端聊天是唯一耐久层(消息本体 + last_read_seq 水位 + 逐条精确读行),
- * 本机不保存聊天消费水位;归档只额外持久记录拒投 ID,不伪造已读。session_spawn 的本机 outbox 是兼容投影,取走即删。
+ * 本机不保存聊天消费水位;归档只额外持久记录拒投 ID,不伪造已读。
  * 四个触发(nudge / 回合结束 / 会话唤醒完成 / 开机扫)
  * 都收敛到 pullAgentInbox:按 (chat, seq) 顺序拉出该交给这个 agent 的未读 —— 「这条消息唤醒谁」由云端
  * 唯一的谓词 chat.message_wakes_agent 回答(投递触发器与 pull_agent_inbox 共用),reader 不做资格判断 ——,逐条 admission
  * (每条消息保留自己完整的 <gugu_delivery> 段),按 transport 的交付边界进入注入口:idle-only 行逐条进入收件会话队列,
  * 由队列 drain 调用唯一 mergeDeliveryEnvelopes producer;next-tool-call 行没有 gugu 侧队列,在 steer admission
  * 处用同一 producer 合成当次可见批次。云端行受理后按 seq 序推进游标(mark_read_on_deliver);
- * 本机行受理后删除 outbox 行。两者都先注入后确认,注入失败不会静默丢失。
+ * App 行受理后按 key 确认。都先注入后确认,注入失败不会静默丢失。
  *
  * 去重 = 游标单调:floor 是水位,已消费排除靠精确读行(水位的 gap gate 只看「中间存在他人消息」,
  * whisper 也计入,可以永久停滞 —— 生产现状 #1529B,所以精确读行才是逐条消费事实;两者都在
@@ -105,8 +105,6 @@ export interface AgentInboxUnreadRow {
    * "future" to the pull that its own nudge triggered — push and pull disagreed. A sequence has no clock to step.
    */
   scanFence?: number
-  /** Local session-direct rows are fed into this same reader without inventing a cloud chat. */
-  localSessionDirect?: { sessionId: string; envelope: string }
   /** App 来源的一行(appInbox.ts):信封已做好;受理后按 key 确认 seq。 */
   app?: { source: string; key: string; seq: number; envelope: string }
 }
@@ -172,10 +170,6 @@ export interface AgentInboxReaderDeps {
   deliveryTiming?: (agentUserId: string) => AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
   /** injectable:云端拉取(默认走 pull_agent_inbox RPC)。 */
   fetchUnread?: (input: AgentInboxFetchInput) => Promise<AgentInboxUnreadRow[]>
-  /** Pending local session-direct rows, projected into the same reader/merge path. */
-  fetchLocalUnread?: (agentUserId: string) => Promise<AgentInboxUnreadRow[]>
-  /** Delete a local session-direct outbox row only after provider acceptance. */
-  markLocalRead?: (input: { agentUserId: string; sessionId: string; messageId: string }) => Promise<void>
   /** injectable:游标推进(默认 mark_read_on_deliver)。 */
   markRead?: (input: AgentDeliveredMessageRead) => Promise<void>
   /**
@@ -575,7 +569,7 @@ export function __pullOnceUnguardedForTests(
 }
 
 async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<boolean> {
-  const revision = row.localSessionDirect || row.app ? undefined : cloudRevision
+  const revision = row.app ? undefined : cloudRevision
   return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt, revision)) || sessionArchiveRefusesMessage(state, row.createdAt, revision)
 }
 
@@ -638,7 +632,6 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
   if (beforeFetch?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const fetchUnread = deps.fetchUnread ?? ((input: AgentInboxFetchInput) =>
     fetchUnreadViaRpc(input, deps.accessToken))
-  const localRows = deps.fetchLocalUnread ? await deps.fetchLocalUnread(agentUserId) : []
 
   let pulled = 0
   let injectedTotal = 0
@@ -650,16 +643,15 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     const readStartedAt = Date.now()
     const fetchedRows = await fetchUnread({ agentUserId, limit: PULL_LIMIT, scanAfter, scanFence })
     log.debug({ agentUserId, elapsedMs: Date.now() - readStartedAt, rows: fetchedRows.length }, 'agent inbox cloud read completed')
-    // Pagination follows cloud rows, not local outbox positions. Every cloud row is already one the
-    // RPC decided to hand this agent (chat.message_wakes_agent); the reader adds no eligibility of its own.
+    // Every cloud row is already one the RPC decided to hand this agent (chat.message_wakes_agent); the reader adds
+    // no eligibility of its own.
     // This cursor is discarded on every exit (including failure); the next trigger starts
     // from authoritative unread rows, including new messages behind this scan's cursor.
-    const rawRows = scanAfter ? fetchedRows : [...fetchedRows, ...localRows]
-    pulled += rawRows.length
-    if (rawRows.length === 0) break
+    pulled += fetchedRows.length
+    if (fetchedRows.length === 0) break
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
     if (archival?.archivedAt) { verdict = 'not-now'; break }
-    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps, beforeFetch?.cloudRevision), deps)
+    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, fetchedRows, archival, deps, beforeFetch?.cloudRevision), deps)
     const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
@@ -712,7 +704,7 @@ type PreparedUnit = {
  * recorded as failed independently; it cannot prevent later rows from reaching admission.
  */
 function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
-  if (row.localSessionDirect || row.app) return null
+  if (row.app) return null
   try {
     encodeTypedId('msg', row.id)
     encodeTypedId('chat', row.chatId)
@@ -947,7 +939,7 @@ async function rejectInboxUnit(
 
 /** #2581 Which send a chat row belongs to; none for a row sent on its own. */
 function sendKeyOf(row: AgentInboxUnreadRow): string | null {
-  return row.sendGroupId && row.sendGroupSize && row.sendGroupSize > 1 && !row.localSessionDirect && !row.app ? `${row.chatId}\u0000${row.sendGroupId}` : null
+  return row.sendGroupId && row.sendGroupSize && row.sendGroupSize > 1 && !row.app ? `${row.chatId}\u0000${row.sendGroupId}` : null
 }
 
 /** Prepared rows handed over as one: one row as itself, a send's rows as one delivery naming every file. */
@@ -981,7 +973,7 @@ function holdIncompleteSends(agentUserId: string, rows: AgentInboxUnreadRow[], d
   }
   if (heldFrom.size === 0) return rows
   log.info({ agentUserId, chats: heldFrom.size }, 'agent inbox waits for the rest of a send')
-  return rows.filter((row) => row.localSessionDirect || row.app || !(row.seq >= (heldFrom.get(row.chatId) ?? Number.POSITIVE_INFINITY)))
+  return rows.filter((row) => row.app || !(row.seq >= (heldFrom.get(row.chatId) ?? Number.POSITIVE_INFINITY)))
 }
 
 function waitForSendGroup(
@@ -1015,9 +1007,6 @@ async function prepareMessage(
   threadSeedCache: Map<string, Promise<string | null>> = threadSeeds,
   rulesTold: Map<string, string> = new Map(),
 ): Promise<PreparedMessage> {
-  if (row.localSessionDirect) {
-    return { row, envelope: row.localSessionDirect.envelope }
-  }
   if (row.app) return { row, envelope: row.app.envelope }
   const identities = envelopeIdentities(row)
   // #1531:thread root 消息让 agent 的回复进它自身的 thread。
@@ -1275,13 +1264,6 @@ async function advanceCursor(
           appSeqs.delete(appKey(member.row.app))
           if (!deps.ackApp) throw new Error('an App inbox row has no ackApp handler')
           await deps.ackApp({ source: member.row.app.source, agentUserId, key: member.row.app.key, seq })
-        } else if (member.row.localSessionDirect) {
-          if (!deps.markLocalRead) throw new Error('local session-direct row has no markLocalRead handler')
-          await deps.markLocalRead({
-            agentUserId,
-            sessionId: member.row.localSessionDirect.sessionId,
-            messageId: member.row.id,
-          })
         } else {
           await markRead({ chatId, messageId: member.row.id, agentUserId })
           if (admittedAt !== undefined) {
@@ -1327,20 +1309,11 @@ async function discloseBatchFailure(
       byApp.set(`${source}\n${key}`, { source, key })
       continue
     }
-    if (member.row.localSessionDirect) {
-      // 本机投影行没有云端 chat 行可披露(chatId 是 `local-session:<conversationId>` 占位,POST 会被 uuid 列拒);
-      // 它的可见面是本机 outbox 的 failed 收据(由 drain 落),这里只把失败记进日志,❌ 不发一个必 400 的请求。
-      log.error(
-        { agentUserId, sessionId: member.row.localSessionDirect.sessionId, messageId: member.row.id },
-        'local session-direct row failed to inject; no cloud chat to disclose into, outbox receipt carries the failure',
-      )
-      continue
-    }
     const list = byChat.get(member.row.chatId) ?? []
     list.push(member)
     byChat.set(member.row.chatId, list)
   }
-  // Said only when every chat (and every App's) got its row: a batch of local rows alone, or an App that failed, leaves it unsaid.
+  // Said only when every chat (and every App's) got its row: an App that failed leaves it unsaid.
   let said = byChat.size + byApp.size > 0
   // App 来源:失败交给那个 App 记(它自己的界面上给主人看),❌ 写成一条回复。没受理(游标没动、会重投)与受理了但那一轮失败分开记。
   for (const { source, key } of byApp.values()) {
