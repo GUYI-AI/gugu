@@ -1267,17 +1267,128 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 /* Desktop marketplace. The header sits in the window's top band, edge to edge (the Apps view). */
 .mk-market-header {
   position: sticky;
-  z-index: 2;
+  z-index: 3;
   top: 0;
-  margin-bottom: 18px;
   padding-block: 12px;
   background: var(--background);
 }
-.mk-market-actions {
+.mk-shell > .mk-market-header { margin-bottom: 0; }
+
+/* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
+   content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
+   list's tools and the Add button never move between sections or between Market and Installed. */
+.mk { min-height: 100%; }
+.mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
+.mk-shell-body {
+  display: grid;
+  grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
+  /* Fills what is left of the page, so the rail's divider reaches the bottom even where the lists are short. */
+  flex: 1;
+  min-height: 0;
+  margin-inline: calc(var(--spacing-2xl) * -1);
+  border-top: 1px solid var(--border);
+}
+.mk-rail {
   display: flex;
   min-width: 0;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  align-content: start;
+  border-inline-end: 1px solid var(--border);
+  padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
+}
+.mk-rail-scope { height: var(--control-h-md); flex: none; }
+.mk-rail-scope > [data-slot='toggle-group'] { width: 100%; }
+.mk-rail-scope [data-slot='toggle-group-item'] { flex: 1; }
+.mk-rail-list { display: flex; min-height: 0; flex-direction: column; gap: var(--spacing-md); }
+.mk-rail-kinds { flex: none; }
+.mk-rail-kinds > [data-slot='toggle-group'] { width: 100%; }
+.mk-rail-kinds [data-slot='toggle-group-item'] { flex: 1; }
+.mk-rail-group { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
+.mk-rail-title {
+  padding-inline: var(--spacing-sm);
+  padding-block-end: var(--spacing-xs);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+}
+/* One row for both lists: a market's categories and the Installed page's devices. */
+.mk-rail-row {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  flex: none;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-sm);
+  padding-inline: var(--spacing-sm);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--font-body);
+  text-align: start;
+}
+.mk-rail-row-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-rail-row .mk-rail-count { flex: none; color: var(--foreground-passive); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.mk-rail-dot { flex: none; width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--text-secondary); }
+.mk-rail-dot[data-online] { background: var(--ok); }
+.mk-shell-main { display: flex; min-width: 0; flex-direction: column; padding: var(--spacing-lg) var(--spacing-2xl) 0; container-type: inline-size; }
+.mk-shell-bar {
+  display: flex;
+  height: var(--control-h-md);
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-bottom: 18px;
+}
+.mk-shell-search { width: 320px; flex: none; }
+/* The two places keep their width while empty, so a section without them leaves a gap instead of moving the rest. */
+.mk-shell-tools { margin-inline-start: auto; display: flex; width: 184px; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
+.mk-shell-add { display: flex; width: 148px; flex: none; justify-content: flex-end; }
+.mk-shell-add > * { width: 100%; }
+/* Wide: the rail stands beside the content and its button is not drawn. */
+.mk-rail-button { display: none; }
+
+/* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
+   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's. */
+@container market-shell (width < 1008px) {
+  .mk-shell-search { width: 200px; }
+}
+@container market-shell (width < 888px) {
+  /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
+     child, so making the column relative never governed it. */
+  .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .mk-rail {
+    position: absolute;
+    z-index: 4;
+    /* Under the button: the bar's top padding, the bar itself, then 4. Its start edge is the button's. */
+    top: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
+    inset-inline-start: var(--spacing-2xl);
+    width: var(--mk-rail-w, 272px);
+    max-height: 60vh;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--popover);
+    box-shadow: var(--shadow-lift);
+    padding: var(--spacing-md);
+  }
+  .mk-rail:not([data-open]) { display: none; }
+  .mk-rail-button {
+    display: flex;
+    width: 200px;
+    height: var(--control-h-md);
+    flex: none;
+    align-items: center;
+    gap: var(--spacing-xs);
+    padding-inline: var(--spacing-sm);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: var(--font-body);
+  }
+  .mk-rail-button-scope { flex: none; color: var(--foreground-muted); }
+  .mk-rail-button-value { min-width: 0; flex: 1; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 }
 .mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'] {
   display: inline-flex;
@@ -1342,7 +1453,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 }
 .mk-market-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three columns only where each card still gets 300 (3 * 300 + 2 * 16 gap); else two, and one when even that is tight. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -1448,9 +1560,9 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@container (width < 744px) {
+@container (width >= 932px) {
   .mk-market-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @container (width < 492px) {
