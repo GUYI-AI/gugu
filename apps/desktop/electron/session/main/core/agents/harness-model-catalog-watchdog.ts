@@ -69,8 +69,15 @@ export class ProbeFailure extends Error {
 export function failureKind(error: unknown): HarnessCatalogFailure | undefined {
   if (error instanceof ProbeFailure) return error.failure;
   if (error instanceof AcpRpcError) return 'protocol';
-  if (error instanceof SessionRuntimeCompatibilityError) return 'runtime-version';
+  if (error instanceof SessionRuntimeCompatibilityError) return outdatedRuntime(error) ? 'runtime-outdated' : 'runtime-version';
   return undefined;
+}
+
+/** The version was read and is below the floor: updating fixes it. A version above a declared ceiling is not this. */
+export function outdatedRuntime(error: unknown): { installedVersion: string; supportedFloor: string } | null {
+  return error instanceof SessionRuntimeCompatibilityError && error.code === 'runtime-version-unsupported' && !error.unsupportedFrom && error.installedVersion && error.supportedFloor
+    ? { installedVersion: error.installedVersion, supportedFloor: error.supportedFloor }
+    : null;
 }
 
 export function watchForInactivity(
