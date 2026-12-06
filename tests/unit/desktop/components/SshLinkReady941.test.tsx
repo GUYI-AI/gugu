@@ -262,6 +262,26 @@ it('lets the visible recovery panel answer the pending SSH question and returns 
   } finally { close(); panel.remove() }
 })
 
+it('✕ on a pending sign-in prompt only reads it; opened again from the bell, the prompt and its own Cancel are back', async () => {
+  state.ssh = true
+  state.problem = 'signInRequired'
+  state.devices = [device('remote', [], { label: 'Remote' })]
+  vi.mocked(answerSshSignInPrompt).mockClear()
+  await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
+  await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: { id: 'pw', kind: 'password', message: 'Password:', subject: 'remote' } }))
+  const deck = () => document.querySelector('[data-testid=notice-deck]')
+  expect(deck()?.querySelector('input[type=password]')).not.toBeNull()
+  const key = deck()!.querySelector('[data-notice-key]')!.getAttribute('data-notice-key')!
+  await clickElement(deck()!.querySelector<HTMLElement>('[data-notice-close]')!)
+  expect(answerSshSignInPrompt, 'closing reads it; it does not answer the prompt').not.toHaveBeenCalled()
+  expect(persistentNotices.read().find(item => item.key === key)).toMatchObject({ deferred: true, read: true })
+  // The bell row of a card without an action puts the card back in front (NeedsYouHost: persistentNotices.reopen).
+  await act(async () => persistentNotices.reopen(key))
+  expect(deck()?.querySelector('input[type=password]')).not.toBeNull()
+  await clickElement(deck()!.querySelector<HTMLButtonElement>('[data-testid=ssh-prompt-cancel]')!)
+  expect(answerSshSignInPrompt).toHaveBeenCalledWith({ deviceId: 'remote', promptId: 'pw', value: null })
+})
+
 it('opens the affected device from a changed identity notice for the shared fingerprint review', async () => {
   state.ssh = true
   state.problem = 'hostKeyChanged'
