@@ -2307,7 +2307,6 @@ body.barcode-scanner-active #root {
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   flex: 0 1 auto;
 }
 .gg-chip[data-tone='accent'] { background: var(--primary); color: var(--primary-fg); font-weight: var(--font-weight-semibold); }
