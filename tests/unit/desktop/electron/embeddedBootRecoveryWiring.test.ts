@@ -23,7 +23,6 @@ function setup(held = false) {
     agentStatusWriter: { settleAfterRestart: vi.fn(async () => ['interrupted']) },
     commitLeftRunningTurns: vi.fn(),
     reconcileSurvivorsWithPresence: vi.fn(() => { order.push('presence'); return presence.promise }),
-    claimInterruptedDispatches: vi.fn(),
     claimInterruptedDeferredMessages: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-recovery.ts', import.meta.url), 'utf8')
@@ -55,7 +54,7 @@ describe('embedded session boot recovery', () => {
     const f = setup()
     f.listTmuxSessionNames.mockRejectedValueOnce(new Error('tmux unavailable'))
     const result = await f.run()
-    expect(f.order).toEqual(['occupancy', 'claim', 'run-interval-sweep', 'dispatch-sweep', 'deferred-sweep'])
+    expect(f.order).toEqual(['occupancy', 'claim', 'run-interval-sweep', 'deferred-sweep'])
     expect(f.log.error).toHaveBeenCalledOnce()
     expect(f.takeLastExit).not.toHaveBeenCalled()
     expect(f.agentStatusWriter.settleAfterRestart).not.toHaveBeenCalled()
@@ -67,7 +66,7 @@ describe('embedded session boot recovery', () => {
     const f = setup()
     const result = await f.run()
     expect(f.order).toEqual([
-      'occupancy', 'claim', 'run-interval-sweep', 'status-sweep', 'running-turn-sweep', 'presence', 'dispatch-sweep', 'deferred-sweep',
+      'occupancy', 'claim', 'run-interval-sweep', 'status-sweep', 'running-turn-sweep', 'presence', 'deferred-sweep',
     ])
     expect(f.agentStatusWriter.settleAfterRestart).toHaveBeenCalledExactlyOnceWith(['survivor'], 'update')
     expect(f.commitLeftRunningTurns).toHaveBeenCalledOnce()

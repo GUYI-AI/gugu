@@ -36,6 +36,7 @@ import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import {
   makeFileLinkHandlers,
   openFileBesideConversation,
+  readSessionOutputThumbnail,
   reopenSessionOutput,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
 // TODO(conversations-extraction): Pass task state into ACP chat instead of importing task stores.
@@ -757,6 +758,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onOpenOutput: ({ output }) => {
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);
+      },
+      readOutputImage: async (output) => {
+        if (!store || output.kind !== 'file') return null;
+        return readSessionOutputThumbnail(store.projectId, store.sessionId, output.path);
       },
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;

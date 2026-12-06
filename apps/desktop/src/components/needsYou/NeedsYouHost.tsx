@@ -48,10 +48,10 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
   const passwords = passwordNotifications(vault.snapshot)
   const sync = vault.snapshot?.sync
   const devices = promptedRequests(sync)
-  // 右上角那一叠卡里点了「以后再说」的常驻通知,收在这里;在这里清掉才算关掉(lib/notices)。
+  // 右上角那一叠卡里收起来的常驻通知收在这里:点「以后再说」的未读、计数,点 ✕ 的已读、不计数;在这里清掉才算关掉(lib/notices)。
   const notices = useSyncExternalStore(persistentNotices.subscribe, persistentNotices.read, persistentNotices.read)
   const deferred = notices.filter(isInboxNotice)
-  const notificationCount = count + passwords.length + devices.length + deferred.length
+  const notificationCount = count + passwords.length + devices.length + deferred.filter(notice => !notice.read).length
   const open = useSidebarNotificationsOpen()
   const slots = readShellSlots()
   const entries = useSyncExternalStore(listener => slots?.subscribeSlots(listener) ?? (() => undefined), () => slots?.getSlots() ?? EMPTY_SLOTS)

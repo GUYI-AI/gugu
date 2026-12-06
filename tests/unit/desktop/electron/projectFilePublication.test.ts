@@ -134,6 +134,7 @@ function fixture(upload = false, identity = { accountId: 'owner', deviceId: 'dev
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
     if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item' } } : {}) }
     if (name === 'workspace_get_as') return [row]
+    if (name === 'workspace_mkdir_as') return [{ id: 'attachments-folder' }]
     throw new Error(`Unexpected RPC ${name}`)
   })
   const preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
@@ -184,7 +185,9 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(sent).toMatchObject({ ...row, message: { id: 'message', file_item_id: 'item' } })
     // The row is the folder's: its path is the file's place in the folder, never the path it was sent from.
     expect(sent?.path).toBe(row.path)
-    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message })
+    // A file sent with its message goes where every attachment goes: the attachments folder, never the folder's top.
+    expect(f.rpc.mock.calls.find(([name]) => name === 'workspace_mkdir_as')?.[1]).toEqual({ p_chat_id: 'group', p_as_user_id: 'owner', p_path: '附件' })
+    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message, p_parent: 'attachments-folder' })
   })
   it('publishes a file inside a project folder as its own copy: editing the original never changes what was sent', async () => {
     const f = fixture(), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }

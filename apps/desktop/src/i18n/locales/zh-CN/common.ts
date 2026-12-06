@@ -116,6 +116,7 @@ export default {
     "next": "下一条提示",
     "position": "第 {{index}} 条，共 {{total}} 条提示",
     "later": "以后再说",
+    "close": "关闭",
     "clear": "清除这条通知"
   },
   "toast": {

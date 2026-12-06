@@ -518,8 +518,8 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   // Phone-host jobs expose their waiting envelope through the existing native queue snapshot.
   const phonePending = useMemo(() => phoneHost ? phonePendingView(sessionId, timeline.queuedPrompts) : null,
     [phoneHost, sessionId, timeline.queuedPrompts])
-  const receivedInputs = useMemo(() => projectSessionPendingDeliveries(received.current.key === receivedKey ? received.current.inputs : [], phonePending ?? placeableLife, nativeTurns),
-    [receivedKey, phonePending, placeableLife, nativeTurns])
+  const receivedInputs = useMemo(() => projectSessionPendingDeliveries(received.current.key === receivedKey ? received.current.inputs : [], phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder),
+    [receivedKey, phonePending, placeableLife, nativeTurns, timeline.hasOlder])
   const receiptHistory = usePendingDeliveryHistory({ deviceId, sessionId, local, enabled: nativeRecord && !phoneHost,
     ready: timeline.cursor !== null, hasOlder: timeline.hasOlder, turns: nativeTurns, inputs: receivedInputs })
   const turns = receiptHistory.turns

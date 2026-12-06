@@ -31,6 +31,12 @@ Start with a title line and one paragraph saying who the expert is, in the secon
   replace a licensed professional.
 Concrete actions and checks, not adjectives. Do not repeat the name, tags or quick prompts in the body.
 
+## Skills (optional)
+Give an expert a skill only for know-how it needs now and then, not every turn (a checklist, a format spec, a long
+procedure); what it always needs belongs in the body. Each skill is a kebab-case name, a one-line description of when
+to use it, and its SKILL.md text. They reach an agent wearing the expert at the start of its sessions. expert_save
+without skills keeps them; skills: [] removes them.
+
 ## Saving and using
 - expert_save, then show your owner the result (name, profession, the three quick prompts, the body) and change it
   until they are satisfied.

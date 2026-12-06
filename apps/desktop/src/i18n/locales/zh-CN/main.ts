@@ -434,6 +434,7 @@ export default {
       "loadFailed": "读取智能体失败",
       "actionFailed": "操作失败",
       "tasks": "智能体",
+      "agentSettings": "智能体设置",
       "menu": "更多",
       "cancel": "取消",
       "stop": "停止当前智能体",

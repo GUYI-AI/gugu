@@ -1,5 +1,5 @@
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { rendererLogger } from '@/lib/log'
@@ -28,7 +28,6 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
-import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
 import { createMachines } from '../../components/session-watch/create-target'
@@ -170,40 +169,40 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
-  const [pickedId, pick] = useState<string | null>(null)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
-  // Every Agent is born with a folder (owner 12-04): in a group one of its folders, outside one a folder on that computer.
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, submittedDeviceId ?? pickedId)
+  // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
-  const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
+  // The computer chosen before stays while it cannot take work (gone offline, being created on), as it is now: the draft
+  // stays and the page says why it cannot send.
+  const kept = previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
+  const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : kept)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget machines={place.choices} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machine={machine} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} groupFolder={place.control} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} place={{ ...place.control, label: place.label }} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
-    if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
+    // Nothing to start in yet: the same form in a group's sheet and on the full page; only the frame around it differs.
+    const form = <div className={agentCardGroup ? 'gg-aw gg-phone-group-agent-form' : 'gg-aw'}>
       {target(false)}{place.overlay}
-      {place.missing && <p className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-missing">{tFlow(place.missing)}</p>}
+      {place.missing && createElement(folderNeededComposer(tFlow(place.missing)))}
       <PhoneHostSetupEntry />
     </div>
-    return (
-      <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page">
-        <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
-      </AgentWatchScreen>
-    )
+    if (agentCardGroup) return form
+    return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page">{form}</AgentWatchScreen>
   }
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      targetAvailable={place.usable}
-      composerNotice={place.missing ? tFlow(place.missing) : null}
+      // A computer kept while it cannot take work says so itself (its connection line); only a missing folder takes the composer's place.
+      composerNotice={place.missing && place.missing !== 'noMachine' ? tFlow(place.missing) : null}
       cwd={place.cwd}
       draftKey={draftKey}
       overlay={place.overlay}
@@ -211,7 +210,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
       agentCardGroup={agentCardGroup}
       onBack={onBack}
       onCreated={(...created) => {
-        place.remember(ownerId, editingMachine.device.device_id)
+        place.remember(ownerId)
         onCreated(editingMachine.device, ...created)
       }}
     />
@@ -242,7 +241,6 @@ function CreateOnMachine({
   draftKey,
   overlay,
   target,
-  targetAvailable,
   composerNotice,
   agentCardGroup,
   onBack,
@@ -253,7 +251,6 @@ function CreateOnMachine({
   composerNotice: string | null
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
-  targetAvailable: boolean
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
   cwd?: string
   draftKey: string | null
@@ -271,7 +268,7 @@ function CreateOnMachine({
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
   const phone = isPhoneDevice(device)
-  const online = targetAvailable && device.is_online && (!phone || isAgentHostDevice(device))
+  const online = device.is_online && (!phone || isAgentHostDevice(device))
   const draft = useRef<ReturnType<typeof bindCreationDraft> | null>(null)
   // Completion still settles the real request after leaving; only this page may navigate or alter its composer.
   const page = useMemo(() => ({ active: true, deviceId: device.device_id, ownerId }), [device.device_id, ownerId])
@@ -280,7 +277,7 @@ function CreateOnMachine({
     return () => { page.active = false }
   }, [page])
   // #7199 在睡着的云电脑上新建 = 叫醒它;醒了(在线)选项照常读出来。
-  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(targetAvailable ? device : null)
+  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(device)
   const catalogKey = JSON.stringify([ownerId, device.device_id, phone])
   const via = phone ? 'phone' as const : 'machine' as const
   // 机器离线时不发 RPC(与会话页同一条):发过去只会等到超时,而超时长得像「机器没响应」。
@@ -464,7 +461,7 @@ function CreateOnMachine({
     },
   })
 
-  const skillEditor = useRef<PromptEditorRef | null>(null)
+  const editorApi = useRef<PromptEditorRef | null>(null)
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -475,10 +472,9 @@ function CreateOnMachine({
         if (!composer.getState().attachments.some((entry) => entry.id === id && entry.file === file)) {
           throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
         }
-        if (caption && page.active) skillEditor.current?.insertText(caption, 'end')
+        if (caption && page.active) editorApi.current?.insertText(caption, 'end')
       }
     : undefined
-  const skillDraft = creationSkillInput(skill => skillEditor.current?.insertMention(skill))
 
   useEffect(() => {
     if (!draftKey) return
@@ -586,7 +582,7 @@ function CreateOnMachine({
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
   const wakeFailure = cloudAsleep ? wakeIssue : null
   const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
-  const subtitle = !targetAvailable ? tFlow('noMachine') : connection !== 'online' ? (
+  const subtitle = connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
       subject={machineLabel(device)}
@@ -616,7 +612,7 @@ function CreateOnMachine({
     {lastUsedNotice}
     {groupRecoveryNotice}
     {target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
-      options, selection, models, modelsState, skills: skillDraft.skills, onSkills: skillDraft.update,
+      options, selection, models, modelsState,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)
@@ -630,7 +626,7 @@ function CreateOnMachine({
       {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}</>}
       {/* The folder menu, in a group's sheet and on the full page alike (outside a group a task is born with a folder too). */}
       {overlay}
-      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={skillEditor} replaceAttachment={replaceAttachment} composer={noticeComposer ?? VoiceChatComposer}
+      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={noticeComposer ?? VoiceChatComposer}
         placeholder={t('agentWatch.create.placeholder')} extras={null} above={inSheet ? undefined : controls}>
         {inSheet
           ? <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={!canSubmit} />

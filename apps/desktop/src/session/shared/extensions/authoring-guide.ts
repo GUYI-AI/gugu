@@ -54,9 +54,9 @@ When one of these tools is not in your tool list, it is in \`catalog_list\`.
    \`html\`…\`\` is markup only: no \`@click\` / \`onclick=\${fn}\` — a function goes in as text. Listen once, by
    delegation: \`$('#shared').addEventListener('click', (e) => { const b = e.target.closest('[data-vote]'); if (b) f.data.votes[me] = b.dataset.vote })\`.
 2. \`app_install\` with \`source_dir\`, \`chat_id\` and \`data\` (\`{file_path}\` of the starting file, written on this
-   computer and named with the App's file type, or \`{item_id}\` of a file already in the chat): one call makes the data
+   computer and named with the App's file type, or \`{file}\`, the gugu-file:// link of a file already in the chat): one call makes the data
    file, checks the App on it and posts its card.
-3. \`app_check\` — runs a tab as a hidden page (a chat App: on its file, \`item_id\`) and reads back whether
+3. \`app_check\` — runs a tab as a hidden page (a chat App: on its file, \`file\`) and reads back whether
    it loaded, its errors (a \`hint\` is advice), console, a snapshot and pictures. After every install:
    fix, reinstall and check until \`ok\` and it looks right; only then tell the person it is done.
 4. \`app_search\` — what is installed now. \`app_pack\` — only to share it without installing it.
@@ -343,7 +343,7 @@ const save = () => gugu.writeData('save.json', JSON.stringify(state))
 
 const APP_GUIDE_FILES = `# gugu.files — shared live files
 
-Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{item_id}\`).
+Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{file}\`).
 Top-level await needs \`<script type="module">\`.
 
 ## App data
@@ -586,7 +586,7 @@ migrate their data to make your new code work.
 3. Call \`app_install {source_dir:"<returned-source-directory>"}\`: the host recognizes the
    fork, installs it as a variant and makes it active. Explain any new permissions; only the
    person can approve them in the existing consent panel. A refusal leaves it uninstalled.
-4. Call \`app_check\` with the returned \`tab_kind\` (and \`item_id\` for a chat file). Exercise
+4. Call \`app_check\` with the returned \`tab_kind\` (and \`file\`, its link, for a chat file). Exercise
    the requested feature using the App's actual tools or page, and verify the person's
    existing data is still there. Fix, reinstall and check until it works; then report the
    active variant and what changed. Do not call it done from an install result alone.

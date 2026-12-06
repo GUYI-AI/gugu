@@ -186,7 +186,7 @@ const DetectedCodingPlan = observer(function DetectedCodingPlan({ agent, machine
   const { translate } = useSessionMessages();
   const plan = valueOf(useSubscriptionPlan(machine, agent.id));
   if (plan?.payer !== 'subscription') return null;
-  return <SettingsRow data-coding-provider={agent.id} leading={<AppIcon id={agent.id} asset={agent.icon} size={20} />}
+  return <SettingsRow data-coding-provider={agent.id} leading={<AppIcon id={agent.id} size={20} />}
     title={planLabel(plan, translate) ?? translate('subscriptions.payer.subscription')}
     description={translate('customModels.fromAgentCli', { agent: agent.name })} />;
 });

@@ -345,6 +345,7 @@ export default {
     "searchMessagesTitle": "搜索消息",
     "listLabel": "对话列表",
     "pin": "置顶",
+    "pinned": "已置顶",
     "scan": "扫一扫",
     "search": "搜索",
     "unpin": "取消置顶"
@@ -677,6 +678,9 @@ export default {
     },
     "memberList": {
       "agentLeave": "使智能体退出群聊",
+      "removeOwnAgentTitle": "将 {{name}} 移出本群？",
+      "removeOwnAgentConfirm": "移出",
+      "removeOwnAgentStays": "它还会留在「{{group}}」。",
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",

@@ -5,12 +5,12 @@ import { openedFilePath, type OpenedEntry } from './opened-outputs';
 import { transcriptionOutputs } from './transcription-output';
 import { videoOutput } from './video-output';
 
+// In a turn still running, a picture not shown yet is on its way, even once its tool has finished: its record has
+// not written it yet.
 function imageOutputStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
-  if (status === 'running') {
-    if (active) return 'pending';
-    if (cancelled) return 'cancelled';
-  }
-  return status === 'error' ? 'failed' : 'unavailable';
+  if (status === 'error') return 'failed';
+  if (active) return 'pending';
+  return status === 'running' && cancelled ? 'cancelled' : 'unavailable';
 }
 
 export function turnOutputs(

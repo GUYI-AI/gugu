@@ -31,6 +31,7 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/app-runtime/modal.ts': 'an App modal\'s focus trap',
   'apps/desktop/src/session/renderer/app/aux-layers.ts': 'input bookkeeping: which window was last used',
   'apps/desktop/src/session/renderer/app/floating-card-keys.ts': 'typing while the floating card is up goes to its composer',
+  'apps/desktop/src/session/renderer/features/apps/panel/market-rail.tsx': 'Escape out of the Marketplace rail while it is open over the content',
   'apps/desktop/src/session/renderer/features/browser/browser-annotations.tsx': 'Escape out of an active annotation',
   'apps/desktop/src/session/renderer/features/tabs/chat-workspace-chrome.tsx': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/tab-fullscreen.ts': 'Escape out of a full-screen tab',

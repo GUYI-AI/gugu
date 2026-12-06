@@ -129,7 +129,7 @@ describe('#2051 command message token refresh', () => {
   })
 
   // #4191:gugu_ask / gugu_widget 已删除(假面/裁撤)。
-  // 'file' 一例已删 —— message_send_file 的发帖不再有 401 刷新重试:isRefreshableAuthError 重试
+  // 'file' 一例已删 —— message_send file_path 的发帖不再有 401 刷新重试:isRefreshableAuthError 重试
   // 只包在 handleMessage 的 attemptSend(send/reply)外面(S2b 后共享的 lease post helper 退役)。
   test('message output retries one stable row after insert 401', async () => {
     const rows: Array<Record<string, unknown>> = []
