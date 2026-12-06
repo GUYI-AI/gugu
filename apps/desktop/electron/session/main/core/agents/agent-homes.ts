@@ -150,7 +150,17 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
   log.info('Carried Gugu chats into the managed root', {
     providerId: home.providerId, files: plan.paths.length, leftAsIs: issues.length, overLimit: plan.skipped.length,
   });
-  await upgradeState.setOrThrow('carried', [...carried, home.providerId]);
+  await recordCarried(home.providerId);
+}
+
+// Harnesses are prepared in parallel; their records go through one queue so none overwrites another's.
+let carriedWrites: Promise<void> = Promise.resolve();
+function recordCarried(providerId: string): Promise<void> {
+  carriedWrites = carriedWrites.catch(() => undefined).then(async () => {
+    const carried = await upgradeState.get('carried') ?? [];
+    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carried', [...carried, providerId]);
+  });
+  return carriedWrites;
 }
 
 /** A Codex thread is resumed with the threads it spawned and the rollouts it was forked from. */

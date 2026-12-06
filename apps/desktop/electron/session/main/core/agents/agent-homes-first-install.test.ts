@@ -144,20 +144,23 @@ it('carries Gugu chats once into a home that already has a marker, and only Gugu
   state.kv.set('inventory', { codex: false, claude: false });
   state.oldSessions = true;
   state.markers.set('claude', { importedAt: 'fixture' });
+  state.markers.set('codex', { importedAt: 'fixture' });
   state.planHistory.mockResolvedValue({ paths: ['old/record.jsonl'], sessions: 1, bytes: 1, sessionBytes: 1, skipped: [], issues: [] });
   let api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(true);
-  await state.prepare!('claude');
+  await state.prepare!('claude'); await state.prepare!('codex');
   expect(state.importHome).not.toHaveBeenCalled();
   expect(state.planHistory.mock.calls[0]![2]).toMatchObject({ includeShared: false });
   expect(state.planHistory.mock.calls[0]![2].sessionIds.has('old')).toBe(true);
   expect(state.planHistory.mock.calls[0]![2].sessionIds.has('someone-else')).toBe(false);
-  expect(state.copyHistory.mock.calls.map(([home, paths]) => [home.providerId, paths])).toEqual([['claude', ['old/record.jsonl']]]);
-  expect(state.kv.get('carried')).toEqual(['claude']);
+  expect(state.copyHistory.mock.calls.map(([home, paths]) => [home.providerId, paths]).sort()).toEqual([
+    ['claude', ['old/record.jsonl']], ['codex', ['old/record.jsonl']],
+  ]);
+  expect([...state.kv.get('carried') as string[]].sort()).toEqual(['claude', 'codex']);
   vi.resetModules(); state.copyHistory.mockClear();
   api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(true);
-  await state.prepare!('claude');
+  await state.prepare!('claude'); await state.prepare!('codex');
   expect(state.copyHistory).not.toHaveBeenCalled();
 });
 
