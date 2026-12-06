@@ -548,7 +548,7 @@ it('carries a whole-file baseline over to the key projections a file is later sp
   const root = await mkdtemp(join(tmpdir(), 'agent-home-split-'));
   roots.push(root);
   const declare = (importGroups: AgentConfigRoot['importGroups']) => resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
-    configRoot: { envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
+    configRoot: { env: { TEST_HOME: '.test' }, userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
   const whole = declare([{ id: 'settings', paths: ['config.toml'], evidence: 'Whole file.' }]);
   const split = declare([
