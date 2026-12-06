@@ -177,8 +177,12 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
     }
     if (entry.kind === 'card') {
       const noticeKey = entry.key.slice('card:'.length)
+      const notice = persistentNotices.read().find(card => card.key === noticeKey)
       persistentNotices.markRead(noticeKey)
-      persistentNotices.read().find(notice => notice.key === noticeKey)?.action?.onClick()
+      // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
+      // Cancel): its row puts the card back in front of the person.
+      if (notice?.action) notice.action.onClick()
+      else persistentNotices.reopen(noticeKey)
     }
   }
   const title = t('settings.general.notifications', { ns: 'main' })

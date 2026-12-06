@@ -341,6 +341,28 @@ it.each([false, true])('a long notification list mounts only a window of its row
   expect(rows().length).toBeLessThanOrEqual(GROW_CAP)
 })
 
+it('opening a card row: a card with an action runs it; a card whose body is the thing to do goes back in front', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  const acted = vi.fn()
+  notify({ key: 'prompt-card', title: 'Sign in to the server', ongoing: true })
+  notify({ key: 'action-card', title: 'Tour finished', ongoing: true, action: { label: 'Star on GitHub', onClick: acted } })
+  persistentNotices.close('prompt-card')
+  persistentNotices.close('action-card')
+  try {
+    await mount(); await open()
+    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-notification="card:${key}"]`)
+    await act(async () => card('action-card')!.click())
+    expect(acted).toHaveBeenCalledOnce()
+    expect(persistentNotices.read().find(notice => notice.key === 'action-card')).toMatchObject({ deferred: true })
+    await mount(); await open()
+    await act(async () => card('prompt-card')!.click())
+    expect(persistentNotices.read().find(notice => notice.key === 'prompt-card')).toMatchObject({ deferred: false, read: true })
+  } finally {
+    dismissNotice('prompt-card'); dismissNotice('action-card')
+  }
+})
+
 it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   state.sessions = []

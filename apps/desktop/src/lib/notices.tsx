@@ -4,6 +4,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
+import { i18n } from '@/i18n'
 import { cardKey, dropEntry, entryOf, settleEntry, upsertEntry } from './notification-center'
 
 const noticeLog = rendererLogger('notice')
@@ -271,9 +272,9 @@ function persistent(): PersistentStore {
     remove(key) {
       const gone = this.list.find((notice) => notice.key === key)
       if (gone) publish(this.list.filter((notice) => notice !== gone))
-      // Taken back by its producer: what was in the bell stays as history. Taken back says only that it no longer holds,
+      // Taken back by its producer: what was in the bell (or put back from it) stays as history. Taken back says only that it no longer holds,
       // not how it ended (a failure nobody repaired is not "done"), so it carries no outcome of its own.
-      if (gone?.deferred) settleEntry(cardKey(key), '')
+      if (gone) settleEntry(cardKey(key), '')
       return gone
     },
   }
@@ -286,11 +287,13 @@ function publish(list: readonly PersistentNotice[]): void {
 }
 let persistentSeq = 0
 
-/** The card is already in the bell in this state (the centre's entry, not settled; same title unless it is a function). */
+/** The card is already in the bell in this state (the centre's entry, not settled, with the same words). A function title's
+ * words follow the language: read in another language they cannot be compared, and count as the same. */
 function inBell(key: string, notice: Notice, title: string): { read: boolean } | null {
   const entry = entryOf(cardKey(key))
   if (!entry || entry.kind !== 'card' || entry.handled) return null
-  const sameState = typeof notice.title === 'function' || entry.keyedOnly === true || entry.title === title
+  const otherLanguage = typeof notice.title === 'function' && entry.lang !== i18n.language
+  const sameState = entry.keyedOnly === true || entry.title === title || otherLanguage
   return sameState ? { read: entry.read } : null
 }
 
@@ -324,7 +327,7 @@ function writeCard(notice: PersistentNotice, read: boolean): void {
   const words = noticeText(notice.description)
   upsertEntry({ key: cardKey(notice.key), kind: 'card', title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
     tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined),
-    keyedOnly: typeof notice.title === 'function', read })
+    lang: typeof notice.title === 'function' ? i18n.language : undefined, keyedOnly: undefined, read })
 }
 
 function putInBell(key: string, read: boolean): void {
@@ -348,6 +351,13 @@ export const persistentNotices = {
   defer(key: string): void { putInBell(key, false) },
   /** 用户在卡片上点了 ✕:看过了。收进铃铛时已读、不计数;同一状态再来不再回到卡片叠。 */
   close(key: string): void { putInBell(key, true) },
+  /** 在铃铛里点开了一张卡,卡身本身就是要做的事(一个提问、一张表):回到卡片叠上,摆到人面前。已读不变。 */
+  reopen(key: string): void {
+    const { list } = persistent()
+    const current = list.find(entry => entry.key === key)
+    if (!current?.deferred) return
+    publish(list.map(entry => entry === current ? { ...current, deferred: false } : entry))
+  },
   /** 在铃铛里点开了它的那一行:已读。 */
   markRead(key: string): void {
     const { list } = persistent()

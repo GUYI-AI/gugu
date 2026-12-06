@@ -38,8 +38,10 @@ export interface NotificationEntry {
   tier?: 'error' | 'warning' | 'success' | 'info'
   /** An agent session's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
-  /** A card's title was a function: it is matched by key alone (its words follow the language). */
+  /** Carried over from an older build's «closed» flag: no words are known, so it is matched by key alone. */
   keyedOnly?: boolean
+  /** The language a card's function title was read in: words read in another language are not compared. */
+  lang?: string
 }
 
 const HISTORY_MS = 7 * 24 * 60 * 60 * 1000
