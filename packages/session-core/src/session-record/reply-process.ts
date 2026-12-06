@@ -94,7 +94,7 @@ export type AgentSendTarget =
 
 export type AgentSend = { text: string; to: AgentSendTarget };
 
-export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The delivery that the agent was answering when it made this call: the last input before it in the turn. */
 function inputFactsBefore(turn: TranscriptTurn, item: TranscriptItem): DeliveryReadFacts | null {

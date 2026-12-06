@@ -44,9 +44,9 @@ function Column() {
 function fillShellSlots(root: HTMLElement) {
   const bell = root.querySelector<HTMLElement>('[data-notification-slot]')!;
   bell.innerHTML = '<button class="gg-icon-btn" data-size="md" data-testid="notification-toggle" style="width:32px;height:32px">🔔</button>';
-  // 34 + 6 around it expanded, 36 + 4 on the rail (MeMenu.css).
+  // 36 + 4 around it, open and on the rail (MeMenu.css).
   const me = root.querySelector<HTMLElement>('[data-me-slot]')!;
-  me.innerHTML = '<style>[data-me-slot=open] > [data-fake-me] { height: 46px; width: 46px } [data-me-slot=rail] > [data-fake-me] { height: 44px; width: 44px }</style><div data-fake-me=""></div>';
+  me.innerHTML = '<div data-fake-me="" style="height:44px;width:44px"></div>';
 }
 
 const CONTROLS = { fold: '[data-testid="sidebar-fold"]', plus: '[data-testid="sidebar-create-menu"]', bell: '[data-testid="notification-toggle"]' } as const;

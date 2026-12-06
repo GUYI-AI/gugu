@@ -32,7 +32,7 @@ it.each([[' A line\n', ' A line\n'], [' \n', null], [42, null]] as const)('proje
     kind: 'mcp-tool-call', id: 'call', seq: 1, toolCallId: 'call', title: 'message_send',
     tool: 'message_send', server: 'gugu', status: 'done',
     rawInput: JSON.stringify({ chat_id: chat, text }),
-    outputText: `sent (id=msg:${id})`,
+    outputText: `sent (id=msg:${id}, link=gugu-chat://${chat}/${id})`,
   });
   if (expected === null) expect(message).toBeNull();
   else expect(message).toMatchObject({ id, chat_id: chat, content: expected, content_type: 'text' });
@@ -43,7 +43,7 @@ it.each([[' A line\n', ' A line\n'], [' \n', null], [42, null]] as const)('proje
 it.each([
   ['a public number, a linked receipt', '238301', `sent (id=msg:${id}, link=gugu-chat://${chat}/${id})`, chat],
   ['a public number, a linked receipt and a delivery note', '238301', `sent (id=msg:${id}, link=gugu-chat://${chat}/${id}); not verified`, chat],
-  ['a chat id, a receipt from before the link', chat, `sent (id=msg:${id})`, chat],
+  ['a chat id, a receipt from before the link', chat, `sent (id=msg:${id})`, null],
   ['a public number, a receipt from before the link', '238301', `replied (id=msg:${id})`, null],
 ] as const)('draws a text send to %s in the resolved chat', (_case, chatId, outputText, expected) => {
   const message = sentMessageOf({

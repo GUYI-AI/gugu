@@ -1404,4 +1404,3 @@ export type SessionpageQueueAction =
   | { kind: 'reorder'; ids: string[] }
   | { kind: 'send-now'; id: string; steers: boolean };
 
-export * from './attachment-upload-contract';
