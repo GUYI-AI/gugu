@@ -111,7 +111,7 @@ export const ANTIGRAVITY_SESSION_TUI_ENABLED = process.platform !== 'win32';
  * 终端腿的启动器 —— 由 `buildCommand` 包在 `agy` 外面(`/bin/sh -c <本段> <agy> <参数…>`)。`agy` 只认 HOME
  * 找 `~/.gemini`(见上),所以它这一个进程跑在影子 home 里(`HOME` in `configRoot.env`),它起的 shell 拿回真 HOME。
  * 通用实现与理由在 `helpers/home-swap.ts`;影子 home 从宿主算好的 `GEMINI_HOME`(= `<影子 home>/.gemini`)去掉末尾
- * 一段得到。钥匙串、`.ssh`、git 配置的链接由宿主准备托管 home 时做(`linkPersonHomeIntoManagedHome`)。
+ * 一段得到。钥匙串、`.ssh`、git 配置的链接由宿主准备托管 home 时做(`linkPersonHome`)。
  */
 export const ANTIGRAVITY_LAUNCH_SCRIPT = homeSwapLaunchScript('GEMINI_HOME', '.gemini');
 

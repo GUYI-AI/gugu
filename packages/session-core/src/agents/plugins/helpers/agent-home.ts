@@ -165,7 +165,7 @@ export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHom
 
 /**
  * The person's git, ssh and keychains stay theirs in a moved home (owner rule for every isolated home). A swapped
- * `HOME` gets links to `.ssh`, `.gitconfig`, `.config/git` and, where they exist (macOS), `Library/Keychains` (where
+ * `HOME` (macOS, Linux) gets links to `.ssh`, `.gitconfig`, `.config/git` and, where they exist (macOS), `Library/Keychains` (where
  * `security` and the harness's own sign-in look); a moved `XDG_CONFIG_HOME` gets `git` (git reads
  * `$XDG_CONFIG_HOME/git/config`). Called for every home a harness runs in: the managed one and an account's own.
  * Something already there is kept (the harness's own, or a link from before); a link to something the person does not
@@ -173,7 +173,9 @@ export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHom
  */
 export async function linkPersonHome(shadowHome: string, env: Readonly<Record<string, string>>, osHomeDir: string): Promise<void> {
   const links: { target: string; source: string }[] = [];
-  if (env.HOME) {
+  // Windows never swaps HOME (there is no launcher), so a harness there reads the real home itself; its file links
+  // would also need a privilege a normal user lacks (EPERM).
+  if (env.HOME && process.platform !== 'win32') {
     const keychains = await fs.stat(join(osHomeDir, 'Library', 'Keychains')).then(() => ['Library/Keychains'], () => []);
     for (const path of ['.ssh', '.gitconfig', '.config/git', ...keychains]) links.push({ target: join(shadowHome, path), source: join(osHomeDir, path) });
   } else if (env.XDG_CONFIG_HOME) links.push({ target: join(env.XDG_CONFIG_HOME, 'git'), source: join(osHomeDir, '.config', 'git') });
