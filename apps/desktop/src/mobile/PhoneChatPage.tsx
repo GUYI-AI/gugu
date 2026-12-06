@@ -20,8 +20,10 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
   useImperativeHandle(ref, () => ({ back: () => motion.current?.back() ?? false }), [])
   useLayoutEffect(() => {
     const element = page.current, shade = dim.current
-    const underlay = element?.parentElement?.querySelector<HTMLElement>('[data-mobile-tab-pager]')
-    if (!mobile || !element || !shade || !underlay) return
+    const root = element?.parentElement
+    if (!mobile || !element || !shade || !root?.querySelector('[data-mobile-tab-pager]')) return
+    // The list layer under the page: the pager and its tab bar (mounted while the page is shown; the bar is inert under it).
+    const underlay = () => [...root.querySelectorAll<HTMLElement>(':scope > [data-mobile-tab-pager], :scope > [data-phone-tabbar]')]
     const controller = installPhoneChatMotion(element, underlay, shade, () => state.current, Capacitor.getPlatform() === 'ios')
     motion.current = controller
     return () => { controller.destroy(); motion.current = null }
