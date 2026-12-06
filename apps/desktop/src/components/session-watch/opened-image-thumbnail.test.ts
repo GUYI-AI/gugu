@@ -1,12 +1,11 @@
 // An image card's thumbnail is read the way the phone opens the card: through the session's machine, which only gives
 // files that session recorded as opened (`readOpenedFile`, its refusal is pinned in session-timeline/service.test.ts).
 // Here a picture saved outside the working copy (the gugu file store) on a local and on a remote session.
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract'
-import { readOpenedFileChunk } from '../../../electron/session/main/core/session-timeline/opened-file'
 import { OUTPUT_THUMBNAIL_MAX_BYTES, readOpenedImageThumbnail } from './opened-output-open'
 import { readConversationFile } from './sessionTimelineClient'
 
@@ -17,7 +16,9 @@ async function answer(on: string, request: SessionpageOpenedFileReadRequest) {
   if (!machine.opened.get(request.conversationId)?.includes(request.path)) {
     return { ok: false as const, error: { code: 'not_opened', message: `not opened: ${request.path}` } }
   }
-  return { ok: true as const, value: await readOpenedFileChunk(request.path, request.offset, request.length) }
+  const bytes = readFileSync(request.path)
+  const data = bytes.subarray(request.offset, request.offset + request.length).toString('base64')
+  return { ok: true as const, value: { size: bytes.length, etag: 'v1', data } }
 }
 vi.mock('@/session/renderer/lib/ipc', () => ({
   rpcOn: (device: string | null) => ({ sessionTimeline: { sessionOpenedFileRead: (request: SessionpageOpenedFileReadRequest) => answer(device ?? 'local', request) } }),
