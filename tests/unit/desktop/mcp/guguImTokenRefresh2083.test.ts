@@ -41,7 +41,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     restInsert: async (table: string, row: Record<string, unknown>) => { inserted.push({ table, row }) },
     // @@@5856 同上:kind / 成员名单现在是 RPC 读,发帖路径必经。
     restRpc: async (name: string) => {
-      if (name === 'chat_facts') return [{ id: 'c1', kind: 'group', source_chat_id: null, group_prompt: null }]
+      if (name === 'chat_facts') return [{ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', kind: 'group', source_chat_id: null, group_prompt: null }]
       if (name === 'list_member_ids') {
         return ['agent-1', 'owner-1', '77777777-7777-4777-8777-777777777777'].map((user_id) => ({ user_id, role: 'member' }))
       }
@@ -59,7 +59,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 describe('#2051 command message token refresh', () => {
   test('REST preflight 401 is structured so the same fresh-token retry path can handle it', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('secret body', { status: 401 })))
-    const error = await restGet('chat_members?chat_id=eq.c1').catch((value: unknown) => value)
+    const error = await restGet('chat_members?chat_id=eq.cccccccc-cccc-4ccc-8ccc-cccccccccccc').catch((value: unknown) => value)
     expect(error).toBeInstanceOf(RpcHttpError)
     expect((error as RpcHttpError).status).toBe(401)
     vi.unstubAllGlobals()
@@ -71,7 +71,7 @@ describe('#2051 command message token refresh', () => {
       error.status = 401
       throw error
     }))
-    const error = await restGet('chat_members?chat_id=eq.c1').catch((value: unknown) => value)
+    const error = await restGet('chat_members?chat_id=eq.cccccccc-cccc-4ccc-8ccc-cccccccccccc').catch((value: unknown) => value)
     expect(error).toBeInstanceOf(RpcHttpError)
     expect((error as RpcHttpError).status).toBe(401)
     vi.unstubAllGlobals()
@@ -88,7 +88,7 @@ describe('#2051 command message token refresh', () => {
       },
       readHostSessionToken: async () => 'FRESH_TOKEN',
     })
-    const result = await callTool('message_send', { chat_id: 'c1', text: 'retry' }, deps)
+    const result = await callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'retry' }, deps)
     expect(result).toMatch(/^sent \(id=/)
     expect(rows).toHaveLength(2)
     expect(rows[1].id).toBe(rows[0].id)
@@ -108,7 +108,7 @@ describe('#2051 command message token refresh', () => {
         return 'FRESH_TOKEN_PREFLIGHT'
       },
     })
-    const result = await callTool('message_send', { chat_id: 'c1', text: 'preflight retry' }, deps)
+    const result = await callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'preflight retry' }, deps)
     expect(result).toMatch(/^sent \(id=/)
     expect(reads).toBe(1)
     expect(restAttempts).toBeGreaterThan(1)
@@ -124,7 +124,7 @@ describe('#2051 command message token refresh', () => {
       readHostSessionToken: async () => token,
     })
     await expect(
-      callTool('message_send', { chat_id: 'c1', text: 'x' }, deps),
+      callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'x' }, deps),
     ).rejects.toThrow(/401/)
   })
 
@@ -147,7 +147,7 @@ describe('#2051 command message token refresh', () => {
       },
     })
     await expect(
-      callTool('message_send', { chat_id: 'c1', text: 'message' }, deps),
+      callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'message' }, deps),
     ).resolves.toEqual(expect.any(String))
     expect(tokenReads).toBe(1)
     expect(insertCalls).toBe(2)
