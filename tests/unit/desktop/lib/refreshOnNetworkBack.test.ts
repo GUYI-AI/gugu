@@ -3,7 +3,6 @@
 // offline sat inside auth-js's own retry loop (200·2ⁿ ms sleeps, holding the auth lock), and the resume signal only
 // joined that sleeping call: after a laptop wake the new token came 6.7 s after the network.
 // Same assembly as the product: the real auth client (supabase.ts), refreshSessionOnce and the real coordinator.
-import type { Session } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('@capacitor/core', () => ({
