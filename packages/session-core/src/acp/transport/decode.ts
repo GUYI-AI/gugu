@@ -101,18 +101,26 @@ function extractVendorToolName(update: unknown): string | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
   const direct = (meta as { toolName?: unknown }).toolName;
   if (typeof direct === 'string' && direct) return direct;
-  const nested = new Set<string>();
-  const servers = new Set<string>();
-  for (const value of Object.values<unknown>(meta)) {
-    const name = value && typeof value === 'object' ? (value as { toolName?: unknown }).toolName : undefined;
-    if (typeof name === 'string' && name) nested.add(name);
-    const server = value && typeof value === 'object' ? (value as { serverName?: unknown }).serverName : undefined;
-    if (typeof server === 'string' && server) servers.add(server);
-  }
+  const nested = vendorMetaStrings(meta, 'toolName');
   if (nested.size) return nested.size === 1 ? [...nested][0] : undefined;
-  // An MCP call named only by its server (`_meta.<vendor>.serverName`, Kiro 3.8) and a title `@<server>/<tool>`: the
-  // tool's own name is the MCP one, `mcp__<server>__<tool>`.
-  const title = (update as { title?: unknown }).title;
+  return serverTitledToolName(vendorMetaStrings(meta, 'serverName'), (update as { title?: unknown }).title);
+}
+
+/** One string field as each vendor key of `_meta` gives it (`_meta.<vendor>.<field>`), each value once. */
+function vendorMetaStrings(meta: Record<string, unknown>, field: 'toolName' | 'serverName'): Set<string> {
+  const found = new Set<string>();
+  for (const value of Object.values<unknown>(meta)) {
+    const named = value && typeof value === 'object' ? (value as Record<string, unknown>)[field] : undefined;
+    if (typeof named === 'string' && named) found.add(named);
+  }
+  return found;
+}
+
+/**
+ * An MCP call named only by its server (`_meta.<vendor>.serverName`, Kiro 3.8) and a title `@<server>/<tool>`: the
+ * tool's own name is the MCP one, `mcp__<server>__<tool>`.
+ */
+function serverTitledToolName(servers: Set<string>, title: unknown): string | undefined {
   const [server] = servers;
   if (servers.size !== 1 || typeof title !== 'string' || !title.startsWith(`@${server}/`)) return undefined;
   const tool = title.slice(server!.length + 2);
