@@ -100,15 +100,15 @@ it('opens every source folded, whichever source it is', async () => {
   expect(toggles.map(toggle => toggle.getAttribute('aria-expanded'))).toEqual(['true', 'false'])
 })
 
-it('renders all five real category rows and queues only the selected category or all five', async () => {
+it('renders all four real category rows and queues only the selected category or all four', async () => {
   await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
   const rows = [...harness.container.querySelectorAll('.gg-import-row')]
   expect(rows.map(row => row.querySelector('.gg-settings-row-title')?.textContent)).toEqual([
-    '任务1', '空间2', '记忆3', '技能4', '连接器5',
+    '任务1', '终端配置2', '技能3', '连接器4',
   ])
-  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('15')
-  await clickElement(rows[3]!.querySelector('button')!)
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('10')
+  await clickElement(rows[2]!.querySelector('button')!)
   expect(state.enqueue).toHaveBeenCalledTimes(1)
   expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('skills')
   state.enqueue.mockClear()
@@ -126,11 +126,11 @@ it('a failed category never becomes a complete total or blocks another category 
   expect(importAll().disabled).toBe(true)
   expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain(i18n.t('settings.dataImport.reading', {ns:'main'}))
   expect(harness.container.textContent).toContain('部分来源暂不可读取')
-  expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain('11')
-  await clickElement(rows[3]!.querySelector('button')!)
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain('7')
+  await clickElement(rows[2]!.querySelector('button')!)
   expect(state.refresh).toHaveBeenCalledWith('codex:skills', null)
   await clickElement(rows[1]!.querySelector('button')!)
-  expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('projects')
+  expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('configuration')
 })
 
 it('says a refresh that lost permission instead of the count it had before', async () => {
@@ -145,7 +145,7 @@ it('persists selected sync categories and reads the saved range after remount', 
   await harness.render(withQueries(<ImportSyncSettings ownerId="fixture" />))
   await clickElement([...harness.container.querySelectorAll('button')].find(button => button.textContent === '自定义')!)
   const labels = () => [...document.querySelectorAll('label.gg-import-checkbox')]
-  await expect.poll(() => labels().length).toBe(6)
+  await expect.poll(() => labels().length).toBe(5)
   await clickElement(labels().find(label => label.textContent === '技能')!.querySelector('[role="checkbox"]')!)
   await clickElement([...document.querySelectorAll('button')].find(button => button.textContent === '保存')!)
   await expect.poll(() => state.owners.fixture.categories).toEqual(['tasks', 'skills'])
@@ -182,7 +182,7 @@ it('shows a confirmed empty native source without a perpetual checking label', a
 });
 
 
-it('queues the five existing categories before opening model confirmation and never adds models to sync', async () => {
+it('queues the four existing categories before opening model confirmation and never adds models to sync', async () => {
   const open = vi.fn();
   const modelImports = { count: (source: string) => source === 'codex' ? 2 : 0, open };
   state.enqueue.mockImplementation((ownerId: string, target: { provider: ImportProvider }) => {

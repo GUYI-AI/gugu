@@ -182,7 +182,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
     const files = [{ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'preview.png' }, { itemId: 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11', name: 'notes.txt' }]
     await land(chatId, withFileLinkLines('Read the attached files', files))
-    expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files })
+    expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files, lines: files })
   })
 
   it('surfaces a rejected card write', async () => {

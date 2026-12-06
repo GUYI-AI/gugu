@@ -13,16 +13,16 @@
 .composer-notification-more[data-limit="3"] { display: none; }
 .composer-notification .composer-notification-label { min-width: 0; min-height: 28px; height: 28px; padding: 0 8px; font-size: var(--font-caption); color: var(--text-secondary); font-weight: 400; overflow: hidden; text-overflow: ellipsis; display: block; border-radius: var(--radius-control); }
 .composer-notification-label[data-popup-open] { background: var(--hover); color: var(--text-primary); }
-.composer-notification-popup, .composer-notification-intro { width: min(280px, calc(100vw - 24px)); background: var(--popover); color: var(--text-primary); border-radius: var(--radius-surface); box-shadow: var(--shadow-lift); padding: 6px; }
-.composer-notification-heading { margin: 0; padding: 6px 8px 4px; color: var(--text-secondary); font-size: var(--font-caption); font-weight: 400; line-height: var(--lh-caption); }
+.composer-notification-popup { width: min(280px, calc(100vw - 24px)); }
+.composer-notification-intro { background: var(--popover); color: var(--text-primary); border-radius: var(--radius-surface); box-shadow: var(--shadow-lift); }
+.composer-notification-heading { margin: 0; padding: 4px 12px; color: var(--text-secondary); font-size: var(--font-caption); font-weight: 400; line-height: var(--lh-caption); }
 .composer-notification-list { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
-.composer-notification-list .composer-notification-row { width: 100%; justify-content: flex-start; gap: 10px; height: 36px; min-height: 36px; padding: 0 8px; border-radius: var(--radius-control); }
 .composer-notification-name { min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; text-align: left; font-size: var(--font-body); font-weight: 400; }
 .composer-notification-role { flex-shrink: 0; font-size: var(--font-caption); color: var(--text-secondary); font-weight: 400; }
 .composer-notification-at { display: none; font-size: var(--font-body); font-weight: 500; }
 .composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-role { display: none; }
 .composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-at { display: block; }
-.composer-notification-footer { margin: 4px 0 0; padding: 6px 8px 4px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.composer-notification-footer { margin: 4px 0 0; padding: 4px 12px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .composer-notification-tooltip { max-width: min(300px, calc(100vw - 24px)); max-height: 280px; overflow-y: auto; }
 .composer-notification-tooltip strong, .composer-notification-tooltip > span, .composer-notification-tooltip small { display: block; }
 .composer-notification-tooltip strong { font-size: var(--font-body); font-weight: 500; }

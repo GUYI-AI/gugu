@@ -13,11 +13,11 @@ import { coreLogger } from '@gugu/core/log'
 import { deviceUploads } from '@gugu/core/shared/fileStorage'
 import { readServerConnectVia } from '@gugu/core/cloud/serverConnectVia'
 import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
-import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, heldFileRoot, localProjectFileProvider } from './projectFileHost'
+import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBytes, heldFileRoot, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './heldFileRecords'
 import { createProjectFilePublisher } from './projectFilePublication'
-import { copySnapshot } from './projectFileImport'
+import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 
 /** One composition root for native IPC, Apps, MCP and inbox. Identity lookup here never registers or refreshes. */
 type RpcReply = { data: unknown; error: { message: string; code: string; details: string; hint: string } | null }
@@ -81,14 +81,14 @@ function createLocalFileCopies(
   store: Parameters<typeof createProjectFileReader>[0]['store'],
 ) {
   /** The bytes of a file this device holds, found by its sha: read where they are, checked against it. */
-  const held = async (sha256: string): Promise<Blob | null> => {
+  const held = async (sha256: string): Promise<{ path: string; blob: Blob } | null> => {
     const { accountId, deviceId } = await identity()
     const revision = await heldRevisionBySha(sha256, accountId, deviceId, deps.env)
     // Not readable here now (no root known, the file moved or changed): this machine has no bytes of it.
-    return revision ? heldFileRoot(revision, store).then(root => heldFileBlob(revision, root)).catch(() => null) : null
+    return revision ? heldFileRoot(revision, store).then(root => heldFileBytes(revision, root)).catch(() => null) : null
   }
-  const blobBytes = (blob: Blob): FileBytes => ({
-    size: blob.size, dispose: async () => {},
+  const blobBytes = ({ path, blob }: { path: string; blob: Blob }): FileBytes & { path: string } => ({
+    path, size: blob.size, dispose: async () => {},
     read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
   })
   /**
@@ -221,7 +221,7 @@ function createHeldFileUploader(deps: {
       size_bytes: request.size_bytes, sha256: request.sha256, host_account_id: accountId, host_device_id: deviceId,
       host_project_id: request.host_project_id, host_root: request.host_root, relative_path: request.relative_path }
     requireFileRevision(revision)
-    const bytes = await heldFileBlob(revision, await heldFileRoot(revision, deps.store))
+    const { blob: bytes } = await heldFileBytes(revision, await heldFileRoot(revision, deps.store))
     const endpoint = await deps.endpoint()
     await withUploadedAttachment(endpoint, { bytes, name, contentType: revision.content_type, sha256: request.sha256 },
       { chat_id: request.chat_id, as: accountId },
@@ -267,10 +267,10 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const cloud = cloudFileProviders({ endpoint, metadata, cache: createFileChunkCache(deps.tempRoot), sink })
   const local = localProjectFileProvider({ identity, read, store, env: deps.env })
   const ssh = async (revision: FileRevision, context: FileContext) => { const links = deps.links(); return links ? ownSshFileProvider(links)(revision, context) : null }
-  // Saving reads into its own file, never through this machine's copies (which a read into the file cache is filling).
-  const saveTo = createFileSaver({ ...cloud, local, ssh })
   const { record, keepAcknowledged } = createFileCopyRecorder(deps.home, cache, log)
   const { held, here, knownFile } = createLocalFileCopies(deps, cache, identity, store)
+  // Saving clones this machine's own copy when it has one (`here`), else reads into its own file.
+  const saveTo = createFileSaver({ ...cloud, local, ssh, here: sha256 => here(sha256) })
   const providers: FileProviders = { ...cloud, local,
     managed: async (revision, context) => keepAcknowledged(revision, context, await cloud.managed(revision, context)),
     here: sha256 => here(sha256),

@@ -137,7 +137,7 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
     expect(rows.slice(0, -1).every(row => row.getAttribute('role') === 'option')).toBe(true)
     expect(manage.getBoundingClientRect().width).toBeCloseTo(rowByName('Opus 5.5').getBoundingClientRect().width, 0)
     const footer = panel()!.querySelector('[data-slot="composer-model-footer"]')!
-    expect(getComputedStyle(footer).borderTopWidth).toBe('1px')
+    expect(footer.querySelector('[role="separator"]')).not.toBeNull()
   })
 
   it('opens an explicit thinking submenu from the selected model detail', async () => {
@@ -340,7 +340,7 @@ describe('owner 11-25 21:35:行内左右对称、标签是胶囊、长名字只�
 })
 
 describe('owner 11-25:「配置模型」跟着清单滚,❌ 钉在面板底上', () => {
-  // 二十条:比 18rem 的滚动区长得多,才看得出它是钉着还是跟着滚。
+  // 二十条:比 10 行高的滚动区长得多,才看得出它是钉着还是跟着滚。
   const logo = <span style={{ display: 'block', width: 14, height: 14, background: '#888' }} />
   const LONG = Object.fromEntries(
     Array.from({ length: 20 }, (_, i) => [`m${i}`, { name: `Model ${i + 1}`, providerLabel: 'OpenAI', icon: logo }])
