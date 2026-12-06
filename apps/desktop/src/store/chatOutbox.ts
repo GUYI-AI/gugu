@@ -11,6 +11,7 @@ import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 
 const CHAT_MESSAGE = 'chatMessage'
 /** The failure code of a file a folder rule refused. */
@@ -152,7 +153,10 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
-      return refused ? { ...failureOf(error), message: refused, code: FOLDER_RULE } : failureOf(error)
+      if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
+      // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
+      if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
+      return failureOf(error)
     },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),
     onState: (item) => deps.onState(recordOf(item)),

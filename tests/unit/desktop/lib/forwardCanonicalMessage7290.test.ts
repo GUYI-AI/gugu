@@ -8,6 +8,8 @@ import { recordOf, type ChatSend } from '../../../../apps/desktop/src/store/chat
 import { fakeAccount, memoryStorage } from '../store/chatOutboxHarness'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { i18n } from '@/i18n'
 const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile, nativeSend } = vi.hoisted(() => ({
   attachmentForward: vi.fn(), fileShare: vi.fn(), prepare: vi.fn(), commit: vi.fn(), resolveFile: vi.fn(), disposeFile: vi.fn(), nativeSend: vi.fn(),
 }))
@@ -75,35 +77,43 @@ function session(files = [ref], format: 'stored' | 'linked' = 'stored'): Message
   return { ...source('card'), content: JSON.stringify(content) }
 }
 
-it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by reference after the card, also after a restart', async format => {
+it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by reference ahead of it, the card linking their copies, also after a restart', async format => {
   const f = fixture()
   const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
   await f.wiring.forward(session([ref, { ...ref, itemId: lastId }], format), 'destination', 'me')
   const stored = outboxRows()
-  const card = stored.find(row => row.payload.contentType === 'card')!
   const files = stored.filter(row => row.operation?.kind === 'forward' && row.operation.source.kind === 'file')
+  const card = stored.at(-1)!
   expect(files.map(row => row.operation)).toEqual([ref.itemId, lastId].map(id => ({ kind: 'forward', source: { kind: 'file', id } })))
-  for (const file of files) expect(file).toMatchObject({ dependsOn: card.clientMessageId, state: 'pending' })
+  for (const file of files) expect(file).toMatchObject({ dependsOn: undefined, state: 'pending', payload: { contentType: 'attachment' }, preview: { file_item_id: file.operation!.kind === 'forward' ? file.operation.source.id : null } })
+  expect(card.operation).toEqual({ kind: 'forward', source: { kind: 'message', id: 'source', copies: files.map(file => ({ itemId: (file.operation as { source: { id: string } }).source.id, messageId: file.clientMessageId })) } })
   expect(fileShare).not.toHaveBeenCalled()
   f.wiring.dispose()
   restart()
   const order: string[] = []
   send.mockImplementation(async (chat, actor, content, id) => {
-    order.push(id); return { ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 10 }
+    order.push(id); return { ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 12 }
   })
+  // The first file is copied where the card lands; the second was deleted from its folder before it went.
   fileShare.mockImplementation(async (_endpoint, args) => {
     order.push(args.message_id)
-    return { ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 11 }
+    if (args.item_id === lastId) throw new AttachmentsError('share', 404, 'workspace_item_not_found', `workspace item not found: ${lastId}`)
+    return { ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, file_item_id: 'copy', seq: 11 }
   })
+  const landed = vi.spyOn(chatService, 'messageFileItems').mockImplementation(async ids => new Map(ids.filter(id => id === files[0]!.clientMessageId).map(id => [id, 'copy'])))
   const recovered = fixture(f.adapter)
   await recovered.wiring.outbox.restore()
-  await Promise.all(files.map(file => recovered.wiring.outbox.delivered(file.clientMessageId)))
-  expect(order[0]).toBe(card.clientMessageId)
-  expect(fileShare.mock.calls.map(([, args]) => args.item_id).sort()).toEqual([ref.itemId, lastId].sort())
+  await recovered.wiring.outbox.delivered(card.clientMessageId)
+  expect(order).toEqual([...files.map(file => file.clientMessageId), card.clientMessageId])
+  expect(landed).toHaveBeenCalledWith(files.map(file => file.clientMessageId))
+  const sent = JSON.parse(send.mock.calls[0]![2]) as { text: string; files?: unknown }
+  expect(sent.text).toBe('read these\n\n[brief.txt](gugu-file://copy)\n[brief.txt]()')
+  expect(sent.files).toBeUndefined()
+  // The file that did not go stays as its own failed row, saying why in words.
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: files[1]!.clientMessageId, state: 'failed', lastError: i18n.t('forward.fileGone', { ns: 'messaging' }) })])
   // No bytes move: nothing is read or uploaded again.
   expect(resolveFile).not.toHaveBeenCalled()
   expect(prepare).not.toHaveBeenCalled()
-  expect(outboxRows()).toEqual([])
   recovered.wiring.dispose()
 })
 

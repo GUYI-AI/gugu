@@ -582,7 +582,7 @@ export default {
     "send": "发送",
     "sendTo": "发送给：",
     "several": "多选",
-    "fileFailed": "{{name}} 转发失败",
+    "fileGone": "这个文件已从它的文件夹里删掉了",
     "batchPreview": "转发 {{count}} 条消息",
     "batchPreview_one": "转发 {{count}} 条消息",
     "batchPreview_other": "转发 {{count}} 条消息",

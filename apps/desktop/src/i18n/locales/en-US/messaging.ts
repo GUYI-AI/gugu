@@ -586,7 +586,7 @@ export default {
     "send": "Send",
     "sendTo": "Send to:",
     "several": "Select several",
-    "fileFailed": "{{name}} could not be forwarded with the task",
+    "fileGone": "That file is not in its folder any more: it was deleted",
     "batchPreview": "Forward {{count}} messages",
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",
