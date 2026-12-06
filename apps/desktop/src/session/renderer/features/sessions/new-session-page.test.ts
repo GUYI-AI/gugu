@@ -579,7 +579,7 @@ describe('NewSessionPage', () => {
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    expect(container.textContent).toContain('选其他文件夹…');
+    expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选其他文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
     expect(container.textContent).not.toContain('不使用项目');
@@ -614,6 +614,7 @@ describe('NewSessionPage', () => {
       vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['mac-b', 'mac-off']),
       vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'mac-b' ? { id, label: 'mac1 B', isOnline: true } as never
         : id === 'mac-off' ? { id, label: 'mac1 C', isOnline: false } as never : null)),
+      vi.spyOn(remoteHostsStore, 'hasReadDevices', 'get').mockReturnValue(true),
     ];
     try {
       await renderPage();
@@ -858,7 +859,9 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('a remembered folder that cannot be opened stays unselected and blocks sending', async () => {
+  // The group page's rule (one component, owner 12-06): a folder that cannot be opened is passed over for the next one that
+  // can; with none, nothing is selected and a send asks for a folder.
+  it('a remembered folder that cannot be opened stays unselected; with no other, a send asks for a folder', async () => {
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
     mocks.prompt = 'Explain the folder';
     vi.mocked(openFolderProject).mockRejectedValueOnce(new Error('Folder unavailable'));
@@ -866,7 +869,7 @@ describe('NewSessionPage', () => {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
       folderMemory.value = undefined;
     }
