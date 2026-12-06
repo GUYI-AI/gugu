@@ -85,7 +85,10 @@ it.each(['stored', 'linked'] as const)('forwards a %s task card\'s files by refe
   const files = stored.filter(row => row.operation?.kind === 'forward' && row.operation.source.kind === 'file')
   const card = stored.at(-1)!
   expect(files.map(row => row.operation)).toEqual([ref.itemId, lastId].map(id => ({ kind: 'forward', source: { kind: 'file', id } })))
-  for (const file of files) expect(file).toMatchObject({ dependsOn: undefined, state: 'pending', payload: { contentType: 'attachment' }, preview: { file_item_id: file.operation!.kind === 'forward' ? file.operation.source.id : null } })
+  for (const [index, file] of files.entries()) {
+    expect(file.dependsOn).toBeUndefined()
+    expect(file).toMatchObject({ state: 'pending', payload: { contentType: 'attachment' }, preview: { file_item_id: [ref.itemId, lastId][index] } })
+  }
   expect(card.operation).toEqual({ kind: 'forward', source: { kind: 'message', id: 'source', copies: files.map(file => ({ itemId: (file.operation as { source: { id: string } }).source.id, messageId: file.clientMessageId })) } })
   expect(fileShare).not.toHaveBeenCalled()
   f.wiring.dispose()

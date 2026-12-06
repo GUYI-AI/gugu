@@ -166,6 +166,13 @@ async function taskCardWithCopies(content: string, copies: readonly ForwardedCop
     line.itemId !== null && copyOf.has(line.itemId) ? { name: line.name, itemId: copyOf.get(line.itemId)! } : line)) })
 }
 
+/** A send's words as they go: a forwarded task card's link the copies its files' forwards made (`taskCardWithCopies`). */
+async function contentAsSent(record: OutboxRecord): Promise<string> {
+  const operation = record.operation
+  const copies = operation?.kind === 'forward' && operation.source.kind === 'message' ? operation.source.copies : undefined
+  return copies ? taskCardWithCopies(record.payload.content, copies) : record.payload.content
+}
+
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
 function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
   if (!message.sender_user_id) throw new Error('An outbox operation requires a sender')
@@ -409,8 +416,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         }).catch(copyingKept(record))
       }
       if (raw) return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
-      const copies = operation?.kind === 'forward' && operation.source.kind === 'message' ? operation.source.copies : undefined
-      return chatService.sendMessage(record.chatId, record.senderUserId, copies ? await taskCardWithCopies(record.payload.content, copies) : record.payload.content,
+      return chatService.sendMessage(record.chatId, record.senderUserId, await contentAsSent(record),
         record.clientMessageId, record.payload.contentType, {
           toUserIds: record.payload.toUserIds, replyToMessageId: record.payload.replyToMessageId,
           threadRootId: record.payload.threadRootId, isThreadRoot: record.payload.isThreadRoot, isWhisper: record.payload.isWhisper,
@@ -538,7 +544,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null }
         const record = outboxRecordForMessage(message, { kind: 'forward', source: file
           ? { kind: 'file', id: source.itemId }
-          : { kind: 'message', id: source.id, ...(copies?.length ? { copies } : {}) } })
+          : { kind: 'message', id: source.id, copies } })
         record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
         await outbox.enqueue(record)
         io.appendMessage(outboxRecordToMessage(record, io.user()!))
@@ -551,7 +557,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const ref of card?.type === 'task' ? readFileLinkLines(card.text).files : []) {
         copies.push({ itemId: ref.itemId, messageId: await send({ itemId: ref.itemId, name: ref.name, document: false }, { part: true }) })
       }
-      await send(source, { copies })
+      await send(source, { copies: copies.length ? copies : undefined })
     },
     async createTopic(input, senderUserId) {
       const id = crypto.randomUUID()
