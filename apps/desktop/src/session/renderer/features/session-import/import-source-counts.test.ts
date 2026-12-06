@@ -3,7 +3,7 @@ import { importSourceCounts } from '@/components/settings/data-import/import-rep
 import { registerExtraImportProviders, type ImportProvider } from '@/components/settings/data-import/import-providers';
 import { followRendererSession, queryClient } from '@/lib/replica';
 const log = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: log, error: log }) }));
+vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: log, error: log }), loggedError: String }));
 afterEach(async () => { await queryClient.cancelQueries(); queryClient.clear(); followRendererSession('SIGNED_OUT', null); vi.clearAllMocks(); });
 it('logs a source read failure and keeps it an error rather than caching a false zero', async () => {
   const error = new Error('Unsupported task index');
