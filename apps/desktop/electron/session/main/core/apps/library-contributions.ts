@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { programName } from '@shared/extensions/manifest';
 import type { LibraryMcpProvidedServer } from '@shared/mcp-library';
-import { LIBRARY_SKILL_APP_ID, type AppSkill } from '@shared/skill-library';
+import { EXPERT_SKILL_APP_ID, LIBRARY_SKILL_APP_ID, type AppSkill } from '@shared/skill-library';
 import { appServerName, readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appProgramRegistry } from './app-programs';
 import { appsService } from './apps-root';
@@ -25,6 +25,8 @@ export function enabledAppSkills(): AppSkill[] {
 export function appLabel(appId: string): { id: string; name: string } {
   // #1800 Skills from the person's skill library come from no App.
   if (appId === LIBRARY_SKILL_APP_ID) return { id: appId, name: sessionHostLocale().startsWith('zh') ? '技能库' : 'skill library' };
+  // Skills of the expert the agent carries come from no App either.
+  if (appId === EXPERT_SKILL_APP_ID) return { id: appId, name: sessionHostLocale().startsWith('zh') ? '专家' : 'expert' };
   try {
     return { id: appId, name: localizedManifestText(appsService().get(appId).manifest, sessionHostLocale()).name };
   } catch {

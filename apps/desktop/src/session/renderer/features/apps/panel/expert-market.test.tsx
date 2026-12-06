@@ -14,7 +14,7 @@ import '@renderer/lib/stores/app-state';
 
 const row = (id: string, values: Record<string, unknown>) => ({
   id, slug: id, kind: 'expert', profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
-  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: `${id} works`, team_lead_id: null, team_member_ids: null,
+  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: `${id} works`, avatar: null, team_lead_id: null, team_member_ids: null,
   owner_user_id: null, name: id, localized: {}, ...values,
 });
 // Only the database's reply is a fixture; the catalog, its search and the page are real.

@@ -2334,7 +2334,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return bytes
     }
     const PREVIOUS = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.agent-1-old.webp`
-    function avatarServer() {
+    function avatarServer(restRpc?: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>) {
       const h = harness()
       const uploads: Array<[string, string, string]> = []
       const removes: Array<[string, string]> = []
@@ -2346,6 +2346,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         restPatchReturning: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body }; return [row] },
         uploadPublicObject: async (bucket: string, path: string, file: File) => { uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
         removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
+        ...(restRpc ? { restRpc } : {}),
         scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
           scales.push({ contentType, ...options })
           return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 512, height: 512 }
@@ -2394,6 +2395,43 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(result.isError).toBe(true)
       expect(text(result)).toMatch(/huge\.png is 6\.0 MB; an avatar file is at most 5 MB/)
       expect(scales).toEqual([])
+      expect(uploads).toEqual([])
+      await client.close()
+    })
+
+    test('expert_save avatar_path: the same scaled upload, under the owner\'s key, saved on the expert; the replaced one removed', async () => {
+      const OLD = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.expert-e-1-old.webp`
+      const rpcs: Array<[string, Record<string, unknown>]> = []
+      const { uploads, removes, scales, server } = avatarServer(async (name, body) => {
+        rpcs.push([name, body])
+        return name === 'save_expert' ? 'e-1' : name === 'set_expert_avatar' ? OLD : null
+      })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(JSON.parse(text(result))).toEqual({ expert_id: 'e-1' })
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 512, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toHaveLength(1)
+      expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.expert-e-1-[0-9a-f-]{36}\\.webp$`))
+      expect(rpcs.map(([name]) => name)).toEqual(['save_expert', 'set_expert_avatar'])
+      expect(rpcs[1][1]).toEqual({ p_expert_id: 'e-1', p_avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` })
+      expect(removes).toEqual([['avatars', `${OWNER}.expert-e-1-old.webp`]])
+      await client.close()
+    })
+
+    test('expert_save with a file that is not a picture saves nothing', async () => {
+      const rpcs: string[] = []
+      const { uploads, server } = avatarServer(async (name) => { rpcs.push(name); return 'e-1' })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', 'not a picture'),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert_save: expert\.png is not a picture/)
+      expect(rpcs).toEqual([])
       expect(uploads).toEqual([])
       await client.close()
     })

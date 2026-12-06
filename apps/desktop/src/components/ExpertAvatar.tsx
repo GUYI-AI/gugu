@@ -10,7 +10,7 @@ const log = rendererLogger('expert-avatar')
 
 const dataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 
-export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'slug' | 'name'>; size: number }) {
+export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'slug' | 'name' | 'avatar'>; size: number }) {
   const theme = useAvatarTheme()
   const colors = expert.slug ? EXPERT_FACE_COLORS[expert.slug] : undefined
   const [face, setFace] = useState<{ slug: string; svg: string } | null>(null)
@@ -24,9 +24,11 @@ export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'sl
     return () => { live = false }
   }, [expert.slug, colors])
   const src = useMemo(() => {
+    // Its own picture first (saved with it); then the market's face drawn from its slug; then the beam of its id.
+    if (expert.avatar) return expert.avatar
     if (!colors) return dataUrl(agentBeamSvg(expert.id, theme))
     return face?.slug === expert.slug ? dataUrl(expertFaceSvg(face.svg, colors[theme])) : null
-  }, [colors, expert.id, expert.slug, face, theme])
+  }, [colors, expert.avatar, expert.id, expert.slug, face, theme])
   const box = { width: size, height: size } as const
   const blank = { ...box, background: colors?.[theme][0] }
   return src

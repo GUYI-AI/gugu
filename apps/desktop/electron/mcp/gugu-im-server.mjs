@@ -2472,6 +2472,14 @@ const EXPERT_FIELDS = {
   tags: z.array(z.string().min(1).max(20)).length(3),
   quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
   body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
+  skills: z.array(z.object({
+    name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/).describe('kebab-case, e.g. brand-voice'),
+    description: z.string().min(1).max(1024).describe('When to read it: an agent decides by this line alone.'),
+    body: z.string().min(1).max(50000).describe('The SKILL.md text after its frontmatter.'),
+  }).strict()).max(8).optional()
+    .describe('The expert\'s own skills, all of them (a whole replacement; [] removes them). Leave out to keep the ones it has.'),
+  avatar_path: z.string().optional()
+    .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB): scaled to 512×512 px, it becomes the expert\'s face.'),
 }
 // What expert_list shows of each expert; expert_get adds the team's people and the body.
 const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
@@ -2484,6 +2492,9 @@ async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
 /** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
 export function expertBlock(expert, team) {
   const lines = [`<expert name=${JSON.stringify(expert.name)} profession=${JSON.stringify(expert.profession)}>`, expert.body.trim()]
+  // Its skills are mounted with the session's other skills (expert-skills.ts); named here so it reads them first.
+  const skills = expert.skills ?? []
+  if (skills.length) lines.push(`This expert's own skills, read before your other skills when a request fits: ${skills.map((skill) => skill.name).join(', ')}.`)
   if (team) {
     lines.push(expert.id === team.team_lead_id
       ? team.body.trim()
@@ -2504,10 +2515,14 @@ async function carriedExpertBlock(deps, agentId) {
 
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    // The picture is checked before anything is saved: a file that is no picture fails the whole call.
+    const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
     const id = await deps.restRpc('save_expert', {
       p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
       p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
+      p_skills: args.skills ?? null,
     }, 'identity')
+    if (picture) await setExpertAvatar(id, picture, deps)
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
@@ -2517,7 +2532,7 @@ async function handleExpert(args, deps) {
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'skills', 'avatar'].map((field) => [field, row[field]]))
     return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
   }
   if (args.action === 'use') {
@@ -2601,25 +2616,25 @@ async function handleProfile(args, deps) {
 // sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
 const AVATAR_EDGE = 512
 const AVATAR_MAX_BYTES = 500 * 1024
-async function ownAvatarPicture(filePath, deps) {
+async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
   const args = { file_path: filePath }
   const name = basename(String(filePath))
-  const { size } = await uploadTarget('profile_update', args)
+  const { size } = await uploadTarget(tool, args)
   if (size > AGENT_AVATAR_MAX_BYTES) {
-    throw new Error(`profile_update: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
+    throw new Error(`${tool}: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
   }
-  const bytes = new Uint8Array(await readUploadBytes('profile_update', args, AGENT_AVATAR_MAX_BYTES))
-  const notPicture = `profile_update: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
+  const bytes = new Uint8Array(await readUploadBytes(tool, args, AGENT_AVATAR_MAX_BYTES))
+  const notPicture = `${tool}: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
   if (!imagePixelSize(bytes)) throw new Error(notPicture)
-  if (!deps.scaleImage) throw new Error('profile_update: this host cannot scale pictures, so it cannot set an avatar')
+  if (!deps.scaleImage) throw new Error(`${tool}: this host cannot scale pictures, so it cannot set an avatar`)
   for (const quality of [0.9, 0.7, 0.5]) {
     const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
       // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
       // in time): say what it said, not that the file is no picture.
-      .catch((error) => { throw new Error(`profile_update: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
+      .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
     if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
   }
-  throw new Error(`profile_update: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+  throw new Error(`${tool}: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
 }
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
@@ -2637,6 +2652,20 @@ async function setOwnAvatar(file, deps) {
       return url
     },
   }, await currentAuthUserId(deps), agentId, file)
+}
+
+// An expert's face: the same upload as an agent's own (setOwnedAgentAvatar: a new key under the owner's prefix each time,
+// the replaced picture removed), saved on the expert's row by identity.set_expert_avatar.
+async function setExpertAvatar(expertId, file, deps) {
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const replaced = replacedAgentAvatarPath(await deps.restRpc('set_expert_avatar', { p_expert_id: expertId, p_avatar: url }, 'identity'), url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced expert avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), `expert-${expertId}`, file)
 }
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
@@ -3629,7 +3658,7 @@ export const TOOL_DEFS = [
   {
     name: 'expert_save',
     writer: true,
-    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. Returns its id. Read guide_read expert-manager first.',
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. It can carry its own skills and a face (avatar_path). Returns its id. Read guide_read expert-manager first.',
     schema: z.object({
       expert_id: z.string().optional(),
       ...EXPERT_FIELDS,
