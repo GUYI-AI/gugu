@@ -141,6 +141,12 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 
+## Contributors
+
+Thanks to everyone who has contributed to gugu.
+
+<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-contributors.svg" width="640" alt="Avatars of gugu contributors"></a></p>
+
 ## Credits
 
 First introduced on [LINUX DO](https://linux.do).

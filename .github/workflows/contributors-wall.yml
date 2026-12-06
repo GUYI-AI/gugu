@@ -1,0 +1,26 @@
+name: Contributors wall
+# Rebuilds the avatar wall in the README (bots and AI co-author accounts left out) and
+# replaces the asset on the `assets` release, so no commit to a protected branch is needed.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  wall:
+    if: github.repository == 'GUYI-AI/gugu'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/contributors-wall.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/contributors-wall.mjs "$GITHUB_REPOSITORY" gugu-contributors.svg
+          gh release upload assets gugu-contributors.svg --clobber -R "$GITHUB_REPOSITORY"
