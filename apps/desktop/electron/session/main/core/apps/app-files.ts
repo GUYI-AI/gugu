@@ -299,7 +299,7 @@ export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; 
   // Outside the working copy there is no live document, and it is only read (`@@@outside-file`).
   if (!isChat(ref) && path.isAbsolute('id' in ref ? ref.id : ref.name)) {
     checkAbsolute(page, ref);
-    return { entry: { ...workingCopyEntry({ workspace: ref.workspace }, 'id' in ref ? ref.id : ref.name, null), readOnly: true }, docName: '', access: 'ro', self: await files.self(), chunked: true };
+    return { entry: wholeFileEntry(ref.workspace, 'id' in ref ? ref.id : ref.name), docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   // Another machine's file is read there in pieces (`f.read`), read only, whatever it is: no live document across machines.
   if (!isChat(ref) && await elsewhereGated(page, ref)) {
@@ -453,11 +453,19 @@ const versionKey = (ref: WorkspaceFileRef & { id: string }) => `${ref.workspace}
  * `files.readText(file, { maxBytes })`: a working copy's text whole, in the file panel's pieces, on the machine it is on.
  * What it holds is the one answer to "is this text" (`workspaceFileText`); over `maxBytes` it is not read, only sized.
  */
+/**
+ * A working copy's file as read whole. One named by an absolute path is outside it (the host names the copy's own files by
+ * their paths in it, `workspaceRelativeFile`): it is only read (`@@@outside-file`), and says so.
+ */
+function wholeFileEntry(workspace: string, id: string): AppFileEntry {
+  return { ...workingCopyEntry({ workspace }, id, null), ...(path.isAbsolute(id) ? { readOnly: true } : {}) };
+}
+
 export async function readAppFileText(page: DesktopFilePage, args: { ref?: unknown; maxBytes?: unknown; transferId?: unknown }, onProgress?: (transferId: string, done: number, total: number) => void): Promise<AppFileText> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'readText');
   const { readVersions } = await import('./working-copy-files');
   const maxBytes = typeof args.maxBytes === 'number' ? Math.min(args.maxBytes, REMOTE_WORKSPACE_MAX_FILE_BYTES) : DEFAULT_TEXT_MAX_BYTES;
-  const entry = workingCopyEntry({ workspace: ref.workspace }, ref.id, null);
+  const entry = wholeFileEntry(ref.workspace, ref.id);
   let pieces: Uint8Array[] = [];
   let tooLarge = 0;
   const read = await readWorkingCopyVersion(page, ref, {

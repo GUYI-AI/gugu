@@ -63,7 +63,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
 }));
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));
 
-const { readAppFile, writeAppFileText } = await import('./app-files');
+const { readAppFile, readAppFileText, writeAppFileText } = await import('./app-files');
 const { answerAppCall } = await import('./app-call-from-machine');
 const { parseAgentSessionRequest } = await import('../../../../cross-machine-sessions');
 f.parse = parseAgentSessionRequest as never;
@@ -113,6 +113,9 @@ function handedCases() {
     // Opened on one file, the stamp reaches no other.
     await expect(read(pageOn(file), path.join(outside, 'id_ed25519'))).rejects.toThrow(DENIED);
     expect(text(await read(pageOn(null), 'in.txt'))).toBe('inside');
+    // Read whole, it says it is only read: a page draws no editor whose save is refused. The copy's own file is written.
+    expect(await readAppFileText(pageOn(file), { ref: { workspace, id: file } })).toMatchObject({ content: 'outside', entry: { readOnly: true } });
+    expect(await readAppFileText(pageOn(null), { ref: { workspace, id: 'in.txt' } })).toMatchObject({ content: 'inside', entry: { readOnly: false } });
   });
 
   it('a file named through a link to its working copy (a server account link) is that working copy\'s, however its page was opened', async () => {
