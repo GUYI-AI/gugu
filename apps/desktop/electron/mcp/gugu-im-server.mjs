@@ -2631,16 +2631,17 @@ async function ownAvatarPicture(filePath, deps) {
 }
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
-  const row = `users?id=eq.${enc(agentId)}`
+  // Literal `users?…` paths: the direct-access gate (check-im-server-direct-access.mts) reads the table from each call.
+  const savedAvatar = async () => (await deps.restGet(`users?id=eq.${enc(agentId)}&select=avatar`, 'identity'))[0]?.avatar
   return setOwnedAgentAvatar({
     upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
     remove: (path) => deps.removePublicObject('avatars', path),
     save: async (url) => {
-      const [current] = await deps.restGet(`${row}&select=avatar`, 'identity')
-      // Only the column it checks comes back: users has column-level SELECT, so returning `*` is refused (42501).
-      const [saved] = await deps.restPatchReturning(`${row}&select=avatar`, { avatar: url }, 'identity')
-      if (saved?.avatar !== url) throw new Error('profile_update: the avatar was not saved')
-      const replaced = replacedAgentAvatarPath(current?.avatar, url)
+      const previous = await savedAvatar()
+      await deps.restPatch(`users?id=eq.${enc(agentId)}`, { avatar: url }, 'identity')
+      // A patch the row's policy filters out changes nothing and says nothing: read the column back.
+      if (await savedAvatar() !== url) throw new Error('profile_update: the avatar was not saved')
+      const replaced = replacedAgentAvatarPath(previous, url)
       if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced avatar was not removed'))
       return url
     },
