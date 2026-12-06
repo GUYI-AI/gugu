@@ -524,7 +524,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editorDom, inputRef]);
 
   useEffect(() => {
-    if (!editorDom) return;
+    // jsdom has no IntersectionObserver (every Chromium does): there nothing is ever hidden, so the menus just show.
+    if (!editorDom || typeof IntersectionObserver === 'undefined') return;
     // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
     // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
     const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
