@@ -28,7 +28,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>();
-  return { ...os, homedir: vi.fn(os.homedir) };
+  // A 16-core machine: the installed-program check runs its cap of four at once.
+  return { ...os, homedir: vi.fn(os.homedir), availableParallelism: () => 16 };
 });
 
 vi.mock('node:child_process', () => ({
@@ -385,7 +386,7 @@ it('checks installed apps in probe order and shares a scan until the cache expir
   }
 });
 
-it('checks the programs side by side: a scan waits for its slowest program, not their sum', async () => {
+it('checks a few programs at once: faster than one after another, without a process per program at once', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-02-01T00:00:00Z'));
   setPlatform('darwin');
@@ -398,9 +399,9 @@ it('checks the programs side by side: a scan waits for its slowest program, not 
   try {
     const scan = appService.checkInstalledApps();
     await vi.waitFor(() => expect(pending.length).toBeGreaterThan(1));
-    // Every program's first probe has started before any has answered.
-    const started = pending.length;
-    expect(new Set(mocks.checkBundle.mock.calls.map(([id]) => id)).size).toBe(started);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Several programs' first probes have started before any answered, and no more than the cap.
+    expect(pending).toHaveLength(4);
     mocks.checkBundle.mockImplementation(async () => false);
     while (pending.length) pending.shift()!();
     expect(await scan).toMatchObject({ finder: true, vscode: false });

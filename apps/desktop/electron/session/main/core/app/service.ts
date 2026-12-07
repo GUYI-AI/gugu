@@ -1,6 +1,6 @@
 import { exec } from '@gugu/core/local/childProcess';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
@@ -42,10 +42,17 @@ import {
   resolveWindowsVsProductPath,
   spawnDetachedCommand,
 } from './utils';
+import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
 import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
 const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
+/**
+ * Programs checked at once, each with its own probe processes (`mdfind`, `osascript`, `where`). One after another a scan
+ * took 2.7-11 s on a Mac; all 28 at once ran 52 processes and ~430% CPU. Four at once: ~1 s, at most 8 processes, ~250%.
+ * Half the cores on a smaller machine, where four would be most of it.
+ */
+const INSTALLED_APP_CHECKS_AT_ONCE = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 
 async function anyInstalledProbe(
   values: string[], check: (value: string) => Promise<boolean>,
@@ -210,10 +217,9 @@ class AppService implements IInitializable, IDisposable {
     return scan;
   }
 
-  // One process per probe; the programs are checked side by side, so a scan takes as long as its slowest program, not their sum.
   private async scanInstalledApps(): Promise<Record<string, boolean>> {
     const platform = process.platform as PlatformKey;
-    return Object.fromEntries(await Promise.all(Object.values(OPEN_IN_APPS).map(async (openInApp): Promise<[string, boolean]> => {
+    return Object.fromEntries(await mapWithConcurrency(Object.values(OPEN_IN_APPS), INSTALLED_APP_CHECKS_AT_ONCE, async (openInApp): Promise<[string, boolean]> => {
       const platformConfig = openInApp.platforms[platform];
       if (openInApp.alwaysAvailable) return [openInApp.id, true];
       if (!platformConfig) return [openInApp.id, false];
@@ -223,7 +229,7 @@ class AppService implements IInitializable, IDisposable {
         log.error(`Error checking installed app ${openInApp.id}:`, error);
         return [openInApp.id, false];
       }
-    })));
+    }));
   }
 
   async openExternal(url: string): Promise<void> {
