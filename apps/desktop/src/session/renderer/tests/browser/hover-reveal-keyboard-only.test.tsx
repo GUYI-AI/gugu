@@ -5,7 +5,6 @@ import sessionCss from '@renderer/index.css?inline';
 import bubbleCss from '@/components/chat/messageBubbleChrome.css?inline';
 import importCss from '@/components/settings/data-import/data-import.css?inline';
 import headCss from '@renderer/features/sidebar/inner-sidebar-head.css?inline';
-import '@/lib/focus-modality';
 import { restyledElements } from '../../../../../../../tests/support/styleRecalc';
 
 // Controls revealed on hover also show for keyboard focus, never for the focus a mouse click leaves behind: that focus
