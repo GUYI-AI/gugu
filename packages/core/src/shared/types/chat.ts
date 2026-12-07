@@ -154,7 +154,7 @@ export interface MessageItem {
   // 'read' rows), independent of the monotonic last_read_seq watermark. Drives precise directed read receipts.
   readers?: string[]
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
-  local_send_state?: 'sending' | 'failed' | 'unknown' | null
+  local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
@@ -174,7 +174,7 @@ export interface MessageItem {
 }
 
 /** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
-export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown'
+export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
   emoji: string

@@ -218,7 +218,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       flushSync(() => { if (editorApiRef.current?.getText() === text) editorApiRef.current.clear(); });
     };
     return <MessageProvider locale="zh-CN" translate={(key, values) => t(key, { ...values, interpolation: { prefix: '{', suffix: '}' } })}>
-      <SessionInputQueue sessionId={sessionId} waitingForConnection life={currentLife}
+      <SessionInputQueue sessionId={sessionId} waitingForConnection
         inTranscript={[...(store.transcriptPendingId ? [store.transcriptPendingId] : []), ...currentLife?.pending.items.map(row => row.messageId) ?? []]} />
       <ChatComposer isWorking={store.affordances.isWorking} canSubmit queuedPrompts={store.queuedPrompts}
         editorApiRef={editorApiRef} editorOptions={{ clearOnSubmit: false }}

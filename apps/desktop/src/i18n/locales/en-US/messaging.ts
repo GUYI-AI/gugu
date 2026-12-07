@@ -1040,8 +1040,6 @@ export default {
     "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
-      "unknown": "Awaiting confirmation",
-      "unknownHint": "Waiting for the publication result. This message will update automatically; no need to resend.",
       "archived": "Recipient is archived. Not delivered.",
       "removed": "Recipient was removed. Not delivered.",
       "refused": "Not delivered.",
@@ -1052,9 +1050,6 @@ export default {
       "failedHint": "Failed to send. View message actions.",
       "undelivered": "instance not running, not delivered",
       "sending": "Sending",
-      "stopped": "Stopped. Sends with your next message.",
-      "notSentWillResend": "Not sent. It goes out on its own once the connection is back",
-      "unknownNotResent": "Failed to send",
       "failure": {
         "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",
         "hostNotReady": "The device running this agent is not ready to receive messages. Try again later.",
