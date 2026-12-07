@@ -90,6 +90,7 @@ const fallbackMessages = {
   'transcript.transcriptionUnavailable': 'Transcript unavailable',
   'transcript.outputReading': 'Loading image…',
   'transcript.outputUnavailableImage': 'Image unavailable',
+  'transcript.fileUnavailable': 'File unavailable',
   'transcript.outputPage': 'Web page',
   'transcript.outputWebPreview': 'Web preview',
   'transcript.outputWebsite': 'Website',

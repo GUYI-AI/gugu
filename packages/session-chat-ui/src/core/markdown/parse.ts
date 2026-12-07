@@ -22,7 +22,7 @@ import type { Block } from './document';
 import type { MentionProvider } from './mention-provider';
 import { remarkInlineMentions } from './remark-inline-mentions';
 import type { ParseData } from './remark-inline-mentions';
-import { TRANSCRIPT_DIALECT, treeToBlocks } from './to-html';
+import { TRANSCRIPT_DIALECT, treeToBlocks, type FileLinkReadings } from './to-html';
 
 const processor = createMarkdownParser(TRANSCRIPT_DIALECT, [remarkInlineMentions]);
 
@@ -41,6 +41,7 @@ const processor = createMarkdownParser(TRANSCRIPT_DIALECT, [remarkInlineMentions
  * @param startN          - Starting block counter (default 0). Used by the incremental
  *                          streaming parser so tail chunks continue the stable prefix's ids.
  * @param uri             - Conversation URI forwarded to provider `.resolve()`.
+ * @param files           - What the host read of the chat files it links: its file pills are built with it.
  */
 export function parseMarkdownToBlocks(
   messageId: string,
@@ -48,7 +49,8 @@ export function parseMarkdownToBlocks(
   mentionProvider?: MentionProvider,
   commandProvider?: CommandProvider,
   startN = 0,
-  uri?: string
+  uri?: string,
+  files?: FileLinkReadings
 ): Block[] {
   if (!markdown.trim()) return [];
   const data: ParseData = { messageId, startN, uri, mentionProvider, commandProvider };
@@ -56,7 +58,7 @@ export function parseMarkdownToBlocks(
   const file = new VFile({ value: source, data: data as unknown as Record<string, unknown> });
   const tree = processor.runSync(processor.parse(file), file) as Root;
   const counter = { n: startN };
-  return treeToBlocks(tree, () => `${messageId}#${counter.n++}`, source);
+  return treeToBlocks(tree, () => `${messageId}#${counter.n++}`, source, files);
 }
 
 const flattened = new WeakMap<Block, Block>();

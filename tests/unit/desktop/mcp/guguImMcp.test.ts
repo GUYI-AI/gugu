@@ -2922,6 +2922,33 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
     await client.close()
   })
+  test('message_send files → 几个文件是一次发送(一个组号、几个文件),各自照 file_put 放好,文字是最后一个的说明', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const files = [{ file_path: fixtureFile('one.png', Buffer.from([1, 2, 3])) }, { file: `gugu-file://${W_FILE}` }]
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'both', folder: '设计稿/12月', files } })
+    const receipt = JSON.parse(text(r))
+    expect(receipt).toMatchObject({ status: 'sent', files: [{ file_name: 'one.png', file: `gugu-file://${W_NEW}` }, { file: `gugu-file://${W_FILE}` }] })
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'one.png', folder: '设计稿/12月' })])
+    const [first, last] = h.shareBodies
+    expect([first, last].map((body) => [body!.item_id, body!.send_group_size, body!.caption])).toEqual([[W_NEW, 2, undefined], [W_FILE, 2, 'both']])
+    expect(first!.send_group_id).toBe(last!.send_group_id)
+    expect(first!.message_id).not.toBe(last!.message_id)
+    expect(receipt.message_id).toBe(`msg:${String(last!.message_id)}`)
+    await client.close()
+  })
+  test.each([
+    ['只给一个', { files: [{ file: `gugu-file://${W_FILE}` }] }, /2 to 10 files/],
+    ['和 file 一起', { file: `gugu-file://${W_FILE}`, files: [{ file: `gugu-file://${W_FILE}` }, { file: `gugu-file://${W_DOC}` }] }, /give files, or file \/ file_path/],
+  ])('message_send files 拒绝 %s,不发任何消息', async (_label, extra, pattern) => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', ...extra } })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(pattern)
+    expect(h.shareBodies).toEqual([])
+    await client.close()
+  })
   // 「PNG 有时渲染有时不渲染」:agent 这次带没带 mime_type 不该决定它是图还是文件卡片。
   test.each([
     ['不带 mime_type', undefined],

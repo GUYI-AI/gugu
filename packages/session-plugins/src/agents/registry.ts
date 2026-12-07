@@ -513,7 +513,7 @@ export function resolveSessionTuiDeliveryToolNames(
   // ❌ 没声明就回落裸名 —— 那正是「记账静默丢失」的形状;量过了再来。
   const mcp = provider.capabilities.mcp;
   // 这是终端腿的投递面 ⇒ 读终端腿的形态(两条腿是两个程序的家按腿声明,见 `mcpToolNamesOn`)。
-  const names = mcp.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, 'tui') : { kind: 'unmeasured' as const };
+  const names = mcpToolNamesOn(mcp, 'tui');
   if (names.kind === 'unmeasured') {
     throw new Error(
       `Agent plugin '${providerId}' has no measured MCP tool names; declare capabilities.mcp.toolNames in impl/${providerId}/index.ts`

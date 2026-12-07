@@ -74,7 +74,7 @@ for (const active of [true, false]) {
       const outputText = failed ? 'Recipient not found' : JSON.stringify(receipt);
       const relay: TranscriptItem = { ...tool('native-relay', 'session_message',
         { to: ids.slice(0, count).map(id => `session:${id}`), text: 'Native relay words', then: 'continue' }, receipt),
-        server: 'plugin_gugu-product_gugu', status: failed ? 'error' : 'done',
+        server: 'gugu', status: failed ? 'error' : 'done',
         rawOutput: JSON.stringify([{ type: 'text', text: outputText }]), outputText };
       const { host } = await mount(true, [relay], active);
       if (failed && active) {
