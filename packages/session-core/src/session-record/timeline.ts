@@ -100,7 +100,7 @@ export type TimelineArchive = {
 };
 
 /** The record's turns that left memory for the turn store (`TimelineTurnStore`), a whole number of segments. */
-export type StoredTurns = {
+type StoredTurns = {
   readonly generation: string;
   readonly count: number;
   /** Each one's start (null: none), in record order: where the journal's turns go among them (`withJournalTurns`). */
