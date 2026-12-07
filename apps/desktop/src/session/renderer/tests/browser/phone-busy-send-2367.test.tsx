@@ -80,7 +80,7 @@ const turn = (n: number, userId: string, text: string, stage: 'running' | 'done'
 };
 // A person's own send is a `session-direct` row on the host, which the delivery projection draws too.
 const hostRowB = (messageId: string, text: string): LifeView => ({ sessionId: SESSION, version: 3, kind: 'ready', stage: null, hold: null, failure: null,
-  lastExit: null, nativeSession: null, pending: { count: 1, items: [{ seq: 1, messageId, kind: 'session-direct', text, preview: text, sentAt: SENT_AT - 20_000, state: 'dispatching', failure: null }] } });
+  lastExit: null, nativeSession: null, pending: { count: 1, items: [{ seq: 1, messageId, kind: 'session-direct', text, preview: text, sentAt: SENT_AT - 20_000, state: 'dispatching', waits: true, failure: null }] } });
 
 // The host holds it as a waiting row; it goes out when the agent is idle.
 const hostWaiting = (messageId: string, text: string): LifeView => ({ sessionId: SESSION, version: 2, kind: 'ready', stage: null, hold: null, failure: null,
@@ -138,7 +138,9 @@ it('a sent message stays on screen while this page still draws the previous turn
   }
   await mount(<Page />);
   await frames();
-  expect(harness.container.textContent).toContain(text);
+  // In the queue above the composer, not under the turn this page still draws running.
+  expect(harness.container.querySelector(`[data-user-card="${id}"]`)).toBeNull();
+  expect(harness.container.querySelector(`[data-queued-prompt-id="${id}"]`)?.textContent).toContain(text);
   await act(async () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [turn(0, 'a-client', 'first task', 'done', startA)] }); });
   await until('the sent message is drawn once the page has its previous turn', () => !!harness.container.querySelector(`[data-user-card="${id}"]`));
 });

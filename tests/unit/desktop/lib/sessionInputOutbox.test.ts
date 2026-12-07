@@ -381,6 +381,22 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
     expect(sent.map(each => each.text)).toEqual([text])
   })
 
+  it('a file the folder refuses keeps the message, words and file, and sending again puts it in once', async () => {
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    place.mockRejectedValueOnce(new Error('network down')).mockResolvedValue({ itemId: 'folder-item', name: 'brief.txt' })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `look\n\n[brief.txt](${groupFileLink(held.itemId)})`, queued: false })
+    await settle()
+    expect(sent).toEqual([])
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]!.failure).toBeTruthy()
+    retrySessionInputs(); await settle()
+    expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
+    expect(place).toHaveBeenCalledTimes(2)
+    expect(rows()).toEqual([])
+  })
+
   it('a held file whose bytes are gone with a restart is chosen again: ❌ sent as a dead link', async () => {
     const storage = memoryOutboxStorage()
     install({ send: async () => { throw new SessionInputFailureError({ code: 'host-offline' }) }, storage })

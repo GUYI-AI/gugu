@@ -69,7 +69,7 @@ import { projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSe
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
 import { usePendingDeliveryHistory } from './usePendingDeliveryHistory'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { creationMessageId, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { pendingPromptLanded } from '@session-chat/state/pending-prompt'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
@@ -171,7 +171,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
   const { placeableLife, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
-    timeline, sessionId, senderInputs, life.view, startupPrompt)
+    timeline, sessionId, senderInputs, life.view, startupPrompt, (startupPrompt ?? pendingSends[0])?.id)
   const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
     timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, pendingSends, projectedInputs, senderInputs })
   const commands = useSessionTranscriptCommands(
@@ -458,12 +458,13 @@ function useSessionConversationOutputs(deviceId: string, sessionId: string, loca
 }
 
 function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: string, senderInputs: readonly SessionInput[],
-  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'],
+  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'], firstSendId: string | undefined,
 ) {
   const nativeTurns = timeline.turns
   const pendingInput = useRef<{ sessionId: string; prompts: readonly PendingPrompt[] }>({ sessionId, prompts: [] })
   // A message waiting in the queue above the composer is drawn there, not in the conversation, until it goes.
-  const placeableLife = useMemo(() => withoutWaiting(lifeView), [lifeView])
+  const tail = nativeTurns.at(-1)
+  const placeableLife = useMemo(() => withoutWaiting(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
@@ -611,9 +612,13 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
       }, skillDraft)
 }
 
-/** The host's queue, then this phone's messages sent while the agent worked that the host does not hold yet (locked). */
-function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'], localInputs: readonly SessionInput[]) {
-  return [...queued, ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true }))]
+/** The host's queue, then the messages it sent that this page cannot place yet, then this phone's messages sent while the
+ * agent worked that the host does not hold yet (the last two locked). */
+function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'], localInputs: readonly SessionInput[],
+  life: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined) {
+  const sent = (life?.pending.items ?? []).filter(row => row.state !== 'queued' && waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
+  return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true })),
+    ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true }))]
 }
 
 function canSubmitSessionComposer(sending: boolean, stopping: boolean, text: string, attachmentCount: number, annotationCount: number) {
@@ -683,7 +688,7 @@ function renderSessionComposer(
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, skillDraft) : undefined}
-      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, localInputs)} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
+      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, localInputs, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline' }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
       onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
@@ -700,10 +705,18 @@ function hasNativeOfflineDraft(mobile: boolean, nativeRecord: boolean, local: bo
   return !mobile && nativeRecord && !local && !phoneHost
 }
 
+/** A host from before #2296 admits this page's own first message as its creation row 0, not under the id the page drew it
+ * by: the same message, so it keeps the drawn id until the record has it. */
+function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: string | undefined): LifeView | null {
+  const creation = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
+  if (!view || !firstSendId || firstSendId === creation || !view.pending.items.some(row => row.messageId === creation)) return view
+  return { ...view, pending: { ...view.pending, items: view.pending.items.map(row => row.messageId === creation ? { ...row, messageId: firstSendId } : row) } }
+}
+
 /** The host's rows without the ones waiting in the queue above the composer (drawn there). */
-function withoutWaiting(view: LifeView | null): LifeView | null {
-  if (!view || !view.pending.items.some(waitingInQueue)) return view
-  const items = view.pending.items.filter(item => !waitingInQueue(item))
+function withoutWaiting(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): LifeView | null {
+  if (!view || !view.pending.items.some(item => waitingInQueue(item, tail))) return view
+  const items = view.pending.items.filter(item => !waitingInQueue(item, tail))
   return { ...view, pending: { ...view.pending, count: items.length, items } }
 }
 

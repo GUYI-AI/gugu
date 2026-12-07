@@ -62,7 +62,7 @@ it('a touch begun on pending Send cannot activate Stop after the outbox commits'
   let releaseWrite!: () => void
   const writeGate = new Promise<void>(resolve => { releaseWrite = resolve })
   // The real outbox over the real table, its disk write held open: the composer commits only once it is durable.
-  const installed = installSessionInputOutbox({ accountId, send: vi.fn(), storage: {
+  const installed = installSessionInputOutbox({ accountId, send: vi.fn(() => new Promise<never>(() => {})), storage: {
     ...storage,
     write: async (...args) => { await writeGate; await storage.write(...args) },
   } })

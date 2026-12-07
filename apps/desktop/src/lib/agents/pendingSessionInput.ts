@@ -46,9 +46,11 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  // Sent, its sender row ended, its host row not seen yet: the copy holds its place until the host row takes it.
+  // Its sender row ended (the host acknowledged it), its host row not seen yet: the copy holds its place, receiving,
+  // until the host row takes it.
   const prompt = input ? senderPrompt(input) : previous?.delivery && !hosted(previous.id)
-    && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true) ? { ...previous, held: true } : null
+    && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
+    ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
   return prompt && !pendingPromptLanded(prompt, turns) ? prompt : null
 }
 

@@ -92,8 +92,9 @@ it('draws a message sent while the agent works in the queue from its first frame
   await until('its sender copy is in the queue before the host answers', () => !!harness.container.querySelector('[data-queued-prompt-id="local"]'))
   await until('the committed input is handed off from the editor', () => page.getByTestId('prompt-editor').element().textContent === '')
   expect(harness.container.querySelector('[data-user-card="local"]')).toBeNull()
-  // The host holds it: the sender copy ends, the host's waiting row is the same entry, now editable.
+  // The host holds it: the sender copy ends, the host's waiting row (its live queue feed) is the same entry, now editable.
   life.view = hosted('queued', true)
+  timeline.queuedPrompts = [{ id: 'local', text: 'local queue appears now', origin: 'manual' }]
   await act(async () => { own.rows = EMPTY; changed() })
   await render()
   await until('the host row is the queue entry', () => !!harness.container.querySelector('[data-queued-prompt-id="local"]'))
@@ -103,6 +104,7 @@ it('draws a message sent while the agent works in the queue from its first frame
   await page.screenshot({ path: '__screenshots__/1344-phone-held.png' })
   // The agent went idle and the host sent it: it leaves the queue for the transcript.
   life.view = hosted('dispatching', true)
+  timeline.queuedPrompts = []
   await render()
   await until('the sent input is in the transcript', () => !!harness.container.querySelector('[data-user-card="local"]'))
   expect(harness.container.querySelector('[data-queued-prompt-id="local"]')).toBeNull()

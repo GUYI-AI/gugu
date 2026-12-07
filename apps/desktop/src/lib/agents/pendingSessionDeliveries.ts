@@ -22,9 +22,15 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   return stopped ? { state: 'accepted' } : { state: 'receiving' }
 }
 
-/** Sent while the agent worked and not gone yet: the queue above the composer draws it. */
-export function waitingInQueue(row: LifeView['pending']['items'][number]): boolean {
-  return row.waits === true && row.state === 'queued'
+/** Sent while the agent worked and not in the conversation yet: the queue above the composer draws it. The host sends it
+ * once the turn before it has ended; a phone page (`tail`: its last turn) may still draw that turn running, and the message
+ * stays in its queue until the page has the end, or it would land under the running turn and be pushed down a row when
+ * the turn's end arrives (#2367). An inserted message belongs in the running turn and never waits for its end. */
+export function waitingInQueue(row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
+  if (row.waits !== true) return false
+  if (row.state === 'queued') return true
+  return row.state === 'dispatching' && !row.inserted && !!tail && !tail.outcome
+    && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
 }
 
 /** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
