@@ -14,7 +14,7 @@ export type ExpertSkillRow = { expert_id: string; name: string; description: str
 const NAME = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 
-export function expertSkillsRoot(): string {
+function expertSkillsRoot(): string {
   return join(resolveGuguHome(), 'expert-skills')
 }
 
