@@ -253,6 +253,7 @@ export default {
       "appFiles": "Files of “{{name}}”",
       "noAppFiles": "This chat has no “{{name}}” files. This App opens files in a chat. Create one, or ask an agent to create one.",
       "fileUnavailable": "This file cannot be opened here. It may have been deleted, or it is not in this chat.",
+      "folderRule": "A folder rule does not allow this: {{said}} (rule line {{line}})",
       "offerFromMarket": "This App is from the Gugu market. Install it on this device once.",
       "installFailed": "Installation failed. Try again later.",
       "offerWhy": "This file belongs to “{{name}}”, which is not installed on this device. Install it to open the file.",
