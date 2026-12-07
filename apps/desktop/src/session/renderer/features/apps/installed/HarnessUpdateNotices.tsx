@@ -58,7 +58,6 @@ export function HarnessUpdateNotices() {
       })
     }
     // `wanted` is rebuilt every render; its keys (the signature) are what this effect follows.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature])
 
   // Gone with this component (the session page closing): nothing would take them back, so they go too.
