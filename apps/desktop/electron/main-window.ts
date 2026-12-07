@@ -11,6 +11,7 @@ import { attachAuxWindows } from './aux-window'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { attachTabHistorySwipe } from './tab-history-swipe'
 import { watchNavigations } from './sessionpage/fatal-boot'
+import { reportShellCspViolations } from './shell-csp-report'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
 import type { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
@@ -130,6 +131,7 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   mainWindow()!.webContents.on('did-finish-load', () => mainWindow()?.webContents.setZoomFactor(1))
   // 页面正被导航换掉时报上来的「会话页资源没载入」不是资源坏了(sessionpage/fatal-boot.ts)。
   watchNavigations(mainWindow()!.webContents)
+  reportShellCspViolations(mainWindow()!.webContents)
   const contents = mainWindow()!.webContents
   const id = contents.id
   // A new document, a crashed renderer or a destroyed page has not claimed ⌘W.
