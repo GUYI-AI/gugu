@@ -149,7 +149,10 @@ async function queryTier(ctx: AgentAuthContext): Promise<AgyAcpTier> {
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Antigravity tier probe timed out')), TIMEOUT_MS); }),
     ]);
   } catch (error) {
-    return error instanceof SignedOutError ? { kind: 'not-signed-in' } : null;
+    if (error instanceof SignedOutError) return { kind: 'not-signed-in' };
+    // The row then says the tier is unknown; the cause belongs in the log, not swallowed.
+    log.warn('Antigravity tier probe failed', { error });
+    return null;
   } finally {
     clearTimeout(timer);
     // A tree that will not stop is its own fact; the tier was already read (same as the model catalog probe).

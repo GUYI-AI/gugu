@@ -125,7 +125,10 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
   const vendor = vendorKeyOf(input.providerId);
   if (vendor ? !input.apiKey : input.apiKey) throw new Error(vendor ? 'An API key is required' : 'Account sign-in cannot include API credentials');
   const id = randomUUID();
-  const name = input.name || `${pluginRegistry.get(input.providerId)!.metadata.name} ${(await listHarnessConnections(input.providerId)).length}`;
+  // An unnamed Antigravity account is titled by its signed-in email (Models row `defaultName`): a numbered name would
+  // hide that two rows are one Google account.
+  const name = input.name || (input.providerId === 'antigravity' ? ''
+    : `${pluginRegistry.get(input.providerId)!.metadata.name} ${(await listHarnessConnections(input.providerId)).length}`);
   if (input.providerId === 'codex') await ensureCodexVault(vaultRoot('codex', id));
   else if (input.providerId === 'claude') await ensureClaudeVault(vaultRoot('claude', id));
   else if (input.providerId === 'antigravity') await ensureAntigravityVault(antigravityVaultRoot(id), antigravityManagedRoot());

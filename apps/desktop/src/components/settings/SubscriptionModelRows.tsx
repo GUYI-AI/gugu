@@ -13,6 +13,7 @@ import { useConnectionDetails } from '@renderer/features/settings/subscriptions/
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
+import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 
 /** One row per account: the maker's mark leads, the product sits in the description, the row's end holds the usage and
  * the one next step (sign in again, use this account); rename, remove and a native re-login are in •••. */
@@ -51,7 +52,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const description = refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
-    : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? plan?.plan : undefined} native={native}
+    : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
       current={choosable && !!connection.current && !signedOut} signedOut={signedOut} expired={expired} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && ['api-key', 'custom-endpoint'].every(payer => payer !== plan?.payer)}>

@@ -169,6 +169,12 @@ it('uses only the committed default even when SQLite rejects a switch', async ()
   await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('leaves an unnamed Antigravity account untitled so its row shows the signed-in email', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account' });
+  expect(account.name).toBe('');
+  expect((await listHarnessConnections('antigravity')).find(row => row.id === account.id)?.name).toBe('');
+});
+
 it('isolates Antigravity sign-ins while preserving managed history and native credentials', async () => {
   const first = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google A' });
   const second = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google B' });
