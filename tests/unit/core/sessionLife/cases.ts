@@ -175,6 +175,18 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     assert.ok(stopping.kind === 'stopping' && stopping.destination.kind === 'held' && stopping.destination.hold.reason === 'start-failed' && stopping.destination.hold.awaitsPerson === true)
     kind(decide(stopping, { k: 'settled', gen: G }, pending([5, 20])), 'failed')
   } },
+  { name: 'a missing engine record is checked again by new input: deliver starts it, hydrate still does not', run() {
+    const typed = { ...FAILED, awaitsPerson: true as const, recheckOnInput: true as const }
+    // Holds persisted before recheckOnInput existed name the cause only.
+    const acp = { ...FAILED, awaitsPerson: true as const, cause: { name: 'AcpStartFailed', message: 'did not start', data: '{"type":"provider_session_missing","message":"no rollout found"}' } }
+    const pty = { ...FAILED, awaitsPerson: true as const, cause: { name: 'ProviderSessionMissing', message: 'no longer has this conversation' } }
+    for (const hold of [typed, acp, pty]) {
+      kind(decide(dormant(hold), deliver, pending([20])), 'starting')
+      assert.equal(shouldStartOnHydrate(dormant(hold), pending([20])), false)
+    }
+    const waiting = dormant({ ...FAILED, awaitsPerson: true as const })
+    kind(decide(waiting, deliver, pending([20])), waiting.kind)
+  } },
   { name: 'hydration and settled use the identical barrier predicate', run() { for (const h of [STOP, FAILED]) { assert.equal(shouldStartOnHydrate(dormant(h), pending([5, 10])), false); assert.equal(shouldStartOnHydrate(dormant(h), pending([20])), true) } assert.equal(shouldStartOnHydrate(dormant(OUT), pending([20])), false); assert.equal(shouldStartOnHydrate(archived(), pending([20])), false); assert.equal(shouldStartOnHydrate(dormant(), pending([20])), true) } },
   { name: 'channel readiness cannot be forged from a stale proof in a current completion', run() { assert.throws(() => decide(starting('channel'), { k: 'stage-ok', gen: G, out: { at: 'channel', value: { gen: STALE, timing: 'next-tool-call' } as AdmittedChannel } }), LifeProtocolError) } },
   { name: 'all seven stage completions reject the other six current-generation stages', run() { for (const at of STAGES) for (const other of STAGES) if (at !== other) assert.throws(() => decide(starting(at), { k: 'stage-ok', gen: G, out: output(other) }), LifeProtocolError) } },

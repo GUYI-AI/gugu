@@ -1454,6 +1454,19 @@ describe('#980 打开那一下读不到会话表', () => {
     store.retry();
     await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.sessionId));
   });
+  it('the engine no longer had the session, and new input started it again: the page attaches when the host says ready and the reason goes', async () => {
+    create.mockImplementation(async () => liveSession());
+    const { store } = storeFor({ providerId: 'codex', providerSessionId: 'prov-1', providerSessionState: 'missing' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.loadError?.kind).toBe('provider_session_missing'));
+    expect(create).not.toHaveBeenCalled();
+
+    // The record is back and the host started the session for a message: session-life says ready, the page follows it.
+    life.settle(store.runtimeSessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(store.loadError).toBeNull();
+    expect(life.start, 'the page does not start it itself').not.toHaveBeenCalled();
+  });
 });
 
 

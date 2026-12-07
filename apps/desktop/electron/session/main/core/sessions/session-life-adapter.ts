@@ -34,7 +34,7 @@ export interface PendingRow {
 export interface LegAdapter {
   readonly leg: 'acp' | 'pty';
   readonly timing: Timing;
-  /** A stage that fails with `awaitsPerson: true` on its error says only the person can resolve it (see StartFailedHold). */
+  /** A stage that fails with `awaitsPerson` / `recheckOnInput` on its error sets them on the hold (see StartFailedHold). */
   run<K extends StageName>(at: K, have: Have<K>, ctx: { gen: Gen; signal: AbortSignal }): Promise<StageOut[K]>;
   /** steer: it goes in even while the agent works; otherwise only an idle agent takes it (`agent-busy` leaves it queued). */
   dispatch(have: StageOut, row: PendingRow, ctx: { gen: Gen; signal: AbortSignal; steer: boolean }): Promise<

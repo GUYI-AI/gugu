@@ -4,7 +4,6 @@ import { KeyedMutex } from '@gugu/session-core/lib';
 import { withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { acpFailureReason, type StartSessionInput } from '@gugu/session-core/acp';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
   ResolvedCli, StageName, StageOut, WorkspaceLease,
@@ -303,12 +302,12 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   });
   // The runtime's typed reason travels whole (in `data`): the task page turns it back into its specific
   // remedies (sign in, install, update, pick another model), the same as when a page started the runtime itself.
-  // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
-  // waits for the person (a new engine session, or their retry once the record is back).
+  // The engine no longer has the session's record: nothing retries this start on its own; new input checks again
+  // whether the record is back.
   if (!result.success) {
     throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${acpFailureReason(result.error)}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),
-        ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true } : {}) });
+        ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true, recheckOnInput: true } : {}) });
   }
   const { injection, facts: f } = read<Capabilities>(have.capabilities);
   for (const notice of injection.notices ?? []) {
@@ -425,16 +424,8 @@ async function runAcpStage<K extends StageName>(attempt: AcpAttempt, stages: Acp
   const pi = attempt.row?.providerId === 'pi' && at !== 'identity' && at !== 'workspace';
   const signal = pi ? anySignal([ctx.signal, attempt.startup.deadline]) : ctx.signal;
   signal.throwIfAborted();
-  try {
-    const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
-    return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code)) {
-      const cause = { name: error.name, message: error.code, code: error.code };
-      throw Object.assign(new Error(error.code), { name: ACP_START_FAILED, data: JSON.stringify({ type: 'spawn_failed', cause }) });
-    }
-    throw error;
-  }
+  const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
+  return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
 }
 
 async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>): Promise<void> {

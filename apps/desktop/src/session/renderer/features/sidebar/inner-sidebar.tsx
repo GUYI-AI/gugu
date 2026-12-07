@@ -47,7 +47,6 @@ import {
   SidebarMenu,
   sidebarCountClass,
   sidebarGroupHeaderClass,
-  sidebarGroupTitleClass,
 } from './sidebar-primitives';
 import { sessionDropTarget } from './session-drop-target';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
@@ -338,7 +337,7 @@ const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, 
   return (
     <div data-inner-joined-agents="">
       <div className={sidebarGroupHeaderClass}>
-        <MicroLabel className={sidebarGroupTitleClass}>{translate('sidebar.joinedAgents')}</MicroLabel>
+        <MicroLabel className="text-foreground-muted">{translate('sidebar.joinedAgents')}</MicroLabel>
       </div>
       <SidebarMenu className="pb-1" data-inner-rows="">
         {list.rows.map((row) => (

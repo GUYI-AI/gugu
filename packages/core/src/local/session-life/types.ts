@@ -54,10 +54,13 @@ export type Admission =
 type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
 type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
 /**
- * awaitsPerson: the leg said only the person can resolve it (e.g. the engine no longer has the session's record): new
- * input waits in the queue instead of starting it again; their explicit retry or a new configuration starts it.
+ * awaitsPerson: the leg said only the person can resolve it: nothing starts it again on its own, and new input waits in
+ * the queue; their explicit retry or a new configuration starts it. recheckOnInput: what failed can come back without
+ * Gugu (the engine's record of the session, copied back or carried over by an upgrade), so new input starts it again.
  */
-export type StartFailedHold = Readonly<{ reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true }>
+export type StartFailedHold = Readonly<{
+  reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true
+}>
 /** v3.1 #9: an effect threw. Like start-failed, its barrier keeps the failed batch from retrying on its own. */
 type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError }>
 type FailureHold = StartFailedHold | FaultHold
@@ -115,7 +118,7 @@ export type Event =
   | Readonly<{ k: 'deliver'; seq: Seq }>
   | Readonly<{ k: 'start'; origin: 'user-open' | 'retry' | 'reconfigure' }>
   | Readonly<{ k: 'stage-ok'; gen: Gen; out: StageResult }>
-  | Readonly<{ k: 'stage-fail'; gen: Gen; at: StageName; cause: SerializedError; awaitsPerson?: true }>
+  | Readonly<{ k: 'stage-fail'; gen: Gen; at: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true }>
   | ReceiptEvent
   | Readonly<{ k: 'turn-busy'; gen: Gen }>
   | Readonly<{ k: 'turn-idle'; gen: Gen }>

@@ -61,7 +61,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       claimPtyEngine(sessionId);
       if (!(await spawnPtySession(known().projectId, sessionId))) {
         throw Object.assign(new Error('The agent no longer has this conversation; start it again or start a new task'),
-          { name: 'ProviderSessionMissing', awaitsPerson: true });
+          { name: 'ProviderSessionMissing', awaitsPerson: true, recheckOnInput: true });
       }
       return lease<Spawned>({ projectId: known().projectId }) as ProcessLease;
     },
