@@ -63,6 +63,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       if (commitThrows && effects.some(e => e.e === 'write-hold' && e.hold?.reason === 'sign-out')) { commitThrows = false; throw new Error('disk full'); }
       for (const e of effects) {
       if (e.e === 'write-hold') records.get(id)!.hold = e.hold;
+      if (e.e === 'delete-row') rows.delete(e.seq);
       if (e.e === 'write-receipt') { const row = rows.get(e.seq); assert.ok(row); const r = e.receipt;
         rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
     } },
@@ -159,6 +160,10 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     r.owner.enqueue({ sessionId: 's', messageId: 'from-an-agent', text: 'queued by an agent', kind: 'session-direct', delivery: { queue: true } });
     await r.owner.quiescent('s');
     assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary', 'typed-session-direct']);
+    // The person deletes a waiting one; an agent's queued delivery is not theirs to delete.
+    await r.owner.discardRow('s', 'typed-session-direct'); await r.owner.quiescent('s');
+    assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary']);
+    await assert.rejects(r.owner.discardRow('s', 'from-an-agent'), /cannot be discarded/);
     await r.owner.signOut();
   } },
   { name: 'a thrown dispatch leaves the outcome unknown without inventing a process exit', async run() {

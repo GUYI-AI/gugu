@@ -142,7 +142,8 @@ function terminal(life: Life): boolean { return life.kind === 'dormant' || life.
  * to exist: its landed message is what the run renders, so without it the session could not start again.
  */
 function discardable(row: PendingRow): boolean {
-  return row.kind === 'ordinary' && row.turn.kind === 'prompt';
+  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
 }
 /**
  * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
