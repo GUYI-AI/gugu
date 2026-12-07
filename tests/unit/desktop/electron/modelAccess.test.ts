@@ -191,7 +191,7 @@ describe('issued reviewer model filtering', () => {
   it.each([0, 1, 2])('preserves ordinary switchable models when the reviewer is at index %s', async index => {
     const ordinary = [
       { id: 'gpt-6.1-sol', alias: 'sol-route', display_name: 'Sol', reasoning_efforts: ['low', 'high'], input_image: true },
-      { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [] },
+      { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [], input_image: false },
     ]
     const rows = [...ordinary]
     rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', reasoning_efforts: [] })
@@ -204,9 +204,18 @@ describe('issued reviewer model filtering', () => {
       engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })
     expect(issued.switchableModels).toEqual([
       { id: 'gpt-6.1-sol', alias: 'sol-route', displayName: 'Sol', contextWindow: null, reasoningEfforts: ['low', 'high'], inputImage: true },
-      // An older server sends no `input_image`: the model is not declared to take images.
       { id: 'gpt-6-luna', alias: 'luna-route', displayName: 'Luna', contextWindow: null, reasoningEfforts: [], inputImage: false },
     ])
+  })
+
+  it('fails loudly when a switchable model comes without its input_image contract, instead of declaring no images', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
+      switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [] }],
+    }))
+    await expect(issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
+      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow(/gpt-6-luna has no input_image contract/)
   })
 
   it('keeps an all-reviewer switchable list empty', async () => {
@@ -340,9 +349,9 @@ describe('reasoning efforts from the directory (#6447)', () => {
       protocol: 'openai-responses',
       reasoning_efforts: ['low', 'high', 'max'],
       switchable_models: [
-        { id: 'glm-5.3', alias: 'glm-5.3', display_name: 'GLM-5.3', reasoning_efforts: ['low', 'high', 'max'] },
-        { id: 'gpt-5.6-sol', alias: 'gpt-5.6-sol', display_name: 'GPT-5.6 Sol', reasoning_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
-        { id: 'grok-4.5', alias: 'grok-4.5', display_name: 'Grok 4.5' },
+        { id: 'glm-5.3', alias: 'glm-5.3', display_name: 'GLM-5.3', reasoning_efforts: ['low', 'high', 'max'], input_image: false },
+        { id: 'gpt-5.6-sol', alias: 'gpt-5.6-sol', display_name: 'GPT-5.6 Sol', reasoning_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], input_image: true },
+        { id: 'grok-4.5', alias: 'grok-4.5', display_name: 'Grok 4.5', input_image: true },
       ],
       expires_at: '2026-07-30T12:00:00.000Z',
     }, { status: 201 }))

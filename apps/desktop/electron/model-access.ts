@@ -73,8 +73,6 @@ interface PlatformModelCatalogItem {
   reasoningEfforts: readonly string[] | null
   /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
   defaultReasoningEffort?: string
-  /** 收不收图(目录 `input_image`)。旧服务端不带、目录没有这条事实 ⇒ false。 */
-  inputImage: boolean
   /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。旧服务端不带 ⇒ false。 */
   requiresMembership: boolean
   /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。旧服务端不带 ⇒ false。 */
@@ -114,7 +112,7 @@ export interface IssuedModelAccess {
     contextWindow: number | null
     /** 这一条自己的推理档;同窗口一样各带各的(#6447)。 */
     reasoningEfforts: readonly string[] | null
-    /** 这一条收不收图(目录 `input_image`);旧服务端不带 ⇒ false,harness 照旧不被告知。 */
+    /** 这一条收不收图(模型契约 `input_image`,服务端必带;缺了就整单报错,❌ 当成不收)。 */
     inputImage: boolean
   }[]
   /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
@@ -290,7 +288,6 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
         ...modelContextLengths(row.context_lengths, row.default_context_length, positiveIntOrNull(row.context_window)),
         reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
         ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
-        inputImage: row.input_image === true,
         requiresMembership: row.requires_membership === true,
         hidden: row.hidden === true,
       }]
@@ -314,6 +311,15 @@ export async function listCustomModelEffortFacts(
 }
 
 /** 目录/签发里的上下文窗口:只认正整数,其余(缺省、0、负、非数)一律 null → 注入侧不注入该键。 */
+/**
+ * 模型契约里的收图(gugu-cloud#259):服务端只把契约齐全的模型放进可切集合,所以这一项必在。
+ * 缺了就是服务端与客户端对不上 —— 响亮失败,❌ 当成「不收图」把图片悄悄丢掉。
+ */
+function contractImage(value: unknown, id: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} has no input_image contract`)
+  return value
+}
+
 function positiveIntOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
@@ -444,7 +450,7 @@ function switchableModels(
       id, displayName, alias,
       contextWindow: positiveIntOrNull(row.context_window),
       reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
-      inputImage: row.input_image === true,
+      inputImage: contractImage(row.input_image, id),
     })
   }
   return out

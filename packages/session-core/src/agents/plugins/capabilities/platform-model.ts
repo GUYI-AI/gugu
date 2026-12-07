@@ -77,9 +77,8 @@ export function positiveWindow(value: number | null | undefined): value is numbe
 }
 
 /**
- * Whether this platform model takes image input (`billing.platform_models.input_image`, per entry of the switchable set).
- * Only a model the catalog says takes images is declared to; unknown (older server, or a model the catalog has no fact
- * for) declares nothing, and the harness keeps its own default.
+ * Whether this model takes image input: a platform model's contract `input_image` on its entry of the switchable set.
+ * Models of the user's own connections carry no contract and are not declared to take images.
  */
 export function platformModelAcceptsImages(model: Pick<SessionModelCapability, 'platformModels'>, id: string): boolean {
   return model.platformModels?.some((entry) => entry.id === id && entry.inputImage === true) ?? false;

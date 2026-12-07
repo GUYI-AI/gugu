@@ -116,7 +116,10 @@ export interface SessionModelCapability {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
-    /** Takes image input (`billing.platform_models.input_image`); absent = unknown, declare nothing. */
+    /**
+     * Takes image input: a platform model's contract `input_image`, always present for platform models.
+     * Absent only for models of the user's own connections, which have no contract: nothing is declared.
+     */
     inputImage?: boolean
   }[]
   /**

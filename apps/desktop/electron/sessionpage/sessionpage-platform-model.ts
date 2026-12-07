@@ -1404,7 +1404,7 @@ type PlatformSwitchableModel = {
   displayName: string
   contextWindow: number | null
   reasoningEfforts: readonly string[] | null
-  inputImage?: boolean
+  inputImage: boolean
 }
 
 /**
