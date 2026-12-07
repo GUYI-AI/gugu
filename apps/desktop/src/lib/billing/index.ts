@@ -14,7 +14,6 @@
 // 周期发放已退役(库侧 claim_daily_gift 已 DROP)。注册礼包与邀请返利保留 —— 它们只发一次、
 // 只进不过期积分,不构成第二套周期额度。
 export {
-  quotaWindowLabel,
   quotaWindowViews,
 } from './quota'
 export {

@@ -178,11 +178,11 @@ export type BesideDocument =
   | { kind: 'offline'; machine: string; deviceId: string };
 
 /** `readAtPath`'s answer (#1927): the file and its text, or which of the three ways it is not there to read. */
-export type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
+type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
-export type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
+type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -280,7 +280,7 @@ export function tooLargeError(names: readonly string[]): AppFileError {
  * its content then, an opaque string handed back as given. Needed: a replacement that does not know what it replaces is
  * the one that wipes another's change. `invalid` without it.
  */
-export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
+function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
   const at = options.expectedUpdatedAt;
   if (typeof at !== 'string' || !at) {
     throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) needs what you started from: the entry\'s updatedAt, as files.list or files.open gave it', { reason: 'expected-updated-at' });
@@ -289,12 +289,12 @@ export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): str
 }
 
 /** A change refused because the file is read-only (attachments' 409 `read_only`): the way on is a writable copy. */
-export function readOnlyError(name: string): AppFileError {
+function readOnlyError(name: string): AppFileError {
   return new AppFileError('read-only', `${name} is read-only: make a writable copy with files.copy(file) and change that`, { reason: 'read-only', name });
 }
 
 /** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
-export function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
+function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
   // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
   return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that${said ? ` (the server said: ${said})` : ''}`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
@@ -458,7 +458,7 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 }
 
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
-export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
+type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
 /** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
 async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {
@@ -486,7 +486,7 @@ async function mountedFoldersOfChat(token: string, chatId: string): Promise<Exte
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
  * with no workspace.
  */
-export async function appChatOf(
+async function appChatOf(
   token: string,
   chatId: string,
   viewerId: string,

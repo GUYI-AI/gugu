@@ -82,7 +82,7 @@ async function entriesOf(view: View, dir: CanonicalPath): Promise<AppFileEntry[]
  * `files.list({ workspace, folder })`: what is directly in that folder (`''` the top), as the file panel has it. A page's
  * subscription is kept with it (`pageId`); a call for a page on another machine (`answerAppCall`) lets go as it answers.
  */
-export async function listWorkingCopy(place: WorkspacePlace, folder: string | undefined, pageId: number | null): Promise<AppFileEntry[]> {
+async function listWorkingCopy(place: WorkspacePlace, folder: string | undefined, pageId: number | null): Promise<AppFileEntry[]> {
   const key = `${pageId}/${placeKey(place)}`;
   const kept = pageId === null ? null : views.get(key);
   const opening = kept ?? openView(place);

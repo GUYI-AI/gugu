@@ -8,7 +8,7 @@
  * owner 10-15 看了「拿出过程」那版:只打开了文件的一轮折叠头没了,卡片像是顶替了最后一条消息 ⇒ 改成留在过程里。
  * 失败的打开不挂卡,只是过程里一行普通工具调用 —— 失败要看得见原因,❌ 画成一张点不开的卡。
  *
- * 桌面(`flatten.ts`)与手机(`thread-messages.ts`)读的都是这一份:挂在哪、同一个只挂一张。
+ * 会话页(`flatten.ts`)读的是这一份:挂在哪、同一个只挂一张。
  * 哪一条调用算产出在 session-core(`openedOutputOf`),机器核对手机要读的文件时也用它。纯函数,不碰 Solid / React。
  */
 import { openedOutputKey, openedOutputOf, openedFilePath } from '@gugu/session-core/acp/client';
@@ -22,7 +22,7 @@ function isSubagentChild(item: ChatItem): boolean {
   return 'parentToolCallId' in item && Boolean(item.parentToolCallId);
 }
 
-/** 一份产出,连同记下它的那条调用(手机会话页拿调用本身去画同一张卡,见 thread-messages)。 */
+/** 一份产出,连同记下它的那条调用。 */
 export type OpenedEntry = { output: OpenedOutput; item: ChatItem };
 
 /**
@@ -40,7 +40,7 @@ export function dedupeOpenedOutputs(entries: readonly OpenedEntry[]): OpenedEntr
  *
  * 卡是这一轮**交出来**的东西:跑完或被停下才挂(#7305,owner 10-16「本来应该是 agent 运行完或者被中断了
  * 才有的显示,怎么运行中就显示了」)。`live` = 传进来的是还没结算的那一层(在跑、等审批 / 提问都算),一张不挂:
- * 桌面是活动层,手机是「最后一轮还没结算」(thread-messages `unsettledLastTurnId`)。
+ * 会话页传的是活动层。
  */
 export function collectOpenedOutputs(turns: readonly TranscriptTurn[], { live = false }: { live?: boolean } = {}): OpenedEntry[][] {
   return turns.map((turn) => {

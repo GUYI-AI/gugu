@@ -1,12 +1,13 @@
 import { replica } from '@/lib/replica'
-import { gatewayVoiceInvoke, VoiceAccessError, type VoiceAccessInvoke } from './voice-access'
+import { getRendererSession } from '@/lib/sessionPublication'
+import { createVoiceAccess, gatewayVoiceInvoke, VoiceAccessError, type VoiceAccess, type VoiceAccessInvoke } from './voice-access'
 
 /** One speech-to-text model the service offers; `name` and `tagline` are shown as given, never written by the client. */
-export interface VoiceModel { id: string; name: string; tagline: string }
+interface VoiceModel { id: string; name: string; tagline: string }
 /** The service's list: the recommended model is first and is `default`. No voice offered here: empty, default null. */
 export interface VoiceModelList { models: VoiceModel[]; default: string | null }
 
-export function parseVoiceModels(data: Record<string, unknown>): VoiceModelList {
+function parseVoiceModels(data: Record<string, unknown>): VoiceModelList {
   const models = Array.isArray(data.models) ? data.models.flatMap((row: unknown) => {
     const { id, name, tagline } = (row ?? {}) as Record<string, unknown>
     return typeof id === 'string' && id && typeof name === 'string' && name
@@ -38,3 +39,15 @@ export const voiceModels = replica({
   read: () => fetchVoiceModels(),
   fresh: 10 * 60_000,
 })
+
+/**
+ * A recording's access: the device's pick (Settings → Models → Voice input) from the service's current list.
+ * Device preferences load on first use: they pull in the renderer, which the Node acceptance script cannot load.
+ */
+export function createGatewayVoiceAccess(chooseModel = async () => {
+  const { readDevicePreferences } = await import('@/lib/devicePreferences')
+  return chooseVoiceModel(await voiceModels.fetch(), readDevicePreferences().voiceInputModel)
+}): VoiceAccess {
+  const userId = getRendererSession()?.user.id
+  return createVoiceAccess(body => gatewayVoiceInvoke(body, userId), chooseModel)
+}

@@ -8,7 +8,7 @@ import { installedAgentControl } from './installed-agent-control'
 /** The update notices on screen, by agent: the key each is up under. */
 const posted = new Map<string, string>()
 
-export const harnessUpdateNoticeKey = (id: string, versions: readonly string[]) => `harness-update:${id}@${versions.join('+')}`
+const harnessUpdateNoticeKey = (id: string, versions: readonly string[]) => `harness-update:${id}@${versions.join('+')}`
 
 /**
  * A notice in the bell when the agent program Gugu installed (the copy in use) has a newer version, with 「更新」 running

@@ -56,7 +56,7 @@ export function isHeicLike(args: { name?: string; mimeType?: string; ext?: strin
  * Claude Code and most vision models cannot read HEIC directly. macOS clipboard
  * and drag sources often supply HEIC — convert to PNG before persisting.
  */
-export async function normalizeDroppedImageBytes(
+async function normalizeDroppedImageBytes(
   bytes: Uint8Array,
   args: { name?: string; mimeType?: string }
 ): Promise<{ bytes: Uint8Array; ext: string }> {

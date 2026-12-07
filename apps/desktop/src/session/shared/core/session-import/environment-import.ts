@@ -6,7 +6,7 @@
 export const ENVIRONMENT_IMPORT_CATEGORIES = ['tasks', 'configuration', 'skills', 'connectors'] as const;
 export type EnvironmentImportCategory = typeof ENVIRONMENT_IMPORT_CATEGORIES[number];
 /** Outside apps: the exports Grok Bots write into Downloads, and WorkBuddy's folder. */
-export const ENVIRONMENT_IMPORT_SOURCES = ['grok-bot', 'workbuddy'] as const;
+const ENVIRONMENT_IMPORT_SOURCES = ['grok-bot', 'workbuddy'] as const;
 export type EnvironmentImportSource = typeof ENVIRONMENT_IMPORT_SOURCES[number];
 /** What outside apps bring: skills (into the skill library) and connectors (a reconnect guide). */
 export const OUTSIDE_IMPORT_CATEGORIES = ['skills', 'connectors'] as const;

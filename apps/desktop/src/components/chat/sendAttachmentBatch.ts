@@ -26,7 +26,7 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
 /** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-export async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
+async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
   const dimensions: MessageItem['image_dimensions'] = inferAttachmentKind(file) === 'image' ? await imageSize(file) : undefined
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
