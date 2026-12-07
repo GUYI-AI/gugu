@@ -7,6 +7,7 @@ import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
+import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -283,6 +284,10 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   testId: string;
 }) {
   const { translate } = useSessionMessages();
+  // @@@warm-transcript - creating opens the new agent's page, whose transcript mounts before first paint only once
+  // session-chat-ui is in memory (`loadChatUi`). Load it while the person writes, so the page's first frame already
+  // has the first message, ❌ a few frames of header and empty body on the first creation of an app run (gugu-dev#2315).
+  useEffect(() => { void loadChatUi(); }, []);
   const dock = useRef<HTMLDivElement>(null);
   const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
   const team = useAgentExpert(draftKey, chatId, place.choice);

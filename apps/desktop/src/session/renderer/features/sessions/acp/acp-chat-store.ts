@@ -1,7 +1,7 @@
 import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
-import type { Settlement } from '@gugu/session-core/session-record/contract';
+import type { Settlement, TimelineRuntime } from '@gugu/session-core/session-record/contract';
 import { subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type {
   ChatContext,
@@ -121,7 +121,7 @@ interface AgentAffordances {
 }
 
 // A parked agent's background work contributes to isBusy, while the composer permits sending.
-function agentIsWorking(state: SessionState | undefined): boolean {
+function agentIsWorking(state: Pick<SessionState, 'lifecycle'> | null | undefined): boolean {
   return state ? state.lifecycle === 'working' || state.lifecycle === 'cancelling' : false;
 }
 
@@ -298,6 +298,8 @@ export class AcpChatStore {
   private _historyDrawn = false;
   /** The running turn as the timeline last drew it (`_seedFromTimeline`); read through `runningTurn`. */
   private _timelineRunningTurn: TranscriptTurn | null = null;
+  /** The runtime's reading that came with the timeline the page draws (`TimelineRuntime`), or null: a host before it. */
+  private _timelineRuntime: TimelineRuntime | null = null;
   /** The timeline's terminals as last drawn: a push that kept them draws nothing new. */
   private _drawnTerminals: readonly TerminalState[] | null = null;
   // @internal The side chat's runtime window below is also read and written by acp-chat-store-history.ts.
@@ -337,8 +339,9 @@ export class AcpChatStore {
     this.chatState = createChatState(this.chatContext, { uri: runtimeSessionId });
     const historyChanged = () => {
       this._seedFromTimeline();
-      const settlements = this._history!.state.settlements;
+      const { settlements, runtime } = this._history!.state;
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
+      if ((runtime ?? null) !== this._timelineRuntime) runInAction(() => { this._timelineRuntime = runtime ?? null; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
@@ -347,9 +350,10 @@ export class AcpChatStore {
       this.commands.map((command) => command.name)
     );
 
-    makeObservable<this, '_timelineRunningTurn' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_timelineRunningTurn' | '_timelineRuntime' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
       _senderInputs: observable.ref,
       _timelineRunningTurn: observable.ref,
+      _timelineRuntime: observable.ref,
       _bootstrapped: observable,
       _storedQueue: observable.ref,
       _runtimeBackgroundTaskIds: observable.ref,
@@ -736,7 +740,11 @@ export class AcpChatStore {
     // #6448:composer 的「在跑」= agent 在干活(发送改排队、立即发送要先打断、乐观消息不插)。只剩后台子代理的
     // park 不是 —— owner 定 park 照收投递,❌ 用 `isGenerating`(它把后台子代理也算进去,打的字会被压到后台跑完)。
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
-    const agentWorking = agentIsWorking(state);
+    // @@@one-reading-of-running - the page draws the running turn from its timeline, which carries the runtime's own
+    // reading in the same batch (`TimelineRuntime`); the attached session's state is a second channel that arrives a
+    // frame or two later. The composer reads the one the page draws, so it never says idle ("Type a message…") under a
+    // turn drawn as running (gugu-dev#2316). A host before the timeline's reading: the session's state, as before.
+    const agentWorking = agentIsWorking(this._timelineRuntime ?? state);
     const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const startingDrawn = this._isStartDrawn(state, deliveryState);
     return {
@@ -1452,6 +1460,8 @@ export class AcpChatStore {
     this._runtimeWindowStartSeq = 0;
     this._olderHistoryTurns = [];
     this._olderCursor = undefined;
+    // A closed or reopened timeline says nothing now: the session's state speaks until it reports again.
+    if (this._timelineRuntime) runInAction(() => { this._timelineRuntime = null; });
   }
 
   /**
