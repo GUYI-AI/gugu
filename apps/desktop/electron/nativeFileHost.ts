@@ -14,7 +14,7 @@ type NativeFileHostDependencies = {
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
-  stored?(sha256: string): Promise<FileBytes | null>
+  stored?(sha256: string): Promise<FileBytes & { path?: string } | null>
   /** The files this account read or sent here (`desktopFileAccess`): as it opens offline, one it sent, one refused. */
   records?: {
     known(itemId: string): Promise<FileRevision | null>
@@ -30,17 +30,20 @@ type NativeFileHostDependencies = {
    * The window's reads and saves of cloud files, all run here (`desktopFileAccess`): main signs, reads, verifies and keeps
    * the bytes, and the window reads the kept copy at its address. `preview`: a video's signed address, or a small preview's
    * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `openWith`: opened in its
-   * system app, from this machine's copy; `known`: this machine's bytes of the content the window already knows
-   * (`stored`, `sha256`), saved without asking the server.
+   * system app, as the person's own copy in `<Downloads>/咕咕/<folder>/`; `known`: this machine's bytes of the content the
+   * window already knows (`stored`, `sha256`), saved without asking the server.
    */
   cloud?: {
     read(revision: FileRevision, context: FileContext): Promise<FileBytes>
     preview(revision: FileRevision, context: FileContext): Promise<{ url: string; expiresAt: number } | Uint8Array>
     expiredPreview(preview: FilePreview, context: FileContext): Promise<Uint8Array>
-    download(scope: number, context: FileContext, name: string, known: FileBytes | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
-    openWith(context: FileContext, name: string, known: FileBytes | null, sha256?: string): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
+    download(scope: number, context: FileContext, name: string, known: KnownBytes | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
+    openWith(context: FileContext, name: string, known: KnownBytes | null, folder?: string): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
   }
 }
+
+/** `path`: where this machine keeps them, cloned rather than copied byte by byte. */
+type KnownBytes = { bytes: FileBytes & { path?: string }; sha256: string }
 
 type FileHandle = {
   scope: number
@@ -64,6 +67,8 @@ type NativeFileReadRequest = {
   read?: string
   preview?: FilePreview
   name?: string
+  /** Open-with: the group the file is in, named as the window shows it. */
+  folder?: string
 }
 
 type ReportReadProgress = (progress: { id: string; done: number; total: number; stalled?: true }) => void
@@ -198,9 +203,10 @@ class NativeFileCapabilities {
 
   /** Download and open-with both save the file on this machine; this machine's bytes (`stored`) go first. */
   private async saveCloud(cloud: NonNullable<NativeFileHostDependencies['cloud']>, scope: number, reading: FileContext, request: NativeFileReadRequest) {
-    const known = request.sha256 ? await this.deps.stored?.(request.sha256) ?? null : null
+    const bytes = request.sha256 ? await this.deps.stored?.(request.sha256) ?? null : null
+    const known = bytes ? { bytes, sha256: request.sha256! } : null
     return request.op === 'download' ? await cloud.download(scope, reading, request.name!, known)
-      : await cloud.openWith(reading, request.name!, known, request.sha256)
+      : await cloud.openWith(reading, request.name!, known, typeof request.folder === 'string' ? request.folder : undefined)
   }
 
   private async readCloud(reader: Reader, context: FileContext, request: NativeFileReadRequest, report?: ReportReadProgress) {

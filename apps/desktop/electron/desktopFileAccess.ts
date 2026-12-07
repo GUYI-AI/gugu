@@ -1,15 +1,15 @@
 import type { RuntimeAuth } from '@gugu/core'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import { chmod, mkdir, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { extname, isAbsolute, join, relative } from 'node:path'
 import { readCachedDeviceId } from '@gugu/core/cloud/deviceRuntime'
 import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, settleDeviceUpload, withUploadedAttachment, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, forgetFileRevisions, knownFileRevision, localCopy, recordFileRevision, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, fileOriginPath, forgetFileRevisions, knownFileRevision, localCopy, recordFileOrigin, recordFileRevision, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { createFileResolver, requireFileRevision, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { ChatFileRef, FilesPlatform } from '@shared/extensions/app-files-core'
 import { coreLogger } from '@gugu/core/log'
@@ -115,33 +115,38 @@ function createLocalFileCopies(
 }
 
 function createDesktopFileDownload(
-  tempRoot: string,
+  home: string,
+  downloadsRoot: string,
   cache: ReturnType<typeof createFileCache>,
   here: ReturnType<typeof createLocalFileCopies>['here'],
   resolve: ReturnType<typeof createFileResolver>,
   saveTo: ReturnType<typeof createFileSaver>,
 ) {
   /**
-   * This machine's copy saved as the person's own file: a cached copy is cloned where the filesystem can, anything else
-   * written as bytes.
+   * This machine's copy of `sha256` saved as the person's own file: a copy with a path is cloned where the filesystem can,
+   * anything else written as bytes. The clone is hashed again, as the store's is: a file this machine holds (an original
+   * it sent) may change between the lookup and the clone, and changed bytes are not that revision.
    */
-  const save = (copy: FileBytes & { path?: string }, target: string) => copy.path
-    ? writeFileAt(target, 0o644, partial => copySnapshot(copy.path!, partial))
+  const save = (copy: FileBytes & { path?: string }, target: string, sha256: string) => copy.path
+    ? writeFileAt(target, 0o644, async partial => {
+      await copySnapshot(copy.path!, partial)
+      if (await fileSha256(partial) !== sha256) throw new Error('This machine\'s copy changed while it was saved')
+    })
     : writeFileBytes(copy, target, 0o644)
   /**
    * A file saved where the person says (`pick`: the save dialog, or where it opens in its system app, given the sha being
    * saved when it is known; `null` saves nothing). The bytes are this machine's.
-   * `known`: its bytes of the file as the window already knows it, saved without asking the server (local-first, as an
-   * open is). Otherwise the server says what the file is now, written from this machine's copy of it (`here`: a file it
-   * holds is read where it is), read into the file cache first when it has none. `revision`: the file saved, for the
-   * window to know next time.
+   * `known`: its bytes of the file as the window already knows it (and their sha), saved without asking the server
+   * (local-first, as an open is). Otherwise the server says what the file is now, written from this machine's copy of it
+   * (`here`: a file it holds is read where it is), read into the file cache first when it has none. `revision`: the file
+   * saved, for the window to know next time.
    */
   const download = async (
-    ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: FileBytes & { path?: string } | null, signal?: AbortSignal,
+    ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, signal?: AbortSignal,
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
     if (known) {
-      try { const target = await pick(); if (target) await save(known, target); return { saved: !!target } }
-      finally { await known.dispose() }
+      try { const target = await pick(known.sha256); if (target) await save(known.bytes, target, known.sha256); return { saved: !!target } }
+      finally { await known.bytes.dispose() }
     }
     const file = await resolve(ref, actor, signal ? { signal } : {})
     if (file.status !== 'ready') return { status: file.status }
@@ -153,40 +158,62 @@ function createDesktopFileDownload(
       else {
         const copy = await here(revision.sha256)
           ?? (await cache.read(revision.sha256, () => saveTo(revision, context, cache.directory, revision.file_name, true)))!
-        try { await save(copy, target) } finally { await copy.dispose() }
+        try { await save(copy, target, revision.sha256) } finally { await copy.dispose() }
       }
       return { saved: true, revision }
     } finally { await file.dispose() }
   }
   /**
-   * A chat file opened in its system app: saved as `download` saves it, from this machine's copy, at `<temp>/open-<sha>/<name>`,
-   * read-only (a look at the file, not its home). One opened before that still holds these bytes (its app may hold it
-   * open) is opened again as it is. `sha256`: the bytes `known` holds.
+   * A chat file opened in its system app is the person's own copy, a normal writable file in
+   * `<Downloads>/咕咕/<group>/`. The copy written for a revision is recorded as that revision's origin (`file-origins`):
+   * opening the revision again opens that file as it is, edited or not, and this machine reads the revision there while
+   * it still holds its bytes. A name that holds other bytes (an edited copy, an earlier revision, a file of the person's
+   * own) is never written over: the revision goes to the next free 「name (n).ext」. A file this machine sent is opened
+   * the same way, as a copy: its original stays the person's, untouched.
    */
-  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: FileBytes & { path?: string } | null, sha256?: string, signal?: AbortSignal) => {
-    let target: string | null = null
-    const saved = await download(ref, actor, async (sha = sha256) => {
+  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal) => {
+    const directory = folder ? join(downloadsRoot, sanitizeRemoteFileName(folder)) : downloadsRoot
+    let target: string | null = null, opened: string | null = null
+    const saved = await download(ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
-      target = join(tempRoot, `open-${sha}`, sanitizeRemoteFileName(name))
-      const existing = await stat(target).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
-      if (existing) {
-        const hash = createHash('sha256')
-        for await (const bytes of createReadStream(target)) hash.update(bytes)
-        if (hash.digest('hex') === sha) return null
-        await chmod(target, 0o600)
-      }
-      return target
+      opened = sha
+      target = await openedCopy(sha) ?? await freeName(directory, sanitizeRemoteFileName(name), sha)
+      return await exists(target) ? null : target
     }, known, signal)
     if ('status' in saved) return saved
-    if (saved.saved) await chmod(target!, 0o400)
+    await recordFileOrigin(home, opened!, target!)
     return { ...saved, path: target! }
   }
+  /** The copy opened before for `sha256`, where it still is: the person may have changed it since, and it opens as it is. */
+  const openedCopy = async (sha256: string) => {
+    const path = await fileOriginPath(home, sha256)
+    if (!path || relative(downloadsRoot, path).startsWith('..') || isAbsolute(relative(downloadsRoot, path))) return null
+    return await exists(path) ? path : null
+  }
   return { download, openWith }
+}
+
+const exists = (path: string) => stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error })
+async function fileSha256(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const bytes of createReadStream(path)) hash.update(bytes)
+  return hash.digest('hex')
+}
+/** `name` in `directory`, else 「name (2).ext」, 「name (3).ext」…: the first that is free or already holds `sha256`. */
+async function freeName(directory: string, name: string, sha256: string): Promise<string> {
+  const extension = extname(name), stem = name.slice(0, name.length - extension.length)
+  for (let n = 1; n <= 1000; n++) {
+    const path = join(directory, n === 1 ? name : `${stem} (${n})${extension}`)
+    if (!await exists(path) || await fileSha256(path) === sha256) return path
+  }
+  throw new Error(`No free name for ${name} in ${directory}`)
 }
 
 type DesktopFileAccessDependencies = {
   auth(): Promise<RuntimeAuth | null>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
+  /** Where a chat file opened in its system app is kept as the person's own copy: `<Downloads>/咕咕`. */
+  downloads: string
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Where this device keeps the copies of what it sends (a held file whose `host_root` is null). */
   deviceStore: string
@@ -322,7 +349,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     },
     expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
   }
-  const { download, openWith } = createDesktopFileDownload(deps.tempRoot, cache, here, resolve, saveTo)
+  const { download, openWith } = createDesktopFileDownload(deps.home, deps.downloads, cache, here, resolve, saveTo)
   const uploadHeld = createHeldFileUploader({ identity, store, endpoint })
   const resolveAccount: AccountFileResolver = async (ref, actor, options) => {
     const { accountId, deviceId } = await identity()

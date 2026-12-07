@@ -587,7 +587,7 @@ export function workingCopyImageItem(name: string, read: (progress: FileProgress
  * Main saves (or opens, `open`) one attachment from this machine's copy on the desktop (`nativeDownload`); false where the
  * page does it. A deleted entry throws.
  */
-async function savedByMain(source: AttachmentSource, fileName: string, open = false): Promise<boolean> {
+async function savedByMain(source: AttachmentSource, fileName: string, open?: { folder?: string }): Promise<boolean> {
   const ref = attachmentFileRef(source)
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
@@ -609,12 +609,12 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
 }
 
 /**
- * Only the original capability can cross the system-open boundary. On the desktop main opens this machine's copy, as it
- * saves one; elsewhere the page hands the file to the platform.
+ * Only the original capability can cross the system-open boundary. On the desktop main saves the person's own copy, in a
+ * folder named for the chat (`folder`), and opens it; elsewhere the page hands the file to the platform.
  */
-export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string): Promise<void> {
+export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
-  if (await savedByMain(source, fileName, true)) return
+  if (await savedByMain(source, fileName, folder ? { folder } : {})) return
   const file = await resolveAttachment(source)
   if (file.status !== 'ready') throw new Error(file.status)
   await openFileHandle(file, fileName)

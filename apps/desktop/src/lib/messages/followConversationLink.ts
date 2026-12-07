@@ -1,3 +1,4 @@
+import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
 import { followLink, openLinkTarget, OpenSuperseded } from '../guguLinks'
 import { chatService } from '../chat'
 import { getCurrentAuthUserId } from '../supabase'
@@ -37,6 +38,6 @@ async function openMessageAttachment(messageId: string, chatId?: string): Promis
     await openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, fileName: file.fileName })
   } else {
     const { openAttachmentInSystemApp } = await import('../attachmentBytes')
-    await openAttachmentInSystemApp(file.source, file.fileName)
+    await openAttachmentInSystemApp(file.source, file.fileName, chatDisplayName(message.chat_id))
   }
 }

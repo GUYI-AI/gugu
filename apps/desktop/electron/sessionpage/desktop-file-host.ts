@@ -1,4 +1,4 @@
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
@@ -14,7 +14,6 @@ import { rendererImagePreview } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
-import { trackRemoteFileDirectory } from '../remoteFileOpen'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { loadAppFiles } from './host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
@@ -34,8 +33,7 @@ export function installDesktopFileHost({
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
-  const remoteFileOpenDirectories = new Set<string>()
-  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot,
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
@@ -84,11 +82,9 @@ export function installDesktopFileHost({
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
-      openWith: async (context, name, known, sha256) => {
-        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, sha256, context.signal)
+      openWith: async (context, name, known, folder) => {
+        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal)
         if ('status' in opened) return opened
-        // Kept an hour (and across failed OS opens) for opening again, then removed.
-        trackRemoteFileDirectory(remoteFileOpenDirectories, dirname(opened.path))
         const error = await shell.openPath(opened.path)
         if (error) throw new Error(`Could not open file: ${error}`)
         return { saved: true, ...(opened.revision ? { revision: opened.revision } : {}) }
@@ -123,5 +119,5 @@ export function installDesktopFileHost({
   registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
   app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop().catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed')) })
 
-  return { remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge }
+  return { remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge }
 }
