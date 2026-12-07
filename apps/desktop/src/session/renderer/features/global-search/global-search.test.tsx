@@ -287,6 +287,16 @@ describe('global search panel', () => {
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
   })
 
+  it('a filter with no words that finds nothing says so: no stars yet, or nothing matching; ❌ "type words"', async () => {
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
+    await render('')
+    expect(host.textContent).toContain('globalSearch.noStarred')
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'file' }] }))
+    await settle()
+    expect(host.textContent).toContain('globalSearch.noneForFilters')
+  })
+
   it('offline, one conversation is not searched either: it says so (no local index)', async () => {
     setNetwork(false)
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
@@ -512,6 +522,14 @@ describe('global search panel', () => {
     await act(async () => elsewhere.click())
     await settle()
     expect(options()).toHaveLength(1 + 1)
+  })
+
+  it('scoped to one conversation, no line when every other conversation has none (❌ "0 more")', async () => {
+    remote.messages.mockResolvedValue({ data: [rows[0]], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }], facet: 'message' }))
+    await render('回滚')
+    expect(options()).toHaveLength(1)
+    expect(host.querySelector('[data-testid=global-search-elsewhere]')).toBeNull()
   })
 
   it('says no count from the previous words while these words\' answers are on their way', async () => {

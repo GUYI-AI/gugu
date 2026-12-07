@@ -249,7 +249,9 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       )}
       {hasResultsQuery && !view.loading && view.hits !== null && resultIds.length === 0 && (
         <div className="flex flex-col items-center gap-2 px-3 py-10 text-center text-sm text-foreground/45">
-          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query }) : translate('globalSearch.typeWords')}</span>
+          {/* No words: the filters alone ran on the server and found nothing. */}
+          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query })
+            : translate(view.scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters')}</span>
           {view.query && (facet !== 'all' || chips.length > 0) && (
             <button type="button" className="text-[length:var(--font-body)] text-foreground/70 underline-offset-4 hover:underline"
               onClick={() => updateSearchSession({ facet: 'all', chips: [], selectedId: null })}>{translate('globalSearch.widen')}</button>
@@ -347,7 +349,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         />
       </div>
 
-      {elsewhere && (
+      {elsewhere && elsewhere.count > 0 && (
         <button type="button" data-testid="global-search-elsewhere" onClick={() => setChips(chips.filter((chip) => chip.kind !== 'in'))}
           className="flex shrink-0 items-center border-t border-foreground/[0.08] px-4 py-2 text-left text-[length:var(--font-body)] text-foreground/60 hover:text-foreground">
           {translate('globalSearch.elsewhere', { count: elsewhere.capped ? `${elsewhere.count}+` : String(elsewhere.count) })}
