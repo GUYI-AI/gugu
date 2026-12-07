@@ -4,6 +4,8 @@ import { getRendererSession } from '@/lib/sessionPublication';
 import { agentFolderChat } from '@/lib/sessionConversation';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
 import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
+import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
+import { formatBytes } from '@renderer/utils/formatBytes';
 import { readAttachmentPreviewText } from '@gugu/session-ui/react/components';
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { asProvisioned, getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -107,7 +109,7 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
             const code = (error as { code?: string })?.code;
             toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
               ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
-                : 'composer.attachmentUploadFailed'), variant: 'destructive' });
+                : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
           });
         }
         return;
