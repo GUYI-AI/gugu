@@ -169,8 +169,6 @@ export class SessionCell {
   /** The running adapter build can revert (its plugin's `acp.revert`, `available` for the version it reports). */
   private canRevert: boolean;
   private supportsSteering: boolean;
-  /** False once this session's program is one that cannot take a second prompt mid-turn (`refusePromptWhileBusy`). */
-  private takesPromptWhileBusy = true;
   private _canReattach = false;
   private lastRunningAgentCount = 0;
   /** #7342 最后一次上下文读数到达那一刻会话自报的模型 —— 读数归它,换了模型就不归了(上限随模型变)。 */
@@ -333,11 +331,6 @@ export class SessionCell {
     if (this.canRevert === canRevert) return;
     this.canRevert = canRevert;
     this.deps.callbacks?.onSessionStateChanged?.();
-  }
-
-  /** Mid-turn input is answered busy (the host holds it for idle), never sent as a second prompt. */
-  refusePromptWhileBusy(): void {
-    this.takesPromptWhileBusy = false;
   }
 
   setSupportsSteering(supportsSteering: boolean): void {
@@ -984,7 +977,7 @@ export class SessionCell {
     const prompt = queued.find((candidate) => candidate.id === id);
     if (!prompt) return ok();
     if (prompt.queueEdit) return acpErr.invalidState('Finish editing the queued message before sending it');
-    if (this.machine.phase.kind !== 'working' || !this.takesPromptWhileBusy) {
+    if (this.machine.phase.kind !== 'working') {
       return this.reorderQueue([
         id,
         ...queued.filter((candidate) => candidate.id !== id).map((candidate) => candidate.id),
@@ -2164,7 +2157,7 @@ export class SessionCell {
       : this.holdPromptDuringCompaction(prompt, opts) };
     if (this.reverting) return { kind: 'complete', result: acpErr.sessionBusy('Conversation revert is in progress.') };
     // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
-    const steerIfBusy = opts?.steerIfBusy === true && this.takesPromptWhileBusy
+    const steerIfBusy = opts?.steerIfBusy === true
       && (opts.fromQueue === true || opts.overtakeQueue === true || this.machine.queuedPrompts.length === 0);
     const settingResult = this.admitPromptThroughSettings(prompt, opts, steerIfBusy);
     if (settingResult) return { kind: 'complete', result: settingResult };
@@ -2667,7 +2660,7 @@ export class SessionCell {
   }
 
   private canSteerWaitingQueue(): boolean {
-    return this.takesPromptWhileBusy && !this.closeRequested && !this.replayingHistory && !this.compacting && !this.reverting
+    return !this.closeRequested && !this.replayingHistory && !this.compacting && !this.reverting
       && !this.queuedTurnFence
       && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
       && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0;

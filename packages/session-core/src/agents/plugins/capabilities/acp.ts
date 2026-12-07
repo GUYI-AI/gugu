@@ -153,8 +153,6 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
-  /** Selected once at session open (`IAcpBehavior.sessionProgram`). Null/absent means the default ACP program. */
-  sessionProgram?: string | null;
   /** Other programs resolved by the host, preserving the user's selected installations. */
   programs?: Readonly<Record<string, string>>;
   /** Login only: null selects the primary program; a string selects a declared companion. */
@@ -313,29 +311,8 @@ export interface AcpCommandDiscoveryContext {
   };
 }
 
-/** `IAcpBehavior.prepareSession` 的入参 —— env 与启动这一家时同一份。 */
-export interface AcpSessionPrepareContext {
-  sessionProgram?: string | null;
-  cwd: string;
-  env: Readonly<Record<string, string>>;
-  homeDir: string;
-}
-
-/** `IAcpBehavior.onTurnEnded` 的入参。 */
-export interface AcpTurnEndContext {
-  sessionProgram?: string | null;
-  /** 这一家的会话 id。 */
-  providerSessionId: string;
-  cwd: string;
-  env: Readonly<Record<string, string>>;
-  homeDir: string;
-  /** 这是本次连续「钩子要求继续」里的第几轮(从 1 起;用户或别处发来新一轮就归 1)。 */
-  executionNum: number;
-}
-
 /** `IAcpBehavior.forkSessionInStorage` 的入参 —— env 与启动这一家时同一份,存档位置要跟着它挪。 */
 export interface AcpStorageForkContext {
-  sessionProgram?: string | null;
   sourceProviderSessionId: string;
   cwd: string;
   env: Readonly<Record<string, string>>;
@@ -348,23 +325,12 @@ export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolea
 
 export interface IAcpBehavior {
   /**
-   * Called once when a stored conversation opens: names the host-resolved program (`AgentRunContext.programs`) that
-   * owns its native store; undefined = the default ACP program. A conversation absent from every store throws
-   * `MissingProviderSessionError`, so the runtime's provider-session-missing recovery applies.
-   */
-  sessionProgram?(ctx: { env: Readonly<Record<string, string>>; providerSessionId: string }): string | undefined;
-  /**
-   * Programs that drop their connection on a second `session/prompt` while one runs. Their sessions answer a mid-turn
-   * input busy, so it waits for the turn to end; absent = every program takes it.
-   */
-  promptRefusedWhileBusy?(sessionProgram: string | null): boolean;
-  /**
    * Reuse vendor metadata from a real new/load/fork response. Called before that request is sent; the returned
    * observer receives its response. Facts that depend on who is signed in (the account's plan) are bound to the
    * credentials as they were when the request left, so a response that arrives after the account changed is not
    * filed under the new one. Failure must not prevent the conversation opening.
    */
-  observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli' | 'sessionProgram'>): Promise<(response: unknown) => Promise<void>>;
+  observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli'>): Promise<(response: unknown) => Promise<void>>;
   /**
    * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
    * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
@@ -396,20 +362,6 @@ export interface IAcpBehavior {
    * 用于服务本身不读规则的家(Antigravity ACP 1.2.1:8 个位置放标记,进模型请求 0 处,2026-09-24)。
    */
   readRules?(ctx: AcpCommandDiscoveryContext): Promise<string | null>;
-  /**
-   * 进程起来**之前**跑一次,让这一家在咕咕托管的配置根里就位它自己读不到的东西
-   * (Antigravity:把 `skills.json` 另加的 skill 目录链进它真在读的 `config/skills/`)。
-   * ❌ 不许写用户自己的配置根。失败只记日志、不挡会话。
-   */
-  prepareSession?(ctx: AcpSessionPrepareContext): Promise<unknown>;
-  /**
-   * 每一轮**正常结束**(`end_turn`、之后没有别的回合接上)时由运行时调一次。返回 `continueWith`
-   * ⇒ 运行时把它当下一条消息发进去,让 agent 接着干;`null` ⇒ 就此停下。
-   *
-   * 用于替这一家补上它**文档里有、服务里没接**的回合结束钩子(Antigravity `Stop`:文档写「循环停下时」
-   * 可 `continue`,ACP 1.2.1 只在会话结束时跑、且忽略 continue)。失败只记日志、不挡会话。
-   */
-  onTurnEnded?(ctx: AcpTurnEndContext): Promise<{ continueWith: string } | null>;
   /**
    * 这一家**拟了**会话名(不是咕咕多花的调用),却不经 `session_info_update` 推,只在 `session/list`
    * 里给(opencode 家:title agent 在首条消息后拟一次,ACP 腿不转发 `session.updated`)。

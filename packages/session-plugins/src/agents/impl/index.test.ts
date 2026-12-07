@@ -1499,6 +1499,7 @@ describe('pluginRegistry', () => {
       })
     );
     expect(headless).toEqual({
+      antigravity: ['acp', '--login'],
       claude: ['auth', 'login'],
       codex: ['login', '--device-auth'],
       copilot: ['login', '--device-code'],
@@ -1754,8 +1755,8 @@ describe('pluginRegistry', () => {
     for (const d of pluginRegistry.getAll()) {
       if (d.capabilities.hostDependency.updates.kind !== 'supported') continue;
       const { releaseSource, update } = d.capabilities.hostDependency.updates;
-      // 'acp-registry':#6335 托管装 ACP 注册表登记的 ACP 服务(antigravity 的 agy_acp_server)。
-      expect(['npm', 'github', 'acp-registry', 'none']).toContain(releaseSource.kind);
+      // 'acp-registry':托管装 ACP 注册表登记的 ACP 服务;'vendor-manifest':厂商自己的按平台版本清单(antigravity 的 agy)。
+      expect(['npm', 'github', 'acp-registry', 'vendor-manifest', 'none']).toContain(releaseSource.kind);
       expect(['package-manager', 'cli', 'auto', 'none']).toContain(update.kind);
     }
   });

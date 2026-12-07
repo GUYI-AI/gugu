@@ -1,18 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import type { AcpStorageForkContext } from '@gugu/session-core/agents/plugins';
 
 /**
- * Antigravity 的分叉 —— 咕咕在它自己的会话存档上做(#6335)。
- *
- * ## 为什么不用 `session/fork`
- *
- * `agy_acp_server` 1.2.1 的 `initialize` 不报 fork 能力,硬发 `session/fork` 回 `{}`(没有 sessionId,
- * SDK 的缺省桩)。而它的 SDK 支持「同一份存档 + conversation_id 续接」
- * (https://github.com/google-antigravity/antigravity-sdk-python 的 persistence.md),存档就在
- * `$GEMINI_HOME/antigravity-acp/conversations/<id>.db`(+ `<id>.meta`),`session/load` 按 id 读它。
+ * Antigravity 的分叉 —— 咕咕在 `agy` 自己的会话存档上做。
  *
  * ## 为什么要改写 id
  *
@@ -35,25 +28,9 @@ function geminiHome(ctx: StoreContext): string {
   return ctx.env.GEMINI_HOME?.trim() || join(ctx.homeDir, '.gemini');
 }
 
-/** 聊天面板腿(`agy_acp_server`)的存档目录。 */
-function antigravityConversationsDir(ctx: StoreContext): string {
-  return join(geminiHome(ctx), 'antigravity-acp', 'conversations');
-}
-
-/**
- * 终端腿(`agy`)的存档目录 —— 同一个托管根下的**另一个**目录,库的形状与聊天面板腿那份相同
- * (`trajectory_meta` / `steps` / `trajectory_metadata_blob` …,agy 1.2.9 实测),没有 `.meta`。
- */
+/** `agy` 的存档目录(`trajectory_meta` / `steps` / `trajectory_metadata_blob` …,agy 1.2.9 实测)。 */
 function antigravityCliConversationsDir(ctx: StoreContext): string {
   return join(geminiHome(ctx), 'antigravity-cli', 'conversations');
-}
-
-/** 聊天面板腿的分叉:运行时随后 `session/load` 新 id。 */
-export function forkAntigravitySession(
-  ctx: AcpStorageForkContext,
-  newId: string = randomUUID()
-): Promise<{ providerSessionId: string }> {
-  return forkAntigravityStore(antigravityConversationsDir(ctx), ctx.sourceProviderSessionId, newId);
 }
 
 /**
@@ -92,9 +69,6 @@ async function forkAntigravityStore(dir: string, sourceId: string, newId: string
   if (replaced === 0) {
     throw new Error(`Antigravity fork: session id ${sourceId} not found inside its store — format changed?`);
   }
-  // `.meta` 只记 cwd 与权限档(实测 `{"cwd":…,"mode_id":…}`),不含 id ⇒ 原样带过去。
-  const sourceMeta = join(dir, `${sourceId}.meta`);
-  if (await exists(sourceMeta)) await copyFile(sourceMeta, join(dir, `${newId}.meta`));
   return { providerSessionId: newId };
 }
 

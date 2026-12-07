@@ -125,8 +125,6 @@ export type {
   AcpStorageForkContext,
   AcpRevert,
   AcpRevertPoint,
-  AcpTurnEndContext,
-  AcpSessionPrepareContext,
   AcpSpawnContext,
   AcpSpawnResult,
   AcpProcessIo,

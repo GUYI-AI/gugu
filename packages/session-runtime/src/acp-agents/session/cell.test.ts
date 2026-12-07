@@ -1047,27 +1047,6 @@ describe('SessionCell prompts', () => {
     });
   });
 
-  it('a program that takes no second prompt answers a mid-turn input busy and sends nothing', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent);
-    cell.refusePromptWhileBusy();
-    const ending = Promise.withResolvers<{ stopReason: 'end_turn' }>();
-    agent.prompt = vi.fn().mockReturnValueOnce(ending.promise).mockResolvedValue({ stopReason: 'end_turn' });
-    const first = cell.prompt({ text: 'long task' });
-    await flushDrains();
-
-    const steer = await cell.promptDetached({ text: 'mid-turn message' }, { steerIfBusy: true, noQueue: true }).admission;
-    expect(steer).toMatchObject({ success: false, error: { type: 'session_busy' } });
-    expect(agent.prompt).toHaveBeenCalledTimes(1);
-    expect(agent.cancel).not.toHaveBeenCalled();
-    expect(cell.sessionState.queuedPrompts).toEqual([]);
-
-    ending.resolve({ stopReason: 'end_turn' });
-    await first;
-    await cell.promptDetached({ text: 'mid-turn message' }, { noQueue: true }).completion;
-    expect(JSON.stringify(agent.prompt.mock.calls[1]![0])).toContain('mid-turn message');
-  });
-
   it('uses negotiated _session/steering and promptRequired for the native ACP lane', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });

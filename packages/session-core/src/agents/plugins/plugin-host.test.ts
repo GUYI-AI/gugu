@@ -108,28 +108,25 @@ it('uses the declared local args when the override returns null and refuses brow
   }
 });
 
-it('passes ACP inputs to the selected program and layers the final launch environment', async () => {
+it('passes ACP inputs to the selected CLI and layers the final launch environment', async () => {
   const { scope, host, runContext, buildSpawn, resolveProviderEnv } = fixture();
   try {
     const result = await host.buildAcpSpawn(provider, {
       cwd: '/fixture/project',
       runContext: {
         ...runContext,
-        programs: { stored: '/fixture/stored' },
         connectionArgs: ['connection-arg'],
         acpAdapterEntry: '/fixture/adapter',
         cliVersion: '1.2.3',
         autoReviewAllowed: false,
         autoReviewReason: 'review-unavailable',
       },
-      sessionProgram: 'stored',
       authProgram: 'primary',
       capabilitySpawnEnv: { SHARED: 'capability' },
       capabilitySpawnArgs: ['extra-capability'],
     });
     expect(buildSpawn).toHaveBeenCalledWith(expect.objectContaining({
-      cli: '/fixture/stored',
-      sessionProgram: 'stored',
+      cli: '/fixture/primary',
       authProgram: 'primary',
       connectionArgs: ['connection-arg'],
       adapterEntry: '/fixture/adapter',
@@ -140,7 +137,7 @@ it('passes ACP inputs to the selected program and layers the final launch enviro
     expect(result).toEqual({
       success: true,
       data: {
-        command: '/fixture/stored',
+        command: '/fixture/primary',
         args: ['adapter'],
         cwd: '/fixture/project',
         cliVersion: '1.2.3',
@@ -154,16 +151,3 @@ it('passes ACP inputs to the selected program and layers the final launch enviro
   }
 });
 
-it('reports a missing store-specific program before building the ACP spawn', async () => {
-  const { scope, host, runContext, buildSpawn, resolveProviderEnv } = fixture();
-  try {
-    expect(await host.buildAcpSpawn(provider, { cwd: '/fixture/project', runContext, sessionProgram: 'stored' })).toEqual({
-      success: false,
-      error: { type: 'cli-not-found', providerId: provider, message: "Required native-store program 'stored' is not installed" },
-    });
-    expect(buildSpawn).not.toHaveBeenCalled();
-    expect(resolveProviderEnv).not.toHaveBeenCalled();
-  } finally {
-    await scope.dispose();
-  }
-});

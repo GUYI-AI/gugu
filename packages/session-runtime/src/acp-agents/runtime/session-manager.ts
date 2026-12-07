@@ -108,8 +108,6 @@ const TRANSCRIPT_TICK_MS = 100;
 
 type StartupProgram = {
   providerSessionId: AcpStartInput['providerSessionId'];
-  sessionProgram: string | null;
-  contextResetReason: string | null;
 };
 
 type StartupFork = {
@@ -374,9 +372,7 @@ export class SessionManager implements InboundRouter {
 
     const canStartFreshWhenMissing = !input.forkFromProviderSessionId && input.freshIfProviderSessionMissing === true;
     const { behavior } = binding;
-    const program = this.resolveStartupProgram(input, behavior, canStartFreshWhenMissing);
-    if (!program.success) return program;
-    const { sessionProgram, contextResetReason } = program.data;
+    const program: StartupProgram = { providerSessionId: input.forkFromProviderSessionId ?? input.providerSessionId };
 
     this.upsertSessionSummary(input, null, {
       lifecycle: 'starting',
@@ -393,25 +389,20 @@ export class SessionManager implements InboundRouter {
       input.workspaceId,
       input.sessionId,
     );
-    const record: SessionRecord = this.createRecord(input, contextResetReason === null ? input.providerSessionId ?? '' : '');
-    record.sessionProgram = sessionProgram;
-    if (behavior.promptRefusedWhileBusy?.(sessionProgram)) record.cell.refusePromptWhileBusy();
+    const record: SessionRecord = this.createRecord(input, input.providerSessionId ?? '');
     const queue = this.admitStartupQueue(record);
     if (!queue.success) return queue;
 
     this.syncRecord(record);
     this.discoverSupplementalCommands(record, behavior);
     await this.attachProviderRules(record, behavior);
-    if (behavior.prepareSession) {
-      await this.prepareProviderSession(input, behavior, sessionProgram);
-    }
     // A stop while preparation had not opened the connection has no process to invalidate yet.
     if (this.abandonedStarts.has(input.sessionId)) {
       this.removeRecord(input.sessionId, false, false, true);
       return acpErr.invalidState('Session stopped during startup');
     }
     this.deps.logger.warn('SessionManager: starting provider process', { sessionId: input.sessionId, providerId: input.providerId, reason: this.reconnectingSessions.get(input.sessionId)?.kind ?? (input.providerSessionId ? 'resume-unspecified' : 'startup'), hostPid: process.pid, model: input.platformModel ?? null });
-    const acquire = await this.acquireStartupConnection(processKey, record, behavior, sessionProgram);
+    const acquire = await this.acquireStartupConnection(processKey, record, behavior);
     if (!acquire.success) {
       // The adapter may fail before `session/new` (spawn or ACP initialize). Keep the
       // structured provider error at the session boundary so the host log can explain the
@@ -425,7 +416,7 @@ export class SessionManager implements InboundRouter {
       return acquire;
     }
     return this.openStartupConnection(
-      record, acquire.data, queue.data, { ...program.data, canStartFreshWhenMissing }, fork,
+      record, acquire.data, queue.data, { ...program, canStartFreshWhenMissing }, fork,
     );
   }
 
@@ -520,31 +511,6 @@ export class SessionManager implements InboundRouter {
     return ok(input);
   }
 
-  private resolveStartupProgram(
-    input: AcpStartInput, behavior: IAcpBehavior, canStartFreshWhenMissing: boolean,
-  ): Result<StartupProgram, AcpStartSessionError> {
-    let providerSessionId = input.forkFromProviderSessionId ?? input.providerSessionId;
-    let sessionProgram: string | null = null;
-    let contextResetReason: string | null = null;
-    try {
-      if (providerSessionId) sessionProgram = behavior.sessionProgram?.({ env: providerEnv(input), providerSessionId }) ?? null;
-    } catch (error) {
-      const cause = toSerializedError(error);
-      if (!providerSessionId || !isProviderSessionMissingError(error, { resumingProviderSessionId: providerSessionId })) {
-        return acpErr.initializeFailed(cause);
-      }
-      if (!canStartFreshWhenMissing) return acpErr.providerSessionMissing(cause);
-
-      // No native store exists yet. The host expressly allowed this agent's first session.
-      this.deps.logger.warn('SessionManager: provider session missing before launch; starting a new session', {
-        sessionId: input.sessionId, cause,
-      });
-      providerSessionId = null;
-      contextResetReason = 'The saved provider conversation could not be found.';
-    }
-    return ok({ providerSessionId, sessionProgram, contextResetReason });
-  }
-
   private admitStartupQueue(record: SessionRecord): Result<boolean, InvalidStateError> {
     const { input } = record;
     if (input.initialQueue?.length) {
@@ -558,20 +524,8 @@ export class SessionManager implements InboundRouter {
     return ok(false);
   }
 
-  private prepareProviderSession(input: AcpStartInput, behavior: IAcpBehavior, sessionProgram: string | null) {
-    return behavior
-      .prepareSession?.({ cwd: input.cwd, env: providerEnv(input), homeDir: os.homedir(), sessionProgram })
-      .catch((error: unknown) => {
-        this.deps.logger.warn('SessionManager: provider session preparation failed', {
-          sessionId: input.sessionId,
-          providerId: input.providerId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-  }
-
   private acquireStartupConnection(
-    processKey: string, record: SessionRecord, behavior: IAcpBehavior, sessionProgram: string | null,
+    processKey: string, record: SessionRecord, behavior: IAcpBehavior,
   ) {
     const { input } = record;
     return acquireAsResult(
@@ -583,7 +537,6 @@ export class SessionManager implements InboundRouter {
         cwd: input.cwd,
         behavior,
         runContext: input.runContext,
-        sessionProgram,
         platform: input.platform,
         capabilitySpawnEnv: input.capabilitySpawnEnv,
         capabilitySpawnArgs: input.capabilitySpawnArgs,
@@ -606,13 +559,13 @@ export class SessionManager implements InboundRouter {
   ): Promise<Result<{ providerSessionId: string }, AcpStartSessionError>> {
     const { input, record, acquired } = opening;
     const connection = acquired.value;
-    const { providerSessionId, sessionProgram, canStartFreshWhenMissing } = program;
-    let { contextResetReason } = program;
+    const { providerSessionId, canStartFreshWhenMissing } = program;
+    let contextResetReason: string | null = null;
     const { isPersistentFork, forkMeta } = fork;
     let loadProviderSessionId = providerSessionId ?? undefined;
     let resolvedFork = false;
     if (input.forkFromProviderSessionId) {
-      const target = await this.resolveForkLoadTarget(opening, sessionProgram, fork);
+      const target = await this.resolveForkLoadTarget(opening, fork);
       if (!target.success) return target;
       ({ loadProviderSessionId, resolvedFork } = target.data);
     }
@@ -640,11 +593,11 @@ export class SessionManager implements InboundRouter {
   }
 
   private async resolveForkLoadTarget(
-    opening: StartupOpening, sessionProgram: string | null, fork: StartupFork,
+    opening: StartupOpening, fork: StartupFork,
   ): Promise<Result<{ resolvedFork: boolean; loadProviderSessionId: string | undefined }, AcpStartSessionError>> {
     const { input, acquired } = opening;
     const connection = acquired.value;
-    const resolvedFork = await this.resolveStartupFork(input, sessionProgram, fork);
+    const resolvedFork = await this.resolveStartupFork(input, fork);
     const { isPersistentFork, forkMeta } = fork;
     this.logStartupForkStrategy(input, resolvedFork, isPersistentFork, forkMeta);
 
@@ -676,7 +629,7 @@ export class SessionManager implements InboundRouter {
   }
 
   private async resolveStartupFork(
-    input: AcpStartInput, sessionProgram: string | null, fork: StartupFork,
+    input: AcpStartInput, fork: StartupFork,
   ): Promise<{ loadProviderSessionId: string } | undefined> {
     const { behavior, resolveForkSource, sourceConnection } = fork;
     let resolvedFork: { loadProviderSessionId: string } | undefined;
@@ -701,7 +654,6 @@ export class SessionManager implements InboundRouter {
     if (input.forkFromProviderSessionId && !resolvedFork && storageFork) {
       const forked = await storageFork({
         sourceProviderSessionId: input.forkFromProviderSessionId,
-        sessionProgram,
         cwd: input.cwd,
         env: providerEnv(input),
         homeDir: os.homedir(),
@@ -1581,40 +1533,6 @@ export class SessionManager implements InboundRouter {
   }
 
   /**
-   * 见 `IAcpBehavior.onTurnEnded`。只在「正常结束、且没有别的回合接上」时跑;钩子要求继续 ⇒
-   * 把 reason 当下一条消息发进去。连续继续的次数记在 record 上,一有别的回合进来就归零。
-   */
-  private runTurnEndHook(record: SessionRecord): void {
-    const { input } = record;
-    const hook = this.deps.agentHost.resolveAcp(input.providerId)?.behavior.onTurnEnded;
-    const state = record.cell.sessionState;
-    if (!hook || state.lastStopReason !== 'end_turn' || state.queuedPrompts.length > 0) return;
-    const continued = record.stopHookContinuations ?? 0;
-    record.stopHookContinuations = 0;
-    void hook({
-      providerSessionId: record.cell.acpSessionId,
-      sessionProgram: record.sessionProgram,
-      cwd: input.cwd,
-      env: providerEnv(input),
-      homeDir: os.homedir(),
-      executionNum: continued + 1,
-    })
-      .then((result) => {
-        if (!result?.continueWith || this.cells.get(input.sessionId) !== record) return;
-        if (!record.cell.sessionState.canSubmit) return;
-        record.stopHookContinuations = continued + 1;
-        void this.prompt({ sessionId: input.sessionId, prompt: { text: result.continueWith, origin: 'communication' } });
-      })
-      .catch((error: unknown) => {
-        this.deps.logger.warn('SessionManager: turn-end hook failed', {
-          sessionId: input.sessionId,
-          providerId: input.providerId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-  }
-
-  /**
    * 见 `IAcpBehavior.sessionTitleFromList`。每轮结束读一次 `session/list`:名字是这一家与首轮并行拟的,
    * 第一轮结束时可能还没拟完,下一轮结束再读。认下的名按推来的同一条路(`title` 事件)进会话状态,
    * 之后的优先级(显式命名 > harness 拟的名 > 首轮兜底)由宿主在写标题时判。读失败只记日志。
@@ -1904,7 +1822,6 @@ export class SessionManager implements InboundRouter {
       onAgentEvent: (phase) => {
         if (phase !== 'stop') return;
         if (record.cell.isCompacting) return;
-        this.runTurnEndHook(record);
         this.pullListedSessionTitle(record);
       },
       onClosed: () => {
@@ -2093,7 +2010,7 @@ export class SessionManager implements InboundRouter {
     });
     try {
       const observe = await behavior.observeSessionMetadata({
-        env: providerEnv(input), cli: input.runContext.cli.path, sessionProgram: record.sessionProgram,
+        env: providerEnv(input), cli: input.runContext.cli.path,
       });
       return async (response) => { await observeRecord(response); try { await observe(response); } catch (error) { warn(error); } };
     } catch (error) {

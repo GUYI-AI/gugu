@@ -179,7 +179,6 @@ type AgentHostAcpSpawnOptions = {
   /** Host-selected CLI (#5681, #5702). Worker-side discovery cannot see the chosen copy,
    * and falling back used to let the terminal and Chat UI run different binaries. */
   runContext: AgentRunContext;
-  sessionProgram?: string | null;
   authProgram?: string | null;
   platform?: AcpPlatformInjection;
   capabilitySpawnEnv?: Readonly<Record<string, string>>;
@@ -188,11 +187,11 @@ type AgentHostAcpSpawnOptions = {
   signal?: AbortSignal;
 };
 
-function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, program: string | null, cli: string): AcpSpawnContext {
+function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, cli: string): AcpSpawnContext {
   const { runContext, capabilitySpawnEnv, capabilitySpawnArgs } = ctx;
   const { programs, connectionArgs, acpAdapterEntry } = runContext;
   return {
-    cwd: ctx.cwd, sessionProgram: program, authProgram: ctx.authProgram, programs,
+    cwd: ctx.cwd, authProgram: ctx.authProgram, programs,
     env: composeAgentSpawnEnv(runContext), cli, platform: ctx.platform,
     // buildSpawn reads materialization inputs. The caller still applies their env last.
     ...(capabilitySpawnEnv ? { capabilityEnv: capabilitySpawnEnv } : {}),
@@ -707,14 +706,7 @@ export class AgentPluginHost {
   ): Promise<Result<AgentHostAcpSpawn, AgentHostError>> {
     const provider = this.resolveAcp(providerId);
     if (!provider) return err({ type: 'capability-unsupported', providerId, capability: 'acp' });
-    const program = ctx.sessionProgram ?? null;
-    const selectedPath = program ? ctx.runContext.programs?.[program] : undefined;
-    const launchContext: typeof ctx.runContext = program ? {
-      ...ctx.runContext,
-      cli: selectedPath ? { kind: 'resolved', path: selectedPath }
-        : { kind: 'unresolved', message: `Required native-store program '${program}' is not installed` },
-    } : ctx.runContext;
-    const hostCli = this.hostCli(providerId, launchContext);
+    const hostCli = this.hostCli(providerId, ctx.runContext);
     if (!hostCli.success) return err(hostCli.error);
     const plugin = this.registry.get(providerId);
     if (!plugin) return err({ type: 'unknown-provider', providerId });
@@ -736,7 +728,7 @@ export class AgentPluginHost {
       if (error instanceof SessionRuntimeCompatibilityError) return err(error);
       throw error;
     }
-    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, program, cli));
+    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, cli));
     return ok({
       ...spawn,
       ...(ctx.runContext.cliVersion ? { cliVersion: ctx.runContext.cliVersion } : {}),

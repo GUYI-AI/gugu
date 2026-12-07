@@ -23,7 +23,6 @@ import {
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
 import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
-import { isLegacyAntigravityConversation } from './acp-routing';
 
 /**
  * 本文件每一格的读数底座:2026-09-23 MBP 对 Google 官方 ACP 服务 `agy_acp_server` 1.1.1
@@ -249,29 +248,11 @@ const ANTIGRAVITY_CLI_SETTINGS_REL = 'antigravity-cli/settings.json';
 export const ANTIGRAVITY_INVOCATION_CONTEXT_ENV = 'GUGU_AGY_INVOCATION_CONTEXT';
 
 /**
- * Antigravity 两条腿是 Google 分开发行的**两个程序**(#6335,owner 拍板两条都要):
- *  聊天面板腿(`acp`)跑官方 ACP 服务 `agy_acp_server`;终端腿(`tui`,Windows 除外,见
- *  `ANTIGRAVITY_SESSION_TUI_ENABLED`)在 pty 里跑 `agy` CLI。两条腿共用咕咕托管的**同一份** `.gemini`。
- *  下面先是聊天面板腿的读数,终端腿各格的读数写在各自那一格上。
- *
- *  · **mcp**(`session/new` 的 mcpServers;今天只剩旧服务与资源库 stdio 走它,见 `units.mcp`)——
- *    http:`{type:'http', url, headers:[{name:'Authorization', value:'Bearer …'}]}` → 它依次调
- *    `server/discover` → `initialize` → `notifications/initialized` → `tools/list`,每次都带那个
- *    Authorization 头,注入的工具出现在下一次模型请求的 functionDeclarations 里(toolDeclared=true)。
- *    stdio:`{name, command, args, env:[{name:'GUGU_PROBE_TOKEN', value}]}` → 子进程拿到那个 env
- *    (假 server 记下 `tok-9911`),同一串 discover/initialize/initialized/tools/list,工具进模型请求体。
- *    ⚠️ initialize 自报 `mcpCapabilities:{http:true, sse:true}` 却没报 stdio —— 实测 stdio 照样通,
- *    以实测为准。
- *  · **env / child-process**:进程环境原样递进去(上面那条 stdio env、`GEMINI_HOME` 重定向配置根的
- *    日志「Gemini home resolved to … (from $GEMINI_HOME)」都是它的读数)。
- *  · **promptBlocks / session-context**:`session/prompt` 里带的 marker(`MARKER-PB-4412`)逐字进了
- *    模型请求体。没有系统位可坐 —— ❌ 不走 `_meta.systemPrompt.append`(原生 ACP server 收下即丢)。
- *  · **model**:见 `platformModelUnnameable`。用户**自己**的模型照常走 ACP 通用路径
- *    (`session/new` 的 `configOptions[category=model]` + `set_config_option`),那不占这一格。
- *  · **autonomy**:不占物化格,三档 modes 由 `session/new` 自报,运行期 `session/set_mode` 下发
- *    (读数见 `./permission-modes.ts` 的 `ANTIGRAVITY_PERMISSION_MODES`)。
+ * Antigravity 一个程序 `agy`、两条腿:聊天面板腿(`acp`)跑 `agy acp --stdio`;终端腿(`tui`,Windows 除外,见
+ * `ANTIGRAVITY_SESSION_TUI_ENABLED`)在 pty 里跑 `agy`。两条腿共用咕咕托管的**同一份** `.gemini`。
+ * 各格的读数写在各自那一格上;旧服务 `agy_acp_server` 时代量的几格(平台模型、扩展)保留原读数与版本。
  */
-/** The four skill roots `agy_acp_server` hard-codes (see `./skills.ts` for how they were read); the descriptor and the `/` scan share this. */
+/** The four skill roots agy reads (see `./skills.ts` for how they were read); the descriptor and the `/` scan share this. */
 export const ANTIGRAVITY_SKILLS = {
   configRoot: ['config/skills', 'antigravity-cli/skills'],
   project: ['.agents/skills', '.gemini/skills'],
@@ -295,8 +276,8 @@ export const antigravitySessionBundleDescriptor = {
   shellEnv: { passThrough: ['GEMINI_HOME'] },
   skills: ANTIGRAVITY_SKILLS,
   configRoot: {
-    importGroups: [{ id: 'settings', paths: ['antigravity-cli/settings.json', 'antigravity-acp/settings.json'], evidence: 'CLI and ACP settings reside in their respective product directories.' }, { id: 'skills', paths: ['config/skills/', 'antigravity-cli/skills/'], evidence: 'Shared and CLI skills directories.' }, { id: 'hooks', paths: ['config/hooks.json'], evidence: 'Antigravity user hooks file.' }, { id: 'mcp', paths: ['config/mcp_config.json'], evidence: 'Antigravity user MCP file.' }],
-    credentialPaths: [{ path: 'antigravity-cli/antigravity-oauth-token', evidence: 'CLI OAuth credentials.' }, { path: 'antigravity-acp/acp_token.json', evidence: 'ACP credentials.' }],
+    importGroups: [{ id: 'settings', paths: ['antigravity-cli/settings.json'], evidence: 'agy settings.' }, { id: 'skills', paths: ['config/skills/', 'antigravity-cli/skills/'], evidence: 'Shared and CLI skills directories.' }, { id: 'hooks', paths: ['config/hooks.json'], evidence: 'Antigravity user hooks file.' }, { id: 'mcp', paths: ['config/mcp_config.json'], evidence: 'Antigravity user MCP file.' }],
+    credentialPaths: [{ path: 'antigravity-cli/antigravity-oauth-token', evidence: 'CLI OAuth credentials.' }],
     envVar: 'GEMINI_HOME',
     userPath: '.gemini',
     evidence:
@@ -322,8 +303,8 @@ export const antigravitySessionBundleDescriptor = {
       {
         path: 'antigravity/brain',
         evidence: 'Antigravity IDE project artifacts/scratch are workspace data, not CLI/ACP configuration (#1853). '
-          + 'The supported providers read antigravity-cli/settings.json, antigravity-acp/settings.json and config/{skills,hooks.json,mcp_config.json}; '
-          + 'their native conversations use antigravity-acp/{brain,conversations}, a separate path kept intact.',
+          + 'agy reads antigravity-cli/settings.json and config/{skills,hooks.json,mcp_config.json}; '
+          + 'its native conversations use antigravity-cli/{brain,conversations}, a separate path kept intact.',
       },
       ...(['antigravity', 'antigravity-cli', 'antigravity-ide'] as const).map((product) => ({
         path: `${product}/bin`,
@@ -354,7 +335,6 @@ export const antigravitySessionBundleDescriptor = {
      *
      * ⚠️ 两种写法**都写**:按启动 cwd 原样写的那条才认(只写 realpath `/private/tmp/…` 时它照样问,
      *    写 `/tmp/…` 才不问);realpath 那条留给从真实路径进来的同一个目录。
-     * ⚠️ 只管终端腿:聊天面板腿的信任名单是另一份(`antigravity-acp/trusted_workspaces.json`,见 ./stop-hooks.ts)。
      */
     firstRunState: [
       {
@@ -371,7 +351,7 @@ export const antigravitySessionBundleDescriptor = {
   /**
    * 关自更新(#6186)—— 终端腿的 `agy` 会自己检查并装新版(官方 docs/cli/troubleshooting.md
    * 「Opt-out/Disable auto-updates: Set the `AGY_CLI_DISABLE_AUTO_UPDATE` environment variable to `true`」)。
-   * 走 env:两条腿都拿得到(`pinnedEnv` 进同一份 run context),`agy_acp_server` 不认它、多带无害。
+   * 走 env:两条腿都拿得到(`pinnedEnv` 进同一份 run context)。
    * 不关的话它会把托管装好的那份换掉,「面板显示哪一份就启动哪一份」随之不成立。
    */
   selfUpdate: {
@@ -387,10 +367,8 @@ export const antigravitySessionBundleDescriptor = {
      * 与 gemini 的 `acp` 同声明:身份走通用 provisioning(咕咕的 MCP 到得了,通道见 `units.mcp`),
      * 普通消息经 router 化成 `route=chat` 信封进 `session/prompt`(#4612,对 provider 通用)。
      *
-     * `injection: next-tool-call`:新版 `agy acp`(1.5.0 起,二进制里的 changelog「steering by a second
+     * `injection: next-tool-call`:`agy acp`(1.5.0 起,二进制里的 changelog「steering by a second
      * `session/prompt`」)忙时收第二条标准 `session/prompt`,与 qwen / gemini 同一条并发 prompt 的路。
-     * 旧库的 `agy_acp_server` 收到第二条整条连接当场断(「Concurrent receive_steps()」),那条会话由
-     * `acp.promptRefusedWhileBusy` 答 busy,宿主留着这一行等回合结束再发。
      */
     'acp': {
       identity: 'addressable',
@@ -400,7 +378,6 @@ export const antigravitySessionBundleDescriptor = {
         evidence:
           'https://agentclientprotocol.com/protocol/prompt-turn (a second standard session/prompt); agy 1.5.0 changelog'
           + ' in the agy binary: steering by a second session/prompt',
-        deviations: '旧库的 agy_acp_server 不收第二条:那条会话答 busy,插话排到回合结束。',
       },
     },
     /**
@@ -425,10 +402,8 @@ export const antigravitySessionBundleDescriptor = {
      *    `_meta["antigravity/alwaysLoad"]`、settings 里的预算键都无效。配置文件里的 server 按需加载,700 个
      *    skill 时仍全在。首句要等 `tools/list`(`promptAwaitsGuguTools`):不等时首轮请求里整段 `<mcp_servers>`
      *    缺席(6/6),等了 8/8 全在。
-     *  · 聊天面板腿两种情况照旧走 `session/new`:**旧服务的会话**(`agy_acp_server`,按会话存档认)—— 它把那条
-     *    通道的工具列为按需加载(1.4.5 实测 200 个 skill 时 20/20),而配置文件里的中继它首句之前不列工具(等
-     *    40 秒无);**这个人自己的 server**(资源库里勾的,http 与 stdio)—— 凭据形状与网络环境是他的(中继只说
-     *    Bearer、不走代理),stdio 的每会话环境值也写不进共用文件(它们仍受那份预算约束)。
+     *  · 聊天面板腿照旧走 `session/new` 的:**这个人自己的 server**(资源库里勾的,http 与 stdio)—— 凭据形状与
+     *    网络环境是他的(中继只说 Bearer、不走代理),stdio 的每会话环境值也写不进共用文件(它们仍受那份预算约束)。
      *  · 终端腿(`agy`):只收 http。实测(agy 1.2.9,影子 HOME):中继被拉起、假 MCP 收到 initialize / tools/list;
      *    模型请求的系统提示里出现 `# gugu\nLazy:\n<tool>`、工具表多出通用的 `call_mcp_tool`。
      *    ⚠️ 已知欠账:以 `-i` 起的**第一回合**看不到咕咕的工具 —— agy 在任何 stdio server 应答之前就拼好了那一轮的
@@ -619,9 +594,7 @@ export function antigravityServerName(called: string): string {
  * ## 为什么不把地址与令牌写进那份文件
  *
  * owner 原则:一个 harness 一个配置根,❌ 每会话一份。那份文件于是被**所有** Antigravity 会话共用:
- *  · 两条会话并发时,后起的一条把自己的令牌写进去,先起的那条之后若重连,拿的就是别人的身份;
- *  · 旧服务 `agy_acp_server` 起会话时也加载这份全局文件(stderr「Attempting to load global MCP
- *    configs from <GEMINI_HOME>/config/mcp_config.json」),会拿别人的令牌连上咕咕。
+ *  两条会话并发时,后起的一条把自己的令牌写进去,先起的那条之后若重连,拿的就是别人的身份。
  * ⇒ 文件里每台咕咕 server 是一条 stdio 条目,`command` = 随咕咕发的中继(应用级事实,与会话无关);
  *   `GUGU_SESSION_MCP_URL_<后缀>` / `GUGU_SESSION_MCP_BEARER_<后缀>`(codex 那条腿同一套命名)只在这次
  *   spawn 的环境里,`agy` 起 stdio server 时子进程继承它的环境,中继从那里读。
@@ -743,25 +716,19 @@ export function materializeAntigravitySessionBundle(
     throw new Error(`Antigravity session adapter cannot deliver a Gugu platform model: ${platformModelUnnameable.reason}`);
   }
   const env = definedEnv(bundle.env);
-  // http 的凭据另有去处(中继读的那两个变量 / 旧服务的 `session/new` 请求头),原来那格 ❌ 不再留在子进程环境里。
+  // http 的凭据另有去处(中继读的那两个变量 / `session/new` 请求头),原来那格 ❌ 不再留在子进程环境里。
   dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   const threshold = contextThresholdTokens(bundle.env);
-  if (ctx.surface === 'tui') {
-    if (threshold) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = String(threshold);
-    return materializeSessionTui(ctx, bundle, env);
-  }
+  if (threshold) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = String(threshold);
+  if (ctx.surface === 'tui') return materializeSessionTui(ctx, bundle, env);
 
-  // 聊天面板腿的两条通道(理由见 descriptor 的 `units.mcp`):旧服务的会话全部随 `session/new`;
-  // 其余会话咕咕托管的走配置文件中继,这个人自己的仍随 `session/new`。
-  const legacy = ctx.providerSessionId !== undefined
-    && isLegacyAntigravityConversation(managedRootPath(bundle), ctx.providerSessionId);
-  if (threshold && !legacy) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = String(threshold);
+  // 聊天面板腿的两条通道(理由见 descriptor 的 `units.mcp`):咕咕托管的走配置文件中继,这个人自己的随 `session/new`。
   // `gugu-mcp` 是这一腿认咕咕自己那台(自述点名、免批)的名字:别的 server 不许顶着它。
   const servers = bundle.mcpServers.map((server) =>
     server.owner !== 'gugu' && server.name === ANTIGRAVITY_ACP_GUGU_SERVER
       ? { ...server, name: `${server.name}-library` } : server);
-  const relayed = legacy ? [] : servers.filter(hostedByGugu);
+  const relayed = servers.filter(hostedByGugu);
   const sessionOnly = servers.filter((server) => !relayed.includes(server));
   const taken = new Set(sessionOnly.map((server) => server.name));
   const mcp = relayMcpDelivery(bundle, relayed, (server) => acpRelayName(server, taken));

@@ -1521,11 +1521,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/session-plugins/src/agents/impl/antigravity/stop-hooks.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-plugins/src/agents/impl/codex/credentials.ts",
     "count": 1
   },

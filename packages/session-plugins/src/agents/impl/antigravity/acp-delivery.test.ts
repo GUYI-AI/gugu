@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
@@ -8,7 +8,6 @@ import { preApproveGuguTool } from './pre-approve';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, materializeAntigravitySessionBundle } from './session-bundle';
 
 const RELAY = '/app/dist-electron/runtime/gugu-mcp-stdio-relay.mjs';
-const CONVERSATION = '11111111-2222-3333-4444-555555555555';
 const acp = { surface: 'acp' as const, lifecycle: 'fresh' as const, cwd: '/work' };
 const entry = (name: string) => ({ command: process.execPath, args: [RELAY, name], env: { ELECTRON_RUN_AS_NODE: '1' }, disabled: false });
 
@@ -24,10 +23,6 @@ describe('antigravity chat leg MCP delivery', () => {
   });
 
   const managed = () => join(guguHome, 'agent-homes', 'antigravity', '.gemini');
-  const stored = (store: 'antigravity-acp' | 'antigravity-cli') => {
-    mkdirSync(join(managed(), store, 'conversations'), { recursive: true });
-    writeFileSync(join(managed(), store, 'conversations', `${CONVERSATION}.db`), '');
-  };
   const bundle = (): SessionCapabilityBundle => ({
     mcpServers: [
       { name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp', authorizationEnv: 'GUGU_MCP_TOKEN', owner: 'gugu' },
@@ -70,20 +65,6 @@ describe('antigravity chat leg MCP delivery', () => {
     expect(result.report.units.mcp).toEqual({ status: 'loaded' });
   });
 
-  it('decides by the store that holds the conversation: the legacy server keeps session/new, agy the relay', () => {
-    const resumed = { ...acp, lifecycle: 'resume' as const, providerSessionId: CONVERSATION };
-    stored('antigravity-cli');
-    expect(materializeAntigravitySessionBundle(resumed, bundle()).promptAwaitsGuguTools).toBe(true);
-    rmSync(join(managed(), 'antigravity-cli'), { recursive: true });
-
-    stored('antigravity-acp');
-    const legacy = materializeAntigravitySessionBundle(resumed, bundle());
-    expect(legacy.acp?.mcpServers.map((server) => server.name)).toEqual(['gugu', 'browser-use', 'mine', 'remote']);
-    expect(legacy.jsonOverlays).toBeUndefined();
-    expect(legacy.promptAwaitsGuguTools).toBeUndefined();
-    expect(Object.keys(legacy.env).filter((key) => key.startsWith('GUGU_SESSION_MCP_'))).toEqual([]);
-  });
-
   it('a new name another session server already has takes one more suffix', () => {
     const base = bundle();
     const given: SessionCapabilityBundle = { ...base, mcpServers: [...base.mcpServers,
@@ -102,9 +83,6 @@ describe('antigravity chat leg MCP delivery', () => {
     expect(result.acp?.mcpServers.map((server) => server.name)).toEqual(['mine', 'remote', 'gugu-mcp-library']);
     expect(Object.keys((result.jsonOverlays![0]!.patch as { mcpServers: object }).mcpServers))
       .toEqual(['gugu-mcp', 'browser-use-gugu']);
-    stored('antigravity-acp');
-    const legacy = materializeAntigravitySessionBundle({ ...acp, lifecycle: 'resume', providerSessionId: CONVERSATION }, given);
-    expect(legacy.acp?.mcpServers.map((server) => server.name)).not.toContain('gugu-mcp');
   });
 
   it('a session without Gugu\'s own server has nothing to wait for', () => {
@@ -125,18 +103,14 @@ describe('antigravity pre-approval', () => {
       { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
     ],
   } as RequestPermissionRequest);
-  // Payloads as each server sent them (agy acp 1.5.16; agy_acp_server 1.4.5), 2026-11-27.
+  // Payloads as agy acp 1.5.16 sent them, 2026-11-27.
   const proxied = (server: string, tool: string) => ({
     kind: 'execute', title: `MCP Tool ${tool}`, rawInput: { ServerName: server, ToolName: tool, Arguments: { text: 'hi' } },
   });
-  const legacy = (server: string, tool: string) => ({
-    kind: 'other', title: `${server}_${tool}`, rawInput: { text: 'hi' }, _meta: { mcp: { server, tool }, is_mcp_tool_call: true },
-  });
 
-  it('approves Gugu\'s own tools once, under both of its names and on both servers', () => {
+  it('approves Gugu\'s own tools once, under both of its names', () => {
     expect(ask(proxied('gugu-mcp', 'message_send'))).toBe('allow');
     expect(ask(proxied('gugu', 'message_send'))).toBe('allow');
-    expect(ask(legacy('gugu', 'session_message'))).toBe('allow');
   });
 
   it('still asks for every other tool', () => {
@@ -145,7 +119,8 @@ describe('antigravity pre-approval', () => {
     expect(ask(proxied('my-gugu-mcp', 'message_send'))).toBeUndefined();
     expect(ask(proxied('gugu-mcp-mcp', 'message_send'))).toBeUndefined();
     expect(ask(proxied('browser-use', 'browser_click'))).toBeUndefined();
-    expect(ask(legacy('connected-apps', 'send_mail'))).toBeUndefined();
+    // The older server's meta-tagged shape is not agy's call.
+    expect(ask({ kind: 'other', title: 'gugu_session_message', rawInput: { text: 'hi' }, _meta: { mcp: { server: 'gugu', tool: 'session_message' }, is_mcp_tool_call: true } })).toBeUndefined();
     // A shell command or file edit that only looks like Gugu by its title.
     expect(ask({ kind: 'execute', title: 'MCP Tool message_send', rawInput: { CommandLine: 'echo' } })).toBeUndefined();
     expect(ask({ kind: 'execute', title: 'gugu_message_send', rawInput: { CommandLine: 'echo' } })).toBeUndefined();
