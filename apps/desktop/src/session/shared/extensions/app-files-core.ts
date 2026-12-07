@@ -182,7 +182,7 @@ type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
-export type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
+type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -458,7 +458,7 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 }
 
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
-export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
+type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
 /** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
 async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {

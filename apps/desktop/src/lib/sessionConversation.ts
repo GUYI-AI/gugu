@@ -17,7 +17,7 @@ function sessionRow(rows: readonly SessionDirectoryRow[], sessionId: string, dev
   return rows.find((row) => row.session.conversationId === sessionId && (!deviceId || row.deviceId === deviceId))
 }
 
-export function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   return sessionId ? sessionRow(allDirectoryRows(), sessionId, deviceId)?.session.chatId ?? null : null
 }
 
