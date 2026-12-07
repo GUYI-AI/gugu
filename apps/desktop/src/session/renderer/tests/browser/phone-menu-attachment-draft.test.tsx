@@ -188,6 +188,12 @@ it('the attach panel\'s Original switches draft photos to their originals, and t
     expect(view).not.toHaveBeenCalled()
     await act(async () => (tiles()[0] as HTMLElement).click())
     expect(view).toHaveBeenCalledOnce()
+    // The choice ends with the draft's photos: once they are gone, the next pick starts compressed again.
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(original().getAttribute('aria-pressed')).toBe('true'))
+    await removeFirst()
+    await vi.waitFor(() => expect(tiles()).toHaveLength(0))
+    expect(original().getAttribute('aria-pressed')).toBe('false')
   } finally {
     unregister()
   }

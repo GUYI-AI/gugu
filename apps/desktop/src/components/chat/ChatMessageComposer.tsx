@@ -105,9 +105,15 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  // 「原图」是选图那一步(附件面板)的一个勾选,管这份草稿里所有照片;没有照片时记住勾选,给下一张用。
+  // 「原图」是选图那一步(附件面板)的一个勾选,管这份草稿里所有照片;还没有照片时记住勾选,给下一张用。
+  // 照片发走或删光,勾选随这份草稿一起结束:下一次选图又从压缩开始。
   const [originalPick, setOriginalPick] = useState(false)
   const draftPhotos = attachments.filter((item) => item.photo)
+  const [hasPhotos, setHasPhotos] = useState(false)
+  if (hasPhotos !== draftPhotos.length > 0) {
+    setHasPhotos(draftPhotos.length > 0)
+    if (!draftPhotos.length) setOriginalPick(false)
+  }
   const sendOriginal = draftPhotos.length ? draftPhotos.every((item) => item.file === item.photo!.original) : originalPick
   const sendOriginalRef = useRef(sendOriginal)
   sendOriginalRef.current = sendOriginal
