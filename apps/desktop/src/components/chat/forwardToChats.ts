@@ -93,14 +93,14 @@ async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: re
   const addressed = { toUserIds: note.toUserIds }
   const together = sendsForwardedTogether(own)
   for (const chatId of targetChatIds) {
-    const landed = new Map([...together].map(([group, size]) => [group, { id: crypto.randomUUID(), size }]))
+    const landed = new Map([...together].map(([group, size]) => [group, { id: crypto.randomUUID(), size, next: 0 }]))
     if (body !== null) {
       if (source) await io.forwardMessage({ ...source, content: body, reply_to_message_id: null, reply_to_content: null, reply_to_sender_user_id: null }, chatId, addressed)
       else await io.sendMessageToChat(chatId, body, addressed)
     }
     for (const message of own) {
       const sendGroup = message.send_group_id ? landed.get(message.send_group_id) : undefined
-      await (sendGroup ? io.forwardMessage(message, chatId, { sendGroup }) : io.forwardMessage(message, chatId))
+      await (sendGroup ? io.forwardMessage(message, chatId, { sendGroup: { id: sendGroup.id, size: sendGroup.size, index: sendGroup.next++ } }) : io.forwardMessage(message, chatId))
     }
     for (const piece of pieces) if (piece.kind === 'folder') await io.forwardMessage(piece.file, chatId)
     // The uploads are a row once this returns; the note after them is delivered after them.

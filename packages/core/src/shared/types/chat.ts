@@ -162,6 +162,8 @@ export interface MessageItem {
   local_send_error?: string | null
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
+  /** Sender-device place of this file in its send (0-based), kept after confirmation: the album keeps one order while its rows confirm. */
+  local_send_index?: number
   local_timeline?: { afterSeq: number; createdAt: string }
   /** A new-agent card drawn from its send before the host writes it (@@@pending-agent-card); the host's row of this id takes over; its harness when known. */
   local_agent_card?: true | string

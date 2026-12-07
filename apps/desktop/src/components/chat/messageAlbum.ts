@@ -25,6 +25,16 @@ export function sendStillArriving(members: readonly MessageItem[]): boolean {
 }
 
 /**
+ * The order of a send's files, the same before and after its rows are confirmed: on the device that sent them, each
+ * file's place in the send (local_send_index, kept on its confirmed row); read from the server, their seq, which the
+ * server gives in the send's file order. Never the list's order: that puts confirmed rows before unconfirmed ones, so a
+ * send half confirmed would show its files out of order until the rest are.
+ */
+function inSendOrder(a: MessageItem, b: MessageItem): number {
+  return a.local_send_index !== undefined && b.local_send_index !== undefined ? a.local_send_index - b.local_send_index : a.seq - b.seq
+}
+
+/**
  * Collapses the rows of each send into its first one. That row is replaced by the send as a whole: its send state is the
  * worst of the files' (one failed ⇒ failed). A send of which only one row is here is drawn as that row, unless the rest
  * are still arriving: then it is already the album, which keeps their places (its height does not change as they land).
@@ -46,8 +56,9 @@ export function collapseSendGroups<Row extends { type: string; message: MessageI
     const members = key ? byKey.get(key)! : null
     if (!members || (members.length < 2 && !sendStillArriving(members))) { drawn.push(row); continue }
     if (members[0] !== row.message) continue
-    albums.set(row.message.id, members)
-    drawn.push({ ...row, message: sendAsOneMessage(members) })
+    const ordered = [...members].sort(inSendOrder)
+    albums.set(ordered[0]!.id, ordered)
+    drawn.push({ ...row, message: sendAsOneMessage(ordered) })
   }
   return { rows: drawn, albums }
 }
