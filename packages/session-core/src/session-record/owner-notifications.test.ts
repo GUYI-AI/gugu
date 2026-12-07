@@ -34,3 +34,14 @@ it('keeps the independent notification readable when its source is outside the l
   expect(projected.turns).toEqual([notice]);
   expect(projected.activeTurn).toBe(unrelated);
 });
+
+it('joins a notification at its time without moving the turn\'s own items that carry no clock', () => {
+  // Antigravity's tool calls carry no clock of their own: they are no older than the prompt that asked for them.
+  const turn: TranscriptTurn = { id: 'runtime', seq: 0, initiator: 'user', startedAt: 90, items: [
+    { kind: 'message', id: 'input', seq: 0, role: 'user', text: 'Send it, then wait', at: 100 },
+    { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send', server: 'gugu', tool: 'message_send', status: 'done' } as unknown as TranscriptTurn['items'][number],
+    { kind: 'message', id: 'later', seq: 2, role: 'assistant', text: 'Waiting', at: 400 },
+  ] };
+  const projected = projectOwnerNotifications([notice], turn);
+  expect(projected.activeTurn!.items.map(item => item.id)).toEqual(['input', 'send', notice.items[0]!.id, 'later']);
+});
