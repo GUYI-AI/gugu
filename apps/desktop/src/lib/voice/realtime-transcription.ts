@@ -67,7 +67,7 @@ function ends(turn: Turn, quiet: number) {
 function joined(head: Uint8Array, tail: Uint8Array) {
   const next = new Uint8Array(head.length + tail.length); next.set(head); next.set(tail, head.length); return next
 }
-export const OFFLINE_LIMIT_MS = 120000
+const OFFLINE_LIMIT_MS = 120000
 const isTranscriptText = (event: Record<string, unknown>) => event.content_index === 0 && typeof event.item_id === 'string'
   && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')
 
