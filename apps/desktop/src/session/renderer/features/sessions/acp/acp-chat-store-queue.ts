@@ -128,10 +128,13 @@ export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
   const locked = new Set(store.queuedPrompts.filter(prompt => prompt.locked).map(prompt => prompt.id));
   // A locked row (stored, or not yet held by its host) keeps its place.
   if (ids.some((id, index) => locked.has(id) && store.queuedPrompts[index]?.id !== id)) return;
-  const order = sessionSendQueueOrder(store.queuedPrompts.map(prompt => prompt.id).filter(id => !locked.has(id)), hosted, ids.filter(id => !locked.has(id)));
+  const current = store.queuedPrompts.map(prompt => prompt.id).filter(id => !locked.has(id));
+  const order = sessionSendQueueOrder(current, hosted, ids.filter(id => !locked.has(id)));
   if (!order) return;
-  if (order.hosted.length) void change(store, { kind: 'reorder', ids: order.hosted });
-  if (order.runtime.length) void change(store, { kind: 'reorder', ids: order.runtime });
+  // Each owner hears only of an order of its own that changed.
+  const changed = (next: string[]) => next.some((id, index) => id !== current.filter(each => next.includes(each))[index]);
+  if (changed(order.hosted)) void change(store, { kind: 'reorder', ids: order.hosted });
+  if (changed(order.runtime)) void change(store, { kind: 'reorder', ids: order.runtime });
 }
 
 /** `steers`: this harness takes a message mid-reply (#6574), so it goes into the running turn; otherwise it goes next and the running turn is cancelled. */
