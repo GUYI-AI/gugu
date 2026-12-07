@@ -113,6 +113,7 @@ export function ComboboxPopover<T>({
 
   const selectedItem = value != null ? (items.find((i) => itemToKey(i) === value) ?? null) : null;
   const triggerTitleValue = triggerTitle?.(selectedItem);
+  const showsSearch = menuShowsSearch(items.length);
 
   const defaultFilter = React.useCallback(
     (item: T, query: string) => itemToLabel(item).toLowerCase().includes(query.toLowerCase()),
@@ -149,7 +150,9 @@ export function ComboboxPopover<T>({
       open={open}
       onOpenChange={disabled ? undefined : handleOpenChange}
       isItemEqualToValue={(a: T, b: T) => itemToKey(a) === itemToKey(b)}
-      filter={filter ?? defaultFilter}
+      // @@@no-search-no-filter - without a search field Base UI still filters by the label selected at mount, so a
+      // selection that changed since (a session whose tier the provider confirmed later) hid every row.
+      filter={showsSearch ? (filter ?? defaultFilter) : null}
       autoHighlight
     >
       <Combobox.Trigger
@@ -172,7 +175,7 @@ export function ComboboxPopover<T>({
         style={contentStyle}
       >
         {/* A search field from the 11th choice up (@@@menu-long-list): the permission modes' four have none. */}
-        {menuShowsSearch(items.length) && <Combobox.Input placeholder={searchPlaceholder} />}
+        {showsSearch && <Combobox.Input placeholder={searchPlaceholder} />}
         <Combobox.List>
           {(item: T) => {
             const key = itemToKey(item);
