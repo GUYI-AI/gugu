@@ -32,7 +32,6 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/agentModelSelection', async () => {
   const { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL: channel } = await import('@shared/core/agents/platform-model');
   return {
-    fetchAgentHarnessModels: vi.fn(),
     readAgentModelSelection: vi.fn(),
     fetchPlatformModelCatalog: async () => {
       const response = await mocks.invoke(channel, {}) as { models?: Array<PlatformModelOption>; catalogError?: string | null };
