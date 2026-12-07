@@ -726,14 +726,20 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 而用户看到的是「点了没反应」。三态分开之后,能换的当场换、要重开的先问一句、
    * 到不了的直接说 —— 每一种都有下一步。
    */
-  const applyReload = useCallback(async (target: RestartTarget, continueTurnId?: string) => {
+  // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」, #4846 for every setting that needs a reload:
+  // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
+  // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
+  const applyReload = useCallback(async (target: RestartTarget) => {
+    const reply = !store.isTransient && store.session?.sessionState.current().lifecycle === 'working'
+      ? store.runningTurn : null;
+    if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
     try {
       const reload = () => requestSessionReload(reloadRequestFor(target, store.sessionId));
-      const result = continueTurnId
+      const result = reply
         ? await reloadWorkingModel({
             reload,
-            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === continueTurnId)?.outcome?.kind,
+            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === reply.id)?.outcome?.kind,
             continueTurn: () => continueSessionTurn(store, translate('transcript.continueTurnPrompt')),
           })
         : await reload();
@@ -772,15 +778,13 @@ export const ComposerForStore = observer(function ComposerForStore({
     const selection = composerModelSelection(model);
     const source = selection.source === 'platform' ? 'platform' : 'own';
     const label = sessionModelOptions?.[model]?.name ?? selection.modelId;
-    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.runningTurn : null;
     writingModel.current = true;
     try {
-      if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
       const target: RestartTarget = {
         dimension: 'model', value: selection.modelId, source, label, ...(choice && { contextChoice: choice }),
         ...(sessionRecord?.providerSessionId && effort !== undefined ? { effort } : {}),
       };
-      if (!await applyReload(target, reply?.id)) {
+      if (!await applyReload(target)) {
         throw new Error('The session did not apply the context choice');
       }
     } finally {
@@ -792,16 +796,6 @@ export const ComposerForStore = observer(function ComposerForStore({
     // A saved point reaches the harness only at spawn: a session that has started restarts onto it now.
     store.isTransient || !sessionRecord?.providerSessionId ? undefined
       : model => restartForContext(model, sessionRecord.contextChoice?.model === model ? sessionRecord.contextChoice : undefined));
-  // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」: a model switch that needs a restart restarts
-  // right away, with no confirm. A reply running by then is interrupted and continued on the new model, the same path as
-  // a switch made while replying (`applyReload` with its id, 1b361b96). The MCP, permission and manual restarts still ask.
-  const restartOntoModel = useCallback((target: RestartTarget) => {
-    const reply = !store.isTransient && store.session?.sessionState.current().lifecycle === 'working'
-      ? store.runningTurn : null;
-    if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: target.label }), position: 'bottom-right' });
-    return applyReload(target, reply?.id);
-  }, [store, translate, applyReload]);
-
   const handleModelChange = useCallback(
     (optionId: string, effort?: string, effortPicked?: boolean) => {
       if (writingModel.current) {
@@ -830,20 +824,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         return;
       }
       const plan = planForOption(optionId);
-      const session = store.session;
-      const reply = !store.isTransient && session?.sessionState.current().lifecycle === 'working'
-        ? store.runningTurn : null;
-      if (reply && (plan.kind === 'hot' || plan.kind === 'reload')) {
-        const source = composerModelSelection(optionId).source === 'platform' ? 'platform' : 'own';
-        const label = sessionModelOptions?.[optionId]?.name ?? runtimeModelId(plan.modelId) ?? plan.modelId;
-        writingModel.current = true;
-        toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
-        void applyReload({ dimension: 'model', value: plan.modelId, label, source, effort }, reply.id)
-          .finally(() => {
-            writingModel.current = false;
-          });
-        return;
-      }
       if (plan.kind === 'hot') {
         // ⚠️ 下发 `wireValue`,❌ 不是 `modelId`:平台模型在 opencode 上寻址成
         // `gugu-platform/<id>`,递裸 id 会被它当未知模型拒掉(owner 2026-09-13 实测:
@@ -862,7 +842,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         writingModel.current = true;
         void store.setModel(plan.wireValue).then(async (outcome) => {
           if (outcome?.kind === 'restart-required') {
-            await restartOntoModel({
+            await applyReload({
               dimension: 'model',
               value: plan.modelId,
               label: catalogName ?? runtimeModelId(plan.modelId) ?? '',
@@ -921,7 +901,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       // `source` 与模型一起送到宿主 —— 少了它重开会带着**旧的**那条计费路重来
       //(spawn 读的是每会话那份平台记录,不是 config.model)。见 session-reload.ts 的 modelSource。
       writingModel.current = true;
-      void restartOntoModel({
+      void applyReload({
         dimension: 'model',
         value: plan.modelId,
         label: plan.displayName,
@@ -929,7 +909,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         effort,
       }).finally(() => { writingModel.current = false; });
     },
-    [store, planForOption, platformCatalog, sessionModelOptions, providerCapabilities, reportInputFailure, translate, providerId, switchBeforeFirstStart, handleEffortChange, applyReload, restartOntoModel]
+    [store, planForOption, platformCatalog, sessionModelOptions, providerCapabilities, reportInputFailure, translate, providerId, switchBeforeFirstStart, handleEffortChange, applyReload]
   );
 
   const confirmReload = useCallback(async () => {
