@@ -50,7 +50,7 @@ function drawnTier(seed: number, length: number): TranscriptTurn[] {
       `<gugu_delivery route="chat" chat="dm-1" chat_kind="dm" from="d3" from_id="${AGENT}" from_type="agent" msg="msg:${String(seq).padStart(8, '0')}-0000-4000-8000-000000000000">\n<![CDATA[ping]]>\n  <arrival>reply with message_send</arrival>\n</gugu_delivery>` };
     const send = { kind: 'mcp-tool-call', id: id('tool:send'), seq: 3, toolCallId: `send${seq}`, server: 'gugu', tool: 'message_send', status: 'done', title: 'message_send',
       rawInput: JSON.stringify({ chat_id: 'dm-1', to_user_ids: [AGENT], text: 'pong' }), outputText: `sent (id=msg:${String(seq).padStart(8, 'a')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa)` };
-    const shapes: Array<() => { items: unknown[]; initiator?: string; trigger?: unknown }> = [
+    const shapes: Array<() => Partial<TranscriptTurn> & { items: unknown[] }> = [
       () => ({ items: [{ kind: 'message', id: id('message:u'), seq: 0, role: 'user', text: 'ask' }, { kind: 'thinking', id: id('thinking:t'), seq: 1, text: 'hm', status: 'done' }, ...steps, said('r', 'answer')] }),
       () => ({ items: [{ kind: 'message', id: id('message:u'), seq: 0, role: 'user', text: 'ask' }, ...steps, said('mid', 'working'), step('z'), said('r', 'answer')] }),
       () => ({ items: [delivery, ...steps, send, said('silent', '[NO_REPLY]')] }),
@@ -58,8 +58,8 @@ function drawnTier(seed: number, length: number): TranscriptTurn[] {
       // No opening words: the turn can join the fold before it.
       () => ({ items: [...steps, step('y'), said('r', 'more')] }),
       // The agent woke itself: it can carry on the turn before it.
-      () => ({ initiator: 'agent', trigger: { kind: 'agent' }, items: [{ kind: 'background-command-done-tool-call', id: id('tool:done'), seq: 1, toolCallId: `done${seq}`, title: 'done', status: 'done' }, ...steps, said('r', 'it finished')] }),
-      () => ({ initiator: 'agent', items: [{ kind: 'thinking', id: id('thinking:t'), seq: 1, text: 'nothing to say', status: 'done' }] }),
+      () => ({ initiator: 'agent', trigger: { kind: 'agent' }, items: [{ kind: 'background-command-done-tool-call', id: id('tool:done'), seq: 1, toolCallId: `done${seq}`, title: 'done', status: 'done' }, ...steps, said('r', 'it finished')] } as never),
+      () => ({ initiator: 'agent', items: [{ kind: 'thinking', id: id('thinking:t'), seq: 1, text: 'nothing to say', status: 'done' }] } as never),
       () => ({ items: [{ kind: 'message', id: id('message:u'), seq: 0, role: 'user', text: 'ask' }] }),
     ];
     const shape = shapes[pick(shapes.length)]!();
