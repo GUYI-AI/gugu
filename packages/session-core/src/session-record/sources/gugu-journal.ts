@@ -30,7 +30,11 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
       // A notice the host no longer writes is dropped here (RETIRED_SESSION_NOTICE_CODES); a turn that held only such notices is gone.
       const items = withoutRetiredNotices(turn.items ?? []);
       if (items !== turn.items && items.length === 0) return null;
-      return [{ key: `gugu:${line.id}`, at: line.at, committed: { ...turn, items: [...items], id: line.id }, ...(line.recorded === true ? { recorded: true as const } : {}) }];
+      // A named turn keeps its own id, as every record's copy of it does (@@@turn-identity in the reducer): the running
+      // turn, its settled copy and an owner notification sent from it all name it so. Only a counted id restarts with
+      // the runtime, so an unnamed turn goes by its line id (`<id>@<start>`).
+      const id = turn.referenceId !== undefined ? turn.id : line.id;
+      return [{ key: `gugu:${line.id}`, at: line.at, committed: { ...turn, items: [...items], id }, ...(line.recorded === true ? { recorded: true as const } : {}) }];
     },
   });
 }

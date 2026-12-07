@@ -1421,6 +1421,32 @@ describe('session timeline service', () => {
     expect(opened.get('thread-1')!.timeline.listenerCount()).toBe(0);
   });
 
+  it('a session whose agent keeps no record gugu reads is read from its journal the moment its first turn runs', async () => {
+    // Antigravity: gugu's journal is its record, and the first turn reaches the journal only when it ends.
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async ({ locator, journal }) => {
+      expect(locator).toBeNull();
+      expect(journal?.providerSessionId).toBe('conv-1');
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'idle', config: { type: 'acp', firstUtterance: 'hi' } })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+      (event) => events.push(event as never))).toMatchObject({ ok: true });
+    // Nothing ran yet: the stand-in says the first message.
+    expect(events[0]!.result).toMatchObject({ ok: false, snapshot: { turns: [{ items: [{ role: 'user', text: 'hi' }] }] } });
+    expect(opened).toHaveLength(0);
+
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'working', config: { type: 'acp', firstUtterance: 'hi' } })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { lastInteractedAt: '2026-12-07T05:45:00Z' } });
+    // The running turn is drawn from the journal's timeline, which takes the live turn; a stand-in takes none.
+    await awaitFact('the journal timeline attached', () => opened[0]?.timeline.listenerCount() === 1 || undefined);
+    service.unsubscribe('sub-1');
+  });
+
   describe('a record its agent has not written yet (@@@record-arrival)', () => {
     // The factory finds no record (as Claude Code's, written after the first prompt) until the file is there; the wait
     // watches the very file the harness reported (`nativeRecord`), on the real file system.
