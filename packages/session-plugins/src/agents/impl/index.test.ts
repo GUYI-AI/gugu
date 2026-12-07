@@ -1095,7 +1095,10 @@ describe('pluginRegistry', () => {
       { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
       bundle,
     );
-    expect(materialized.env[root.envVar]).toBe(join(bundle.env.GUGU_HOME!, ...root.guguHomePath));
+    // The session runs on its own view of that root (`sessionConfigRootView`): every entry links back to it.
+    expect(materialized.directorySymlinkOverlays).toEqual([
+      expect.objectContaining({ sourcePath: join(bundle.env.GUGU_HOME!, ...root.guguHomePath), path: materialized.env[root.envVar] }),
+    ]);
   });
 
   // The renderer wires `reload-session` only for the model dimension (planModelSwitch); any other dimension
