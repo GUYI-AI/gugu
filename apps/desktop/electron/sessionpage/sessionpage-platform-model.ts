@@ -113,6 +113,8 @@ const activeAccessSessions = new Map<string, {
    * 没有 = undefined。每次签发、续期重算;变了就告诉界面(刷新目录,通用模式那一行说清、给去路)。
    */
   membershipLocked?: readonly string[]
+  /** The ticket's `spend_blocked` sentence (IssuedModelAccess.spendBlocked), recomputed on every issue and renewal. */
+  spendBlocked?: string
   /** Claude may ask for a token from several concurrent requests; issue one replacement only. */
   rotationPromise?: Promise<boolean>
   agentUserId?: string
@@ -1133,6 +1135,7 @@ async function renewOnce(sessionId: string, previousExpiresAt: string): Promise<
     // 认回的会话手里还没有令牌:续期只推有效期,令牌仍要在第一次要票时重签(见 restorePlatformRelaySessions)。
     if (held.token) held.renewalFailedAt = undefined
     noteMembershipLocked(sessionId, held, renewed.membershipLocked)
+    held.spendBlocked = renewed.spendBlocked
     persistRelaySession(sessionId)
     observeLease(held, accessSessionId, () => ({
       leaseExpiresAt: renewed.expiresAt, operation: 'renew', outcome: 'success', classification: 'lease-renewed',
@@ -1219,6 +1222,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     held.token = replacement.token
     held.relayUrl = replacement.relayUrl
     noteMembershipLocked(sessionId, held, replacement.membershipLocked)
+    held.spendBlocked = replacement.spendBlocked
     held.launch = {
       ...held.launch,
       accessSessionId: replacement.accessSessionId,
@@ -2019,6 +2023,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   })
   // 指定的是这一档走不到的会员模型(#7092):会话照常起,调它那一轮由中转说清原因;界面据此刷新目录、挂上去路。
   const heldNow = activeAccessSessions.get(input.sessionId)
+  if (heldNow) heldNow.spendBlocked = launch.access.spendBlocked
   if (heldNow && launch.access.membershipLocked.length) {
     noteMembershipLocked(input.sessionId, heldNow, launch.access.membershipLocked)
   }
@@ -2047,6 +2052,14 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  */
 export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
   return activeAccessSessions.get(sessionId)?.launch ?? null
+}
+
+/**
+ * The gateway's sentence while this session's account has no credit to spend (gugu-dev#2368). A host tool whose route the
+ * gateway cannot answer in words (a multipart upload) says it instead of calling.
+ */
+export function platformSpendBlockedForSession(sessionId: string): string | undefined {
+  return activeAccessSessions.get(sessionId)?.spendBlocked
 }
 
 /** Only a callable route on the active runtime lease can send a host tool request. */
