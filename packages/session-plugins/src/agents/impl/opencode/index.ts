@@ -30,7 +30,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  * `opencode-ai`(0.15.0、1.0.0、1.18.0、1.19.6)打裸版本号 `1.19.6`;`@opencode/cli`(OpenCode v2,从 2.0.0 起,
  * 实测 2.0.0、2.4.3)打 `opencode v2.4.3`。两种都认。
  */
-export const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
+const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
