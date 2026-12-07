@@ -110,7 +110,6 @@ import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
-import type { SessionpageMessageHost } from '@shared/sessionpage-message-host'
 import type { ComposerFocusReason } from '../lib/focusComposer'
 import { useComposerFocusForUserEntry } from './mainLayout/useComposerFocusForUserEntry'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
@@ -677,21 +676,6 @@ function selectShellTab(tab: SidebarTab, {
   // 点 / 滑到一个根 tab 落在它的根页上。
   if (MOBILE_TABS.includes(tab)) shellTab.setChatFrom(null)
   if (tab === 'chats' && activeChatId) focusComposerForUserEntry('tab-return')
-}
-
-function installShellSessionpageMessages(
-  sessionHostAvailable: boolean, sendMessageToChat: ShellChatStore['sendMessageToChat'],
-): (() => void) | undefined {
-  if (!sessionHostAvailable) return
-  const w = window as typeof window & { __GUGU_SESSIONPAGE_MESSAGES__?: SessionpageMessageHost }
-  const host: SessionpageMessageHost = {
-    // Through the outbox like any message: durable, retried, idempotent on its id.
-    async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-  }
-  w.__GUGU_SESSIONPAGE_MESSAGES__ = host
-  return () => {
-    if (w.__GUGU_SESSIONPAGE_MESSAGES__ === host) delete w.__GUGU_SESSIONPAGE_MESSAGES__
-  }
 }
 
 function installShellNativeBack(
@@ -1404,8 +1388,8 @@ function InnerLayout({
     upsertChat,
     writeDraft,
     setDraftAttachments,
-    setDraftQuote, setDraftWhisper, sendMessageToChat,
-  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper', 'sendMessageToChat')
+    setDraftQuote, setDraftWhisper,
+  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
   const mobile = useMobileShell()
   // @@@page-modal 桌面上联系人是盖在原页上的弹窗(同设置):下面那一页照旧在屏上(screenTab),关掉回到它。
   const pageUnderContacts = useRef<SidebarTab>(sessionHostAvailable ? 'tasks' : 'chats')
@@ -1513,7 +1497,6 @@ function InnerLayout({
     focusComposerForUserEntry, user, t, toast, upsertChat,
   })
   const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, refreshChats, t })
-  useEffect(() => installShellSessionpageMessages(sessionHostAvailable, sendMessageToChat), [sessionHostAvailable, sendMessageToChat])
 
   useEffect(() => {
     if (!sessionHostAvailable) return

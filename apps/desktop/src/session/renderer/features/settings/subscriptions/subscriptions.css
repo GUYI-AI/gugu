@@ -30,7 +30,6 @@
 .subscription-connection-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
 
-.subscription-status-line { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 /* 「连接」那一块与下面的额度条隔开一档(与资源库详情同一块,#2507)。 */
 /* Settings-primitive form: figures are row values in the body type, tabular. */
 .subscription-figure { color: var(--fg); font-size: var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }

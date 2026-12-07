@@ -206,7 +206,7 @@ export function aliasFixedId(fixedId: string, deviceId: string): string {
 }
 
 /** `<固定 id>~<机器>` → 那台机器;不是别名 = null。 */
-export function machineOfAlias(value: string, fixedIds: readonly string[]): string | null {
+function machineOfAlias(value: string, fixedIds: readonly string[]): string | null {
   for (const fixedId of fixedIds) {
     if (value.startsWith(fixedId + MACHINE_ALIAS_SEPARATOR)) {
       const rest = value.slice(fixedId.length + 1);

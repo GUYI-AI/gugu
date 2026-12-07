@@ -128,7 +128,7 @@ export function endedDelivery(input: PendingPrompt): boolean {
 }
 
 /** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
-export function takenDelivery(input: PendingPrompt): boolean {
+function takenDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'accepted' && !input.stopped;
 }
 

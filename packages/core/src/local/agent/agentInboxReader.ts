@@ -188,13 +188,8 @@ export interface AgentInboxReaderDeps {
   ) => Promise<Map<string, GuguIdentity>>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
-  // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
-  // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
-  /** #2175 异常计数灯:喂灯点从命令结果迁到读者注入结果。 */
-  onOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
   onBatch?: (batch: { agentUserId: string; rows: number; units: number }) => void
   nowIso?: () => string
@@ -898,7 +893,6 @@ function inboxDeliverySources(members: PreparedMessage[]): AgentInboxSource[] {
 function observeAdmittedInboxTurn({ agentUserId, deps }: InboxBatch, unit: PreparedUnit, completion?: Promise<void>): Promise<void> | undefined {
   return completion?.catch(async (error: unknown) => {
     if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
-    deps.onOutcome?.({ agentUserId, ok: false })
     // Admission already advanced the cursor. Report provider failure here, where the exact
     // source rows are still known, including pulls started without a device command.
     throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
@@ -928,7 +922,6 @@ async function rejectInboxUnit(
     log.error({ agentUserId, err: errorText(recordError) }, 'could not persist rejected inbox item')
   }
   let disclosure: Disclosure = { said: false, reason: recorded ? 'deliveryRejected' : 'notAdmitted' }
-  deps.onOutcome?.({ agentUserId, ok: false })
   try {
     disclosure = await discloseBatchFailure(agentUserId, members, deps, error, disclosure.reason, true)
     // A rejection is not an agent read. The host's durable failed source membership prevents redelivery.
@@ -1170,7 +1163,6 @@ function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
  */
 async function settleAccepted(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
   await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps, Date.now())
-  deps.onOutcome?.({ agentUserId, ok: true })
   for (const source of sources) {
     if (source.bootstrapKey) threadBootstrapped.add(source.bootstrapKey)
   }
@@ -1201,7 +1193,6 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
   outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
-  deps.onOutcome?.({ agentUserId, ok: false })
   // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
   // reader-injected unit's failed completion is.
   if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))

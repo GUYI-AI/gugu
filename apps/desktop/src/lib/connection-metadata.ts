@@ -18,7 +18,7 @@ export type ConnectionMetadataChange = {
   operationId: string; domain: 'integrations'; key: string; expectedRevision: string
   operation: ConnectionOperation; data?: Record<string, unknown>; deviceId?: string | null
 }
-export type ConnectionMetadataReceipt = Pick<ConnectionReceipt, 'operationId' | 'revision' | 'status'> & { terminal?: boolean }
+type ConnectionMetadataReceipt = Pick<ConnectionReceipt, 'operationId' | 'revision' | 'status'> & { terminal?: boolean }
 
 export interface ConnectionMetadataStore {
   ownerId: string

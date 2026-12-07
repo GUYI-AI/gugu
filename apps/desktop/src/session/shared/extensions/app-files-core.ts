@@ -42,7 +42,7 @@ import {
   type SyncRevokeReason,
   type PreparedChatFile,
 } from './app-runtime-protocol';
-import { fileOpenersFor } from './file-openers';
+import { appDataFolder, fileOpenersFor } from './file-openers';
 import type { ExtensionManifest } from './manifest';
 import { displayNameOf } from './file-openers';
 import { readUserSettingsConfig, updateUserSettingsConfig, type VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
@@ -178,11 +178,11 @@ export type BesideDocument =
   | { kind: 'offline'; machine: string; deviceId: string };
 
 /** `readAtPath`'s answer (#1927): the file and its text, or which of the three ways it is not there to read. */
-export type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
+type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
-export type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
+type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -280,7 +280,7 @@ export function tooLargeError(names: readonly string[]): AppFileError {
  * its content then, an opaque string handed back as given. Needed: a replacement that does not know what it replaces is
  * the one that wipes another's change. `invalid` without it.
  */
-export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
+function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
   const at = options.expectedUpdatedAt;
   if (typeof at !== 'string' || !at) {
     throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) needs what you started from: the entry\'s updatedAt, as files.list or files.open gave it', { reason: 'expected-updated-at' });
@@ -289,12 +289,12 @@ export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): str
 }
 
 /** A change refused because the file is read-only (attachments' 409 `read_only`): the way on is a writable copy. */
-export function readOnlyError(name: string): AppFileError {
+function readOnlyError(name: string): AppFileError {
   return new AppFileError('read-only', `${name} is read-only: make a writable copy with files.copy(file) and change that`, { reason: 'read-only', name });
 }
 
 /** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
-export function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
+function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
   // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
   return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that${said ? ` (the server said: ${said})` : ''}`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
@@ -458,7 +458,7 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 }
 
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
-export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
+type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
 /** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
 async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {
@@ -486,7 +486,7 @@ async function mountedFoldersOfChat(token: string, chatId: string): Promise<Exte
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
  * with no workspace.
  */
-export async function appChatOf(
+async function appChatOf(
   token: string,
   chatId: string,
   viewerId: string,
@@ -748,7 +748,12 @@ async function itemsByPath(token: string, chatId: string, path: string, actor: s
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: parts.join('/'), p_exact: true }).catch(
+  return itemsNamed(token, chatId, named, actor, parts.join('/'));
+}
+
+/** The chat's items named `name` (by the database's own rule, `p_exact`): in `folder` (a path, '' the top), or anywhere in the chat when it is not given. */
+async function itemsNamed(token: string, chatId: string, name: string, actor: string, folder?: string): Promise<ItemRow[]> {
+  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: name, ...(folder !== undefined ? { p_folder: folder } : {}), p_exact: true }).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -827,11 +832,11 @@ function readOnlyOf(value: unknown): boolean {
 }
 
 /**
- * The file at `name` in `folder` (a path, or the top), made by `make` when it is not there. Two making it at once: the folder
- * names the later one apart (「 (2)」), which goes again, and both answer the first.
+ * The file `find` answers first, made by `make` when there is none. Two making it at once: the folder names the later one
+ * apart (「 (2)」), which goes again, and both answer the first.
  */
-async function madeOnce(token: string, chatId: string, folder: string | undefined, name: string, actor: string, make: () => Promise<ItemRow>): Promise<ItemRow> {
-  const first = async () => (await itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor)).find((row) => row.kind !== 'folder');
+async function madeOnce(token: string, name: string, actor: string, find: () => Promise<ItemRow[]>, make: () => Promise<ItemRow>): Promise<ItemRow> {
+  const first = async () => (await find()).find((row) => row.kind !== 'folder');
   const found = await first();
   if (found) return found;
   const made = await make();
@@ -1404,9 +1409,11 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
 }
 
 /**
- * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`), at the top
- * of the folder, made empty for the person the first time (`{}` for JSON, a JSON file holding an object; the App fills
- * it; two making it at once both open the first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
+ * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) in its
+ * `.appdata/<App id>` folder, made empty there for the person the first time (`{}` for JSON, a JSON file holding an
+ * object; the App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens
+ * (摩擦单 F51). A chat from before `.appdata` keeps that file elsewhere, by its name: the first one made of that name is
+ * moved in (a later one is a copy, or an empty one an older build made while it sat in a subfolder), and said.
  */
 async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
   const { platform } = runtime;
@@ -1417,9 +1424,22 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const candidate = fileOpenersFor(name, [manifest], 'chat').find((opener) => opener.tabKind === `${manifest.id}.${tab.name}`);
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
-  const row = await madeOnce(token, chatId, undefined, name, userId, () =>
-    insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: null }, userId));
+  const folder = appDataFolder(manifest.id);
+  const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
+  const row = (await inFolder()).find((item) => item.kind !== 'folder') ?? await movedIn(runtime, token, chatId, manifest.id, name, userId)
+    ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
+      content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
+}
+
+/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder. */
+async function movedIn(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string): Promise<ItemRow | null> {
+  // Another App's `.appdata` folder keeps its own file of that name.
+  const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
+  if (!first) return null;
+  runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
+  return agentRow(token, 'workspace_move_as', { p_item_id: first.id, p_as_user_id: actor, p_folder: appDataFolder(appId), p_name: null });
 }
 
 /** `folder` (子文件夹): the folder it goes in, made all the way down when it is not there; not given, the top. */
@@ -1447,7 +1467,7 @@ async function createAppFile(runtime: AppFileRuntime, chatId: string, args: { na
   const readOnly = readOnlyOf(args.readOnly);
   const make = async () => insertDocument(token, { chatId, name, content, sourceMessageIds, parentId: await folderIdFor(token, chatId, folder, actor), readOnly }, actor);
   if (args.ifExists !== undefined && args.ifExists !== 'use') throw new AppFileError('invalid', "files.create: ifExists is 'use' or not given");
-  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, chatId, folder, name, actor, make) : await make(), actor);
+  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, name, actor, () => itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor), make) : await make(), actor);
 }
 
 /** 子文件夹: a chat's folder at `path`, made all the way down — one already there is answered as it is. */

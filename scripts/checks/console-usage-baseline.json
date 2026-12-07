@@ -201,11 +201,6 @@
   },
   {
     "rule": "console-member",
-    "file": "packages/core/src/cloud/deviceRuntime.ts",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
     "file": "packages/core/src/log.ts",
     "count": 4
   },

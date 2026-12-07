@@ -211,7 +211,7 @@ async function tellSessionFromApp(
  * Installed Apps enter through `dispatchForApp`; built-in Apps must authorize their fixed recipient before entering here.
  * This is not a renderer/remote RPC entry point and accepts no permission claims from an App page.
  */
-export async function messageAgentFromHostApp(
+async function messageAgentFromHostApp(
   app: { extensionId: string; extensionName: string },
   reach: AgentReach,
   args: { agentId: string; text: unknown } & AppMessageOptions,

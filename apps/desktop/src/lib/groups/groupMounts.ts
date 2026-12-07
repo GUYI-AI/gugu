@@ -7,7 +7,7 @@ import {
   type GroupMountPlace,
   type GroupMountsRpcClient,
 } from '@gugu/core/cloud/groupMounts'
-import { replica, useReplica, valueOf, type Reading } from '../replica'
+import { replica, useReplica, type Reading } from '../replica'
 import { identityDb } from '../supabase'
 
 export { mountsOf }
@@ -33,11 +33,6 @@ export function useGroupMounts(chatId: string | null): Reading<GroupMount[]> {
   const reading = useReplica(myMounts, chatId ? [] : null)
   if (!chatId || reading.state !== 'value') return reading as Reading<GroupMount[]>
   return { ...reading, value: mountsOf(reading.value, chatId) }
-}
-
-/** My mounts on this group held now (outside React); [] before the first read. */
-export function peekMountsOf(chatId: string): GroupMount[] {
-  return mountsOf(valueOf(myMounts.peek()) ?? [], chatId)
 }
 
 /** Mount a folder of one of my devices on a group; the list is read again once the write is done. */
