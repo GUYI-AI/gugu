@@ -29,7 +29,7 @@ export type DirectTerminalReason =
   | 'unknown';
 
 /** 宿主给的「怎么连」:命令本身,以及连不上/断开时怎么认出原因。 */
-export type DirectTerminalCommand = {
+type DirectTerminalCommand = {
   command: string;
   args: string[];
   cwd: string;
@@ -49,13 +49,13 @@ export type DirectTerminalCommand = {
 /** 经 SSH 直连那台机器去干什么:把这台电脑的 localPort 转到那台机器的 remotePort(工作区的「浏览器」打开 localhost 时)。 */
 type DirectSshPurpose = { kind: 'forward'; localPort: number; remotePort: number };
 
-export type DirectTerminalTarget = { deviceId: string; sessionId: string; purpose?: DirectSshPurpose };
+type DirectTerminalTarget = { deviceId: string; sessionId: string; purpose?: DirectSshPurpose };
 
 /**
  * #6264 端口转发骑在这台机器那条共享连接上时的三条 ssh:确保连接在(要密码就经 askpass 问一次)、
  * 加这条转发(`-O forward`)、撤掉它(`-O cancel`)。没有复用连接(Windows)时不给,转发单开一条连接。
  */
-export type SshMuxForward = { ensureArgs: string[]; forwardArgs: string[]; cancelArgs: string[] };
+type SshMuxForward = { ensureArgs: string[]; forwardArgs: string[]; cancelArgs: string[] };
 
 /** 宿主给的:这台机器可以直连就给出连法,否则 null。 */
 export type DirectTerminalResolver = (

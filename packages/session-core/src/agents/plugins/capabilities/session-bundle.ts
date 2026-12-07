@@ -14,8 +14,6 @@ import type { ISessionBundleBehavior } from './session-bundle-materialization';
 
 export type {
   AgentConfigRoot,
-  AgentConfigRootCarryExclusion,
-  AgentConfigRootSeedFile,
   AgentFirstRunState,
   AgentFirstRunStateContext,
   AgentFirstRunStateFormat,

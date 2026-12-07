@@ -5,7 +5,6 @@ import { formatAttachmentMetadata, inferAttachmentKind, resolveFileMimeType, sni
 import { rendererLogger } from '../../lib/log'
 import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
 import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
-import { sendGroupLayoutEntry, type SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
 import { requireThreadCapableChat } from '../../lib/chatThreadGate'
 import { attachmentAttemptEndpoint, attachmentSendTiming, retryAttachmentUpload, type AttachmentSendTiming } from '../../lib/attachmentSendTiming'
@@ -24,10 +23,11 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
   })
 }
 
-/** What the send says beside its files, carried by the first one (its album's first row draws them): the typed caption and the comments. */
+/** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-async function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
+async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
+  const dimensions: MessageItem['image_dimensions'] = inferAttachmentKind(file) === 'image' ? await imageSize(file) : undefined
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
   const message: MessageItem = {
@@ -57,7 +57,7 @@ async function placeholderRow(file: File, dimensions: MessageItem['image_dimensi
     delivery_status: null,
     local_send_state: 'sending',
     ...(dimensions ? { image_dimensions: dimensions } : {}),
-    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size, send_group_layout: sendGroup.layout } : {}),
+    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
     ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
@@ -83,20 +83,15 @@ type BatchArgs = {
   appendMessage: (message: MessageItem) => void
 }
 type StagedRow = Awaited<ReturnType<typeof placeholderRow>>
-/**
- * #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. gugu#4903
- * Every row carries the send's album as known here before anything goes up (each file's kind, a picture's size), so the
- * album is drawn whole from its first row; the outbox declares it before the first commit.
- */
-type SendGroup = { id: string; size: number; layout: SendGroupLayout }
+/** #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. */
+type SendGroup = { id: string; size: number }
 
 /** Each file's send: every SEND_GROUP_MAX_FILES files in a row are one send; a file left on its own is no send of several. */
-function sendGroupsOf(files: readonly File[], sizes: readonly MessageItem['image_dimensions'][]): (SendGroup | undefined)[] {
+function sendGroupsOf(count: number): (SendGroup | undefined)[] {
   const groups: (SendGroup | undefined)[] = []
-  for (let start = 0; start < files.length; start += SEND_GROUP_MAX_FILES) {
-    const size = Math.min(SEND_GROUP_MAX_FILES, files.length - start)
-    const layout = files.slice(start, start + size).map((file, index) => sendGroupLayoutEntry(file.name, resolveFileMimeType(file), sizes[start + index]))
-    const group = size > 1 ? { id: crypto.randomUUID(), size, layout } : undefined
+  for (let start = 0; start < count; start += SEND_GROUP_MAX_FILES) {
+    const size = Math.min(SEND_GROUP_MAX_FILES, count - start)
+    const group = size > 1 ? { id: crypto.randomUUID(), size } : undefined
     groups.push(...Array<SendGroup | undefined>(size).fill(group))
   }
   return groups
@@ -105,24 +100,21 @@ function sendGroupsOf(files: readonly File[], sizes: readonly MessageItem['image
 /**
  * Puts one row per file on screen, owned by the outbox, and returns the last row's id once they are there. Several files
  * are one send (#2581), up to SEND_GROUP_MAX_FILES of them, then the next send: their rows share a group and the text rides on the
- * first file, so the conversation shows one message per send, drawn whole from its first row (gugu#4903). Each is declared and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
+ * last file, so the conversation shows one message per send. Each is declared and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
  * Throws only when no row was kept: the files then still belong to whoever passed them.
  */
 export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
   if (!args.files.length) return undefined
   if (args.threadRootId != null || args.isThreadRoot === true) await requireThreadCapableChat(args.chatId, 'sendAttachmentBatch')
   await Promise.all(args.files.map(sniffFileMimeType))
-  // The text is the message's, written under all of it: it rides on the first file, whatever kind it is, so the first row
-  // drawn already has it (gugu#4903).
-  const captionIndex = 0
+  // The text is the message's, written under all of it: it rides on the last file, whatever kind it is.
+  const captionIndex = args.files.length - 1
   const words: Words = { caption: args.caption, ...(args.annotations?.length ? { annotations: args.annotations } : {}) }
-  // Every picture's size before the first row: each send's album is known whole from its first row.
-  const sizes = await Promise.all(args.files.map(file => inferAttachmentKind(file) === 'image' ? imageSize(file) : undefined))
-  const sendGroups = sendGroupsOf(args.files, sizes)
+  const sendGroups = sendGroupsOf(args.files.length)
   const rows: StagedRow[] = []
   try {
     for (const [fileIndex, file] of args.files.entries()) {
-      const row = await placeholderRow(file, sizes[fileIndex], fileIndex === captionIndex ? words : undefined, args, sendGroups[fileIndex])
+      const row = await placeholderRow(file, fileIndex === captionIndex ? words : undefined, args, sendGroups[fileIndex])
       rows.push(row)
       // Durable ownership precedes visibility; uploading does not block the lane.
       await args.outbox.stageAttachment(row.message)

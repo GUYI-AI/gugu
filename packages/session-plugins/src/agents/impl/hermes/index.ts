@@ -105,28 +105,25 @@ const plugin = definePlugin(
        * is one session-scoped `config.set` there, the call Hermes Desktop's composer makes; none writes the
        * user's config.yaml. The answer echoes the applied value ⇒ `ack-read-back`. Hermes applies all three from
        * the next model request; a model switch while a turn runs (or on a compute-host session) is `deferred`
-       * to the next turn ⇒ `busy: 'queue-next-turn'`. Phase 0 readings (v2026.9.24 and main ddde0670):
+       * to the next turn ⇒ sent at once. Phase 0 readings (v2026.9.24 and main ddde0670):
        * builds/hermes/SERVE-BRIDGE-DESIGN.md.
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

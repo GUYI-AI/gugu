@@ -1264,14 +1264,8 @@ export class SessionCell {
     if (dimension === 'fast' && !configId) {
       return Promise.resolve(fail({ name: 'FastModeUnavailable', message: 'The current model does not expose Fast' }));
     }
-    const turnToWait = this.activeTurnCompletion;
-    if (turnToWait && !startupOnly && capability.busy === 'reject') {
-      return Promise.resolve(fail({
-        name: 'LiveSettingBusy',
-        message: `Cannot change ${dimension} while the current turn is in flight`,
-      }));
-    }
     const setting = { dimension, value, configId, capability, startupOnly, fail };
+    // Sent at once, even while a turn runs (#4846): every in-session channel takes it, in this turn or the next.
     const run = () => this.runQueuedSetting(setting);
 
     if (startupOnly) return run();
@@ -1295,9 +1289,6 @@ export class SessionCell {
     setting: QueuedLiveSetting<E>,
   ): Promise<Result<LiveSettingApplyResult, E>> {
     const { dimension, value, configId, capability, startupOnly, fail } = setting;
-    // `queue-next-turn` means the provider accepts the update while a turn is active and
-    // applies it to the next turn. `reject` already returned above, so waiting here would
-    // silently turn the provider's queued capability into the old end-of-turn behavior.
     const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
     const validation = this.validateLiveSetting(dimension, value, configId, channel, startupOnly);
     if (validation && !validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
@@ -1362,13 +1353,10 @@ export class SessionCell {
   private recordLiveSettingConfirmation(dimension: LiveSettingDimension, startupOnly: boolean, result: LiveSettingApplyResult): void {
     // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
     // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
-    // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
-    // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
-    if (dimension === 'permission' && !startupOnly && result.status !== 'restart_required') {
-      const modeId = result.status === 'applied' ? result.effectiveValue : result.requestedValue;
-      const fullAccess =
-        classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
-      if (result.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
+    // 判据只跟 provider 确认生效(`applied`)的那一档 —— 咕咕替用户作答的范围永远不宽于实际在跑的那一档。
+    if (dimension === 'permission' && !startupOnly && result.status === 'applied') {
+      this.autoApprovePermissions =
+        classifyProviderPermissionMode(result.effectiveValue, this.deps.permissionModeMap) === 'full-access';
     }
     if (result.status !== 'applied') {
       this.settingsBlockedReasons.set(dimension,
@@ -1415,9 +1403,6 @@ export class SessionCell {
           channel,
           ...(configId ? { configId } : {}),
         });
-        if (response.status === 'pending_next_turn') {
-          return ok({ status: 'pending_next_turn', requestedValue: value, channel });
-        }
         return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
       }
 
@@ -1491,16 +1476,13 @@ export class SessionCell {
     configId: string | null,
     capability: LiveSettingCapability,
     response: {
-      status?: 'applied' | 'pending_next_turn';
+      status?: 'applied';
       effectiveValue?: string;
       configOptions?: readonly SessionConfigOption[] | null;
     },
     fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
     channel: LiveSettingCapability['channel'],
   ): Result<LiveSettingApplyResult, E> {
-    if (response.status === 'pending_next_turn') {
-      return ok({ status: 'pending_next_turn', requestedValue: value, channel });
-    }
     const readBack = configId
       ? response.configOptions?.find((option) => option.id === configId)
       : undefined;

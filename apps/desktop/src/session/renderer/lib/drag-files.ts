@@ -2,16 +2,6 @@ import type { MentionItem } from '@gugu/session-ui/react/components';
 import { basenameFromAnyPath } from '@shared/path-name';
 import { electronApi } from './electron-api';
 
-export function hasDraggedFiles(dataTransfer: DataTransfer): boolean {
-  return dataTransfer.types.includes('Files');
-}
-
-export function getDraggedFilePaths(dataTransfer: DataTransfer): string[] {
-  return Array.from(dataTransfer.files)
-    .map((file) => electronApi().getPathForFile(file).trim())
-    .filter(Boolean);
-}
-
 /**
  * 拖进来的每一项,和它是不是文件夹。文件夹在 `DataTransfer.files` 里也是一个读不出字节的 File,
  * 只能靠背后的 entry 分辨,而 entry 只在 drop 当下拿得到 —— 在事件里同步调。

@@ -9,19 +9,6 @@ export function jsonEditRefusal(body: { error?: string; message?: string }): Err
   return guguError('invalid', `the edit would not leave a JSON object (${body.message ?? body.error}); nothing was changed`);
 }
 
-export function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-export function fromBase64(text: string): Uint8Array {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
-  return out;
-}
-
 /**
  * JSON with every object's keys in one order: two replicas holding the same data read the same, whatever order their
  * keys arrived in (a replica rebuilt from an update integrates them by client, not by time — 摩擦单 F71).

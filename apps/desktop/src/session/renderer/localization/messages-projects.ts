@@ -128,9 +128,6 @@ export const enUSProjectMessages = {
 
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.openFailed': 'Failed to open folder',
-  'projects.error.notFoundAtPath': 'No folder found at {path}',
-  'projects.error.configuredPath': 'the configured path',
 
   // ── projects: pending creation ─────────────────────────────────────────
 
@@ -275,9 +272,6 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
 
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.openFailed': '无法打开文件夹',
-  'projects.error.notFoundAtPath': '在 {path} 找不到文件夹',
-  'projects.error.configuredPath': '配置的路径',
 
   // ── projects: pending creation ─────────────────────────────────────────
 

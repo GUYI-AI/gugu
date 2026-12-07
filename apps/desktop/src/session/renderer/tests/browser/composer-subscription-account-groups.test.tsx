@@ -69,6 +69,8 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
       </SessionLocalizationProvider>,
     ));
     await page.getByTestId('composer-model-trigger').click();
+    // The panel mounts after the click's frame: wait for it, ❌ read it at once.
+    await expect.poll(() => document.querySelector(MODEL_MENU)).not.toBeNull();
     const panel = document.querySelector<HTMLElement>(MODEL_MENU)!;
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
     await expect.element(page.elementLocator(row(apiId))).toBeVisible();

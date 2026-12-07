@@ -13,7 +13,7 @@ import type { SessionView } from '@shared/core/sessions/sessions';
  * - `remote-needs-ssh`:会话页在别的机器上开会话,而那台机器只经云端连着(不是在这台电脑上用 SSH
  *   装上的)—— 编程视角是真终端,要 SSH 直连才有(#6264),这一条只能用通用视角。
  */
-export type SessionViewLockReason =
+type SessionViewLockReason =
   | 'general-only'
   | 'general-required-here'
   | 'code-only'

@@ -16,7 +16,7 @@ import type { ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRo
 import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
-export const ENTITY_FAMILIES = [
+const ENTITY_FAMILIES = [
   'chat', 'membership', 'identity', 'line', 'override',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
@@ -121,7 +121,7 @@ export type MembershipValue = {
 }
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
-export type IdentityValue = { id: string } & Record<string, unknown>
+type IdentityValue = { id: string } & Record<string, unknown>
 /**
  * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
  * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
@@ -135,14 +135,14 @@ export type LineValue = {
   first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
   order: number; seen_seq: number; origin: 'read' | 'event'
 }
-export type PresenceValue = { id: string; online: boolean }
+type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null
   /** Files sent at once: drawn as their count in the viewer's language (chatPreviewText), not stored as words. */
   send_group_size?: number | null
   /** The message it shows (null: a row read before previews named it). */
   seq?: number | null }
-export type OverrideValue = { alias: string | null }
+type OverrideValue = { alias: string | null }
 
 export type EntityValue =
   | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue

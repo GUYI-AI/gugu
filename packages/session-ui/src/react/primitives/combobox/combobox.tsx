@@ -74,7 +74,7 @@ function ComboboxContent({
           data-slot="combobox-content"
           data-chips={!!anchor}
           finalFocus={finalFocus}
-          className={cx('surface-elevated', menu.menuSurface, styles.comboboxContent, className)}
+          className={cx('surface-elevated', menu.menuSurface, menu.menuLongList, styles.comboboxContent, className)}
           {...props}
         />
       </ComboboxPrimitive.Positioner>
@@ -95,10 +95,9 @@ function ComboboxList({
   after?: React.ReactNode;
 }) {
   return (
-    // Exactly ten 36px rows before it scrolls, so the surface's 4px padding is the same above the first row and below
-    // the tenth (a taller cap shows the top of an 11th row as a blank strip). The search row above it is the 2.25rem.
+    // No cap of its own: the popup stops at the long-menu cap (@@@menu-long-list), and the list is what shrinks
+    // (@@@combobox-clamped-footer).
     <ScrollContainer
-      maxHeight="min(calc(10 * 2.25rem), calc(var(--available-height) - 2.25rem))"
       className={styles.comboboxListScroller}
       viewportClassName={styles.comboboxListViewport}
     >

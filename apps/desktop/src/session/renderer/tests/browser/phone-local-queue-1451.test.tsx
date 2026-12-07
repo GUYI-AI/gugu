@@ -163,7 +163,7 @@ it('shows and retries an online host refusal outside the normal locked queue', a
   const retry = vi.spyOn(core.outbox, 'retry').mockResolvedValue(undefined)
   own.accountId = 'owner'; own.valid = () => true
   const input = { id: 'refused-local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text: 'local refused input', createdAt: 1,
-    queued: true, failure: { code: 'send-failed' as const, message: 'Provider login expired' } }
+    queued: true, failure: { code: 'send-failed' as const, message: 'Provider login expired' }, admission: 'rejected' as const }
   own.rows = [input]
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'

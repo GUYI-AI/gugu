@@ -54,7 +54,7 @@ export const APP_PACK_ARGS = {
  */
 const appInstallDataSchema = z.object({
   file_path: z.string().min(1).describe('A file on this computer, named with the App\'s file type (poll.vote.json); a .json App: an object — text people type in together as {"$text": ""}.').optional(),
-  file_name: z.string().min(1).describe('The name it goes in under, if not the file\'s own.').optional(),
+  file_name: z.string().min(1).describe('The name it goes in under, if not the file\'s own; an App that names its chat file goes in under that name.').optional(),
   file: z.string().min(1).describe('Instead: a file already in the chat, its gugu-file:// link, opened as it is (claimed by its name or suffix), never copied.').optional(),
 }).strict().refine((data) => (data.file === undefined) !== (data.file_path === undefined), {
   message: 'data is {file_path} for a new file, or {file} for one already in the chat',

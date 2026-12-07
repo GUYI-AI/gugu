@@ -532,7 +532,7 @@ export interface AppFileEntry {
   claimedBy: AppFileClaimant | null;
   /**
    * The file is its claiming App's own state here: that App's tab names it as its `chatFile` (App 模型 v2: derived from the
-   * declaration, nothing stored on the file). The folder hides it until 「显示 App 数据」.
+   * declaration, nothing stored on the file). The folder hides it until 「显示隐藏文件」.
    */
   appState: boolean;
   size: number | null;

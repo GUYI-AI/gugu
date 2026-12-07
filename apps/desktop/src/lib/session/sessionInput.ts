@@ -33,47 +33,17 @@ export class SessionInputFailureError extends Error {
 }
 /** A host session_pending row as its LifeView shows it. */
 export type HostPendingRow = LifeView['pending']['items'][number]
-/** from: a delivery (another task's or agent's message) shows its sender and body, read the way the transcript reads it. */
-type SessionInputBubble = { id: string; text: string; from?: string | null } & (
-  | { state: 'sending' }
-  /** The person stopped the session before it went: it goes with their next message. */
-  | { state: 'stopped' }
-  /** The durable sender still owns this input and will automatically retry it. */
-  | { state: 'waiting'; failure: SessionInputFailure }
-  /** Not answered after its attempts: red, and still sent again on its own once its host or the network is back. */
-  | { state: 'undelivered'; failure: SessionInputFailure }
-  /** The host owns a failed row, or explicitly refused to take the sender's input. */
-  | { state: 'failed'; failure: SessionInputFailure | null; hostReason: string | null }
-  | { state: 'unknown' })
-
 /**
- * Custody of a messageId has one owner at a time: the transcript once the host row is accepted, else the host row,
- * else the sender row. A bubble is drawn from whichever owns it; the transcript draws its own.
+ * The host's first row still to go (an accepted row is the agent's already): stopped when it waits on the person's
+ * stop, going when nothing holds it; body is what it says (a delivery's own words, never its envelope).
  */
-export function sessionInputBubbles(sender: readonly SessionInput[], host: readonly HostPendingRow[], hold: LifeView['hold']): SessionInputBubble[] {
-  const hosted = new Set(host.map(row => row.messageId))
-  return [
-    // Every pending row, whatever wrote it (the person, another task, the inbox): one projection of the queue.
-    ...[...host].sort((a, b) => a.seq - b.seq).flatMap((row): SessionInputBubble[] => {
-      const delivered = readDeliveryEnvelope(row.text)
-      const base = delivered ? { id: row.messageId, text: delivered.body, from: delivered.segments[0]?.facts?.from ?? null } : { id: row.messageId, text: row.text }
-      switch (row.state) {
-        case 'accepted': return []
-        case 'queued': case 'dispatching':
-          if (hold === 'user-stop') return [{ ...base, state: 'stopped' }]
-          return [lifeHoldIsFailure(hold) ? { ...base, state: 'failed', failure: null, hostReason: null } : { ...base, state: 'sending' }]
-        case 'failed': return [{ ...base, state: 'failed', failure: null, hostReason: row.failure }]
-        case 'unknown': return [{ ...base, state: 'unknown' }]
-      }
-    }),
-    ...[...sender].filter(input => !hosted.has(input.id)).sort((a, b) => a.createdAt - b.createdAt)
-      .map((input): SessionInputBubble => ({ id: input.id, text: input.text,
-        ...(input.admission === 'rejected' ? { state: 'failed', failure: input.failure ?? null, hostReason: null }
-          : input.undelivered && input.failure ? { state: 'undelivered', failure: input.failure }
-          : input.failure ? { state: 'waiting', failure: input.failure } : { state: 'sending' }) })),
-  ]
+export function hostHeadRow(view: LifeView): (HostPendingRow & { stopped: boolean; going: boolean; body: string }) | undefined {
+  const row = [...view.pending.items].filter(item => item.state !== 'accepted').sort((a, b) => a.seq - b.seq)[0]
+  if (!row) return undefined
+  const waiting = row.state === 'queued' || row.state === 'dispatching'
+  return { ...row, stopped: waiting && view.hold === 'user-stop', going: waiting && view.hold !== 'user-stop' && !lifeHoldIsFailure(view.hold),
+    body: readDeliveryEnvelope(row.text)?.body ?? row.text }
 }
-
 /** How long a send-now or a phone task send waits for its host to answer; the outbox keeps its own deadline. */
 export async function withSessionInputDeadline<T>(operation: Promise<T>, timeoutMs = 30_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined

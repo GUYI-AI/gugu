@@ -15,7 +15,7 @@
 .gg-account-deletion-impact p, .gg-account-deletion-status { margin: 0; }
 .gg-account-deletion-impact p::before { content: '•'; margin-right: 6px; }
 .gg-account-deletion-consent { display: flex; align-items: center; gap: 8px; }
-.gg-account-deletion-consent input { margin: 0; accent-color: var(--fg); }
+.gg-account-deletion-consent input { margin: 0; }
 .gg-account-deletion-code {
   display: flex;
   align-items: center;
