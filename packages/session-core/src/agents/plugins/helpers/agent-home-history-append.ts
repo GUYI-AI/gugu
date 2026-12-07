@@ -44,6 +44,50 @@ async function startsWith(file: string, prefix: string): Promise<boolean> {
  * an append-only transcript whose copy in Gugu's root is an earlier part of it (`extend`) → that transcript is replaced
  * by the longer one, by rename; anything else → the session is left as it is in both roots.
  */
+type Decision = 'add' | 'extend' | 'keep';
+/** One session, on its primary file: missing or identical → add; an earlier part of an append-only file → extend. */
+async function decide(staged: string, current: string, extendable: boolean): Promise<Decision> {
+  const existing = await disk.lstat(current).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!existing || (await streamImportFile(current)) === (await streamImportFile(staged))) return 'add';
+  return extendable && existing.isFile() && await startsWith(staged, current) ? 'extend' : 'keep';
+}
+
+function isSessionPath(home: ResolvedAgentHome, path: string): boolean {
+  return !isAbsolute(path) && !path.split(/[/\\]/).includes('..') && !!home.historySession?.(path);
+}
+
+/** Copies the selection into the stage and proves every file is still what the person's root holds. */
+async function stageUnchanged(home: ResolvedAgentHome, stagingHome: ResolvedAgentHome, selected: readonly string[], signal: AbortSignal) {
+  const issues = await copyAgentHomeHistory(stagingHome, selected, undefined, signal);
+  if (issues.length) throw new Error('会话原文在复制时发生变化，请重新扫描后导入');
+  for (const path of selected) {
+    // Also catches files disappearing between planning and copying.
+    const [before, after] = await Promise.all([streamImportFile(join(home.userConfigRoot, path)), streamImportFile(join(stagingHome.configRoot, path))]);
+    if (before !== after) throw new Error('会话原文在复制时发生变化，请重新扫描后导入');
+  }
+}
+
+/** Publishes one staged file: a no-replace link, or (extend) a rename over Gugu's earlier copy. */
+async function publish(source: string, target: string, extend: boolean, primary: boolean): Promise<'preserved' | 'extended' | { ino: number; dev: number }> {
+  if (extend) {
+    // Checked again just before the rename: a harness that wrote to Gugu's copy meanwhile keeps its writes. The
+    // session's other files are the same earlier state in Gugu's root, so they follow the primary.
+    if (primary && !(await startsWith(source, target))) return 'preserved';
+    await disk.rename(source, target);
+    return 'extended';
+  }
+  try {
+    // link is an atomic no-replace publication on the same filesystem.
+    await disk.link(source, target);
+    const stat = await disk.lstat(target);
+    return { ino: stat.ino, dev: stat.dev };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!(await disk.lstat(target)).isFile()) throw new Error('Invalid managed history file');
+    return 'preserved';
+  }
+}
+
 export async function appendAgentHomeHistory(
   home: ResolvedAgentHome,
   paths: readonly string[],
@@ -51,9 +95,7 @@ export async function appendAgentHomeHistory(
 ): Promise<{ added: string[]; preserved: string[]; extended: string[] }> {
   options.signal.throwIfAborted();
   const selected = [...new Set(paths)];
-  for (const path of selected) {
-    if (isAbsolute(path) || path.split(/[/\\]/).includes('..') || !home.historySession?.(path)) throw new Error('Invalid selected history');
-  }
+  for (const path of selected) if (!isSessionPath(home, path)) throw new Error('Invalid selected history');
   await checkAgentHomeImportSpace([{ home, groups: new Set(), historyPaths: selected }]);
   await disk.mkdir(dirname(home.shadowHome), { recursive: true, mode: 0o700 });
   await directory(home.shadowHome, home.configRoot);
@@ -63,23 +105,12 @@ export async function appendAgentHomeHistory(
   const preserved: string[] = [];
   const extended: string[] = [];
   try {
-    const issues = await copyAgentHomeHistory(stagingHome, selected, undefined, options.signal);
-    if (issues.length) throw new Error('会话原文在复制时发生变化，请重新扫描后导入');
-    for (const path of selected) {
-      const source = join(home.userConfigRoot, path), target = join(stagingHome.configRoot, path);
-      // Also catches files disappearing between planning and copying.
-      const [before, after] = await Promise.all([streamImportFile(source), streamImportFile(target)]);
-      if (before !== after) throw new Error('会话原文在复制时发生变化，请重新扫描后导入');
-    }
+    await stageUnchanged(home, stagingHome, selected, options.signal);
     await options.validate(stagingHome.configRoot);
-    const decision = new Map<string, 'add' | 'extend' | 'keep'>();
+    const decision = new Map<string, Decision>();
     for (const path of selected) {
       const session = home.historySession!(path)!;
-      if (!session.primary) continue;
-      const staged = join(stagingHome.configRoot, path), current = join(home.configRoot, path);
-      const existing = await disk.lstat(current).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-      decision.set(session.id, !existing || (await streamImportFile(current)) === (await streamImportFile(staged)) ? 'add'
-        : options.extend && session.appendOnly && existing.isFile() && await startsWith(staged, current) ? 'extend' : 'keep');
+      if (session.primary) decision.set(session.id, await decide(join(stagingHome.configRoot, path), join(home.configRoot, path), !!(options.extend && session.appendOnly)));
     }
     for (const path of selected) {
       options.signal.throwIfAborted();
@@ -89,24 +120,10 @@ export async function appendAgentHomeHistory(
       const action = decision.get(session.id) ?? 'add';
       if (action === 'keep') { preserved.push(path); continue; }
       await directory(home.shadowHome, dirname(target));
-      if (action === 'extend') {
-        // Checked again just before the rename: a harness that wrote to Gugu's copy meanwhile keeps its writes. The
-        // session's other files are the same earlier state in Gugu's root, so they follow the primary.
-        if (session.primary && !(await startsWith(source, target))) { preserved.push(path); continue; }
-        await disk.rename(source, target);
-        extended.push(path);
-        continue;
-      }
-      try {
-        // link is an atomic no-replace publication on the same filesystem.
-        await disk.link(source, target);
-        const stat = await disk.lstat(target);
-        added.push({ path, ino: stat.ino, dev: stat.dev });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        if (!(await disk.lstat(target)).isFile()) throw new Error('Invalid managed history file');
-        preserved.push(path);
-      }
+      const published = await publish(source, target, action === 'extend', session.primary);
+      if (published === 'preserved') preserved.push(path);
+      else if (published === 'extended') extended.push(path);
+      else added.push({ path, ...published });
     }
     return { added: added.map(item => item.path), preserved, extended };
   } catch (error) {

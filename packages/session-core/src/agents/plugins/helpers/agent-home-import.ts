@@ -789,38 +789,58 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
  * - `keys`: named top-level keys of a JSON or dotenv file are copied when Gugu's file does not have them yet.
  */
 export async function referenceSignIn(home: ResolvedAgentHome): Promise<'reference' | 'relogin' | undefined> {
-  const exists = (path: string) => disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
   // covered: a store of theirs that Gugu's root now has what it needs from; brought: something actually came over.
-  const covered: string[] = [];
-  let brought = false;
+  const linked = await linkSignIn(home), copied = await copySignInKeys(home);
+  const covered = [...linked, ...copied.covered];
+  const isCovered = (path: string) => covered.some((item) => path === item || path.startsWith(`${item}/`));
+  for (const path of home.credentialPaths) {
+    if (!isCovered(path) && await pathExists(join(home.userConfigRoot, localPath(path)))) return 'relogin';
+  }
+  return linked.length || copied.brought ? 'reference' : undefined;
+}
+
+function pathExists(path: string): Promise<boolean> {
+  return disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
+}
+
+async function linkSignIn(home: ResolvedAgentHome): Promise<string[]> {
+  const linked: string[] = [];
   for (const declared of home.signIn?.link ?? []) {
     const directory = declared.endsWith('/'), path = declared.replace(/\/$/, '');
     const from = join(home.userConfigRoot, localPath(path)), to = join(home.configRoot, localPath(path));
-    if (!await exists(from)) continue;
+    if (!await pathExists(from)) continue;
     const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
-    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) { covered.push(path); brought = true; continue; }
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) { linked.push(path); continue; }
     if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) continue;
     if (existing) await disk.rmdir(to);
     await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
     await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
-    covered.push(path); brought = true;
+    linked.push(path);
   }
+  return linked;
+}
+
+function readSignInDocument(root: string, path: string): Promise<Record<string, unknown> | null> {
+  return disk.readFile(join(root, localPath(path))).then(
+    (bytes) => basename(path).startsWith('.env') ? { ...parseEnv(bytes.toString('utf8')) } : parseDocument(bytes, path),
+    (error: unknown) => { if (missing(error)) return null; throw error; });
+}
+
+async function copySignInKeys(home: ResolvedAgentHome): Promise<{ covered: string[]; brought: boolean }> {
+  const covered: string[] = [];
+  let brought = false;
   for (const { path, keys } of home.signIn?.keys ?? []) {
-    const dotenv = basename(path).startsWith('.env');
-    const read = (root: string) => disk.readFile(join(root, localPath(path))).then(
-      (bytes) => dotenv ? { ...parseEnv(bytes.toString('utf8')) } as Record<string, unknown> : parseDocument(bytes, path),
-      (error: unknown) => { if (missing(error)) return null; throw error; });
-    const source = await read(home.userConfigRoot);
-    // `*_KEY` names every key ending in `_KEY`.
-    const wanted = Object.keys(source ?? {}).filter((key) => source![key] !== ''
-      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+    const source = await readSignInDocument(home.userConfigRoot, path);
     if (!source) continue;
+    // `*_KEY` names every key ending in `_KEY`.
+    const wanted = Object.keys(source).filter((key) => source[key] !== ''
+      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
     if (!wanted.length) { covered.push(path); continue; }
-    const next = { ...await read(home.configRoot) };
+    const next = { ...await readSignInDocument(home.configRoot, path) };
     for (const key of wanted) if (!Object.hasOwn(next, key)) next[key] = source[key];
     const target = join(home.configRoot, localPath(path)), temporary = `${target}.gugu-${randomUUID()}`;
     await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await disk.writeFile(temporary, dotenv
+    await disk.writeFile(temporary, basename(path).startsWith('.env')
       ? Object.entries(next).map(([key, value]) => `${key}=${JSON.stringify(String(value))}\n`).join('')
       : `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
     await disk.rename(temporary, target);
@@ -828,11 +848,7 @@ export async function referenceSignIn(home: ResolvedAgentHome): Promise<'referen
     // A key Gugu's file already had with another value was kept: that sign-in is not the person's.
     if (wanted.every((key) => next[key] === source[key])) covered.push(path);
   }
-  const isCovered = (path: string) => covered.some((item) => path === item || path.startsWith(`${item}/`));
-  for (const path of home.credentialPaths) {
-    if (!isCovered(path) && await exists(join(home.userConfigRoot, localPath(path)))) return 'relogin';
-  }
-  return brought ? 'reference' : undefined;
+  return { covered, brought };
 }
 
 /** Stream resumable transcripts separately from the configuration-file budget. */
