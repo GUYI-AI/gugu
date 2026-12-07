@@ -20,6 +20,8 @@ type NativeFileHostDependencies = {
   published(directory: string): void
   maxBytes?: number
   publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage): Promise<unknown>
+  /** Several files published with their messages as one send (gugu#4903); null when this device uploads what it sends. */
+  publishSend?(chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], owner: string): Promise<unknown>
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
@@ -147,17 +149,17 @@ class NativeFileCapabilities {
   }
 
   /**
-   * With `file`: publish it from this device, or null when this device uploads what it sends. Without: whether this device
-   * keeps what it sends (`publication`).
+   * With `file`: publish it from this device, or null when this device uploads what it sends; `files`: several, with
+   * their messages, as one send. Without either: whether this device keeps what it sends (`publication`).
    */
-  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage }) {
+  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; files?: { file: SelectedProjectFile; message: ProjectFileMessage }[] }) {
     const { deps } = this
     const epoch = this.epochOf(scope)
     const owner = await deps.owner()
-    if (!owner || !deps.publish || !request.file && !deps.publication) throw new Error('File publisher is unavailable')
+    if (!owner || !deps.publish || request.files && !deps.publishSend || !request.file && !request.files && !deps.publication) throw new Error('File publisher is unavailable')
     await this.check(scope, owner, epoch)
-    const row = request.file
-      ? await deps.publish(request.chatId, request.file, owner, request.message)
+    const row = request.files ? await deps.publishSend!(request.chatId, request.files, owner)
+      : request.file ? await deps.publish(request.chatId, request.file, owner, request.message)
       : await deps.publication!()
     await this.check(scope, owner, epoch)
     return row

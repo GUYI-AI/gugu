@@ -4,7 +4,7 @@ import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, sendAttachments, type CommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, publishDiskFile, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, publishDiskFile, publishKeptSend, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { readFileLinkLines, withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { attachmentEnvelope, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
@@ -509,6 +509,25 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (!file && !onDisk) throw new UploadAgainError(false)
     }
     try {
+      // gugu#4903 The other files of its send this run holds go with it, as one send (their rows come back here).
+      const group = record.preview?.send_group_id
+      const members = group && file && record.attempts === 0 ? outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
+        member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
+          && member.operation?.kind === 'nativeAttachment' && member.attempts === 0 && nativeFiles.has(member.clientMessageId)) : []
+      if (members.length > 1) {
+        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: (member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit }))
+        const rows = await timing.stage('commit', 1, async () => publishKeptSend(commits), undefined, { timeoutMs: null })
+        if (rows) {
+          let own: MessageItem | undefined
+          members.forEach((member, index) => {
+            const row = authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId))
+            if (member.clientMessageId === record.clientMessageId) own = row
+            else sentTogether.set(member.clientMessageId, row)
+          })
+          timing.finish('success', 'commit')
+          return own!
+        }
+      }
       const raw = await timing.stage('commit', record.attempts + 1, async () => file
         ? commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit)
         : publishDiskFile(onDisk!, commit), undefined, { timeoutMs: null })
