@@ -45,7 +45,7 @@ describe('session host model selection', () => {
 
   it('reloads when the live runtime has not applied the model', async () => {
     const f = loadSelectionForTest()
-    f.setModelOption.mockResolvedValueOnce({ success: true, data: { status: 'pending_next_turn' } })
+    f.setModelOption.mockResolvedValueOnce({ success: true, data: { status: 'restart_required' } })
     await expect(f.selectModel({ sessionId: 'session', runningOn: 'platform', selection: platformModel })).resolves.toEqual({ applied: 'reload', nativeSession: 'preserved' })
     expect(f.recordLiveModelSwitch).not.toHaveBeenCalled()
     expect(f.reloadEmdashSession).toHaveBeenCalledWith({ sessionId: 'session', reason: 'model-switch', model: 'model-a', modelSource: 'platform' })

@@ -30,7 +30,6 @@ import type {
   ComposerEffortOption,
   ComposerModelOption,
   ComposerPermissionModeOption,
-  ComposerNotice,
   ComposerQueuedPrompt,
 } from '@gugu/session-ui/react/components';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
@@ -395,7 +394,6 @@ export class AcpChatStore {
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
       stoppedWithRecord: computed,
-      permissionModeChangeNotice: computed,
       effort: computed,
       effortOptions: computed,
       fastModeGroup: computed,
@@ -504,20 +502,6 @@ export class AcpChatStore {
     // Only the recorded tier is shown. A record without one (a host from before migration 0052) shows none: the
     // start path reads it through resolveSessionPermissionMode and fails loudly; the view ❌ guesses a tier.
     return this._sessionRecord()?.permissionMode ?? null;
-  }
-
-  get permissionModeChangeNotice(): ComposerNotice | null {
-    const session = this.session;
-    const pending = this.pendingPermissionMode;
-    if (!session || !pending || pending.turnId !== session.sessionState.current().activeTurnId) {
-      return null;
-    }
-    return {
-      variant: 'info',
-      title: 'Permission mode queued',
-      message:
-        'The selected permission mode will apply to the next reply. The reply in progress keeps its existing mode.',
-    };
   }
 
   get permissionModeOptions(): Record<string, ComposerPermissionModeOption> | null {
@@ -746,11 +730,6 @@ export class AcpChatStore {
 
   /** A side chat's runtime page, read when it attaches or after a revert, becomes the whole of its history. */
   private _takeRuntimePage(page: HistoryPage): void { historyWindow.takeRuntimePage(this, page); }
-
-  /** A harness that refuses a model change mid-turn. A background agent is not a turn: the host accepts the change then. */
-  modelLockedForTurn(setting: { busy?: string } | undefined): boolean {
-    return setting?.busy === 'reject' && this.affordances.isWorking;
-  }
 
   get affordances(): AgentAffordances {
     const state = this.session?.sessionState.current();

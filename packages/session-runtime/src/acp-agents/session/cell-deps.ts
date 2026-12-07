@@ -58,7 +58,6 @@ export type LiveSettingApplyResult =
        */
       substituted?: string;
     }
-  | { status: 'pending_next_turn'; requestedValue: string; channel: LiveSettingCapability['channel'] }
   | { status: 'restart_required'; requestedValue: string; channel: LiveSettingCapability['channel'] };
 
 export interface SessionCellDeps {
