@@ -83,6 +83,7 @@ async function world(peerOwnsGroup = false): Promise<World> {
 /** The signed-in person this case runs as: their token is what every *_as door judges (the person owns the agent). */
 let current: World | null = null
 const removed: string[] = []
+const warned: unknown[][] = []
 
 /**
  * The client the App runtime uses, answered by this database: an RPC by parameter name as the person (PostgREST's
@@ -198,7 +199,7 @@ function agentFiles(w: World) {
     identities: async () => [],
     faces: async () => ({}),
     filesUrl: () => 'http://files.invalid',
-    warn: () => undefined,
+    warn: (...args: unknown[]) => { warned.push(args) },
   })
   const surface = { pageId: -1, extensionId: 'workspace', itemId: null, asAgent: w.agent }
   const bytes = (data: string | number[]) => {
@@ -340,7 +341,9 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const later = await files.create(w.group, { name: 'x.board.json', content: '{}' })
     await db.query('RESET role')
     await db.query("UPDATE chat.workspace_items SET created_at = now() + interval '1 minute' WHERE id = $1", [later.id])
+    warned.length = 0
     expect((await opened(w.group)).open.itemId).toBe(moved.id)
+    expect(warned).toEqual([[expect.any(String), expect.objectContaining({ opened: moved.id, others: [later.id] })]])
 
     const empty = await world()
     const made = (await agentFiles(empty).files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, empty.group, manifest) as { open: { itemId: string } }).open.itemId
