@@ -5,6 +5,7 @@ import { importSourceCounts, importedSourceHistory } from './import-replicas'
 import { updateImportSettings } from './import-sync-preferences'
 import { notify } from '@/lib/notices'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
+import { shellPort } from '@renderer/lib/shell-port'
 import type { ImportPreparation, ImportOutcome, ImportedEntity, ImportedSession, ImportProvider } from './import-providers'
 import { importFailureDescription } from './import-failure-copy'
 import { currentCategoryResults } from './environment-import-view'
@@ -117,6 +118,13 @@ async function runNext(): Promise<void> {
         result.imported.push(...read.imported.map((session) => ({
           ...session, deviceId: device.deviceId, deviceName: device.deviceName,
         })))
+        // An agent imported into a group takes its seat now, not when its session first starts: its identity is minted
+        // (the birth group seats it) as a new agent's is before its first message.
+        if (job.group) for (const session of read.imported) {
+          if (!session.projectId) continue
+          try { await shellPort().ensureAgentAddress({ projectId: session.projectId, sessionId: session.sessionId }) }
+          catch (error) { failureDescription ??= importFailureDescription(error); result.failed++ }
+        }
         result.entities.push(...(read.entities ?? []))
         result.details.push(...(read.details ?? []))
         Object.assign(result.attempts, read.attempts)
