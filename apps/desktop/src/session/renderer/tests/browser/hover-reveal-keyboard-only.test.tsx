@@ -34,17 +34,23 @@ function mount(html: string): HTMLElement {
   return host;
 }
 
+/** Read once the transitions the last input started have finished (the grip fades). */
+async function settled(read: () => string): Promise<string> {
+  await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  return read();
+}
+
 /** Click the control, move the pointer off, read; then reach the control by keyboard (Tab from the button before it) and read. */
 async function clickThenTab(host: HTMLElement, read: () => string): Promise<{ afterClick: string; afterTab: string }> {
   const control = host.querySelector<HTMLButtonElement>('[data-control]')!;
   await userEvent.click(control);
   expect(document.activeElement, 'the click leaves focus on the control: the state that kept it shown').toBe(control);
   await userEvent.hover(host.querySelector('#park')!);
-  const afterClick = read();
+  const afterClick = await settled(read);
   await userEvent.click(host.querySelector('#before')!);
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement).toBe(control);
-  return { afterClick, afterTab: read() };
+  return { afterClick, afterTab: await settled(read) };
 }
 
 const opacityOf = (host: HTMLElement) => () => getComputedStyle(host.querySelector('[data-revealed]')!).opacity;
@@ -91,8 +97,9 @@ it("an import row's cancel: hidden after a click in the row, shown for Tab", asy
 // re-style that message, not the conversation: 300 messages on the page.
 it('a mouse/keyboard switch inside one message re-styles that message, not the list', async () => {
   const row = `<div><div data-message-bubble-column><div class="msg-sender"><span data-message-agent-owner>o</span></div><p><span>text</span></p><button>quote</button></div></div>`;
+  // The message under test comes first (in view, no scrolling), 299 bystanders after it.
   const host = mount(`<div id="list">${row.repeat(300)}</div>`);
-  const quote = host.querySelectorAll<HTMLButtonElement>('#list button')[150]!;
+  const quote = host.querySelector<HTMLButtonElement>('#list button')!;
   const owner = quote.parentElement!.querySelector('[data-message-agent-owner]')!;
   const park = host.querySelector('#park')!;
   await userEvent.click(quote);
