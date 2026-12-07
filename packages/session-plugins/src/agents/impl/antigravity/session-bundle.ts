@@ -305,10 +305,18 @@ export const antigravitySessionBundleDescriptor = {
       + '<root>/config/skills 与 <root>/antigravity-cli/skills,hook 读 <root>/config/hooks.json,MCP 读 '
       + '<root>/config/mcp_config.json,会话落 <root>/antigravity-acp/{brain,conversations});'
       + '官方 Zed 接入页 https://antigravity.google/docs/ide/extensions/zed 只写了 settings.json 的 auth/gcp',
+    // A chat is <id>.db with its .meta and SQLite -wal/-shm, plus brain/<id>/ (fork.ts); Gugu resumes it by that id.
+    // The .db decides for the whole chat: its -wal is never paired with another root's .db.
+    historySession: (path: string) => {
+      const match = /^antigravity-(?:acp|cli)\/(conversations|brain)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.db|\/|\.|-|$)/i.exec(path);
+      return match ? { id: match[2]!.toLowerCase(), primary: match[1] === 'conversations' && /\.db$/.test(path) } : null;
+    },
     // The shared root contains several products; derived IDE artifacts and conversations are not configuration.
     carryExclusions: [
-      { path: 'antigravity-acp/brain', evidence: 'ACP native conversation state (agy_acp_server 1.2.1).' },
-      { path: 'antigravity-acp/conversations', evidence: 'ACP native conversation transcripts (agy_acp_server 1.2.1).' },
+      { path: 'antigravity-acp/brain', upgradeHistory: true, evidence: 'ACP native conversation state (agy_acp_server 1.2.1).' },
+      { path: 'antigravity-acp/conversations', upgradeHistory: true, evidence: 'ACP native conversation transcripts (agy_acp_server 1.2.1).' },
+      { path: 'antigravity-cli/brain', upgradeHistory: true, evidence: 'Terminal-leg chat state, shared per account like the ACP one (antigravity-auth-slot.ts).' },
+      { path: 'antigravity-cli/conversations', upgradeHistory: true, evidence: 'Terminal-leg transcripts: the same <id>.db shape without .meta (fork.ts, agy 1.2.9).' },
       {
         path: 'antigravity/brain',
         evidence: 'Antigravity IDE project artifacts/scratch are workspace data, not CLI/ACP configuration (#1853). '

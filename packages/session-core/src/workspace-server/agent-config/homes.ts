@@ -1,27 +1,20 @@
 import { z } from 'zod';
 
+/** Comparing or re-importing a harness that was never imported (the settings page only; sessions never wait for it). */
 export const AGENT_HOME_NOT_IMPORTED = 'AGENT_HOME_NOT_IMPORTED';
-export const AGENT_HOME_IMPORT_REQUIRED = 'AGENT_HOME_IMPORT_REQUIRED';
-
-export function isAgentHomeImportCode(code: unknown): code is typeof AGENT_HOME_NOT_IMPORTED | typeof AGENT_HOME_IMPORT_REQUIRED {
-  return code === AGENT_HOME_NOT_IMPORTED || code === AGENT_HOME_IMPORT_REQUIRED;
-}
-
-/** Electron invoke can transport only an Error string. Its final segment carries the code. */
-export function isAgentHomeImportMessage(message: string): boolean {
-  return isAgentHomeImportCode(message.trim().split(': ').at(-1));
-}
 
 export const agentHomeGroupIdSchema = z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']);
 export const agentHomeIssueSchema = z.object({
   path: z.string(),
-  reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit']),
+  reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit', 'kept']),
 });
 const historyImportSchema = z.object({ imported: z.number(), skipped: z.number(), sessionBytes: z.number(), limitBytes: z.number() });
 export const agentHomeScanSchema = z.object({
   providerId: z.string(), name: z.string(), userRoot: z.string(), sourceReadable: z.boolean(),
   importedAt: z.string().nullable(), needsImport: z.boolean(), sourceUpdated: z.boolean(),
   migration: z.boolean(),
+  /** The harness declares what "Sign-in" references (`configRoot.signIn`); the import page offers the box. */
+  offersSignIn: z.boolean().optional(),
   migrationPreparation: z.object({ phase: z.enum(['preparing', 'copying', 'history']), startedAt: z.number(), attempt: z.number() }).optional(),
   nativeHistory: z.object({ removed: z.number(), pending: z.number(), retained: z.number(), unowned: z.number() }).optional(),
   historyImport: historyImportSchema.optional(),
@@ -34,9 +27,8 @@ export const agentHomeScanSchema = z.object({
   mcpSecrets: z.array(z.string()), projectMcpCount: z.number(), unmarkedMcp: z.array(z.string()).optional(),
 });
 export const agentHomeImportResultSchema = z.object({
-  historyImport: historyImportSchema.optional(),
   issues: z.array(agentHomeIssueSchema),
-  terminalNeedsSignIn: z.boolean().optional(), oldSessionsSkipped: z.number().optional(),
+  terminalNeedsSignIn: z.boolean().optional(),
   relogin: z.array(z.object({ connectionId: z.string(), name: z.string(), methodId: z.string() })).optional(),
 });
 export const agentHomeDiffSchema = z.object({

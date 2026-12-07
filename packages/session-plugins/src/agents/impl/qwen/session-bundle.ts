@@ -47,6 +47,8 @@ export const qwenSessionBundleDescriptor = {
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
+    signIn: { link: ['.env'], keys: [{ path: 'settings.json', keys: ['security'] }],
+      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey); it never writes .env. API keys do not rotate.' },
     importGroups: [
       { id: 'settings', paths: [{
         path: 'settings.json',
@@ -73,7 +75,8 @@ export const qwenSessionBundleDescriptor = {
       const match = /^projects\/([^/]+)\/chats\/(?:archive\/)?([0-9a-fA-F-]{32,36})\.(jsonl|ledger\.jsonl|worktree\.json|pr\.json)$/.exec(path);
       if (!match) return null;
       const [, project, sessionId, suffix] = match;
-      return { id: `${project}/${sessionId!.toLowerCase()}`, primary: suffix === 'jsonl' };
+      const primary = suffix === 'jsonl';
+      return { id: `${project}/${sessionId!.toLowerCase()}`, providerSessionId: sessionId!.toLowerCase(), primary, ...(primary ? { appendOnly: true as const } : {}) };
     },
     carryExclusions: [{
       path: 'projects', upgradeHistory: true,

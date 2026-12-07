@@ -4,12 +4,13 @@ import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { ensureAgentHome, resolveAgentHome } from './agent-home';
-import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, scanAgentHome } from './agent-home-import';
+import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, scanAgentHome } from './agent-home-import';
+import { appendAgentHomeHistory } from './agent-home-history-append';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
 const roots: string[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
-async function fixture(extraSettings: string[] = [], userPath = '.test') {
+async function fixture(extraSettings: string[] = [], userPath = '.test', extra: Partial<AgentConfigRoot> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-import-'));
   roots.push(root);
   const spec: AgentConfigRoot = {
@@ -23,6 +24,7 @@ async function fixture(extraSettings: string[] = [], userPath = '.test') {
       { id: 'rules', paths: ['RULES.md', 'AGENTS.md', 'rules/'], evidence: 'Fixture rules.' },
       { id: 'skills', paths: ['skills/'], evidence: 'Fixture skills.' },
     ],
+    ...extra,
   };
   const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: spec,
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
@@ -121,7 +123,7 @@ it('keeps the old target and writes no sign-in when the staged marker cannot be 
   });
 
   await expect(importAgentHome(home, {
-    groups: new Set(['settings']), migratedFrom: 'shared', historyPaths: ['sessions'], afterCommit,
+    groups: new Set(['settings']), migratedFrom: 'shared', afterCommit,
   })).rejects.toMatchObject({ stage: 'marker', cause: { code: 'EACCES' } });
   expect(markerFailure.mock.calls.some(([, to]) => String(to).includes('.gugu-upgrade-'))).toBe(true);
   expect(afterCommit).not.toHaveBeenCalled();
@@ -216,11 +218,10 @@ it('follows the selected source root and its HOME boundary while refusing links 
   await rename(home.userConfigRoot, dotfiles);
   await symlink(dotfiles, home.userConfigRoot, 'dir');
   await symlink(join(dotfiles, 'RULES.md'), join(dotfiles, 'inner-link'));
-  const imported = await importAgentHome(home, { groups: new Set(['settings', 'rules', 'mcp']), historyPaths: ['sessions'] });
+  const imported = await importAgentHome(home, { groups: new Set(['settings', 'rules', 'mcp']) });
   expect(imported.issues).not.toContainEqual({ path: 'inner-link', reason: 'symlink' });
   expect(await fs.readlink(join(home.configRoot, 'inner-link'))).toBe(join(dotfiles, 'RULES.md'));
   expect(await readFile(join(home.configRoot, 'RULES.md'), 'utf8')).toBe('local rules');
-  expect(await readFile(join(home.configRoot, 'sessions/old.jsonl'), 'utf8')).toBe('existing task');
   expect(await readFile(join(home.configRoot, '.global.json'), 'utf8')).toContain('"local"');
 });
 
@@ -353,7 +354,8 @@ it('streams old transcripts above the configuration-file cap and keeps copies al
   await source('sessions/large.jsonl', '');
   const size = 50 * 1024 * 1024 + 1;
   await truncate(join(home.userConfigRoot, 'sessions/large.jsonl'), size);
-  await importAgentHome(home, { groups: new Set(), historyPaths: ['sessions'] });
+  await importAgentHome(home, { groups: new Set() });
+  expect(await copyAgentHomeHistory(home, ['sessions'])).toEqual([]);
   expect((await stat(join(home.configRoot, 'sessions/large.jsonl'))).size).toBe(size);
   await truncate(join(home.userConfigRoot, 'sessions/large.jsonl'), 2 * 1024 * 1024 * 1024 + 1);
   expect(await copyAgentHomeHistory(home, ['sessions'])).toEqual([{ path: 'sessions/large.jsonl', reason: 'sourceChanged' }]);
@@ -361,7 +363,7 @@ it('streams old transcripts above the configuration-file cap and keeps copies al
 });
 
 
-it('walks only declared configuration and transcript paths in a populated Codex home over 2 GiB', async () => {
+it('walks only declared configuration paths in a populated Codex home over 2 GiB, and brings no transcripts', async () => {
   const { home, source } = await fixture([], '.codex');
   await source('config.toml', 'model = "fixture"\n[mcp_servers.example]\ncommand = "echo"\n');
   await source('AGENTS.md', 'fixture instructions');
@@ -382,18 +384,15 @@ it('walks only declared configuration and transcript paths in a populated Codex 
   expect(scanned.mcpNames).toEqual(['example']);
   const imported = await importAgentHome(home, {
     groups: new Set(['settings', 'rules', 'skills']), migratedFrom: 'shared',
-    historyPaths: ['sessions', 'archived_sessions'],
   });
   expect(imported.issues).toEqual([]);
   expect(Object.keys(imported.marker.files)).toEqual(['AGENTS.md', 'config.toml', 'rules/default.rules', 'skills/example/SKILL.md']);
   for (const dir of ['', 'plugins', 'visualizations']) {
     expect(listing.mock.calls.some(([path]) => String(path) === join(sourceRoot, dir))).toBe(false);
   }
-  for (const dir of ['plugins', 'visualizations']) {
+  for (const dir of ['plugins', 'visualizations', 'sessions', 'archived_sessions']) {
     await expect(stat(join(home.configRoot, dir))).rejects.toMatchObject({ code: 'ENOENT' });
   }
-  expect(await readFile(join(home.configRoot, 'sessions/2026/11/19/rollout.jsonl'), 'utf8')).toBe('current transcript');
-  expect(await readFile(join(home.configRoot, 'archived_sessions/rollout-old.jsonl'), 'utf8')).toBe('archived transcript');
 });
 
 it('defers before copying when the full migration and reserve do not fit, then retries without a marker', async () => {
@@ -428,26 +427,21 @@ it('reserves all providers together and uses ten percent when it exceeds two GiB
     .rejects.toMatchObject({ space: { requiredBytes: total + Math.ceil(total * 0.1) } });
 });
 
-it('rolls back the whole staged home on a mid-history ENOSPC and never transfers sign-in', async () => {
+it('rolls back the whole staged home on a mid-import ENOSPC and never transfers sign-in', async () => {
   const { home, source } = await fixture();
   await source('RULES.md', 'new rules');
-  await source('sessions/old.jsonl', 'old session');
+  await source('AGENTS.md', 'second');
   await ensureAgentHome(home);
   await writeFile(join(home.configRoot, 'local-only'), 'keep');
-  const open = fs.open.bind(fs), afterCommit = vi.fn();
-  let partialWrite = false;
-  vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
-    const handle = await open(...args);
-    if (String(args[0]).includes('.gugu-upgrade-') && String(args[0]).endsWith('/sessions/old.jsonl') && args[1] === 'wx') {
-      await handle.write(Buffer.from('part'));
-      partialWrite = true;
-      vi.spyOn(handle, 'write').mockRejectedValue(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
-    }
-    return handle;
+  const write = fs.writeFile.bind(fs), afterCommit = vi.fn();
+  let writes = 0;
+  vi.spyOn(fs, 'writeFile').mockImplementation(async (...args) => {
+    if (String(args[0]).includes('.gugu-upgrade-') && ++writes > 1) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    return write(...args);
   });
-  await expect(importAgentHome(home, { groups: new Set(['rules']), migratedFrom: 'shared', historyPaths: ['sessions'], afterCommit }))
-    .rejects.toMatchObject({ stage: 'history', cause: { code: 'ENOSPC' } });
-  expect(partialWrite).toBe(true);
+  await expect(importAgentHome(home, { groups: new Set(['rules']), migratedFrom: 'shared', afterCommit }))
+    .rejects.toMatchObject({ stage: 'configuration', cause: { code: 'ENOSPC' } });
+  expect(writes).toBeGreaterThan(1);
   expect(afterCommit).not.toHaveBeenCalled();
   expect(await readAgentHomeMarker(home)).toBeNull();
   expect(await readFile(join(home.configRoot, 'local-only'), 'utf8')).toBe('keep');
@@ -468,21 +462,17 @@ it('reports sensitive link targets without copying or projecting them', async ()
   await symlink(ssh, alias, 'dir');
   await source('skills/movie/tokens/skin.json', '{}');
   await source('secret-store/session', 'private fixture');
-  await source('projects/example/old.jsonl', 'transcript');
-  await mkdir(join(dirname(home.userConfigRoot), 'memory-notes'));
   await symlink(join(ssh, 'data.json'), join(home.userConfigRoot, 'settings.json'), 'file');
   await symlink(join(declaredStore, 'session'), join(home.userConfigRoot, 'skills/credential'), 'file');
   await symlink(join(alias, 'data.json'), join(home.userConfigRoot, 'skills/via-alias'), 'file');
   await symlink(join(credentialRoot, 'data.json'), join(home.userConfigRoot, 'skills/via-store-location'), 'file');
   await symlink(join(alias, 'not-created'), join(home.userConfigRoot, 'skills/future-target'), 'file');
-  await symlink(join(ssh, 'data.json'), join(home.userConfigRoot, 'projects/example/private'), 'file');
-  await symlink(join(dirname(home.userConfigRoot), 'memory-notes'), join(home.userConfigRoot, 'projects/example/memory'), 'dir');
   const result = await importAgentHome(home, {
-    groups: new Set(['settings', 'skills']), migratedFrom: 'shared', historyPaths: ['projects'],
+    groups: new Set(['settings', 'skills']), migratedFrom: 'shared',
     upgradeSummary: (upgradeIssues) => ({ upgradeIssues: [...upgradeIssues] }),
   });
   const skipped = [
-    'projects/example/private', 'settings.json', 'skills/credential', 'skills/future-target',
+    'settings.json', 'skills/credential', 'skills/future-target',
     'skills/via-alias', 'skills/via-store-location',
   ];
   expect(result.issues.sort((a, b) => a.path.localeCompare(b.path)))
@@ -492,8 +482,6 @@ it('reports sensitive link targets without copying or projecting them', async ()
     await expect(fs.lstat(join(home.configRoot, path))).rejects.toMatchObject({ code: 'ENOENT' });
   }
   expect(await readFile(join(home.configRoot, 'skills/movie/tokens/skin.json'), 'utf8')).toBe('{}');
-  expect(await fs.readlink(join(home.configRoot, 'projects/example/memory')))
-    .toBe(join(dirname(home.userConfigRoot), 'memory-notes'));
 });
 
 it('preserves internal and external links, refuses cycles, and copies token/cookie skill assets completely', async () => {
@@ -560,4 +548,63 @@ it('carries a whole-file baseline over to the key projections a file is later sp
   await writeFile(config, 'model = "c"\n\n[mcp_servers.docs]\ncommand = "docs"\n');
   const again = Object.fromEntries((await diffAgentHome(split)).entries.map((entry) => [entry.group, entry.state]));
   expect(again).toEqual({ settings: 'bothChanged', mcp: 'unchanged' });
+});
+
+it('keeps a file already changed in Gugu at the first import, reports it, and imports the rest', async () => {
+  const { home, source } = await fixture();
+  await source('RULES.md', 'person rules');
+  await source('AGENTS.md', 'person agents');
+  await ensureAgentHome(home);
+  await writeFile(join(home.configRoot, 'RULES.md'), 'changed in Gugu');
+  const result = await importAgentHome(home, { groups: new Set(['rules']) });
+  expect(result.issues).toContainEqual({ path: 'RULES.md', reason: 'kept' });
+  expect(await readFile(join(home.configRoot, 'RULES.md'), 'utf8')).toBe('changed in Gugu');
+  expect(await readFile(join(home.configRoot, 'AGENTS.md'), 'utf8')).toBe('person agents');
+  expect(Object.keys(result.marker.files).some((id) => id.includes('RULES.md'))).toBe(false);
+});
+
+it('decides each carried session on its primary file: add, extend an earlier copy, or keep Gugu\'s', async () => {
+  const historySession = (path: string) => {
+    const match = /^sessions\/([a-z]+)\.(jsonl|meta)$/.exec(path);
+    return match ? { id: match[1]!, primary: match[2] === 'jsonl', ...(match[2] === 'jsonl' ? { appendOnly: true as const } : {}) } : null;
+  };
+  const { home, source } = await fixture([], '.test', { historySession });
+  for (const [id, text] of [['fresh', 'a'], ['grown', 'line1\nline2\n'], ['forked', 'person line\n']]) {
+    await source(`sessions/${id}.jsonl`, text!);
+    await source(`sessions/${id}.meta`, `person ${id}`);
+  }
+  await ensureAgentHome(home);
+  await mkdir(join(home.configRoot, 'sessions'), { recursive: true });
+  await writeFile(join(home.configRoot, 'sessions/grown.jsonl'), 'line1\n');
+  await writeFile(join(home.configRoot, 'sessions/forked.jsonl'), 'gugu line\n');
+  const paths = ['fresh', 'grown', 'forked'].flatMap((id) => [`sessions/${id}.jsonl`, `sessions/${id}.meta`]);
+  const result = await appendAgentHomeHistory(home, paths, { signal: new AbortController().signal, validate: async () => {}, extend: true });
+  const managed = (path: string) => readFile(join(home.configRoot, path), 'utf8').catch(() => null);
+  expect(await managed('sessions/fresh.jsonl')).toBe('a');
+  expect(await managed('sessions/grown.jsonl')).toBe('line1\nline2\n');
+  expect(await managed('sessions/forked.jsonl')).toBe('gugu line\n');
+  expect(await managed('sessions/forked.meta')).toBeNull();
+  expect(result.extended).toEqual(['sessions/grown.jsonl']);
+  expect(result.preserved).toEqual(expect.arrayContaining(['sessions/forked.jsonl', 'sessions/forked.meta']));
+  expect(await readFile(join(home.userConfigRoot, 'sessions/forked.jsonl'), 'utf8')).toBe('person line\n');
+});
+
+it('references the declared sign-in instead of copying it, and keeps a store Gugu already has', async () => {
+  const { home, source } = await fixture([], '.test', { signIn: {
+    link: ['.env', 'credentials/', 'oauth/'], keys: [{ path: 'settings.json', keys: ['security'] }], evidence: 'Fixture sign-in.' } });
+  await source('.env', 'API_KEY=fixture');
+  await source('credentials/token.json', '{"token":"fixture"}');
+  await source('settings.json', '{"security":{"auth":{"selectedType":"key"}},"theme":"person"}');
+  await ensureAgentHome(home);
+  await mkdir(join(home.configRoot, 'credentials'), { recursive: true });
+  await mkdir(join(home.configRoot, 'oauth'), { recursive: true });
+  await writeFile(join(home.configRoot, 'oauth/own.json'), 'Gugu sign-in');
+  await writeFile(join(home.configRoot, 'settings.json'), '{"theme":"gugu"}');
+  await referenceSignIn(home);
+  expect(await fs.readlink(join(home.configRoot, '.env'))).toBe(join(home.userConfigRoot, '.env'));
+  expect(await fs.readlink(join(home.configRoot, 'credentials'))).toBe(join(home.userConfigRoot, 'credentials'));
+  expect(await readFile(join(home.configRoot, 'oauth/own.json'), 'utf8')).toBe('Gugu sign-in');
+  expect(JSON.parse(await readFile(join(home.configRoot, 'settings.json'), 'utf8'))).toEqual({ theme: 'gugu', security: { auth: { selectedType: 'key' } } });
+  await referenceSignIn(home);
+  expect(await fs.readlink(join(home.configRoot, '.env'))).toBe(join(home.userConfigRoot, '.env'));
 });

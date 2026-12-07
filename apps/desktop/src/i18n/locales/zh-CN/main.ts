@@ -199,6 +199,7 @@ export default {
     "models": "模型"
   },
   "issue": {
+    "kept": "咕咕里的这一份已经改过，保留，未覆盖",
     "historyLimit": "超出最近 4 GiB 会话范围，原件仍在原处",
     "groupHistoryLimitSummary_other": "{{count}} 条较早会话未迁移，原件仍在原处",
 
