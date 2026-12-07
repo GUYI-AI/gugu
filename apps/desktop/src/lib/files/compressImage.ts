@@ -1,6 +1,6 @@
 /**
  * The one way an image is made smaller before it is sent: phone photos (Photos, Camera, recent photos) and screenshots
- * pasted into an agent's composer.
+ * pasted into any composer (chats, agent conversations, an agent's session).
  * - JPEG at 0.85: every WebView encodes it; iOS cannot encode WebP from a canvas.
  * - At most 2048×2048 worth of pixels rather than a 2048 long edge: a 1080×2400 phone screenshot keeps every pixel and
  *   its text stays sharp, while a 12 MP photo still comes down to about 2450×1630.

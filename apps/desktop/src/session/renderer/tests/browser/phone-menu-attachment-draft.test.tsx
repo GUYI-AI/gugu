@@ -199,6 +199,22 @@ it('the attach panel\'s Original switches draft photos to their originals, and t
   }
 })
 
+// A pasted screenshot goes compressed, like every other image a composer makes smaller (compressImage).
+it('a pasted screenshot joins the draft as the compressed JPEG', async () => {
+  await mount(<ChatMessageComposer chatId="attachment-pasted-image" isGroupChat onSend={vi.fn(async () => {})} />)
+  const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+  const context = canvas.getContext('2d')!
+  const noise = context.createImageData(2400, 1800)
+  let seed = 2463534242
+  for (let i = 0; i < noise.data.length; i += 1) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; noise.data[i] = i % 4 === 3 ? 255 : seed & 255 }
+  context.putImageData(noise, 0, 0)
+  const shot = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'screenshot.png', { type: 'image/png' })
+  const transfer = new DataTransfer()
+  transfer.items.add(shot)
+  await act(async () => { editor().dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })) })
+  await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('screenshot.jpg'), { timeout: 10000 })
+})
+
 it('an edited draft image takes the original\'s place, and its marker notes join the draft text', async () => {
   const view = vi.fn<(request: ImageViewerRequest) => void>()
   const unregister = registerImageViewerHost(view)

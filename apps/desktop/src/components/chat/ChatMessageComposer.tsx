@@ -122,7 +122,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     setOriginalPick(next)
     setAttachments((pending) => pending.map((item) => item.photo ? { ...item, file: next ? item.photo.original : item.photo.compressed } : item))
   }
-  // 照片 / 拍摄先原样进附件区,压完按 id 记下压缩件,按此刻的「原图」勾选决定发哪一份:
+  // 照片 / 拍摄 / 粘贴的截图先原样进附件区,压完按 id 记下压缩件,按此刻的「原图」勾选决定发哪一份:
   // 这期间发送、删除、切会话都找不到这个 id,换不到别处去。
   const keepCompressed = useCallback((id: string, file: File) => {
     void compressImage(file).then((compressed) => {
@@ -218,7 +218,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
-          onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueFiles} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
+          onFilesDropped={enqueueFiles} onImageFilesDropped={(files, source) => source === 'paste' ? enqueuePhotos(files) : enqueueFiles(files)} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
