@@ -3,7 +3,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
 import type { SessionInput } from '@/lib/sessionInput'
-import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache } from '@session-chat/state/pending-prompt'
+import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { planConversationSegments } from '@session-chat/state/conversation-segments'
@@ -154,7 +154,7 @@ describe('incoming delivery custody', () => {
   it('holds accepted-before-echo through a history prepend and replaces only the matching receipt', () => {
     const initial = projectSessionPendingDeliveries([], view([row('a', 1), row('b', 2)]), [])
     const accepted = projectSessionPendingDeliveries(initial, view([]), [turn('older', envelope('unrelated'))])
-    expect(accepted.map(input => input.delivery?.state)).toEqual(['receiving', 'receiving'])
+    expect(accepted.map(input => input.delivery?.state)).toEqual(['accepted', 'accepted'])
     const history = [turn('old', 'old input'), turn('first', envelope('a'))]
     expect(projectSessionPendingDeliveries(accepted, view([]), history).map(input => input.id)).toEqual(['b'])
     expect(projectSessionPendingDeliveries(accepted, view([]), [...history, turn('second', envelope('b'))])).toEqual([])
@@ -316,7 +316,7 @@ it('ends the supplemental read at its UI deadline without waiting for a slow hos
 it('keeps already-sent human inputs in the transcript while their receiver retains them', () => {
   const human = { ...row('human', 1), text: 'human input', kind: 'session-direct' as const }
   expect(projectSessionPendingDeliveries([], view([human]), [])[0]).toMatchObject({ id: 'human', received: false, delivery: { state: 'receiving' } })
-  expect(projectSessionPendingDeliveries([], view([{ ...human, state: 'accepted' }]), [])[0]).toMatchObject({ id: 'human', received: false, delivery: { state: 'receiving' } })
+  expect(projectSessionPendingDeliveries([], view([{ ...human, state: 'accepted' }]), [])[0]).toMatchObject({ id: 'human', received: false, delivery: { state: 'accepted' } })
   expect(projectSessionPendingDeliveries([], view([{ ...human, state: 'unknown' }]), [])[0]).toMatchObject({ received: false, delivery: { state: 'unknown' } })
 })
 
@@ -364,4 +364,72 @@ it('offers explicit recovery only when the host advertises it, and never resends
 it('removes a host-reconciled unknown even when its native echo is beyond the UI window', () => {
   const inputs = projectSessionPendingDeliveries([], view([{ ...row('older-than-budget', 1, 'unknown'), resendable: true }]), [])
   expect(projectSessionPendingDeliveries(inputs, view([]), [turn('latest', 'Unrelated')])).toEqual([])
+})
+
+const deliveredId = '11111111-2222-4333-8444-555555555555'
+const deliveredText = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${deliveredId}`, at: '',
+  chat: 'chat', chatKind: 'group', content: 'note' })
+const queuedRow: LifeView['pending']['items'][number] = { seq: 1, messageId: deliveredId, preview: 'note', text: deliveredText, kind: 'inbox-batch',
+  state: 'queued', failure: null, sentAt: 150 }
+const life = (rows: LifeView['pending']['items'], exited = false): LifeView => ({ sessionId: 's', version: 1,
+  kind: exited ? 'dormant' : 'ready', stage: null, pending: { count: rows.length, items: rows }, hold: null, failure: null,
+  lastExit: exited ? 'exited' : null, processExited: exited, nativeSession: null })
+const running: TranscriptTurn = { id: 'a', seq: 1, initiator: 'user', startedAt: 100, items: [] }
+const ended: TranscriptTurn = { ...running, outcome: { kind: 'done', reason: 'end_turn' } } as TranscriptTurn
+const echo: TranscriptTurn = { ...ended, items: [{ kind: 'message', id: 'native', seq: 0, role: 'user', text: deliveredText }] } as TranscriptTurn
+
+/**
+ * Each step is one host view and transcript, as a surface sees them; the projection is fed back as the surface does.
+ * Pending, as drawn: a row waiting to be received, or one in the waiting block below everything else.
+ */
+function projectDelivered(steps: Array<{ view: LifeView; committed: TranscriptTurn[]; active?: TranscriptTurn }>) {
+  let previous: PendingPrompt[] = []
+  return steps.map(({ view, committed, active = null }) => {
+    previous = projectSessionPendingDeliveries(previous, view, [...committed, ...(active ? [active] : [])])
+    const drawn = projectPendingMessages(committed, active, previous)
+    const tail = activeTurnWithInputs(drawn.active, null, drawn.waiting, drawn.committed)
+    const turns = [...drawn.committed, ...(tail ? [tail] : [])]
+    const status = (item: object) => 'sendStatus' in item ? (item.sendStatus as { state?: string } | undefined)?.state : undefined
+    const rows = turns.flatMap(turn => turn.items.flatMap(item => item.kind === 'message' && item.text === deliveredText
+      ? [{ block: turn.id.startsWith('pending:') && turn === tail, receiving: status(item) === 'receiving' }] : []))
+    return { pending: rows.some(row => row.block || row.receiving), shown: rows.length }
+  })
+}
+
+describe('pending = not yet delivered to the agent; delivered → it leaves', () => {
+  it('injected mid-turn: pending while queued, out of pending once delivered, shown once', () => {
+    expect(projectDelivered([
+      { view: life([queuedRow]), committed: [], active: running },
+      { view: life([]), committed: [], active: running },
+    ])).toEqual([{ pending: true, shown: 1 }, { pending: false, shown: 1 }])
+  })
+
+  it('delivered at idle: out of pending at once, shown once', () => {
+    expect(projectDelivered([
+      { view: life([queuedRow]), committed: [ended] },
+      { view: life([]), committed: [ended] },
+    ])).toEqual([{ pending: true, shown: 1 }, { pending: false, shown: 1 }])
+  })
+
+  it('delivered before the engine exited: out of pending, shown once', () => {
+    expect(projectDelivered([
+      { view: life([queuedRow]), committed: [], active: running },
+      { view: life([], true), committed: [running] },
+    ])).toEqual([{ pending: true, shown: 1 }, { pending: false, shown: 1 }])
+  })
+
+  it('its native echo replaces it: still shown once', () => {
+    expect(projectDelivered([
+      { view: life([queuedRow]), committed: [ended] },
+      { view: life([]), committed: [ended] },
+      { view: life([]), committed: [echo] },
+    ]).at(-1)).toEqual({ pending: false, shown: 1 })
+  })
+
+  it('stays pending while the host still holds it', () => {
+    expect(projectDelivered([
+      { view: life([queuedRow]), committed: [], active: running },
+      { view: life([queuedRow]), committed: [ended] },
+    ]).at(-1)).toEqual({ pending: true, shown: 1 })
+  })
 })
