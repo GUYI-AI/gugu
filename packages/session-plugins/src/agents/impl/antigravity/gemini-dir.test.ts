@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginRegistry } from '../../registry';
-import { buildAntigravityAcpSpawn } from './acp-routing';
 
 /**
  * agy keeps a saved account's sign-in (the token file and `cache/acp-auth-state.json`) under the directory given by
