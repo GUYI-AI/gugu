@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createNativeFileHost } from '../../apps/desktop/electron/nativeFileHost'
 import { FileReadRevokedError, MissingFileObjectError, fileReadError, type FileBytes, type FileContext, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 
-const roots: string[] = []
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 const bytes = new Uint8Array([0, 255, 7])
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const commitment = { size_bytes: bytes.length, sha256: sha(bytes), content_type: 'application/octet-stream' }

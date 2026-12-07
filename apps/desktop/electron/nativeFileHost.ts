@@ -196,6 +196,13 @@ class NativeFileCapabilities {
     } catch (error) { await file.dispose(); throw error }
   }
 
+  /** Download and open-with both save the file on this machine; this machine's bytes (`stored`) go first. */
+  private async saveCloud(cloud: NonNullable<NativeFileHostDependencies['cloud']>, scope: number, reading: FileContext, request: NativeFileReadRequest) {
+    const known = request.sha256 ? await this.deps.stored?.(request.sha256) ?? null : null
+    return request.op === 'download' ? await cloud.download(scope, reading, request.name!, known)
+      : await cloud.openWith(reading, request.name!, known, request.sha256)
+  }
+
   private async readCloud(reader: Reader, context: FileContext, request: NativeFileReadRequest, report?: ReportReadProgress) {
     const { scope, owner, epoch, key } = reader
     const { deps, running, entries } = this
@@ -203,17 +210,14 @@ class NativeFileCapabilities {
     const cloud = deps.cloud
     const name = request.read
     if (!cloud || typeof name !== 'string' || running.has(name)) throw new Error('Cloud file reads are unavailable')
-    if ((request.op === 'download' || request.op === 'open-with') && (typeof request.name !== 'string' || !request.name)) throw new Error('A download needs its file name')
+    const saving = request.op === 'download' || request.op === 'open-with'
+    if (saving && (typeof request.name !== 'string' || !request.name)) throw new Error('A download needs its file name')
     const stop = new AbortController()
     running.set(name, { scope, stop })
     const named = request.progress
     const reading: FileContext = { ...context, signal: stop.signal, ...readProgress(named, report) }
     try {
-      if (request.op === 'download' || request.op === 'open-with') {
-        const known = request.sha256 ? await deps.stored?.(request.sha256) ?? null : null
-        return request.op === 'download' ? await cloud.download(scope, reading, request.name!, known)
-          : await cloud.openWith(reading, request.name!, known, request.sha256)
-      }
+      if (saving) return await this.saveCloud(cloud, scope, reading, request)
       if (request.op === 'cloud-expired-preview') {
         const bytes = await cloud.expiredPreview(request.preview!, reading)
         await this.check(scope, owner, epoch)
