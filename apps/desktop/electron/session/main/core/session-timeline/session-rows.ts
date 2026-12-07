@@ -13,6 +13,7 @@ import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { locateSessionRecord, sessionRecordHarnessForProvider, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
+import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
 /** 会话行 → 记录在哪:读行、判运行时、找这条会话的记录与索引源。 */
@@ -179,9 +180,13 @@ export async function sessionRecordFile(sessionId: string) {
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
 }
 
-/** Its agent keeps no record gugu reads, and gugu's journal has its turns. */
+/**
+ * Its agent keeps no record gugu reads: gugu's journal is its record once it holds a turn, or once a turn runs. The
+ * first turn is journaled only when it ends; a stand-in while it runs would hide it, since a stand-in takes no live turn.
+ */
 export function journalOnly(row: SessionRow): boolean {
-  return summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null && journalHasTurns(row.id);
+  return summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null
+    && (journalHasTurns(row.id) || isAgentActive({ status: parseAgentStatus(row.agentStatus) }));
 }
 
 /** The session has a record to read by now: a stand-in for it gives way to the timeline of that record. */
