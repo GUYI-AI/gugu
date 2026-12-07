@@ -194,7 +194,7 @@ describe('issued reviewer model filtering', () => {
       { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [], input_image: false },
     ]
     const rows = [...ordinary]
-    rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', reasoning_efforts: [] })
+    rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', reasoning_efforts: [], input_image: false })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
