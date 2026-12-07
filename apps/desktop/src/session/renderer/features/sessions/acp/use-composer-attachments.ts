@@ -34,7 +34,6 @@ export function useComposerAttachments(store: AcpChatStore, translate: Translate
   // 图片与文件同一条:贴上来就放进这个 agent 的文件夹(agentFolderChat:出生群,否则私聊),进度在 chip 上,这一轮带着它们发出去(P3)。
   // 私聊是 ensureAgentAddress 当场备好的那个:刚开出来的私聊,目录要到下一次列出才写上。
   const fileUploads = useComposerFileUploads({
-    screenshots: true,
     to: async () => {
       const owner = getRendererSession()?.user.id;
       if (!owner) throw new Error('attachments: not signed in');

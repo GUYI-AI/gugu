@@ -30,8 +30,6 @@ type ComposerFileUploadArgs = {
   to: () => Promise<FolderFileTarget>;
   setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>;
   translate: Translate;
-  /** A pasted screenshot goes compressed (an existing session's composer). */
-  screenshots?: boolean;
 };
 
 function readFileAsDataUrl(file: File): Promise<string | undefined> {
@@ -58,7 +56,8 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     const upload: Upload = { file, controller, settled: Promise.resolve(false), placed: null, status: 'running' };
     uploads.set(chipId, upload);
     const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
-    const screenshot = readArgs().screenshots === true && isPastedScreenshot(file);
+    // A pasted screenshot (registerPastedScreenshot, wherever the paste landed) goes as its compressed copy.
+    const screenshot = isPastedScreenshot(file);
     patch(chipId, { state: 'uploading', progress: screenshot ? undefined : 0, cancelable: true, retryable: undefined,
       meta: screenshot ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
     const to = (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
@@ -102,7 +101,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
         : [...prev, placing]);
       const settled = start(chip.id, file);
       // 粘贴的截图由 start 按选中的那份出预览;其余还没有预览的图片在这里读一份缩略图。
-      if (chip.kind === 'image' && !chip.previewUrl && !(readArgs().screenshots && isPastedScreenshot(file))) {
+      if (chip.kind === 'image' && !chip.previewUrl && !isPastedScreenshot(file)) {
         void readFileAsDataUrl(file).then((previewUrl) => {
           if (previewUrl && uploads.get(chip.id)?.file === file) patch(chip.id, { previewUrl });
         });
@@ -173,7 +172,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     for (const id of chipIds) {
       const upload = uploads.get(id);
       if (!upload) continue;
-      const file = readArgs().screenshots ? await selectedScreenshot(upload.file) : upload.file;
+      const file = await selectedScreenshot(upload.file);
       if (upload.placed) { fileOf.set(id, await holdTurnFile(file, { inFolder: upload.placed })); continue; }
       upload.controller.abort();
       uploads.delete(id);
