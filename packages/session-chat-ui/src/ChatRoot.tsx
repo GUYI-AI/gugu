@@ -84,8 +84,9 @@ import { collectViewportProtection, sameViewportProtection, type ViewportProtect
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
-import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
-import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
+import { isEmptyAgentTurn } from './state/turn-fold';
+import { canSplitAt, prependCommittedUnits } from './state/committed-tier';
+import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
   flattenTier, lastConversationMessage,
   isDeliveredFromAgent,
@@ -622,14 +623,10 @@ export function ChatRoot(props: ChatRootProps) {
     reseed: boolean;
   };
 
-  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
+  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx): boolean {
     const old = previous.source;
-    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
-    const last = old.at(-1);
-    // A new turn can move the acknowledgement or join the preceding turn's fold.
-    if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
-    return !joinsFoldRunAt(next, old.length, ctx.foldTurnProcess === true)
-      && !(ctx.agentConversation && last && canBeContinued(last) && continuesPreviousTurn(next[old.length], last));
+    if (next.length <= old.length) return false;
+    return old.length === 0 || (next[old.length - 1] === old.at(-1) && canSplitAt(next, old.length, ctx));
   }
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
@@ -650,21 +647,25 @@ export function ChatRoot(props: ChatRootProps) {
     const prevSource = prev?.source ?? [];
     const prevUnits = prev?.units ?? [];
 
-    if (prev && canAppendCommitted(prev, next, ctx, folds)) {
+    // Units flattened under other folds or publication failures are not reused.
+    const base = prev && ctx.nativePublicationFailures === prev.publicationFailures && folds === prev.folds ? prev : undefined;
+    if (base && canAppendCommitted(base, next, ctx)) {
       // Incremental append: only process the new tail.
       const tail = next.slice(prevSource.length);
       const prevKind = prevUnits.at(-1)?.kind;
-      const newUnits = flattenTier(tail, ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, prev.dayKey, lastConversationMessage(prevUnits), trailingActivity(prevUnits), prevUnits.at(-1));
-      const indexById = new Map(prev.indexById);
+      const newUnits = flattenTier(tail, ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, base.dayKey, lastConversationMessage(prevUnits), trailingActivity(prevUnits), prevUnits.at(-1));
+      const indexById = new Map(base.indexById);
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
         state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
+        dayKey: trailingDayKey(tail, base.dayKey, ctx.latestTurnId), reseed: false,
       };
     }
 
-    // Full rebuild (seed, model swap, prepend, non-append structural change, or an append that joins the previous fold run).
-    const units = preserveActivityIds(prevUnits, flattenTier(next, ctx, SEGMENTERS, UNIT_REGISTRY));
+    // An older page in front flattens that page and keeps the rows below it; anything else (seed, model swap,
+    // non-append structural change, an append that joins the previous fold run) flattens the whole tier.
+    const units = (base && prependCommittedUnits(prevSource, prevUnits, next, ctx, turns => flattenTier(turns, ctx, SEGMENTERS, UNIT_REGISTRY)))
+      ?? preserveActivityIds(prevUnits, flattenTier(next, ctx, SEGMENTERS, UNIT_REGISTRY));
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
