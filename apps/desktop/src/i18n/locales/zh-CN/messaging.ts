@@ -1035,8 +1035,6 @@ export default {
     "deliveredFrom": "来自 {{name}}",
     "sendStatus": {
       "resend": "重发",
-      "unknown": "状态待确认",
-      "unknownHint": "正在等待发布结果，消息到达后会自动更新，无需重发。",
       "archived": "对方已归档、未送达",
       "removed": "对方已移除、未送达",
       "refused": "未送达",
@@ -1047,9 +1045,6 @@ export default {
       "failedHint": "发送失败，点击查看消息操作",
       "undelivered": "所在实例未运行、未送达",
       "sending": "发送中",
-      "stopped": "已停止，将随下一条消息一起发送",
-      "notSentWillResend": "未发出，网络恢复后将自动重发",
-      "unknownNotResent": "发送失败",
       "failure": {
         "hostOffline": "运行该智能体的设备离线，设备上线后将自动发送",
         "hostNotReady": "运行该智能体的设备尚未准备好接收消息，请稍后重试",

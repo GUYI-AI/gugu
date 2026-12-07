@@ -109,19 +109,17 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
   expect(bounds.width).toBeGreaterThan(100);
   expect(bounds.height).toBeGreaterThan(10);
   await act(async () => { state().rows = []; changed(); });
-  await until('host acknowledgement changes the spinner to receiving dots', () => !!harness.container.querySelector('[data-send-state="receiving"]'));
+  await until('host acknowledgement keeps the one sending ring', () => !!harness.container.querySelector('svg[data-send-state="receiving"]'));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
   const received = harness.container.querySelector('[data-user-card]')!.getBoundingClientRect();
   expect([received.top, received.height]).toEqual([bounds.top, bounds.height]);
   const status = harness.container.querySelector('[data-send-state="receiving"]')!;
-  expect(status.textContent).toBe('');
-  expect(status.querySelectorAll('circle')).toHaveLength(3);
+  expect(status.querySelectorAll('circle')).toHaveLength(1);
   expect(getComputedStyle(status).position).toBe('absolute');
   await page.screenshot({ path: '__screenshots__/1344-phone-receiving.png' });
   await act(async () => { state().rows = [{ ...input, failure: { code: 'host-offline' } }]; changed(); });
   await until('offline input waits for automatic delivery', () => !!harness.container.querySelector('[data-send-state="waiting"]'));
-  expect(harness.container.querySelector('[data-send-state="waiting"] button')).toBeNull();
-  expect(harness.container.textContent).toContain('Waiting to send');
+  expect(harness.container.querySelector('svg[data-send-state="waiting"]')).not.toBeNull();
   expect(harness.container.querySelector('[data-send-state="failed"]')).toBeNull();
   for (const failure of [{ code: 'host-not-ready' }, { code: 'send-failed', message: 'connection refused' }] as const) {
     await act(async () => { state().rows = [{ ...input, failure }]; changed(); });
@@ -129,8 +127,7 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
     expect(harness.container.querySelector('[data-send-state="waiting"] button')).toBeNull();
     expect(harness.container.querySelector('[data-send-state="failed"]')).toBeNull();
   }
-  expect(harness.container.querySelector('[data-send-state="waiting"]')?.getAttribute('title')).toBe('connection refused');
-  expect(harness.container.textContent).toContain('Waiting to send: Send interrupted');
+  expect(harness.container.querySelector('svg[data-send-state="waiting"] title')?.textContent).toContain('Send interrupted');
   expect(retry).not.toHaveBeenCalled();
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
 });

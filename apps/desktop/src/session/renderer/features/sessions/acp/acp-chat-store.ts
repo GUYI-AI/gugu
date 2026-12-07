@@ -44,7 +44,7 @@ import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife
 import { creationMessageId, lifeHoldIsFailure, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
-import { sessionInputBubbles } from '@/lib/sessionInput';
+import { hostHeadRow } from '@/lib/sessionInput';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { SessionInput } from '@/lib/sessionInput';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
@@ -850,8 +850,8 @@ export class AcpChatStore {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
     const starting = startPhase(view);
-    const bubbles = view ? sessionInputBubbles([], view.pending.items, view.hold) : [];
-    const stopped = bubbles[0]?.state === 'stopped' ? bubbles[0] : null;
+    const head = view ? hostHeadRow(view) : undefined;
+    const stopped = head?.stopped ? { id: head.messageId } : null;
     // A row drawn as its stopped or failed turn (`_drawQueuedTurns`) has that turn as its one owner.
     const asTurns = this.chatState.transcript.state.activeTurnSnapshot ? new Set<string>()
       : new Set(this._queuedTurnRows(stopped, view).wanted.map(item => item.rowId));

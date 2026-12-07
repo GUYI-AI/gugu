@@ -10,11 +10,11 @@ import type { ChatMessage } from './model';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach(close => close()));
-function status(state: 'unknown' | 'failed', retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false) {
+function status(state: NonNullable<ChatMessage['sendStatus']>['state'], retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false) {
   const host = document.createElement('div'); document.body.appendChild(host);
   const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable } };
   const dispose = render(() => <ChatTranslationProvider value={{ locale: () => chinese ? 'zh-CN' : 'en-US', translate: key =>
-    chinese && key === 'transcript.resendInput' ? '重发' : defaultChatTranslator(key) }}>
+    !chinese ? defaultChatTranslator(key) : key === 'transcript.retrySend' ? '重发' : key === 'transcript.sendFailed' ? '发送失败' : defaultChatTranslator(key) }}>
     <CommandsContext.Provider value={() => commands}><InputSendStatus item={item} top={0} right={0} /></CommandsContext.Provider>
   </ChatTranslationProvider>, host);
   cleanup.push(() => { dispose(); host.remove(); }); return host;
@@ -23,7 +23,7 @@ function status(state: 'unknown' | 'failed', retryable: boolean, commands: ChatC
 it.each([false, true])('unknown recovery only sends on an explicit click (Chinese=%s)', async chinese => {
   const resend = vi.fn(); const host = status('unknown', true, { onRetrySend: resend }, chinese);
   expect(resend).not.toHaveBeenCalled();
-  expect(host.textContent).toBe(chinese ? '重发' : 'Resend');
+  expect(host.textContent).toBe(chinese ? '发送失败重发' : 'Failed to sendResend');
   await page.getByRole('button', { name: chinese ? '重发' : 'Resend', exact: true }).click();
   expect(resend).toHaveBeenCalledExactlyOnceWith('input-one');
 });
@@ -51,4 +51,15 @@ it('mounts a reason-only disclosure for a publication failure without retrying o
   expect(mount).toHaveBeenCalledWith(expect.objectContaining({
     error: 'native_conversation_publication_denied', retryable: false, discardable: false,
   }));
+});
+
+it.each(['sending', 'receiving', 'waiting'] as const)('%s is one ring beside the bubble: no status line, no action', state => {
+  const host = status(state, false, { onRetrySend: vi.fn() });
+  expect(host.querySelectorAll('svg')).toHaveLength(1);
+  expect(host.querySelector('[role=alert], [role=status], button')).toBeNull();
+  expect(host.querySelector('svg')!.getAttribute('data-send-state')).toBe(state);
+});
+
+it('delivered draws nothing', () => {
+  expect(status('accepted', false, { onRetrySend: vi.fn() }).childElementCount).toBe(0);
 });
