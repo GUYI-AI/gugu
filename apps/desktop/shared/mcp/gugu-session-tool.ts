@@ -29,8 +29,6 @@ import {
 
 export type { SessionDispatcher } from './sessionpage-tool-registrar'
 
-export type SessionTransport = 'acp' | 'pty'
-
 // 参数从哪来只在一处写(上下文工程第一批 P5):session_id 在 session_get 上,device 在 session_spawn 上。
 const SESSION_ID_DESCRIPTION = 'session:<id>.'
 const sessionIdSchema = z.string().min(1)
@@ -97,7 +95,7 @@ function withoutActivityVersions(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'activityVersion').map(([key, entry]) => [key, withoutActivityVersions(entry)]))
 }
 
-export function presentSession(row: unknown): unknown {
+function presentSession(row: unknown): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
   const shown: Record<string, unknown> = { ...rest }
