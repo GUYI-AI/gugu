@@ -1027,7 +1027,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   const { size } = await uploadTarget('app_install', args)
   const kind = size > WORKSPACE_TEXT_MAX_BYTES
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
-    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
+    : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
   const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
@@ -2693,8 +2693,7 @@ async function documentUploadBytes(label, args) {
   const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
   const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
+  return workspaceUploadKind(resolveUploadName(args), new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
 
 // gugu_file:send-file-as-owner = 字节经 attachments/upload 直传 OSS,再由 attachments/share 以 owner 名义发出;send-file 走声明路径

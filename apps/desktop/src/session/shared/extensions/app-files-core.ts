@@ -1699,7 +1699,7 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
       // A text file goes to the server, which makes it a live document by the shared classifier — as message_send's and
       // the composer's uploads do; only stored bytes are kept on a device. A read-only new file goes up: a device
       // publication with no message cannot mark it so (chat.file_device_publish takes read_only only from its message).
-      const published = workspaceUploadKind(name, contentType, new Uint8Array(file.bytes)).kind === 'document' || readOnly
+      const published = workspaceUploadKind(name, new Uint8Array(file.bytes)).kind === 'document' || readOnly
         ? null : await platform.publishFile?.(chatId, { ...file, contentType }, parentId, actor);
       if (published) { rows.push(published); continue; }
       // #7290 gugu-3: a stored file's bytes go to OSS (attachments/upload); the server puts it in the folder (attachments/place),
