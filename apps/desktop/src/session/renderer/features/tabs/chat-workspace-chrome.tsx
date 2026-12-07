@@ -217,7 +217,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     <>
       {!inCells && <div
         className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'}
-        data-chat-workspace-header={mode} data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
+        data-chat-workspace-header={mode} data-kbd-scope="" data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
       >
         <SurfaceBox host={heads.chat} park={park} className="contents" />
         <SurfaceBox host={heads.tools} park={park} className="contents" />

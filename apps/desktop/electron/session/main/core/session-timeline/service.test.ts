@@ -188,6 +188,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
     const declared = id === 'claude';
     return {
       capabilities: {
+        mcp: { kind: 'none' },
         // hermes 声明了权限档表(impl/hermes/permission-modes.ts 的 HERMES_PERMISSION_MODES 同形);别的家在这里都没声明。
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }

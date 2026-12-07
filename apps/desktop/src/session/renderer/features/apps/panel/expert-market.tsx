@@ -50,7 +50,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
     return reading.state === 'error' ? (
       <div className="mk-status" role="alert">
         <CircleAlert className="size-4 shrink-0" aria-hidden />
-        <span>{translate('apps.marketUnavailable')}</span>
+        <span>{translate('apps.expertsUnavailable')}</span>
         <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button>
       </div>
     ) : <div className="mk-sec"><ShelfSkeleton label={translate('apps.loading')} /></div>;

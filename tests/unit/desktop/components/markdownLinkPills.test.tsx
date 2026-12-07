@@ -204,8 +204,16 @@ describe('chat link pills, drawn in place', () => {
     await render(`[old notes](${groupFileLink(GONE)}) [elsewhere](${conversationLink(CHAT, MESSAGE)})`)
     await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true', 'true']))
     expect(pills().map(pill => pill.textContent)).toEqual(['old notes', '消息不可用'])
-    expect(pills()[0]?.title).toBe('文件已删除')
+    // Gone reads the same for a deleted file and one in a chat this account is not in: one line says both.
+    expect(pills()[0]?.title).toBe('不可用：已删除，或你无权查看')
     expect(pills()[1]?.title).toBe('不可用：已删除，或你无权查看')
+  })
+
+  it('says what an unreadable bare link is, never its id', async () => {
+    mocks.fileMetadata.mockResolvedValue({ status: 'gone', sha256: null })
+    await render(`see ${groupFileLink(GONE)}`)
+    await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true']))
+    expect(pills().map(pill => pill.textContent)).toEqual(['文件不可用'])
   })
 
   it('a file and a message read before whose reads again fail keep their names, greyed with the reason (❌ drawn as current)', async () => {

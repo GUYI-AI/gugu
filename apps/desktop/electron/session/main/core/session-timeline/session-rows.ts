@@ -3,6 +3,8 @@ import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
   type SessionpageSessionSummary,
@@ -152,11 +154,21 @@ function pinnedConnectionId(row: SessionRow): string | undefined {
   return undefined;
 }
 
+/**
+ * How Gugu's tools are spelled in this session's transcript: its harness's declaration on the session's leg. A leg the
+ * harness has not measured (or a runtime that is neither leg) is `unmeasured`: only the canonical `mcp__` names read.
+ */
+function toolSpellingFor(row: SessionRow): GuguToolSpelling {
+  const leg = summaryRuntime(row.runtime);
+  if (!row.provider || !isValidProviderId(row.provider) || (leg !== 'acp' && leg !== 'pty')) return { kind: 'unmeasured' };
+  return mcpToolNamesOn(getPlugin(row.provider).capabilities.mcp, leg === 'acp' ? 'acp' : 'tui');
+}
+
 export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLocation {
   const managed = managedConfigRootFor(row.provider);
   if (managed.problem) return { supported: false, reason: managed.problem };
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);
-  return locateSessionRecord({
+  const location = locateSessionRecord({
     provider: row.provider,
     providerSessionId: row.providerSessionId,
     recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
@@ -165,6 +177,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
     // 这一家在本机 hook 里报过的配置目录(包装器在进程里改过的那种)排在默认根之后一起找。
     fallbackConfigRoots: [...(legacy ? [legacy] : []), ...knownHarnessConfigRoots(row.provider)],
   });
+  return location.supported ? { ...location, locator: { ...location.locator, toolNames: toolSpellingFor(row) } } : location;
 }
 
 /**

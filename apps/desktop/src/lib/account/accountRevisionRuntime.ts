@@ -9,15 +9,17 @@ import type { AccountRevisionOperation } from '../accountRevisionOperations'
 export { ACCOUNT_REVISION_CURSOR_KEY } from '../accountRevisionCursor'
 export type { AccountRevisionOperation } from '../accountRevisionOperations'
 const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
-const DEFAULT_PAGE_SIZE = 100
+// sync_since's own cap (`revision page limit must be between 1 and 500`): catch-up time is round trips, so take the largest.
+export const REVISION_PAGE_SIZE = 500
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 // @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole account
-// once. Measured 12-05 on the shared test backend: a sync_since page of 100 ≈ 60 ms server + 64 KB; a heavy account's
-// sync_snapshot ≈ 620 ms server + 880 KB. On the server the snapshot wins past ≈ 10 pages; on a phone link (100 ms RTT,
-// 1 MB/s) past ≈ 7. A drain learns the head before it pages (the wake's, else `head()`), so a client this far behind
-// reads the snapshot at once instead of paging first.
-export const RESNAPSHOT_AFTER_ROWS = 1000
+// once. Measured 12-07 on the shared test backend (desktop, presence no longer in the log since gugu-supabase#583): a page
+// of 500 ≈ 19 KB and 80–110 ms end to end; sync_snapshot of a 349-chat account ≈ 132 KB and 1.4–2.0 s, caught up 2.5–2.7 s.
+// Paging caught up 3932 rows in 1.0 s and 7951 rows in 2.1 s. On a phone link (100 ms RTT, 1 MB/s) a page costs ≈ 0.2 s
+// and a heavy account's snapshot (880 KB) ≈ 1.6 s, so the crossover is ≈ 8 pages. A drain learns the head before it pages
+// (the wake's, else `head()`), so a client this far behind reads the snapshot at once instead of paging first.
+export const RESNAPSHOT_AFTER_ROWS = 8 * REVISION_PAGE_SIZE
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
@@ -82,7 +84,7 @@ export function createAccountRevisionRuntime(
   accountId: string,
   repository: AccountImRepository,
   source: AccountRevisionSource,
-  pageSize = DEFAULT_PAGE_SIZE,
+  pageSize = REVISION_PAGE_SIZE,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionRuntime {
   if (!accountId) throw new Error('account revision runtime requires accountId')

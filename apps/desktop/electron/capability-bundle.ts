@@ -1150,7 +1150,7 @@ function guguToolNamingLine(
   if (mcp.kind !== 'supported') return ''
   // 形态按**腿**读(Antigravity 两条腿是两个程序,工具进模型的方式不同);`app-server` 腿的模型面
   // 就是它背后那个协议进程的,与 acp 同读。
-  const names = mcpToolNamesOn(mcp.toolNames, surface === 'tui' ? 'tui' : 'acp')
+  const names = mcpToolNamesOn(mcp, surface === 'tui' ? 'tui' : 'acp')
   switch (names.kind) {
     case 'listed':
       return `Your harness lists each Gugu tool as \`${names.prefix}<tool>\` (e.g. \`${names.prefix}message_send\`).\n`
