@@ -779,12 +779,12 @@ export default {
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
-        "follow": "跟随界面语言",
+        "follow": "自动识别（默认）",
         "zh-CN": "简体中文",
         "zh-TW": "繁体中文",
         "en": "English",
         "ja": "日本語",
-        "auto": "自动识别"
+        "auto": "自动识别，不转字形"
       },
       "light": "浅色",
       "notifications": "通知",

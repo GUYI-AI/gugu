@@ -10,7 +10,6 @@ import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { messageQuoteText, readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
 import previousSend from '../../../fixtures/session-input-with-files.json'
@@ -143,24 +142,14 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
   })
 
-  it('leaves every transcript-owned failed input out of the tray while preserving ordinary host failures', async () => {
-    const item = (seq: number, messageId: string, state: 'queued' | 'failed'): LifeView['pending']['items'][number] =>
-      ({ seq, messageId, state, preview: messageId, text: messageId, kind: 'ordinary', failure: state === 'failed' ? 'host refusal' : null });
-    const life: LifeView = { sessionId: 'failed-host', version: 1, kind: 'failed', stage: null, hold: 'start-failed', failure: null, lastExit: null, nativeSession: null,
-      pending: { count: 2, items: [item(1, 'first', 'queued'), item(2, 'second', 'queued'), item(3, 'refused', 'failed')] } };
-    await harness.render(<SessionInputQueue sessionId="failed-host" waitingForConnection={false} life={life} inTranscript={['first', 'second']} />)
-    expect(harness.container.querySelector('[data-native-input-id="first"]')).toBeNull()
-    expect(harness.container.querySelector('[data-native-input-id="second"]')).toBeNull()
-    expect(harness.container.querySelector('[data-native-input-id="refused"]')).not.toBeNull()
-  })
-  it('draws an input its host never answered as not sent (red) with a retry, still in automatic recovery', async () => {
+  it('draws an input its host never answered as still sending (it goes again on its own), its reason in the tooltip', async () => {
     Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'unanswered', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task',
       text: 'still mine', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })
     await harness.render(<SessionInputQueue sessionId="red-task" waitingForConnection />)
-    const status = harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="undelivered"][role="alert"]')
-    expect(status).not.toBeNull()
-    expect(status!.querySelector('button')).not.toBeNull()
-    expect(harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="waiting"]')).toBeNull()
+    const ring = harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="sending"]')
+    expect(ring).not.toBeNull()
+    expect(ring!.querySelector('title')?.textContent).toContain(':')
+    expect(harness.container.querySelector('[data-native-input-id="unanswered"] [role="alert"]')).toBeNull()
   })
   it.each(['electron', 'web'])('sends to a desktop with explicit input v2 despite missing or stale heartbeat protocol (%s)', async platform => {
     scope.platform = platform

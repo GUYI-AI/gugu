@@ -27,6 +27,7 @@ const fixture = vi.hoisted(() => ({
   focusTab: vi.fn<(id: string) => void>(),
   markOpened: vi.fn(),
   search: vi.fn(),
+  names: vi.fn<(query: string, limit: number, enabled?: boolean) => void>(),
 }));
 
 // Keep the actual opener, account publication, task registry, Palette, ranking and
@@ -77,7 +78,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
-vi.mock('./palette-chats', () => ({ useNameMatches: () => ({ chats: [], people: [] }), openConversation: vi.fn(), openIdentity: vi.fn() }));
+vi.mock('./palette-chats', () => ({ useNameMatches: (query: string, limit: number, enabled?: boolean) => { fixture.names(query, limit, enabled); return { chats: [], people: [] }; }, openConversation: vi.fn(), openIdentity: vi.fn() }));
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
@@ -110,6 +111,7 @@ beforeEach(() => {
   fixture.focusTab.mockClear();
   paneEntries.clear();
   fixture.markOpened.mockClear();
+  fixture.names.mockClear();
   fixture.search.mockReset().mockImplementation(async () => fixture.results);
   generation = 0;
   pages = new Map();
@@ -290,6 +292,13 @@ describe('palette search reading', () => {
       unregister();
       trigger.remove();
     }
+  });
+
+  it('lists no contacts or groups by name until words are typed, as global search', async () => {
+    await emptyPalette();
+    expect(fixture.names).toHaveBeenLastCalledWith('', 20, false);
+    await typed('fresh-1');
+    await vi.waitFor(() => expect(fixture.names).toHaveBeenLastCalledWith('fresh-1', 20, true));
   });
 
   it('holds the result rows while the words are being searched, never "no results" first', async () => {

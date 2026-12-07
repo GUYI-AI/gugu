@@ -47,7 +47,7 @@ export async function runPhoneAgentInstall(
     const detail = messageForUser(presentation.message)
     // Android's WebView logcat prints object arguments as [object Object].
     log.warn({ ...context, stage, type: error.type, phase: lastPhase,
-      hostStage, lastProgress, elapsedMs: Math.round(performance.now() - started), error: detail,
+      hostStage, lastProgress, elapsedMs: Math.round(performance.now() - started), error: detail, diagnostic: presentation.diagnostic,
     }, `Host did not complete agent operation (${operationLabel}, ${error.type}, ${phase ?? hostStage ?? 'unknown phase'}) ${detail}`)
     throw new Error(detail)
   } catch (error) {
