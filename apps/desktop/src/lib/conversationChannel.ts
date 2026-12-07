@@ -140,7 +140,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   let sendHeldSince: number | null = null
   let sendTimer: ReturnType<typeof setTimeout> | null = null
   const sendHold = (run: readonly NumberedEvent[]): number => {
-    if (sendHeldSince !== null && Date.now() - sendHeldSince >= SEND_HOLD_MS) return 0
+    if (run.length === 0 || (sendHeldSince !== null && Date.now() - sendHeldSince >= SEND_HOLD_MS)) return 0
     const last = run[run.length - 1]!
     const group = last.kind === 'message' ? last.message.message?.send_group_id : null
     const size = last.kind === 'message' ? last.message.message?.send_group_size ?? 0 : 0
@@ -151,6 +151,20 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     while (tail < run.length && ofSend(run[run.length - 1 - tail]!)) tail++
     return tail
   }
+  /** Cuts the run's trailing members of an incomplete send off; true while they wait. */
+  const holdSendTail = (run: NumberedEvent[]): boolean => {
+    const waiting = sendHold(run)
+    if (waiting === 0) {
+      sendHeldSince = null
+      if (sendTimer !== null) clearTimeout(sendTimer)
+      sendTimer = null
+      return false
+    }
+    sendHeldSince ??= Date.now()
+    sendTimer ??= setTimeout(() => { sendTimer = null; if (!stopped) void serial(drain) }, SEND_HOLD_MS)
+    run.splice(run.length - waiting)
+    return true
+  }
 
   /** Land the run of events one past `held`; a gap is read with events_since, past its limit the conversation reopens. */
   const drain = async () => {
@@ -158,16 +172,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     while (!stopped && held !== null && pending.size > 0) {
       const run: NumberedEvent[] = []
       for (let next = held + 1; pending.has(next); next++) run.push(pending.get(next)!)
-      const waiting = run.length > 0 ? sendHold(run) : 0
-      if (waiting > 0) {
-        sendHeldSince ??= Date.now()
-        sendTimer ??= setTimeout(() => { sendTimer = null; if (!stopped) void serial(drain) }, SEND_HOLD_MS)
-        run.splice(run.length - waiting)
-        if (run.length === 0) return
-      } else {
-        sendHeldSince = null
-        if (sendTimer !== null) { clearTimeout(sendTimer); sendTimer = null }
-      }
+      const holding = holdSendTail(run)
       if (run.length > 0) {
         const from = held
         const to = run[run.length - 1]!.ev
@@ -175,9 +180,10 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
         await ports.land({ from, to, events: run })
         held = to
         filled = false
-        if (waiting > 0) return
+        if (holding) return
         continue
       }
+      if (holding) return
       for (const ev of [...pending.keys()]) if (ev <= held) pending.delete(ev)
       if (pending.size === 0) break
       if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
