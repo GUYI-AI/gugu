@@ -551,12 +551,12 @@ describe('the Agent bar over a page: a window layer sized to the bar', () => {
   /** The tab opens the layer with window.open; main puts that content into a layer of the window, never a new window. */
   async function openBadge(frameName: string, host = mainWindow) {
     const { WebContentsView } = await import('electron');
-    const guest = new (WebContentsView as any)({}).webContents;
+    const guest = new (WebContentsView as unknown as new (options: object) => { webContents: object })({}).webContents;
     state.views.pop();
-    const response = windowLayerResponse(host as any, 'about:blank', frameName);
+    const response = windowLayerResponse(host as never, 'about:blank', frameName);
     expect(response).toMatchObject({ action: 'allow' });
     const webPreferences = { sandbox: false, enablePreferredSizeMode: true };
-    expect(response!.createWindow({ webContents: guest, webPreferences } as any)).toBe(guest);
+    expect(response!.createWindow({ webContents: guest, webPreferences } as never)).toBe(guest);
     const layer = state.views.at(-1);
     expect(layer.webContents).toBe(guest);
     return layer;
