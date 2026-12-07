@@ -83,7 +83,8 @@ export async function recordUnstartedSessionChoice(input: {
   const changes: { model?: string | null; effort?: string | null; contextChoice?: SessionContextChoice } = {};
   if (input.contextChoice) changes.contextChoice = input.contextChoice;
   if (model || input.resetModel) changes.model = model && input.modelSource === 'own' ? model : null;
-  if (input.effort !== undefined) changes.effort = effort;
+  // A dropped level is a change too: the renderer's start input must not keep the old model's level.
+  if (input.effort !== undefined || (current.effort || undefined) !== effort) changes.effort = effort ?? null;
   if (Object.keys(changes).length > 0) {
     events.emit(sessionChangedChannel, { sessionId, projectId: row.projectId, changes });
   }
