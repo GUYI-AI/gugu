@@ -12,38 +12,28 @@ import type { TranscriptItem } from './turn';
 export type OpenedOutput = { kind: 'file'; path: string } | { kind: 'page'; url: string };
 
 /**
- * 咕咕给 agent 的那台 MCP server 的名字。gugu 拉起的会话叫 `gugu`(electron/mcp/gugu-mcp-name.mjs);
- * 用户自己装的 Claude Code 插件形态叫 `plugin_<插件名>_gugu`。只认这两种,❌ 按 `open_in_tab` 子串猜 ——
- * 别的 server 恰好有个同名工具,猜错就凭空多一张卡。
+ * 咕咕给 agent 的那台 MCP server 的名字:`gugu`。各家自己的写法(Claude Code 插件形态的 `plugin_<插件名>_gugu`
+ * 也在内)进来时就已按这家的声明改成 `mcp__gugu__<tool>`(`guguToolEvent`),这里只认这一个名字;
+ * ❌ 按 `open_in_tab` 子串猜 —— 别的 server 恰好有个同名工具,猜错就凭空多一张卡。
  */
 export function isGuguServer(server: string | undefined): boolean {
-  return server === 'gugu' || (server?.startsWith('plugin_') === true && server.endsWith('_gugu'));
+  return server === 'gugu';
 }
 
 /**
- * How harnesses that do not use the `mcp__<server>__<tool>` convention name the gugu server's tools: opencode, kilocode
- * and mimocode write `gugu_<tool>`, copilot `gugu-<tool>`. Each harness declares its spelling in
- * `capabilities.mcp.toolNames`; a session-plugins test checks every declared prefix against `parseMcpToolName`.
- */
-const GUGU_BARE_TOOL_PREFIXES = ['gugu_', 'gugu-'] as const;
-
-/**
- * An MCP call's server and tool, from the name the harness gave it: `mcp__<server>__<tool>`, or the gugu server's bare
- * spellings above. Any other name stays unrecognized: ❌ guessing a server would invent one that does not exist.
- * It goes by name because ACP's tool kinds have no MCP kind: without this every MCP call folds into an unknown tool
- * that shows only its raw name (owner, 2026-09-05).
+ * An MCP call's server and tool, from its canonical name `mcp__<server>__<tool>`. Each harness's own spelling of Gugu's
+ * tools is turned into that name where it enters (`guguToolEvent`, by the session's declaration), so
+ * this knows one spelling and no harness. Any other name stays unrecognized: ❌ guessing a server would invent one that
+ * does not exist. It goes by name because ACP's tool kinds have no MCP kind (owner, 2026-09-05).
  */
 export function parseMcpToolName(name: string): { server: string; tool: string } | null {
-  if (name.startsWith('mcp__')) {
-    const rest = name.slice('mcp__'.length);
-    const sep = rest.indexOf('__');
-    if (sep <= 0) return null;
-    const server = rest.slice(0, sep);
-    const tool = rest.slice(sep + 2);
-    return server && tool ? { server, tool } : null;
-  }
-  const prefix = GUGU_BARE_TOOL_PREFIXES.find((candidate) => name.startsWith(candidate) && name.length > candidate.length);
-  return prefix ? { server: 'gugu', tool: name.slice(prefix.length) } : null;
+  if (!name.startsWith('mcp__')) return null;
+  const rest = name.slice('mcp__'.length);
+  const sep = rest.indexOf('__');
+  if (sep <= 0) return null;
+  const server = rest.slice(0, sep);
+  const tool = rest.slice(sep + 2);
+  return server && tool ? { server, tool } : null;
 }
 
 const OPEN_IN_TAB_TOOL = 'session_open_in_tab';

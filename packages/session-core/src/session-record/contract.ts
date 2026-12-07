@@ -2,6 +2,7 @@ import type { CustomModelConnection, ModelProtocol } from '../models/custom-mode
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { PermissionSubject } from '../acp/models/permissions';
+import type { GuguToolSpelling } from '../acp/transport/gugu-tool-identity';
 /**
  * 会话记录（session record）契约 —— product spec 的读侧骨架。
  *
@@ -89,6 +90,12 @@ export type SessionRecordLocator = {
    * latest / beta / prod 的构建库名带通道;通道是 harness 构建时定的，宿主不知道。关了按通道分库就不给。
    */
   channelDbs?: { app: string; dirs: string[] };
+  /**
+   * How Gugu's tools are spelled in this record: its harness's declaration on the session's leg, resolved by the host.
+   * Its entries are read under the canonical `mcp__gugu__<tool>` as they enter (`guguToolEvent`); absent, only names
+   * already `mcp__<server>__<tool>` are read as MCP calls.
+   */
+  toolNames?: GuguToolSpelling;
 };
 
 // ─── 游标 ────────────────────────────────────────────────────────────────

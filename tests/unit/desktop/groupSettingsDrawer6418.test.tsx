@@ -532,7 +532,7 @@ describe('Devices and folders in group settings', () => {
     await click(more)
     expect(more?.hasAttribute('data-popup-open')).toBe(true)
     const row = q('[data-testid="group-folder-row"]')
-    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/folder:pe-9')])
+    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/row:pe-9')])
     await click(q('[role="menuitem"]'))
     const glyph = q('[data-testid="group-folders-empty"] svg')
     expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])

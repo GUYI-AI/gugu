@@ -146,6 +146,10 @@ const plugin = definePlugin(
             kind: 'proxied',
             prefix: 'mcp__gugu__',
             proxyTool: 'tool_call',
+            // `tool_call {calls: [{name, arguments}]}` (`tools/tool_search.py` bridge_tool_schemas, same commit).
+            callsArg: 'calls',
+            toolArg: 'name',
+            argsArg: 'arguments',
             evidence:
               'NousResearch/hermes-agent@6f7a7991bb `tools/tool_search.py`:MCP 工具只以名字出现在 tool_search 清单里,'
               + '经 tool_call 调用;裸 ACP 实测 0.21.0–0.21.5 与 main 均收到 tools/call(2026-09-28)',
