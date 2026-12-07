@@ -730,17 +730,18 @@ export const ComposerForStore = observer(function ComposerForStore({
   // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
   // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
   const applyReload = useCallback(async (target: RestartTarget) => {
-    // "A reply is running" is what the stop button reads (`affordances.isWorking`); the reload interrupts it, and it is
-    // continued unless it had already finished by then (the last committed turn).
-    const replying = !store.isTransient && store.affordances.isWorking;
-    if (replying) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
+    // "A reply is running" is what the stop button reads (`affordances.isWorking`), less a stop already under way; the
+    // reload interrupts that turn and continues it unless it had finished by then.
+    const reply = !store.isTransient && store.affordances.isWorking
+      && store.session?.sessionState.current().lifecycle !== 'cancelling' ? store.runningTurn : null;
+    if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
     try {
       const reload = () => requestSessionReload(reloadRequestFor(target, store.sessionId));
-      const result = replying
+      const result = reply
         ? await reloadWorkingModel({
             reload,
-            turnOutcome: () => store.chatState.transcript.state.committedTurns.at(-1)?.outcome?.kind,
+            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === reply.id)?.outcome?.kind,
             continueTurn: () => continueSessionTurn(store, translate('transcript.continueTurnPrompt')),
           })
         : await reload();

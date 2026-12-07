@@ -299,8 +299,7 @@ final class GuguIOSTaskScheduler {
                 try self.check(); try self.validate(agent)
                 let session = agent["sessionId"] as! String, agentId = agent["agentUserId"] as! String
                 let persist = { try self.store.update("agents", id: agentId) { $0["modelId"] = modelId } }
-                let runningJobId = self.running?.sessionId == session ? self.running?.jobId : nil
-                if let model = self.models[session] { model.selectModel(modelId, runningJobId: runningJobId, persist: persist) { response in self.queue.async {
+                if let model = self.models[session] { model.selectModel(modelId, persist: persist) { response in self.queue.async {
                     completion(response); self.changed()
                 } } }
                 else { try persist(); completion(.success(())); self.changed() }
