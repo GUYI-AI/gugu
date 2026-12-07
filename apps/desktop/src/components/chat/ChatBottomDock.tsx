@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import { placeIn, surfaceHost } from '@renderer/lib/layout/place-in'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { FullViewReplyPill } from '@renderer/features/tabs/full-view-composer'
+import { chatLayoutOf } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import './phone-chat-dock.css'
 
 /** 底部那一摞的实测高度,挂在它所在的那一栏上;消息流末尾(MessageList)和空态占位都按它让位。 */
@@ -87,4 +90,16 @@ export function ChatBottomDock({ reserve, above, running = false, away, children
       </div>, host)}
     </>
   )
+}
+
+/**
+ * The composer floats over a page in the block's full view (@@@full-view-float), the conversation itself hidden: once someone
+ * else's message comes after it went there, one line says the reply is in the conversation, and takes the person back to it.
+ * Mounted only while the composer is away, so what it compares against is the last message as it left.
+ */
+export function AwayReply({ chatId, box, messages, userId }: { chatId: string; box: HTMLElement; messages: readonly MessageItem[]; userId: string | null }) {
+  const last = messages.at(-1)
+  const [leftAt] = useState(() => last?.id ?? null)
+  if (!last || last.id === leftAt || last.sender_user_id === userId) return null
+  return <FullViewReplyPill box={box} onClick={() => chatLayoutOf(chatId).setChatToolLayout('split')} />
 }

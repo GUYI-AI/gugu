@@ -47,7 +47,7 @@ import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
-import { ChatBottomDock } from './chat/ChatBottomDock'
+import { AwayReply, ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
@@ -60,8 +60,7 @@ import { ChatPaneContent, ChatTabPage, ChatTabPortals } from './appSlot/ChatTabH
 import { TabBarAddMenu } from '../session/renderer/features/sessions/tab-bar-actions'
 import { useMobxReading } from '../lib/mobxReadable'
 import { folderItem } from '../session/renderer/features/chats/chat-tabs/chat-panel-item'
-import { FullViewReplyPill } from '../session/renderer/features/tabs/full-view-composer'
-import { chatLayoutOf, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, type ChatPanelTab } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, type ChatPanelTab } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { openTopicChat, useTopicSurface } from '@/hooks/useTopicSurface'
 import { chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { useAgentFloodNotice } from '@/hooks/useAgentFloodNotice'
@@ -98,18 +97,6 @@ interface ChatAreaPanelProps {
   blockHost?: { actions: HTMLElement | null; icon: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null; composer?: HTMLElement | null }
   onOpenUserChat?: (target: MemberProfileChatTarget) => void; onOpenSessionpageAgentFile?: (agentUserId: string, path: string) => Promise<void>
 }
-/**
- * The composer floats over a page in the block's full view (@@@full-view-float), the conversation itself hidden: once someone
- * else's message comes after it went there, one line says the reply is in the conversation, and takes the person back to it.
- * Mounted only while the composer is away, so what it compares against is the last message as it left.
- */
-function AwayReply({ chatId, box, messages, userId }: { chatId: string; box: HTMLElement; messages: readonly MessageItem[]; userId: string | null }) {
-  const last = messages.at(-1)
-  const [leftAt] = useState(() => last?.id ?? null)
-  if (!last || last.id === leftAt || last.sender_user_id === userId) return null
-  return <FullViewReplyPill box={box} onClick={() => chatLayoutOf(chatId).setChatToolLayout('split')} />
-}
-
 // ── ChatAreaPanel ──────────────────────────────────────────────────────────────
 
 export function ChatAreaPanel({ chatId, ...surface }: ChatAreaPanelProps) {

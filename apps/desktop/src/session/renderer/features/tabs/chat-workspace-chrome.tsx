@@ -271,7 +271,7 @@ function FullViewFloat({ anchor, park, composerBox, children }: {
       style={{ position: 'fixed', positionAnchor: anchor, top: 'anchor(top)', right: 'anchor(right)', zIndex: 'var(--z-pane-resident-chrome)' } as CSSProperties}
       data-chat-full-view-corner=""
     >
-      <div className="flex h-[34px] items-center gap-0.5 rounded-full border border-border bg-background px-1 [--tabbar-actions-edge-gap:0px] [&>*:empty]:hidden" style={{ boxShadow: 'var(--shadow-lift)' }}>
+      <div className="flex h-[34px] items-center gap-1 rounded-full border border-border bg-background px-1 [--tabbar-actions-edge-gap:0px] [&>*:empty]:hidden" style={{ boxShadow: 'var(--shadow-lift)' }}>
         {children}
       </div>
     </div>
