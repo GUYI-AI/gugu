@@ -57,9 +57,6 @@ export type AgentPresencePayload = {
   // @@@host-runtime-capability (#647) - the agent host's gugu runtime capability level. The renderer
   // @@@1402 null = 未上报/未知（旧主机或 payload 未带该字段）→ badge 不亮（不当成 0=已知旧）。
   hostRuntimeCapability: number | null
-  // @@@2175 连续异常 deliver 回合计数(payload 单源函数 COALESCE 到 0);渲染按阈值派生「异常」态。
-  // 缺字段(旧 payload)→ 0 = 不判异常,向后兼容。
-  consecutiveDeliverFailures: number
   updatedAt: string
 }
 
@@ -85,7 +82,6 @@ type RawPresence = {
   device_status?: unknown
   device_last_seen_at?: unknown
   host_runtime_capability?: unknown
-  consecutive_deliver_failures?: unknown
   updated_at?: unknown
 }
 
@@ -179,9 +175,6 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     deviceStatus: asDeviceStatus(presence.device_status),
     // @@@1402 不要 `?? 0`：未上报 → null（未知）透传，而非伪装成 0（已知旧）→ 否则旧主机/缺字段永远误报 stale。
     hostRuntimeCapability: asNumber(presence.host_runtime_capability),
-    // @@@2175 与 #1402 相反这里 `?? 0` 是对的:0 与缺失同义(都 = 无异常证据,不点灯),不存在误报面。
-    // 负数/非整(畸形)也归 0——灯只由可信计数点亮。
-    consecutiveDeliverFailures: asNonNegativeInt(presence.consecutive_deliver_failures) ?? 0,
     updatedAt,
   }
 }
