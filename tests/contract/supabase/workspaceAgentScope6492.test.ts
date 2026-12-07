@@ -327,6 +327,20 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     expect(new Set(listed.map((entry) => entry.id)).size).toBe(1201)
   })
 
+  it('an App opened in a chat opens its chatFile where it is, a subfolder included; only a chat without one gets an empty one at the top', async () => {
+    const w = await world()
+    const { files } = agentFiles(w)
+    const manifest = { id: 'board', contributes: { tabs: [{ name: 'main', title: 'Board', chatFile: 'x.board.json', opensFiles: { chat: ['.board.json'] } }] } } as never
+    const opened = (chatId: string) => files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, chatId, manifest) as Promise<{ open: { itemId: string } }>
+    const moved = await files.create(w.group, { name: 'x.board.json', content: '{"cards":3}', folder: 'Other files' })
+    expect((await opened(w.group)).open.itemId).toBe(moved.id)
+    expect((await db.query('SELECT id FROM chat.workspace_items WHERE chat_id = $1 AND filename = $2', [w.group, 'x.board.json'])).rows).toEqual([{ id: moved.id }])
+
+    const empty = await world()
+    const made = (await agentFiles(empty).files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, empty.group, manifest) as { open: { itemId: string } }).open.itemId
+    expect((await db.query('SELECT parent_id, inline_text FROM chat.workspace_items WHERE id = $1', [made])).rows).toEqual([{ parent_id: null, inline_text: '{}' }])
+  })
+
   it('*_as 按 uuid 查行:不是 uuid 的串与不存在同一句话;get_as 仍带正文给已发出的 MCP,其余只回元数据', async () => {
     const w = await world()
     await join(w)

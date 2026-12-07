@@ -748,7 +748,12 @@ async function itemsByPath(token: string, chatId: string, path: string, actor: s
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: parts.join('/'), p_exact: true }).catch(
+  return itemsNamed(token, chatId, named, actor, parts.join('/'));
+}
+
+/** The chat's items named `name` (by the database's own rule, `p_exact`): in `folder` (a path, '' the top), or anywhere in the chat when it is not given. */
+async function itemsNamed(token: string, chatId: string, name: string, actor: string, folder?: string): Promise<ItemRow[]> {
+  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: name, ...(folder !== undefined ? { p_folder: folder } : {}), p_exact: true }).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -827,11 +832,11 @@ function readOnlyOf(value: unknown): boolean {
 }
 
 /**
- * The file at `name` in `folder` (a path, or the top), made by `make` when it is not there. Two making it at once: the folder
- * names the later one apart (「 (2)」), which goes again, and both answer the first.
+ * The file `find` answers first, made by `make` when there is none. Two making it at once: the folder names the later one
+ * apart (「 (2)」), which goes again, and both answer the first.
  */
-async function madeOnce(token: string, chatId: string, folder: string | undefined, name: string, actor: string, make: () => Promise<ItemRow>): Promise<ItemRow> {
-  const first = async () => (await itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor)).find((row) => row.kind !== 'folder');
+async function madeOnce(token: string, name: string, actor: string, find: () => Promise<ItemRow[]>, make: () => Promise<ItemRow>): Promise<ItemRow> {
+  const first = async () => (await find()).find((row) => row.kind !== 'folder');
   const found = await first();
   if (found) return found;
   const made = await make();
@@ -1404,9 +1409,10 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
 }
 
 /**
- * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`), at the top
- * of the folder, made empty for the person the first time (`{}` for JSON, a JSON file holding an object; the App fills
- * it; two making it at once both open the first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
+ * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) wherever it
+ * is in the folder — the one at the top when there are more, as the file's opener takes any file of that name for the
+ * App's state — made empty at the top for the person the first time (`{}` for JSON, a JSON file holding an object; the
+ * App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
  */
 async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
   const { platform } = runtime;
@@ -1417,7 +1423,8 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const candidate = fileOpenersFor(name, [manifest], 'chat').find((opener) => opener.tabKind === `${manifest.id}.${tab.name}`);
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
-  const row = await madeOnce(token, chatId, undefined, name, userId, () =>
+  const named = async () => (await itemsNamed(token, chatId, name, userId)).sort((a, b) => Number(a.parent_id !== null) - Number(b.parent_id !== null));
+  const row = await madeOnce(token, name, userId, named, () =>
     insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: null }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
 }
@@ -1447,7 +1454,7 @@ async function createAppFile(runtime: AppFileRuntime, chatId: string, args: { na
   const readOnly = readOnlyOf(args.readOnly);
   const make = async () => insertDocument(token, { chatId, name, content, sourceMessageIds, parentId: await folderIdFor(token, chatId, folder, actor), readOnly }, actor);
   if (args.ifExists !== undefined && args.ifExists !== 'use') throw new AppFileError('invalid', "files.create: ifExists is 'use' or not given");
-  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, chatId, folder, name, actor, make) : await make(), actor);
+  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, name, actor, () => itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor), make) : await make(), actor);
 }
 
 /** 子文件夹: a chat's folder at `path`, made all the way down — one already there is answered as it is. */
