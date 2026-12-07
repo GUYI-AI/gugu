@@ -1220,7 +1220,9 @@ export class SessionCell {
       return acpErr.setModeFailed({ name: 'PermissionModeUnavailable', message: 'This permission tier is unavailable for the session billing route' });
     }
     // Entering or leaving a launch tier changes the process's arguments: the session restarts in the new tier.
+    // Picking the launch tier the process already runs in changes nothing.
     if (!opts?.startupOnly && this.launchTier && (modeId === this.launchTier.id || this.launchedInTier)) {
+      if (modeId === this.launchTier.id && this.launchedInTier) return ok({ status: 'applied', effectiveValue: modeId, channel: 'reload-session' });
       return ok({ status: 'restart_required', requestedValue: modeId, channel: 'reload-session' });
     }
     const configId = this.transcript.config.modeOptions?.configId ?? null;

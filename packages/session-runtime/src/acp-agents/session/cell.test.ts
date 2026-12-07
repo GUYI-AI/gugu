@@ -1636,6 +1636,13 @@ describe('SessionCell permissions', () => {
       await expect(on.setMode('accept-edits')).resolves.toMatchObject({ success: true, data: { status: 'restart_required' } });
     });
 
+    it('stays put when the tier the process runs in is picked again', async () => {
+      const agent = new FakeAcpAgent();
+      const { cell } = makeCell(agent, { autoApprovePermissions: true, permissionModeMap: modeMap, launchedPermissionMode: 'full-access' });
+      await expect(cell.setMode('skip')).resolves.toEqual({ success: true, data: { status: 'applied', effectiveValue: 'skip', channel: 'reload-session' } });
+      expect(agent.setSessionMode).not.toHaveBeenCalled();
+    });
+
     it('answers nothing for the person: the agent grants itself, what it still asks is theirs', async () => {
       const on = launched('full-access');
       void on.requestPermission(decodePermissionRequest(shellRequest('tool-launch', ['allow_once', 'reject_once'])));
