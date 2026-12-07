@@ -1,6 +1,5 @@
 /**
- * The one way an image is made smaller before it is sent: phone photos (Photos, Camera, recent photos) and screenshots
- * pasted into any composer (chats, agent conversations, an agent's session).
+ * The one way an image is made smaller before it is sent; `sendsCompressed` decides which images go through it.
  * - JPEG at 0.85: every WebView encodes it; iOS cannot encode WebP from a canvas.
  * - At most 2048×2048 worth of pixels rather than a 2048 long edge: a 1080×2400 phone screenshot keeps every pixel and
  *   its text stays sharp, while a 12 MP photo still comes down to about 2450×1630.
@@ -8,6 +7,18 @@
  * A GIF or SVG keeps its bytes, and so does an image that is already small, one this device cannot decode, or one the
  * encoding does not make smaller. Whoever wants the original attaches it as a file.
  */
+/** How an image came into a composer: a phone photo (Photos, Camera, recent photos), a paste, a drop, a picked file. */
+export type ImageSource = 'photo' | 'paste' | 'drop' | 'file'
+
+/**
+ * The one rule for which images are sent compressed. To an agent: photos and pastes. To people: photos only, and the
+ * phone attach panel's Original takes that back; what they paste keeps its pixels. A picked or dropped file is always
+ * sent as itself.
+ */
+export function sendsCompressed(to: 'agent' | 'people', source: ImageSource | undefined): boolean {
+  return source === 'photo' || (to === 'agent' && source === 'paste')
+}
+
 const MAX_PIXELS = 2048 * 2048
 const QUALITY = 0.85
 const SMALL_ENOUGH = 512 * 1024

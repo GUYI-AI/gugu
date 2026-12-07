@@ -199,8 +199,8 @@ it('the attach panel\'s Original switches draft photos to their originals, and t
   }
 })
 
-// A pasted screenshot goes compressed, like every other image a composer makes smaller (compressImage).
-it('a pasted screenshot joins the draft as the compressed JPEG', async () => {
+// Sent to people, a pasted screenshot keeps its pixels: only photos go compressed (sendsCompressed).
+it('a screenshot pasted into a chat joins the draft as it is', async () => {
   await mount(<ChatMessageComposer chatId="attachment-pasted-image" isGroupChat onSend={vi.fn(async () => {})} />)
   const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
   const context = canvas.getContext('2d')!
@@ -212,7 +212,14 @@ it('a pasted screenshot joins the draft as the compressed JPEG', async () => {
   const transfer = new DataTransfer()
   transfer.items.add(shot)
   await act(async () => { editor().dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })) })
-  await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('screenshot.jpg'), { timeout: 10000 })
+  await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('screenshot.png'))
+  // A photo picked after it is compressed; by the time its JPEG is in, the paste would have been too.
+  const photos = new DataTransfer()
+  photos.items.add(new File([shot], 'camera.png', { type: 'image/png' }))
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  await act(async () => { picker.files = photos.files; picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  await vi.waitFor(() => expect(tiles()[1]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
+  expect(tiles()[0]!.getAttribute('title')).toContain('screenshot.png')
 })
 
 it('an edited draft image takes the original\'s place, and its marker notes join the draft text', async () => {
