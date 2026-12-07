@@ -1,0 +1,119 @@
+/**
+ * Render-verify v2, browser layer: the `said` element read from the painted page (α from the DOM's `data-rv-*`) while
+ * the existing driver replays folded records through the real session page (driver.ts `recordScenario`, every timing).
+ *
+ * Every painted frame, judged against the truth the last step handed over (record lines read so far, the host's rows):
+ *   layer 1 — each state has its evidence (permission); one element per id; a state change is a recorded edge.
+ *   layer 2 — boxes of said elements never overlap; when an element changes state it keeps its place and height.
+ *   layer 3 — the two collection points agree: what the DOM shows is what the row list says (state per source id).
+ * A finding counts only once it outlasts LATE_FRAMES painted frames (the page may draw a step a few frames late).
+ * Output: .report/said-browser.json; fails on any finding unless RV_REPORT_ONLY is set.
+ */
+import { expect, it } from 'vitest';
+import { commands } from 'vitest/browser';
+import { activeTurnWithInputs, projectPendingMessages } from '@session-chat/state/pending-prompt';
+import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
+import { LATE_FRAMES } from './rules';
+import { recordScenario, runScenario, TIMINGS, type Folded, type FrameWatch } from './driver';
+import { alphaFromDom, alphaFromTurns, type Element } from './model/alpha';
+import { claudeEvidence } from './model/evidence';
+import { EDGES, judge, moves, type HostRow, type Truth } from './model/said-model';
+
+const folded = import.meta.glob('./.folded/*.json', { eager: true, import: 'default' }) as unknown as Record<string, Folded>;
+const reportOnly = !!import.meta.env.VITE_RV_REPORT_ONLY;
+
+/** The host's rows a step holds, by the source id of each person's delivery in them. */
+function hostRows(rows: { text: string; state: 'queued' | 'dispatching' }[]): Map<string, HostRow> {
+  const out = new Map<string, HostRow>();
+  for (const row of rows) {
+    for (const envelope of row.text.match(/<gugu_delivery\b[^>]*>/g) ?? []) {
+      const id = /\bmsg="msg:([^"]+)"/.exec(envelope)?.[1];
+      if (id && /from_type="human"/.test(envelope)) out.set(id, row.state);
+    }
+  }
+  return out;
+}
+
+const split = (list: readonly Element[]) => new Map(list.flatMap((e) => e.id.split(',').map((id) => [id, e] as const)));
+
+type Finding = { scenario: string; layer: 1 | 2 | 3; rule: string; detail: string; frame: number; frames: number };
+
+function watcher(scenario: string, lines: string[]) {
+  const findings: Finding[] = [];
+  const open = new Map<string, Finding>();
+  let before: Element[] = [];
+  let beforeTop = new Map<string, { top: number; height: number }>();
+  const watch: FrameWatch = (host, step, frame, state) => {
+    if (!step?.truth) return;
+    const truth: Truth = { record: claudeEvidence(lines.slice(0, step.truth.lines)), host: hostRows(step.truth.rows) };
+    const now = alphaFromDom(host);
+    const seen: Omit<Finding, 'scenario' | 'frame' | 'frames'>[] = [];
+    // Layer 1, minus the obligation: a virtualised list draws only its tail (the state layer owes every fact).
+    for (const v of judge(now, truth)) if (v.rule !== 'obligation') seen.push({ layer: 1, rule: v.rule, detail: v.detail });
+    for (const e of now) if ((e.drawn ?? 1) > 1) seen.push({ layer: 1, rule: 'one-per-id', detail: `${e.id} drawn ${e.drawn} times` });
+    // Elements scroll in and out of the rendered window: only moves between two drawn states are judged.
+    for (const { id, move } of moves(before, now)) if (!move.includes('absent') && !EDGES.has(move)) seen.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
+    // Layer 2: no two said boxes overlap; a state change keeps the element's place in the content and its height.
+    const scroller = [...host.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+    const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : 0;
+    const drawn = now.filter((e) => e.box && e.box.height > 0);
+    for (let i = 0; i < drawn.length; i += 1) for (let j = i + 1; j < drawn.length; j += 1) {
+      const a = drawn[i]!.box!, b = drawn[j]!.box!;
+      if (Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 1 && Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 1) {
+        seen.push({ layer: 2, rule: 'overlap', detail: `${drawn[i]!.id} and ${drawn[j]!.id}` });
+      }
+    }
+    const tops = new Map(drawn.map((e) => [e.id, { top: e.box!.top + offset, height: e.box!.height }]));
+    const was = new Map(before.map((e) => [e.id, e.state]));
+    for (const e of drawn) {
+      const prior = beforeTop.get(e.id);
+      if (!prior || !was.has(e.id) || was.get(e.id) === e.state) continue;
+      const at = tops.get(e.id)!;
+      if (Math.abs(at.top - prior.top) > 1 || Math.abs(at.height - prior.height) > 1) {
+        seen.push({ layer: 2, rule: 'edge-geometry', detail: `${e.id} ${was.get(e.id)}→${e.state} moved ${Math.round(at.top - prior.top)}px, height ${Math.round(prior.height)}→${Math.round(at.height)}` });
+      }
+    }
+    // Layer 3: the DOM and the row list agree on each drawn source id's state.
+    const s = state.transcript.state;
+    const projected = withContinuedActiveTurn(projectPendingMessages(s.committedTurns, s.activeTurnSnapshot, state.session.state.pendingMessages));
+    const tail = activeTurnWithInputs(projected.active, state.session.state.pendingPrompt, projected.waiting, s.committedTurns);
+    const rows = split(alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]));
+    for (const [id, e] of split(now)) {
+      const row = rows.get(id);
+      if (!row || row.state !== e.state) seen.push({ layer: 3, rule: 'collection-points', detail: `${id}: DOM ${e.state}, rows ${row?.state ?? 'absent'}` });
+    }
+    // Run lengths: a finding counts once it outlasts LATE_FRAMES frames.
+    const keys = new Set(seen.map((f) => `${f.rule}\u0000${f.detail}`));
+    for (const [key, f] of open) if (!keys.has(key)) open.delete(key);
+    for (const f of seen) {
+      const key = `${f.rule}\u0000${f.detail}`;
+      const run = open.get(key) ?? { scenario, ...f, frame, frames: 0 };
+      run.frames += 1;
+      open.set(key, run);
+      if (run.frames === LATE_FRAMES + 1) findings.push(run);
+    }
+    before = now;
+    beforeTop = tops;
+  };
+  return { watch, findings };
+}
+
+const only = (import.meta.env.VITE_RENDER_VERIFY_ONLY as string | undefined)?.split(',').filter(Boolean);
+const records = Object.values(folded).filter((f) => (!only || only.some((o) => f.name.includes(o))) && f.harness === 'claude' && f.lines && f.steps.length > 0
+  && claudeEvidence(f.lines).length > 0);
+
+it('said: every painted frame of every record and timing against the model', { timeout: 2_700_000 }, async () => {
+  expect(records.length).toBeGreaterThan(0);
+  const all: Finding[] = [];
+  for (const record of records) {
+    for (const timing of TIMINGS) {
+      const scenario = recordScenario(record, timing);
+      const w = watcher(scenario.id, record.lines!);
+      await runScenario(scenario, '.report/shots-said', w.watch);
+      all.push(...w.findings);
+    }
+  }
+  await commands.writeFile('.report/said-browser.json', JSON.stringify({ at: new Date().toISOString(), records: records.map((r) => r.name), findings: all }, null, 2));
+  if (!reportOnly) expect(all, JSON.stringify(all.slice(0, 5), null, 2)).toEqual([]);
+});

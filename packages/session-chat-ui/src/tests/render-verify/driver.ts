@@ -40,6 +40,8 @@ export type Step = {
   toggle?: string;
   /** Turn state for R6 after this step: `<turnId>:process` → live or done (done = the host ended the turn). */
   processes?: Record<string, 'live' | 'done'>;
+  /** The truth this step hands the page (render-verify v2): record lines read so far, and the host's rows. */
+  truth?: { lines: number; rows: { text: string; state: 'queued' | 'dispatching' }[] };
 };
 
 export type Scenario = {
@@ -86,7 +88,10 @@ function assertFonts() {
   }
 }
 
-export async function runScenario(scenario: Scenario, shotDir: string): Promise<Report> {
+/** Called on every painted frame with the page and the step last applied (render-verify v2 reads α from the DOM here). */
+export type FrameWatch = (host: HTMLElement, step: Step | undefined, frame: number, state: Mounted['state']) => void;
+
+export async function runScenario(scenario: Scenario, shotDir: string, watch?: FrameWatch): Promise<Report> {
   assertFonts();
   const height = scenario.height ?? 850;
   await page.viewport(scenario.width ?? 640, height);
@@ -162,6 +167,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
       else owedFrames.set(p.id, (owedFrames.get(p.id) ?? 0) + 1);
     }
     record(frameRules(host, now));
+    watch?.(host, scenario.steps[stepIndex], frame, state);
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
@@ -269,6 +275,9 @@ export type Folded = {
   steps: { lines: number; keys: string[]; expected: Expected[]; arrivals: { line: number; part: number; text: string }[] }[];
   cold: { lines: number; turns: TranscriptTurn[]; expected: Expected[] };
   error: string | null;
+  /** The raw record (render-verify v2 reads its evidence from here, never from the folded turns). */
+  lines?: string[];
+  harness?: 'claude' | 'codex';
 };
 type Expected = { id: string; line: number; text: string };
 
@@ -395,6 +404,7 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
       promise,
       withdraw,
       processes,
+      truth: { lines: snap.lines, rows: queued.map((a) => ({ text: a.text, state: a.state })) },
       settle: true,
       apply: ({ state }) => {
         if (i === 0) { feed = createHostFeed(state); projected = []; prompts = []; }

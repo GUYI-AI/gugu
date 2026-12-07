@@ -281,6 +281,6 @@ it('folds every record into per-prefix timeline snapshots', { timeout: 1_800_000
       arrivals: rawInputs(input.harness, lines.slice(i ? counts[i - 1]! : 0, counts[i]!), (i ? counts[i - 1]! : 0) + 1),
     }));
     await writeFile(join(OUT, `${input.name}.json`), JSON.stringify({ name: input.name, harness: input.harness, table: live.table, steps,
-      cold: { lines: lines.length, turns: cold, expected: rawTyped(input.harness, lines) }, error }));
+      cold: { lines: lines.length, turns: cold, expected: rawTyped(input.harness, lines) }, error, lines }));
   }
 });
