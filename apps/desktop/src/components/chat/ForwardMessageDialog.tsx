@@ -182,7 +182,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
     const avatar = chatPickRow(chat, name(chat), identitiesById).avatar
-    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
     <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
