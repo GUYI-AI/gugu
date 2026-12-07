@@ -10,7 +10,7 @@ import {
   DOCUMENT_MIN_ZOOM,
   pinchZoom
 } from '@/session/shared/preview/pinch-zoom'
-import { toExternalUrl } from '@/session/shared/preview/preview-link-script'
+import { routeDocumentLinkClick, stripUnsafeDocumentLinks, toExternalUrl } from '@/session/shared/preview/preview-link-script'
 import { HtmlPreviewFrame } from '../preview/HtmlPreviewFrame'
 import { registerHtmlPreview } from '../preview/html-preview-registration'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
@@ -153,6 +153,9 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         renderAltChunks: false,
         useBase64URL: true,
       }))
+      // docx-preview writes the document's `<a href>` straight into this shell node with no scheme check: a
+      // `javascript:` hyperlink would run in the renderer (#2452). Drop every href but http(s)/mailto once rendered.
+      .then(() => { if (active) stripUnsafeDocumentLinks(body) })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
       })
@@ -168,7 +171,8 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
     <div ref={rootRef} className="document-preview-office" data-testid="docx-preview">
       <div ref={styleRef} />
       {error ? <PreviewFailure message={error} onOpenExternally={onOpenExternally} /> : null}
-      <div ref={bodyRef} className="document-preview-docx-body" />
+      {/* A hyperlink in the shell DOM would otherwise navigate the whole window away; the host opens it instead (#2452). */}
+      <div ref={bodyRef} className="document-preview-docx-body" onClick={(event) => routeDocumentLinkClick(event.nativeEvent, openHtmlLink)} />
     </div>
   )
 }

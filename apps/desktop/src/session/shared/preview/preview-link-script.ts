@@ -118,6 +118,35 @@ export function toExternalUrl(href: string): string | null {
   return /^https?:\/\//i.test(href) ? href : null;
 }
 
+/**
+ * 壳 DOM 里的文档预览(docx)的链接策略。
+ *
+ * HTML 预览跑在沙箱 iframe 里(本文件上半):`javascript:` 只在那个无源文档里执行,碰不到宿主。docx 这类
+ * 预览没有那层边界 —— 渲染库把文档里的 `<a href>` 直接写进真实渲染窗口的壳 DOM,`javascript:` 一点就在壳里
+ * 跑、够得着 `window.electronAPI`(#2452)。所以壳 DOM 的预览统一走这套策略,和 HTML 预览共用 `openHtmlLink`:
+ *  - 渲染之后 `stripUnsafeDocumentLinks` 把 http(s)/mailto 以外的 href 去掉(空 href 一起去,否则一点就重载整扇窗);
+ *    `#` 文档内书签留着,走原生片段导航(无害);
+ *  - 点击交给 `routeDocumentLinkClick`,拦下默认导航,把地址交回宿主由 `openHtmlLink` 开。
+ */
+const SHELL_DOCUMENT_LINK_SCHEME = /^(?:https?:|mailto:)/i;
+
+export function stripUnsafeDocumentLinks(root: HTMLElement): void {
+  for (const anchor of root.querySelectorAll('a[href]')) {
+    const href = (anchor.getAttribute('href') ?? '').trim();
+    if (href.startsWith('#')) continue;
+    if (!SHELL_DOCUMENT_LINK_SCHEME.test(href)) anchor.removeAttribute('href');
+  }
+}
+
+export function routeDocumentLinkClick(event: MouseEvent, open: (href: string) => void): void {
+  const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]');
+  if (!anchor) return;
+  const href = anchor.getAttribute('href') ?? '';
+  if (href.startsWith('#')) return;
+  event.preventDefault();
+  open(href);
+}
+
 /** 群正文没有目录授权:只允许内嵌及 HTTPS 资源,不能借本地协议读取宿主文件。 */
 const DOCUMENT_PREVIEW_CSP = [
   "default-src data: blob: https: 'unsafe-inline' 'unsafe-eval'",
