@@ -31,7 +31,6 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
   const folderName = useChatFolderName()
   const appsAnchor = useRef<HTMLButtonElement>(null)
   const [appsOpen, setAppsOpen] = useState(false)
-  // The topics tile carries the calls on you across this group's topics (owner N30: the topic button turns red @N).
   const topicCalls = useGroupTopics(isGroup ? chatId : null).reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   return (
     <DetailsTiles>
@@ -42,8 +41,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
         {appsOpen ? <ChatAppsPicker chatId={chatId} anchor={appsAnchor} onOpen={(app) => openApp(app.extensionId, chatId)} onClose={() => setAppsOpen(false)} /> : null}
       </Popover.Root>
       {isGroup ? <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics"
-          mark={topicCalls > 0 ? <TopicAttention calls={topicCalls} unread={false} /> : undefined} />} />
+        <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" mark={<TopicAttention calls={topicCalls} unread={false} />} />} />
         <DropdownMenu.Content className={`w-[320px] max-w-[min(320px,var(--available-width))] ${searchableMenuClassName}`} align="end">
           <GroupTopicsRows chatId={chatId} />
         </DropdownMenu.Content>
