@@ -400,6 +400,10 @@ export class ProjectSessionsStore {
       agentStatus: initialAgentStatus(ic, { runtime: ic.type ?? 'pty', hooksKind: initialHooksKind }),
       agentStatusSeen: true,
     };
+    // The session is created on its project's machine: it is that machine's from now on. Its page opens before the machine
+    // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
+    const machine = machineRegistry.machineOf(this.projectId);
+    if (machine) machineRegistry.propose(machine, [id]);
     runInAction(() => {
       this.sessions.set(id, createUnregisteredSession(optimistic));
       sessionRegistry.acquire(id, this.projectId, [optimistic]);
