@@ -76,7 +76,10 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
         title={fileName} data-html-preview-frame="" name={`gugu-preview-${id}-${source}`}
         {...(pageDocument ? { srcDoc: pageDocument(source) } : { src: source })}
         sandbox="allow-scripts"
-        className={`absolute inset-0 h-full w-full border-0 bg-[var(--bg)] ${source === visible ? 'visible' : 'invisible'}`}
+        // The author's page, painted as a browser tab would: a page that sets no colors is light whatever the app's theme
+        // (a frame's canvas is transparent, so our dark background would sit under its default black text). A page that
+        // asks for `color-scheme: dark` still gets its dark canvas.
+        className={`absolute inset-0 h-full w-full border-0 bg-[color:Canvas] [color-scheme:light] ${source === visible ? 'visible' : 'invisible'}`}
         onLoad={event => {
           if (source !== url) return;
           const frame = event.currentTarget;
