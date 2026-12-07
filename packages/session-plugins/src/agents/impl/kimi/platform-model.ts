@@ -30,7 +30,7 @@ export const platformModel: IPlatformModelBehavior = {
       // 可切的整组平台模型:`modelConfigOverlay` 逐个登记进 config.toml,并按 `inputImage` 声明 `image_in`。
       ...(input.platformProvider && input.platformModels ? { platformModels: input.platformModels } : {}),
       ...(input.contextWindow !== undefined ? { contextWindow: input.contextWindow } : {}),
-      // 选中模型的推理档(模型契约):config.toml 照它声明 thinking 与 support_efforts。
+      // 选中模型的推理档(模型规格):config.toml 照它声明 thinking 与 support_efforts。
       ...(input.platformAccess?.reasoningEfforts !== undefined
         ? { reasoningEfforts: input.platformAccess.reasoningEfforts }
         : {}),

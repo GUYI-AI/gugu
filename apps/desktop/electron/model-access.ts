@@ -68,7 +68,8 @@ interface PlatformModelCatalogItem {
   defaultContextLength?: number
   /**
    * 这个模型认的推理档(`billing.platform_models.reasoning_efforts`,#6447)。选档那一步与 harness 的清单
-   * 取交集;null = 目录没有这条事实(旧服务端 / 还没从 models.dev 查过)⇒ 这个模型不画推理档。
+   * 取交集;null = 这个模型还没填模型规格(目录也列没上架的行)⇒ 这个模型不画推理档。
+   * 推理档是平台模型的模型规格,人在中台填;models.dev ❌ 来源(中台只把它当填写时的参考)。
    */
   reasoningEfforts: readonly string[] | null
   /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
@@ -88,11 +89,11 @@ export interface IssuedModelAccess {
   protocol: ModelAccessProtocol
   expiresAt: string
   /**
-   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),模型契约(gugu-cloud#259)的一项,服务端必带。
+   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),模型规格(gugu-cloud#259)的一项,服务端必带。
    * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。
    */
   contextWindow: number
-  /** 本次签发模型认的推理档(模型契约,服务端必带);[] = 这个模型没有推理档。 */
+  /** 本次签发模型认的推理档(模型规格,服务端必带);[] = 这个模型没有推理档。 */
   reasoningEfforts: readonly string[]
   /**
    * 这枚会话令牌**还允许换到哪些模型** —— 这条协议下上架的全部平台模型(服务端 `switchableModelSet`)。
@@ -108,7 +109,7 @@ export interface IssuedModelAccess {
     id: string
     displayName: string
     alias: string
-    /** 这一条自己的模型契约(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
+    /** 这一条自己的模型规格(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
     contextWindow: number
     reasoningEfforts: readonly string[]
     inputImage: boolean
@@ -309,28 +310,28 @@ export async function listCustomModelEffortFacts(
 }
 
 /**
- * 模型契约(gugu-cloud#259):窗口、推理档、收不收图。服务端只给契约齐全的模型签票、放进可切集合,
+ * 模型规格(gugu-cloud#259):窗口、推理档、收不收图。服务端只给模型规格齐全的模型签票、放进可切集合,
  * 所以签发响应里这三项必在。缺了就是服务端与客户端对不上 —— 响亮失败,
  * ❌ 当成「未知」悄悄省略(harness 会用自己猜的窗口、档位,或把图片悄悄丢掉)。
  */
-function contractWindow(value: unknown, id: string): number {
+function specWindow(value: unknown, id: string): number {
   const window = positiveIntOrNull(value)
-  if (window === null) throw new Error(`model access response is malformed: ${id} has no context_window contract`)
+  if (window === null) throw new Error(`model access response is malformed: ${id} is missing model spec value context_window`)
   return window
 }
 
-function contractEfforts(value: unknown, id: string): string[] {
+function specEfforts(value: unknown, id: string): string[] {
   const efforts = parsePlatformReasoningEfforts(value)
-  if (efforts === null) throw new Error(`model access response is malformed: ${id} has no reasoning_efforts contract`)
+  if (efforts === null) throw new Error(`model access response is malformed: ${id} is missing model spec value reasoning_efforts`)
   return efforts
 }
 
-function contractImage(value: unknown, id: string): boolean {
-  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} has no input_image contract`)
+function specImage(value: unknown, id: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} is missing model spec value input_image`)
   return value
 }
 
-/** 目录里的上下文窗口:只认正整数,其余一律 null。目录也列还没填契约、没上架的模型,那些没有窗口。 */
+/** 目录里的上下文窗口:只认正整数,其余一律 null。目录也列还没填模型规格、没上架的模型,那些没有窗口。 */
 function positiveIntOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
@@ -422,8 +423,8 @@ export async function issuePlatformModelAccess(input: {
     model: required(payload.model, 'model'),
     protocol,
     expiresAt: required(payload.expires_at, 'expires_at'),
-    contextWindow: contractWindow(payload.context_window, required(payload.model, 'model')),
-    reasoningEfforts: contractEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
+    contextWindow: specWindow(payload.context_window, required(payload.model, 'model')),
+    reasoningEfforts: specEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
@@ -436,8 +437,8 @@ export async function issuePlatformModelAccess(input: {
 }
 
 /**
- * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型契约的整单抛(见 `contractWindow`)——
- * 服务端只把契约齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
+ * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型规格的整单抛(见 `specWindow`)——
+ * 服务端只把模型规格齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
  * 整项缺席(旧版 edge function)⇒ 空数组 ⇒ 注入侧退回单模型形态。
  */
 function switchableModels(
@@ -457,9 +458,9 @@ function switchableModels(
       : id
     out.push({
       id, displayName, alias,
-      contextWindow: contractWindow(row.context_window, id),
-      reasoningEfforts: contractEfforts(row.reasoning_efforts, id),
-      inputImage: contractImage(row.input_image, id),
+      contextWindow: specWindow(row.context_window, id),
+      reasoningEfforts: specEfforts(row.reasoning_efforts, id),
+      inputImage: specImage(row.input_image, id),
     })
   }
   return out
