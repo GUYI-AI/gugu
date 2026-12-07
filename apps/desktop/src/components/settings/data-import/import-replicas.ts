@@ -5,10 +5,15 @@ import { locateImportProvider } from './import-providers'
 
 const log = rendererLogger('settings/data-import')
 
+/**
+ * A source's count and its imported history stay as last read until something says they changed: an import finishing
+ * (import-queue), the page's 刷新, a scan still indexing (its poll). Opening the page shows them as they are and reads
+ * nothing; there is no change feed for the files behind a source, so a source changed outside gugu shows after 刷新.
+ */
 export const importSourceCounts = replica({
   name: 'settingsImportSourceCounts',
   scope: 'account',
-  keep: 5 * 60_000,
+  fresh: Infinity,
   refreshJoinsRead: true,
   read: async (_owner, sourceId: string, deviceId: string | null) => {
     const provider = locateImportProvider(sourceId)
@@ -24,6 +29,6 @@ export const importSourceCounts = replica({
 export const importedSourceHistory = replica({
   name: 'settingsImportedSourceHistory',
   scope: 'account',
-  keep: 5 * 60_000,
+  fresh: Infinity,
   read: async (_owner, sourceId: string) => await locateImportProvider(sourceId)?.listHistory?.(null) ?? [],
 })
