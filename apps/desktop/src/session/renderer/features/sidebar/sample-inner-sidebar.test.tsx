@@ -187,6 +187,7 @@ describe('the inner column for the sample project', () => {
 
     const topics = host.querySelector<HTMLElement>('[data-inner-sidebar-section="topics"]')!;
     expect(topics.textContent).toContain('sidebar.topics');
+    expect(topics.textContent).toContain('sidebar.noTopics');
   });
 
   it('#2569 the conversation ends in the new-task composer, not the read-only note and its 新建项目 button', async () => {
