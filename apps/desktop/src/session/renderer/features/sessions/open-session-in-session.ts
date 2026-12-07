@@ -74,8 +74,11 @@ export function openSessionInSessionWhenReady({
           .filter(entry => entry.kind === tabKind && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
           .map(entry => ({ group, entry }))).at(0);
         if (existing) {
-          paneLayout.setActiveGroup(existing.group.paneId);
-          existing.group.pane.setActiveTab(existing.entry.tabId);
+          // A full view keeps the page it shows (its composer floats over that page); the conversation is its exit away.
+          if (paneLayout.chatWorkspaceMode !== 'full') {
+            paneLayout.setActiveGroup(existing.group.paneId);
+            existing.group.pane.setActiveTab(existing.entry.tabId);
+          }
         } else paneLayout.open(tabKind, { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) }, { from: null, intent: 'newTab' });
       }
       onReady?.();
