@@ -1,4 +1,4 @@
-.gugu-dictation-partial { color: var(--text-tertiary); white-space: pre-wrap; }
+.gugu-dictation-partial { color: var(--faint-fg); white-space: pre-wrap; }
 [data-slot='composer-voice-row'] {
   display: flex; align-items: center; gap: 8px; position: relative; min-width: 0; padding: 0 12px 12px;
 }

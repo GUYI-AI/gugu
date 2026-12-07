@@ -521,7 +521,7 @@ export function ChatListPanel({
           style={EMPTY_STATE_WRAP_STYLE}
         >
           <PaneEmptyState
-            icon={<MessageCircle size={26} color="var(--text-tertiary)" />}
+            icon={<MessageCircle size={26} color="var(--faint-fg)" />}
             caption={t('chatList.empty')}
             hint={t(mobile ? 'chatList.emptyHintMobile' : 'chatList.emptyHint')}
           />
