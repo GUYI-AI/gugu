@@ -1014,7 +1014,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
  * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
  * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
  */
-export async function previewValues(
+async function previewValues(
   rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
 ): Promise<Array<PreviewValue | null>> {
   // No time = no visible message: no preview (❌ String(null) as a date — the list assembler parses it).
