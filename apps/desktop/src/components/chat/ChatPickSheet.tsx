@@ -75,8 +75,8 @@ interface ChatPickSheetProps {
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
 const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 // The chat list's 「更多话题」 row (TopicSubRows), on the same rail.
-const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-tertiary)' }
-const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--text-tertiary)' }} />
+const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-secondary)' }
+const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
 
 /** Shared by forwarding, places and dispatch. Callers supply search results, content and pick actions. */
 export function ChatPickSheet(props: ChatPickSheetProps) {

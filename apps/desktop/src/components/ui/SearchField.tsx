@@ -38,7 +38,7 @@ export function SearchField({
       className={cn(
         'group/search-field window-no-drag-region box-border flex h-9 w-full min-w-0 items-center gap-2',
         'rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--input-bg)] px-2.5',
-        'text-[var(--text-tertiary)]',
+        'text-[var(--faint-fg)]',
         controlTransition,
         'hover:border-[var(--border-strong)] focus-within:border-[var(--border-strong)]',
         'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] data-[disabled]:hover:border-[var(--border-color)]',

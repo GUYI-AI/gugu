@@ -95,8 +95,8 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
   const full = frac >= 1
   return (
     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
-      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --text-tertiary for a visible ring below the read accent. */}
-      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--text-tertiary)" strokeWidth="1.5" />
+      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --faint-fg for a visible ring below the read accent. */}
+      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
       {frac > 0 && !full && (
         <circle
           cx="7.5"
