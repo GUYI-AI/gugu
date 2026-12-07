@@ -8,6 +8,7 @@ import solid from 'vite-plugin-solid'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { playwright } from '@vitest/browser-playwright'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
+import { mobileRuntimeAliases, piInternals } from './scripts/build/mobile-runtime-aliases.mjs'
 import { WorkerAttributionReporter } from './scripts/test-infra/vitest-worker-attribution-reporter'
 import { lockfileScopedModuleCacheDir } from './scripts/test-infra/vitest-module-cache-dir'
 import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
@@ -120,11 +121,10 @@ const alias = [
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   },
   { find: '@', replacement: fileURLToPath(new URL('./apps/desktop/src', import.meta.url)) },
-  // Pi modules the phone runtime reuses but Pi does not export: the same name build-mobile-agent.mjs bundles.
-  {
-    find: '@earendil-works/pi-coding-agent/exif-orientation',
-    replacement: fileURLToPath(new URL('./apps/mobile/node_modules/@earendil-works/pi-coding-agent/dist/utils/exif-orientation.js', import.meta.url)),
-  },
+  // Pi modules the phone runtime reuses but Pi does not export, as the phone bundle names them (desktop tests load
+  // runtime/image-preview.mjs too).
+  ...Object.entries(piInternals(fileURLToPath(new URL('./apps/mobile/node_modules/@earendil-works/pi-coding-agent', import.meta.url))))
+    .map(([find, replacement]) => ({ find, replacement })),
   // lottie 只声明在 apps/desktop/package.json ⇒ 从 `tests/**` 用裸说明符**解析不到**它
   // (实撞:Cannot find package 'lottie-web/build/player/lottie_light')。而 vitest 是按
   // **解析后的模块 id** 匹配 mock 的 ⇒ 写在仓根 setup 里的 `vi.mock('lottie-web/…')` 会注册在
@@ -277,9 +277,22 @@ export default defineConfig({
           // tests/unit/scripts thus goes to `tooling`, tests/contract to `supabase-contract`, tests/integration to
           // `gugu-integration`. A file another project includes but excludes by name stays uncollected: that is the
           // named exclusion (session-main's local-pty.integration.test.ts).
-          include: ['**/*.test.{ts,tsx}'],
+          // .mjs too: the phone runtime and build scripts are plain ESM, and their tests were collected by nothing.
+          include: ['**/*.test.{ts,tsx,mjs}'],
           // Dependencies and hidden directories (nested worktrees, caches) are not this repository's tests.
           exclude: ['**/node_modules/**', '**/.*/**'],
+          env: guguTestEnv,
+        },
+      },
+      {
+        // The phone agent runtime (apps/mobile/runtime), resolved as the phone bundle resolves it (mobile-runtime-aliases).
+        extends: true,
+        resolve: { alias: Object.entries(mobileRuntimeAliases(fileURLToPath(new URL('.', import.meta.url))))
+          .map(([find, replacement]) => ({ find, replacement })) },
+        test: {
+          name: 'phone-runtime',
+          environment: 'node',
+          include: ['apps/mobile/runtime/**/*.test.mjs'],
           env: guguTestEnv,
         },
       },
