@@ -26,8 +26,7 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
 /** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
-  const dimensions: MessageItem['image_dimensions'] = inferAttachmentKind(file) === 'image' ? await imageSize(file) : undefined
+function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
   const message: MessageItem = {
@@ -82,7 +81,7 @@ type BatchArgs = {
   outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
   appendMessage: (message: MessageItem) => void
 }
-type StagedRow = Awaited<ReturnType<typeof placeholderRow>>
+type StagedRow = ReturnType<typeof placeholderRow>
 /** #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. */
 type SendGroup = { id: string; size: number }
 
@@ -100,7 +99,8 @@ function sendGroupsOf(count: number): (SendGroup | undefined)[] {
 /**
  * Puts one row per file on screen, owned by the outbox, and returns the last row's id once they are there. Several files
  * are one send (#2581), up to SEND_GROUP_MAX_FILES of them, then the next send: their rows share a group and the text rides on the
- * last file, so the conversation shows one message per send. Each is declared and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
+ * last file, so the conversation shows one message per send. Each is declared, then the send's files are committed
+ * together, and their bytes go up behind the message; a file that cannot be declared fails on its own row.
  * Throws only when no row was kept: the files then still belong to whoever passed them.
  */
 export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
@@ -111,15 +111,18 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   const captionIndex = args.files.length - 1
   const words: Words = { caption: args.caption, ...(args.annotations?.length ? { annotations: args.annotations } : {}) }
   const sendGroups = sendGroupsOf(args.files.length)
+  // gugu#4903 Every picture is measured before any row is drawn, and the rows are drawn together: the send takes its
+  // final shape in its first frame.
+  const sizes = await Promise.all(args.files.map(file => inferAttachmentKind(file) === 'image' ? imageSize(file) : undefined))
   const rows: StagedRow[] = []
   try {
     for (const [fileIndex, file] of args.files.entries()) {
-      const row = await placeholderRow(file, fileIndex === captionIndex ? words : undefined, args, sendGroups[fileIndex])
+      const row = placeholderRow(file, sizes[fileIndex], fileIndex === captionIndex ? words : undefined, args, sendGroups[fileIndex])
       rows.push(row)
       // Durable ownership precedes visibility; uploading does not block the lane.
       await args.outbox.stageAttachment(row.message)
-      args.appendMessage(row.message)
     }
+    for (const row of rows) args.appendMessage(row.message)
   } catch (error) {
     // A partially staged batch never leaves an upload marker with no upload task behind.
     for (const row of rows) {
@@ -133,7 +136,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
   const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
   void (async () => {
-    // Commits keep the files' order: a later file never reaches the conversation before an earlier one that is ready.
+    // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
     for (const [index, row] of rows.entries()) {
       await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captionIndex ? words : undefined, sendGroups[index])
     }

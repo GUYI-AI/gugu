@@ -176,6 +176,8 @@ interface MenuItemProps {
    * 这一格只是文字,不注册任何按键。
    */
   shortcut?: string
+  /** What the row holds for you at its trailing edge (a topic's red @N or grey dot); unlike `shortcut`, read aloud. */
+  mark?: ReactNode
   /** false = 点了菜单不收(如话题行的置顶开关);默认点了就收。 */
   closeOnClick?: boolean
   /** One of a choice: the chosen row carries a check at its trailing edge (as the session radio rows), so the labels of
@@ -187,7 +189,7 @@ interface MenuItemProps {
   children: ReactNode
 }
 
-export function MenuItem({ icon, danger, disabled, title, className, style, 'data-testid': testId, render, nativeButton, shortcut, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+export function MenuItem({ icon, danger, disabled, title, className, style, 'data-testid': testId, render, nativeButton, shortcut, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
   return (
     <MenuPrimitive.Item
       {...(checked === undefined ? {} : { role: 'menuitemradio', 'aria-checked': checked })}
@@ -209,6 +211,7 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
           {shortcut}
         </span>
       )}
+      {mark != null && <span className={menu.menuRowTrailing}>{mark}</span>}
       {checked && <Check size={16} aria-hidden className={menu.menuRowCheck} />}
       {submenu && <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />}
     </MenuPrimitive.Item>

@@ -73,6 +73,7 @@ export function installDesktopFileHost({
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
     local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, null, actor, { message }),
+    publishSend: (chat, files, actor) => desktopFiles.publish.send(chat, files, actor),
     publication: desktopFiles.publish.local,
     openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),

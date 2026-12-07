@@ -127,7 +127,11 @@ export interface MessageItem {
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   /** Authorized pinned-file display metadata; original reads still use the file resolver. */
   file_metadata?: FileMetadata | null
-  /** Local sending preview only; committed dimensions come from the verified file metadata. */
+  /**
+   * The image's pixel size as this reader knows it: measured when it was picked to send, else as the file's metadata last
+   * named it. A row whose metadata the server left unresolved (a channel row written by a server job) keeps it, so the
+   * places drawn for the image never change (mergeMessageState).
+   */
   image_dimensions?: { width: number; height: number }
   /** #2581 Files sent at once: the rows of one send share this id and are one message on screen. */
   send_group_id?: string | null
@@ -154,7 +158,7 @@ export interface MessageItem {
   // 'read' rows), independent of the monotonic last_read_seq watermark. Drives precise directed read receipts.
   readers?: string[]
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
-  local_send_state?: 'sending' | 'failed' | 'unknown' | null
+  local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
@@ -174,7 +178,7 @@ export interface MessageItem {
 }
 
 /** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
-export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown'
+export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
   emoji: string

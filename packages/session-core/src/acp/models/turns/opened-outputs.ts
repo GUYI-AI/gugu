@@ -1,4 +1,4 @@
-import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
+import { parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink';
 /**
  * agent 用 `session_open_in_tab` 给人打开过的文件与网页 —— 这一轮的「产出」(#7193)。
  *
@@ -6,6 +6,8 @@ import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
  * (session-chat-ui `state/opened-outputs.ts`),机器回答手机「把那个文件给我看看」时核对这条会话
  * 真的打开过它(session-timeline service `readOpenedFile`)。
  */
+import { catalogCall } from './tool-calls';
+import { toolAnswer } from '../../../session-record/send-receipt';
 import type { TranscriptItem } from './turn';
 
 /** 打开过的一份东西。宿主给每条会话记的「输出」(desktop `sessions/session-outputs.ts`)就是这个形状:点卡片与从「输出」重开是同一份。 */
@@ -67,16 +69,53 @@ export function openedOutputOf(item: TranscriptItem): OpenedOutput | null {
   if (item.kind !== 'mcp-tool-call') return null;
   if (item.tool !== OPEN_IN_TAB_TOOL || !isGuguServer(item.server) || item.status !== 'done') return null;
   const input = parseObject(item.rawInput);
-  const answer = parseObject(item.outputText) ?? parseObject(item.rawOutput);
+  const answer = answerOf(item, ['url', 'path']);
   const url = stringField(answer, 'url') ?? stringField(input, 'url');
   if (url) return parseGuguLink(url) !== null ? null : { kind: 'page', url };
   const path = stringField(answer, 'path') ?? absolutePath(stringField(input, 'path'));
   return path ? { kind: 'file', path } : null;
 }
 
+/** The tool's answer naming one of `fields`, from its kept result or its text (`toolAnswer`: either may wrap the JSON). */
+function answerOf(item: { rawOutput?: string; outputText?: string }, fields: readonly string[]): Record<string, unknown> | null {
+  const names = (value: Record<string, unknown>) => fields.some((field) => typeof value[field] === 'string');
+  return toolAnswer(item.rawOutput, names, fields) ?? toolAnswer(item.outputText, names, fields);
+}
+
 /** POSIX `/x`、Windows `C:\x` / `C:/x` / `\\server\x`。其余 → null。 */
 function absolutePath(path: string | null): string | null {
   return path && (path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')) ? path : null;
+}
+
+/**
+ * The local files a turn's own gugu calls put into a message, keyed as `openedOutputKey` keys them: a file the agent both
+ * opened and sent in one turn is one output, already in the message, so it gets no card (shuxue, 2026-12-07, option B).
+ * A file is sent by a successful `message_send` naming it by `file_path`, or naming by `file` the link a `file_put` of
+ * that turn answered for a `file_path`. Only absolute paths count: a relative one is relative to a session directory this
+ * layer does not know, and an unrecognised send leaves the card in place rather than hide one never sent.
+ */
+export function sentFileKeys(items: readonly TranscriptItem[]): Set<string> {
+  const calls = items.flatMap((item) => {
+    if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)) return [];
+    const viaCatalog = catalogCall(item.tool, item.rawInput);
+    const args = viaCatalog ? viaCatalog.args as Record<string, unknown> | null : parseObject(item.rawInput);
+    const tool = viaCatalog?.tool ?? item.tool;
+    return [{ tool, args: args && typeof args === 'object' ? args : null, answer: answerOf(item, ['file']) }];
+  });
+  const putPaths = new Map<string, string>();
+  for (const call of calls) {
+    const path = absolutePath(stringField(call.args, 'file_path'));
+    const link = parseGroupFileLink(stringField(call.answer, 'file') ?? '');
+    if (call.tool === 'file_put' && path && link) putPaths.set(link.itemId, path);
+  }
+  const sent = new Set<string>();
+  for (const call of calls) {
+    if (!/^message_send(?:_file)?$/.test(call.tool)) continue;
+    const link = parseGroupFileLink(stringField(call.args, 'file') ?? '');
+    const path = absolutePath(stringField(call.args, 'file_path')) ?? (link ? putPaths.get(link.itemId) : undefined);
+    if (path) sent.add(openedOutputKey({ kind: 'file', path }));
+  }
+  return sent;
 }
 
 /** 本机文件的路径:`path` 打开的,或者用 `file://` 网址打开的那一页。其余网页 → null。 */

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
-import { placeAttachment, shareAttachment, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
@@ -76,7 +76,8 @@ async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
  */
 export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
-  return async (args) => {
+  /** One file of a send, in the chat's folder and ready to be named by its message (its outbox entry kept on disk). */
+  const place = async (args) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
@@ -92,21 +93,45 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
     store.state.fileOutbox ??= {}
     const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
-    if (entry.status === 'sent') return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id })
-    await store.save()
-    const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
-    if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType })
-    // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
-    await authorize(groups, file); await access.beforeWrite(id, recipients)
-    const message = await shareAttachment(await cloud.attachmentEndpoint(), { item_id: entry.itemId, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId,
-      to_user_ids: recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null, ...(caption.trim() ? { caption } : {}),
-      ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })
-    if (message.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
-    entry.status = 'sent'; entry.sentAt = new Date().toISOString()
-    job.sent = [...new Set([...(job.sent ?? []), messageId])]
-    await store.save(); emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
-    return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId) })
+    if (entry.status !== 'sent') {
+      await store.save()
+      const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
+      if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType })
+      // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
+      await authorize(groups, file); await access.beforeWrite(id, recipients)
+    }
+    return { entry, file, name, messageId, id }
   }
+  /** Each placed file's message, written together (one send, one transaction), then its entry marked sent. */
+  const deliver = async (placed) => {
+    const due = placed.filter(({ entry }) => entry.status !== 'sent')
+    if (due.length) {
+      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
+        sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
+        ...(entry.caption.trim() ? { caption: entry.caption } : {}),
+        ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
+      due.forEach(({ messageId }, index) => {
+        if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
+      })
+      const sentAt = new Date().toISOString()
+      for (const { entry } of due) { entry.status = 'sent'; entry.sentAt = sentAt }
+      job.sent = [...new Set([...(job.sent ?? []), ...due.map(({ messageId }) => messageId)])]
+      await store.save()
+      for (const { messageId, id } of due) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
+    }
+    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId) }))
+  }
+  const send = async (args) => {
+    const [sent] = await deliver([await place(args)])
+    return result(sent)
+  }
+  /** Several files at once (`files`): every file placed first, then the send's messages written together. */
+  send.group = async (argsList) => {
+    const placed = []
+    for (const args of argsList) placed.push(await place(args))
+    return await deliver(placed)
+  }
+  return send
 }
 
 function phoneDownloadFileTool({ agent, store, files, folderItem }) {
