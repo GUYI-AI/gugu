@@ -1,8 +1,59 @@
 diff --git a/dist/chunks/startVitestModuleRunner.DB-7oCpn.js b/dist/chunks/startVitestModuleRunner.DB-7oCpn.js
-index 51603db..984b89d 100644
+index 51603db..849c3f0 100644
 --- a/dist/chunks/startVitestModuleRunner.DB-7oCpn.js
 +++ b/dist/chunks/startVitestModuleRunner.DB-7oCpn.js
-@@ -561,6 +561,11 @@ class VitestModuleRunner extends viteModuleRunner.ModuleRunner {
+@@ -100,19 +100,43 @@ class BareModuleMocker {
+ 			};
+ 		});
+ 	}
++	registeringMocks;
++	// Backport of vitest 5.1.0: take the queue before the first await and let every concurrent import wait for that one
++	// registration. Here the queue was emptied only after the awaits, so an import that started meanwhile registered the
++	// same mocks again (a new instance from the same factory for whoever imports next) and a vi.mock queued meanwhile
++	// was dropped.
+ 	async resolveMocks() {
+-		if (!BareModuleMocker.pendingIds.length) return;
++		if (BareModuleMocker.pendingIds.length) {
++			const pendingIds = BareModuleMocker.pendingIds;
++			BareModuleMocker.pendingIds = [];
++			const registration = this.registerMocks(pendingIds, this.registeringMocks).finally(() => {
++				if (this.registeringMocks === registration) this.registeringMocks = void 0;
++			});
++			this.registeringMocks = registration;
++		}
++		await this.registeringMocks;
++	}
++	async registerMocks(pendingIds, previous) {
++		await previous?.catch(() => {});
+ 		const resolveMock = async (mock) => {
+-			const { id, url, external } = await this.resolveId(mock.id, mock.importer);
+-			if (mock.action === "unmock") this.unmockPath(id);
+-			if (mock.action === "mock") this.mockPath(mock.id, id, url, external, mock.type, mock.factory);
++			return {
++				mock,
++				...await this.resolveId(mock.id, mock.importer)
++			};
+ 		};
+ 		// group consecutive mocks of the same action type together,
+ 		// resolve in parallel inside each group, but run groups sequentially
+ 		// to preserve mock/unmock ordering
+-		const groups = groupByConsecutiveAction(BareModuleMocker.pendingIds);
+-		for (const group of groups) await Promise.all(group.map(resolveMock));
+-		BareModuleMocker.pendingIds = [];
++		const groups = groupByConsecutiveAction(pendingIds);
++		for (const group of groups) {
++			// apply in queue order: two mocks of the same path can resolve out of
++			// order, and the last queued one must win
++			const resolvedGroup = await Promise.all(group.map(resolveMock));
++			for (const { mock, id, url, external } of resolvedGroup) {
++				if (mock.action === "unmock") this.unmockPath(id);
++				if (mock.action === "mock") this.mockPath(mock.id, id, url, external, mock.type, mock.factory);
++			}
++		}
+ 	}
+ 	// public method to avoid circular dependency
+ 	getMockContext() {
+@@ -561,6 +585,11 @@ class VitestModuleRunner extends viteModuleRunner.ModuleRunner {
  			// - self-import: mock factory/file is importing the module it's mocking
  			const isStale = !this.mocker.getDependencyMock(mod.id);
  			const isSelfImport = callstack.includes(mockId) || callstack.includes(url) || "redirect" in mockedModule && callstack.includes(mockedModule.redirect);
