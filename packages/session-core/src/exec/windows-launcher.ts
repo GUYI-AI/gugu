@@ -6,6 +6,8 @@ import { windowsSystemProgram } from '../../../core/src/local/childProcess.ts';
 // `.ts` 扩展名:Codex ACP 桥(codex-app-server-acp.mjs)经 owned-child.ts 用 Node 原生的 TS 剥离直接加载这条链,
 // 无扩展名的值导入在那边解析不到,桥当场 exit 1(类型导入会被擦掉,所以从前没事)。
 import { readShimEnv, type WindowsShimReader } from './windows-node-entry.ts';
+// cross-spawn 7.x 没有 exports 字段,转义模块可按深路径导入(类型在 cross-spawn-escape.d.ts)。
+import cmdEscape from 'cross-spawn/lib/util/escape.js';
 
 /**
  * Windows 上「已经解析出一个程序路径，现在要直接把它 spawn 起来」这件事的**唯一一份**做法。
@@ -52,23 +54,14 @@ function windowsEnvValue(env: NodeJS.ProcessEnv, name: string): string | undefin
 }
 
 /**
- * cmd.exe 会先解析一次命令行，npm 风格的 `.cmd` 壳里那句 `%*` 再转发一次 —— 所以参数要按
- * **两层**转义，否则带空格或引号的参数在壳里就散了。这份算法沿用 cross-spawn，与
- * `codex-app-server-transport.ts` 共用同一份（那条路先踩出来的，#2808）。
+ * 经 cmd.exe 跑一个 `.cmd` / `.bat` 壳的 argv。转义交给 cross-spawn 的 batch 做法(❌ 再抄一份):
+ * cmd.exe 解析一次、npm 壳里的 `%*` 再转发一次,`^` 转义在第二遍已被吃掉 ⇒ 靠双引号让元字符两遍都保持字面,
+ * `%` 用 `%%cd:~,%` 打断变量展开,换行直接拒(cmd 没法转义它,throw)。`/e:on` 是 `%cd:~,%` 要的,
+ * `/v:off` 防注册表开着延迟展开时 `!VAR!` 被展开。探测路与 codex 那条路(`codex-app-server-transport.ts`)共用这一份。
  */
-const CMD_META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
-
-/** 程序路径这一层：只过一次 cmd.exe 的解析。 */
-export function escapeCmdCommand(input: string): string {
-  return input.replace(CMD_META_CHARS, '^$1');
-}
-
-/** 参数这一层：先按 Windows argv 规矩引住，再过两遍 cmd.exe 的转义（壳里的 `%*` 是第二遍）。 */
-export function escapeCmdShimArgument(input: string): string {
-  let escaped = input.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"');
-  escaped = escaped.replace(/(?=(\\+?)?)\1$/, '$1$1');
-  escaped = `"${escaped}"`.replace(CMD_META_CHARS, '^$1');
-  return escaped.replace(CMD_META_CHARS, '^$1');
+export function cmdShimArgs(command: string, args: readonly string[]): string[] {
+  const commandLine = [cmdEscape.batchCommand(command), ...args.map(cmdEscape.batchArgument)].join(' ');
+  return ['/d', '/e:on', '/v:off', '/s', '/c', `"${commandLine}"`];
 }
 
 const PASSTHROUGH: WindowsLauncherOverrides = {};
@@ -119,10 +112,9 @@ export function planDirectSpawn(
   }
 
   if (extension === '.cmd' || extension === '.bat') {
-    const commandLine = [escapeCmdCommand(command), ...args.map(escapeCmdShimArgument)].join(' ');
     return {
       command: windowsEnvValue(env, 'ComSpec') ?? windowsSystemProgram('cmd.exe'),
-      args: ['/d', '/s', '/c', `"${commandLine}"`],
+      args: cmdShimArgs(command, args),
       spawnOverrides: { windowsVerbatimArguments: true },
       wrapsShell: true,
     };

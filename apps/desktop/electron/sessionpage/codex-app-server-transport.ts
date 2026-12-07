@@ -10,8 +10,7 @@ import { join } from 'node:path'
 import { resolveGuguHome } from '@gugu/core/local/state/paths'
 import {
   diskWindowsShimReader,
-  escapeCmdCommand,
-  escapeCmdShimArgument,
+  cmdShimArgs,
   resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
   type WindowsShimReader,
@@ -249,8 +248,7 @@ interface CodexAppServerSpawn {
   env?: NodeJS.ProcessEnv
 }
 
-// cmd.exe 会先解析一次，npm 风格 batch shim 的 `%*` 再转发一次 —— 两层转义的那份算法现在
-// 收在 `@gugu/session-core/exec` 的 windows-launcher 里，探测路与这条路共用同一份（#5719）。
+// 经 cmd.exe 跑壳的 argv(含转义)收在 `@gugu/session-core/exec` 的 `cmdShimArgs` 里，探测路与这条路共用同一份（#5719）。
 
 /**
  * cmd.exe 一条命令行最多 8191 个字符。app-server 的 argv 带着进程级 `-c developer_instructions=…`
@@ -297,8 +295,7 @@ export function resolveCodexAppServerSpawn(
     return { command: nodeLaunch.node, args: [nodeLaunch.entry, ...args] }
   }
 
-  const commandLine = [escapeCmdCommand(codexBin), ...args.map(escapeCmdShimArgument)].join(' ')
-  const cmdArgs = ['/d', '/s', '/c', `"${commandLine}"`]
+  const cmdArgs = cmdShimArgs(codexBin, args)
   const length = cmdArgs.join(' ').length
   if (length > CMD_COMMAND_LINE_LIMIT) {
     throw new Error(
