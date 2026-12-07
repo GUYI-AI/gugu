@@ -72,6 +72,8 @@ export type Notice = NoticeBase & (
 )
 /** A notice without its key (the caller's key holds it): kept apart per kind, so `ongoing` still rules out `onDismiss`. */
 export type NoticeSpec = Notice extends infer N ? N extends unknown ? Omit<N, 'key'> : never : never
+/** A transient notice without its key (the only kind that may take `onDismiss`). */
+export type TransientNoticeSpec = Extract<NoticeSpec, { ongoing?: false }>
 
 /**
  * key → 它此刻在 sonner 里的 id。一条提示结束了(被收、被关、到点消失)这个 id 就作废,同 key 再发是新的一条:
@@ -311,13 +313,13 @@ function showPersistent(notice: Notice): string {
   if (changed || current.tier !== notice.tier) logIfRead({ ...notice, key })
   // 收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里,原地更新;这个窗口里换了说法 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是新的事:铃铛里那条成了历史,它回到卡片叠上、未读。认不认得一条只看 key。
-  if (current && changed && inBell(key)) settleEntry(cardKey(key), '')
+  // Shown where it is decided (`shownInline`): never on the deck, listed in the bell. Once it is not, it is a deck card.
+  if (current?.shownInline && !notice.shownInline) dropEntry(cardKey(key))
+  else if (current && changed && inBell(key)) settleEntry(cardKey(key), '')
   const next: LiveNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq }
   publish(current ? live.map((entry) => (entry === current ? next : entry)) : [...live, next])
   const entry = inBell(key)
-  // Shown where it is decided (`shownInline`): never on the deck, listed in the bell. Once it is not, it is a deck card.
   if (entry || notice.shownInline) writeCard(next, entry?.read ?? false)
-  else if (current?.shownInline) dropEntry(cardKey(key))
   return key
 }
 

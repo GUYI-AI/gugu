@@ -1,4 +1,4 @@
-import { dismissNotice, notify, type NoticeSpec } from '../notices'
+import { dismissNotice, notify, type TransientNoticeSpec } from '../notices'
 
 /** The producer supplies identity, never a title or message-text fingerprint. */
 type MessageFailureOwner = readonly [scope: 'im' | 'acp', accountOrHost: string, conversationId: string, messageId: string]
@@ -14,7 +14,7 @@ export function messageFailureNotice(owner: MessageFailureOwner) {
       const current = () => attempts.get(key) === attempt
       return {
         // A transient notice: a message's failure is closed by its own retry, not kept standing (no onDismiss on those).
-        failed(notice: Extract<NoticeSpec, { ongoing?: false }>) {
+        failed(notice: TransientNoticeSpec) {
           if (!current()) return
           const retired = () => { if (current()) attempts.delete(key) }
           notify({ ...notice, key,

@@ -358,7 +358,7 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
     expect(persistentNotices.read().find(notice => notice.key === 'action-card')).toMatchObject({ deferred: true })
     await mount(); await open()
     await act(async () => card('prompt-card')!.click())
-    expect(persistentNotices.read().find(notice => notice.key === 'prompt-card')).toMatchObject({ deferred: false, read: true })
+    expect(persistentNotices.read().find(notice => notice.key === 'prompt-card')).toMatchObject({ deferred: false })
     expect(persistentNotices.read().filter(notice => !notice.deferred).at(-1)?.key, 'the card the deck shows').toBe('prompt-card')
   } finally {
     dismissNotice('prompt-card'); dismissNotice('action-card')

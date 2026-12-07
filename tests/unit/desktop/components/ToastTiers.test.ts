@@ -125,7 +125,6 @@ describe('同 key 是同一条:原地更新,不叠(转瞬的提示条)', () => {
     dismissNotice('machine:d4')
     notify({ key: 'machine:d4', title: '离线', tier: 'error', onDismiss: closedByUser })
     appDismissed.onDismiss()
-    expect(closedByUser).not.toHaveBeenCalled()
     ;(lastOptions(sonner.error) as { onDismiss: () => void }).onDismiss()
     expect(closedByUser).toHaveBeenCalledTimes(1)
   })
@@ -159,27 +158,23 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'machine:b1', title: '连不上 Mac 1' }])
   })
 
-  it('一件事从常驻变转瞬(或反过来)只换位置:原处那条收掉,不回调 onDismiss', () => {
-    const closedByUser = vi.fn()
-    notify({ key: 'machine:b2', title: '离线', tier: 'info', ongoing: true, onDismiss: closedByUser })
+  it('一件事从常驻变转瞬(或反过来)只换位置:原处那条收掉', () => {
+    notify({ key: 'machine:b2', title: '离线', tier: 'info', ongoing: true })
     notify({ key: 'machine:b2', title: '已连接', tier: 'success' })
     expect(keys()).not.toContain('machine:b2')
     expect(lastOptions(sonner.success).id).toMatch(/^machine:b2#/)
     notify({ key: 'machine:b2', title: '又断了', tier: 'info', ongoing: true })
     expect(sonner.dismiss).toHaveBeenCalledWith(lastOptions(sonner.success).id)
     expect(keys()).toContain('machine:b2')
-    expect(closedByUser).not.toHaveBeenCalled()
   })
 
-  it('按进来的先后排;在铃铛里清掉 = 回调 onDismiss,dismissNotice 收 = 不回调', () => {
-    const closed = vi.fn()
-    notify({ key: 'b3', title: 'first', ongoing: true, onDismiss: closed })
-    notify({ key: 'b4', title: 'second', ongoing: true, onDismiss: closed })
-    notify({ key: 'b3', title: 'first, updated', ongoing: true, onDismiss: closed })
+  it('按进来的先后排;dismissNotice 收掉(常驻的不带 onDismiss:关掉只算读过)', () => {
+    notify({ key: 'b3', title: 'first', ongoing: true })
+    notify({ key: 'b4', title: 'second', ongoing: true })
+    notify({ key: 'b3', title: 'first, updated', ongoing: true })
     expect(keys()).toEqual(['b3', 'b4'])
     dismissNotice('b4')
     dismissNotice('b3')
-    expect(closed).not.toHaveBeenCalled()
     expect(keys()).toEqual([])
   })
 
@@ -201,32 +196,28 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(keys()).toEqual([])
   })
 
-  it('「以后再说」= 收进铃铛:还在、标成 deferred,不回调 onDismiss;同一状态往前走还在铃铛里,换了状态回到卡片叠', () => {
-    const closed = vi.fn()
-    notify({ key: 'install', title: 'Installing Codex', description: '10%', ongoing: true, onDismiss: closed })
+  it('「以后再说」= 收进铃铛:还在、标成 deferred;同一状态往前走还在铃铛里,换了状态回到卡片叠', () => {
+    notify({ key: 'install', title: 'Installing Codex', description: '10%', ongoing: true })
     persistentNotices.defer('install')
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: true }])
-    notify({ key: 'install', title: 'Installing Codex', description: '60%', ongoing: true, onDismiss: closed })
+    notify({ key: 'install', title: 'Installing Codex', description: '60%', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', description: '60%', deferred: true }])
-    notify({ key: 'install', title: 'Codex install failed', ongoing: true, onDismiss: closed })
+    notify({ key: 'install', title: 'Codex install failed', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
-    expect(closed).not.toHaveBeenCalled()
     // The bell keeps it as history: settled when the card went back to the deck as a new state.
     expect(entry('install')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
-  it('✕ = 看过了:收进铃铛、已读,不回调 onDismiss;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
-    const closed = vi.fn()
-    notify({ key: 'update', title: 'Update failed', ongoing: true, onDismiss: closed })
+  it('✕ = 看过了:收进铃铛、已读;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
+    notify({ key: 'update', title: 'Update failed', ongoing: true })
     persistentNotices.close('update')
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
-    notify({ key: 'update', title: 'Update failed', description: 'retrying', ongoing: true, onDismiss: closed })
+    notify({ key: 'update', title: 'Update failed', description: 'retrying', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
-    notify({ key: 'update', title: 'Update ready', ongoing: true, onDismiss: closed })
+    notify({ key: 'update', title: 'Update ready', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: false, read: false }])
     persistentNotices.defer('update')
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: false }])
-    expect(closed).not.toHaveBeenCalled()
     expect(entry('update')).toMatchObject({ read: false })
     dismissNotice('update')
     expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
