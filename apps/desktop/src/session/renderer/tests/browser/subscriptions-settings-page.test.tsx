@@ -1093,3 +1093,17 @@ it('shows the detected subscription of another installed harness in Coding Plan'
   root.render(<ModelsFixture />);
   await until('Copilot plan is shown', () => host.querySelector('[data-coding-provider="copilot"]')?.textContent?.includes('Copilot Pro') === true);
 });
+
+it('reads the detected plans of other harnesses only after the account rows have their reading', async () => {
+  control.detectedPlan = true;
+  let release!: () => void;
+  control.hold = new Promise<void>(resolve => { release = resolve });
+  root.render(<ModelsFixture />);
+  await until('the Coding Plan group is drawn', () => !!host.querySelector('[data-testid="settings-coding-plans"]'));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  // Sign-in probes run one at a time: a hidden row asking first would hold the account rows' placeholders.
+  expect(host.querySelector('[data-coding-provider="copilot"]')).toBeNull();
+  release();
+  control.hold = null;
+  await until('Copilot plan is shown', () => host.querySelector('[data-coding-provider="copilot"]')?.textContent?.includes('Copilot Pro') === true);
+});
