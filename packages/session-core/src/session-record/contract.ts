@@ -1296,8 +1296,6 @@ export type SessionpageOpenedFileChunk = { size: number; etag: string; data: str
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {
-  /** The first push is the whole snapshot: the reader subscribes without reading one first. */
-  recordEvents?: true;
   conversationId: string;
   subscriptionId: string;
   cursor: RecordCursor | null;
