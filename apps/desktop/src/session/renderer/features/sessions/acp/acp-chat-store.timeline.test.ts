@@ -150,3 +150,16 @@ it('puts an owner notification made by the running turn into that turn', async (
   expect(committedIds(store)).toEqual(['a']);
   expect(store.chatState.transcript.state.activeTurnSnapshot?.items.map((item) => item.id)).toEqual(['runtime-1:m', 'owner-notify:r:m']);
 });
+
+it("says the agent works as soon as the timeline draws its turn running, before the session's own state says so", async () => {
+  // gugu-dev#2316: the timeline (turn + runtime reading) and the attached session's state are two channels; the session's
+  // arrives a frame or two later. The composer reads the one the page draws: never idle under a turn drawn as running.
+  const live = turn('runtime-1', 1, 'go');
+  const { store, internal } = await opened([done(turn('a', 0, 'one'))], runtime(null));
+  internal.session = { sessionState: { current: () => ({ activeTurnId: null, lifecycle: 'ready', pendingPermissions: [] }) } } as never;
+  host.show([done(turn('a', 0, 'one')), live], runtime('runtime-1'));
+  expect(runningId(store)).toBe('runtime-1');
+  expect(store.affordances.isWorking).toBe(true);
+  host.show([done(turn('a', 0, 'one')), done(live)], runtime(null));
+  expect(store.affordances.isWorking).toBe(false);
+});
