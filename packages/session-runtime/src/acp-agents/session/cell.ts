@@ -1262,10 +1262,8 @@ export class SessionCell {
       return Promise.resolve(fail({ name: 'FastModeUnavailable', message: 'The current model does not expose Fast' }));
     }
     const setting = { dimension, value, configId, capability, startupOnly, fail };
-    const send = () => this.runQueuedSetting(setting);
-    // A harness that can't take a change mid-turn gets it when the turn ends; the rest get it at once (`busy`).
-    const turnToWait = startupOnly || capability.busy !== 'after-turn' ? null : this.activeTurnCompletion;
-    const run = turnToWait ? () => turnToWait.then(send, send) : send;
+    // Sent at once, even while a turn runs (#4846): every in-session channel takes it, in this turn or the next.
+    const run = () => this.runQueuedSetting(setting);
 
     if (startupOnly) return run();
     this.settingsInFlight += 1;

@@ -2291,38 +2291,6 @@ describe('SessionCell config options', () => {
     expect(cell.turnEnvelope).toMatchObject({ model: 'model-b', turnSequence: 2 });
   });
 
-  // #4846: a harness not measured mid-turn gets the change when the turn ends, without a refusal.
-  it('holds an after-turn change until the turn in flight ends, then applies it', async () => {
-    const unsupported = { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' } as const;
-    const { cell, agent } = makeCell(new FakeAcpAgent(), {
-      liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'after-turn', reloadRequired: false, recovery: 'none' },
-        permission: unsupported,
-        effort: unsupported,
-      },
-    });
-    const catalog = (currentValue: string) => [{
-      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue,
-      options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }],
-    }];
-    cell.applySessionMeta({ configOptions: catalog('model-a') });
-    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
-    agent.prompt = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
-    agent.setSessionConfigOption = vi.fn().mockResolvedValue({ configOptions: catalog('model-b') });
-
-    const first = cell.prompt({ text: 'first', origin: 'typed' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    const mutation = cell.setConfigOption('model', 'model-b');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(agent.setSessionConfigOption).not.toHaveBeenCalled();
-
-    resolveFirst({ stopReason: 'end_turn' });
-    await first;
-    await expect(mutation).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'model-b' } });
-    expect(agent.setSessionConfigOption).toHaveBeenCalledOnce();
-  });
-
   /**
    * 一条生产会话（0.2.46，真实用户）因为这条判据整条打不开：用户选的 `opus` 被 claude 的 ACP
    * 适配器规范化成它目录里的正式写法 `opus[1m]`，模型一字不差地换对了，而咕咕拿

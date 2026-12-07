@@ -1148,6 +1148,14 @@ describe('pluginRegistry', () => {
     });
   });
 
+  // #4846: Copilot 1.0.121 neither switches model in a session nor after a reload; the model is chosen at creation,
+  // and the undeclared `model` option is still reached through `configId` when a session starts.
+  it('declares the Copilot model as chosen at creation, still assertable at startup', () => {
+    expect(pluginRegistry.get('copilot')!.capabilities.acp.liveSettings?.model).toEqual({
+      channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported',
+    });
+  });
+
   it('declares Claude delivery through its verified session adapter', () => {
     const provider = pluginRegistry.get('claude')!;
     const { units, extension } = provider.capabilities.sessionBundle;

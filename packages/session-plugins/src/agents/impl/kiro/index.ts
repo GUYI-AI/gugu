@@ -56,10 +56,12 @@ const plugin = definePlugin(
       // The first session unpacks the bundled agent server.
       startup: { noticeKey: 'chat.kiroPreparing' },
       liveSettings: {
-        // Not measured while a turn runs (no Kiro account): handed over when the turn ends.
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'after-turn', reloadRequired: false, recovery: 'none' },
+        // Measured on kiro-cli 3.8.2 with a Builder ID (#4846): a change made while a turn runs is acked, the running
+        // turn's requests keep the old model and the next turn's use the new one (kiro.log `q.create_response.request`).
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
         // Presets are seeded when a session is opened and cannot be withdrawn (kiro.dev/docs/permissions), so changing
-        // tier means reopening the session with the new preset.
+        // tier means reopening the session with the new preset. Measured on 3.8.2 (#4846): a command ran unasked under
+        // allow-all; after a restart that loaded the session with read-workspace, the next command asked first.
         permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
         // The free-tier models report no `effortLevel`; not measured on a model that has one.
         effort: { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
