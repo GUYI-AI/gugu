@@ -8,6 +8,7 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
+import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { sessionParentId } from './utils';
 
 /** The one signed-in account whose project groups this machine fills in. */
@@ -18,10 +19,12 @@ export type BirthBackfillAccount = { userId: string; accessToken: string };
  * birth chats were recorded have none: they lived in a group through their local project, by the mapping this
  * machine kept in `taskpage-project-groups.json` (`owners[<account>][<projectId>] = <chatId>`). That mapping is
  * no longer written or read anywhere else, so it is read here once per sign-in to give such a root task the birth
- * chat of its project, for the signed-in account only and only where that account is still a member of the group.
+ * chat of its project, for the signed-in account only and only where the task's own agent still sits in the group.
+ * The mapping outlives the era that wrote it: a task created later in the same project was never seated there, and
+ * stamping it would make it a group agent that is not a member (no join runs for an agent that already landed).
  * A task that already has a birth (or task) chat is never touched, so running again changes nothing.
- * `birthJoinAnnounced` is written with it: the group membership of these old agents predates the record, and a
- * task created long ago must not be announced in the group as if it had just started there.
+ * `birthJoinAnnounced` is written with it: the seat these old agents hold predates the record, and a task created
+ * long ago must not be announced in the group as if it had just started there.
  */
 export async function backfillProjectBirthChats(account: BirthBackfillAccount, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const projects = await projectGroupsOf(account.userId, env);
@@ -33,11 +36,11 @@ export async function backfillProjectBirthChats(account: BirthBackfillAccount, e
     // A child lives where its root does (chat-agents): only roots get a birth chat.
     .filter((row) => !sessionParentId(row) && !sessionBornInChatId(row.config) && projects.has(row.projectId));
   if (!candidates.length) return 0;
-  const member = await memberChatIds(account);
   let filled = 0;
   for (const row of candidates) {
     const chatId = projects.get(row.projectId)!;
-    if (!member.has(chatId)) continue;
+    const agent = (await localAgentForSession(row.id, env, account.userId))?.gugu_user_id;
+    if (!agent || !(await memberChatIds(account, agent)).has(chatId)) continue;
     const written = db
       .update(sessions)
       .set({ config: sql`json_set(${sessions.config}, '$.birthChatId', ${chatId}, '$.birthJoinAnnounced', json('true'))` })
@@ -80,9 +83,9 @@ async function projectGroupsOf(userId: string, env: NodeJS.ProcessEnv): Promise<
   return out;
 }
 
-/** The chats the account is a member of now (its own member rows): a group it left is not filled in. */
-async function memberChatIds(account: BirthBackfillAccount): Promise<Set<string>> {
-  const { data, error } = await createBearerSupabaseClient(account.accessToken, 'chat').rpc('list_my_chats_as', { p_as_user_id: account.userId });
+/** The chats the account's agent sits in now (its own member rows): a group it left or never joined is not filled in. */
+async function memberChatIds(account: BirthBackfillAccount, agentUserId: string): Promise<Set<string>> {
+  const { data, error } = await createBearerSupabaseClient(account.accessToken, 'chat').rpc('list_my_chats_as', { p_as_user_id: agentUserId });
   if (error) throw new Error(`list_my_chats_as failed: ${error.message}`);
   return new Set(((data as Array<{ chat_id: string }> | null) ?? []).map((row) => row.chat_id));
 }

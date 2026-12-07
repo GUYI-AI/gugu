@@ -9,7 +9,8 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   emit: vi.fn(),
-  memberOf: [] as string[],
+  /** agent id → the chats it sits in. */
+  seats: {} as Record<string, string[]>,
   rpc: vi.fn(),
 }));
 
@@ -20,6 +21,11 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
+// Each session's agent is `agent-<session id>`, except the one created without an identity.
+vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
+  localAgentForSession: async (sessionId: string, _env: unknown, owner: string) =>
+    owner === 'owner-1' && sessionId !== 'no-agent' ? { gugu_user_id: `agent-${sessionId}` } : null,
+}));
 vi.mock('@gugu/core/cloud/bearerSupabaseClient', () => ({
   createBearerSupabaseClient: () => ({ rpc: mocks.rpc }),
 }));
@@ -45,12 +51,11 @@ describe('project birth chat backfill', () => {
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
     mocks.emit.mockReset();
-    mocks.memberOf = ['group-a', 'group-own'];
+    mocks.seats = { 'agent-old': ['group-a'], 'agent-left': [], 'agent-born-later': ['group-own'] };
     mocks.rpc.mockReset();
     mocks.rpc.mockImplementation(async (name: string, args: { p_as_user_id: string }) => {
       expect(name).toBe('list_my_chats_as');
-      expect(args).toEqual({ p_as_user_id: ME });
-      return { data: mocks.memberOf.map((chat_id) => ({ chat_id, kind: 'group' })), error: null };
+      return { data: (mocks.seats[args.p_as_user_id] ?? []).map((chat_id) => ({ chat_id, kind: 'group' })), error: null };
     });
     const config = (extra: Record<string, unknown> = {}) => JSON.stringify({ version: '1', type: 'acp', agentDisplayName: 'Agent', ...extra });
     const insert = fixture.sqlite.prepare('INSERT INTO sessions (id, project_id, provider, runtime, config, parent_session_id) VALUES (?, ?, ?, ?, ?, ?)');
@@ -62,6 +67,9 @@ describe('project birth chat backfill', () => {
     insert.run('born-elsewhere', 'p-a', 'claude', 'acp', config({ birthChatId: 'group-own', birthJoinAnnounced: true }), null);
     insert.run('task-chat', 'p-a', 'claude', 'acp', config({ taskChatId: 'group-own' }), null);
     insert.run('left', 'p-left', 'claude', 'acp', config(), null);
+    // Created plainly in the mapped project after the mapping stopped being written: its agent never joined the group.
+    insert.run('born-later', 'p-a', 'claude', 'acp', config(), null);
+    insert.run('no-agent', 'p-a', 'claude', 'acp', config(), null);
     insert.run('no-group', 'p-none', 'claude', 'acp', config(), null);
     insert.run('other-account', 'p-other', 'claude', 'acp', config(), null);
     await writeMapping({
@@ -83,8 +91,8 @@ describe('project birth chat backfill', () => {
     expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, { sessionId: 'old', projectId: 'p-a', changes: { bornInChatId: 'group-a' } });
   });
 
-  it('leaves children, tasks with a birth or task chat, left groups, unmapped projects and other accounts alone', async () => {
-    const before = Object.fromEntries(['old-child', 'born-elsewhere', 'task-chat', 'left', 'no-group', 'other-account'].map((id) => [id, configOf(id)]));
+  it('leaves children, tasks with a birth or task chat, agents not seated in the group, unmapped projects and other accounts alone', async () => {
+    const before = Object.fromEntries(['old-child', 'born-elsewhere', 'task-chat', 'left', 'born-later', 'no-agent', 'no-group', 'other-account'].map((id) => [id, configOf(id)]));
     await backfillProjectBirthChats(account, env());
     for (const [id, config] of Object.entries(before)) expect(configOf(id)).toEqual(config);
   });
