@@ -289,7 +289,7 @@ function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
 }
 
 /** A change refused because the file is read-only (attachments' 409 `read_only`): the way on is a writable copy. */
-export function readOnlyError(name: string): AppFileError {
+function readOnlyError(name: string): AppFileError {
   return new AppFileError('read-only', `${name} is read-only: make a writable copy with files.copy(file) and change that`, { reason: 'read-only', name });
 }
 
