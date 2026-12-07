@@ -148,7 +148,6 @@ export function ComposerAgentSelector({
         <span className={styles.agentTriggerLabel}>
           {selected ? selected.name.split(' ')[0] : label}
         </span>
-        {/* ❌ 不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。 */}
       </Combobox.Trigger>
       {/* 宽度是量出来的,不是拍脑袋:没装的行末尾有个「安装」动作,它静息时 opacity 0(见
           agentRowAction),但**仍然占布局宽度** —— 只加到 11.75rem 时最长的名字还差 34px,

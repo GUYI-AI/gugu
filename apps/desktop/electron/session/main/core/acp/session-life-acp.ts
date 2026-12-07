@@ -1,11 +1,9 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
-import type { StartSessionInput } from '@gugu/session-core/acp';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
+import { acpFailureReason, type StartSessionInput } from '@gugu/session-core/acp';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
   ResolvedCli, StageName, StageOut, WorkspaceLease,
@@ -84,8 +82,8 @@ interface AcpAttempt {
   /** A close before the start answers belongs to that start's typed result. */
   starting?: Promise<boolean>;
   stopping: boolean;
-  /** The rows already waiting at admission are separate turns, even for a next-tool-call harness. */
-  backlogThrough: number | null;
+  /** The agent refused a row as busy: the next summary that finds it ready says so again, changed or not. */
+  refusedBusy: boolean;
   /** The current dispatch, settling to whether it lost its channel. */
   admitting?: Promise<boolean>;
 }
@@ -94,15 +92,15 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
   const attempt: AcpAttempt = {
     sessionId, fork, startup: createAcpPiStartup(),
     row: null, facts: null, identity: null,
-    stopping: false, backlogThrough: null,
+    stopping: false, refusedBusy: false,
   };
   const stages = createAcpStages(attempt);
   return {
     leg: 'acp',
     timing: 'next-tool-call',
     run: (at, have, ctx) => runAcpStage(attempt, stages, at, have, ctx),
-    async dispatch(have, pending) {
-      const admission = admitAcpPendingTurn(attempt, have, pending);
+    async dispatch(have, pending, ctx) {
+      const admission = admitAcpPendingTurn(attempt, have, pending, ctx.steer);
       attempt.admitting = admission.then(result => result.result === 'channel-lost', () => false);
       return admission;
     },
@@ -110,7 +108,21 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
     closureDrain: () => drainAcpAttemptClosure(attempt),
     onExit: (have, cb) => watchAcpAttemptExit(attempt, have, cb),
     onStartStep: (cb) => watchAcpStartStep(sessionId, cb),
+    onAgent: (_have, cb) => watchAcpAgent(attempt, cb),
   };
+}
+
+/** Busy while the runtime summary is anything but ready; a summary after a busy refusal re-reports idle. */
+function watchAcpAgent(attempt: AcpAttempt, cb: (busy: boolean) => void): () => void {
+  let busy: boolean | null = null;
+  return acpAgentStatusBridge.watch(attempt.sessionId, summary => {
+    if (!summary) return;
+    const now = summary.lifecycle !== 'ready';
+    if (now === busy && (now || !attempt.refusedBusy)) return;
+    busy = now;
+    if (!now) attempt.refusedBusy = false;
+    cb(now);
+  });
 }
 
 /** The runtime summary's startProgress, the same summaries onExit watches: one report per step it enters. */
@@ -290,12 +302,12 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   });
   // The runtime's typed reason travels whole (in `data`): the task page turns it back into its specific
   // remedies (sign in, install, update, pick another model), the same as when a page started the runtime itself.
-  // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
-  // waits for the person (a new engine session, or their retry once the record is back).
+  // The engine no longer has the session's record: nothing retries this start on its own; new input checks again
+  // whether the record is back.
   if (!result.success) {
-    throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${result.error.message ?? result.error.type}`),
+    throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${acpFailureReason(result.error)}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),
-        ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true } : {}) });
+        ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true, recheckOnInput: true } : {}) });
   }
   const { injection, facts: f } = read<Capabilities>(have.capabilities);
   for (const notice of injection.notices ?? []) {
@@ -318,9 +330,8 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
     await Promise.race([injection.awaitToolsListed(),
       new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]);
   }
-  const waiting = (fork ? forkStore : lifeStore).pending(sessionId);
-  attempt.backlogThrough = Math.max(-1, ...waiting.queued, ...waiting.dispatching);
-  return lease({ gen, timing: 'next-tool-call', nativeSession }) as AdmittedChannel;
+  const timing = declaredInjectionTiming(resolveSessionpageSessionIntegration(knownAcpRow(attempt).providerId, 'acp'));
+  return lease({ gen, timing, nativeSession }) as AdmittedChannel;
 }
 
 /** Whether `text` opens with a command this harness advertises (its probed catalog: what the composer offered). */
@@ -334,7 +345,7 @@ async function leadsWithHarnessCommand(providerId: string, text: string): Promis
 type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
 type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'annotations'>;
 
-async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow): ReturnType<LegAdapter['dispatch']> {
+async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, steer: boolean): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
   // What rides with the words: replayed images and comments (the files sent with the turn are linked in its words).
   const attachments: AcpTurnBeside = {
@@ -343,7 +354,7 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   };
   let sent: AcpAdmission;
   switch (pending.turn.kind) {
-    case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments); break;
+    case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments, steer); break;
     case 'chat-page-first-turn': sent = await sendAcpFirstTurn(attempt, have, pending, attachments); break;
   }
   return acpDispatchReceipt(attempt, pending, sent);
@@ -354,20 +365,20 @@ function sendAcpPrompt(
   pending: PendingRow,
   turn: Extract<PendingRow['turn'], { kind: 'prompt' }>,
   attachments: AcpTurnBeside,
+  steer: boolean,
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
   // The row carries the sender's choice; an envelope's own origin is still read from its text.
   const origin = turn.origin ?? delivery?.origin;
-  // A next-tool-call delivery can steer. Backlog, explicit queueing and personal DMs wait by default (#4708).
-  const backlog = attempt.backlogThrough !== null && pending.seq <= attempt.backlogThrough;
-  const steerIfBusy = delivery?.steerIfBusy || (!backlog && !delivery?.queue && !isHumanDmDelivery(pending.message.text)
-    && declaredInjectionTiming(resolveSessionpageSessionIntegration(knownAcpRow(attempt).providerId, 'acp')) === 'next-tool-call');
+  // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
+  // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
     clientMessageId: pending.message.id,
     sentAt: pending.sentAt,
     ...(origin ? { origin } : {}),
-    ...(steerIfBusy ? { steerIfBusy: true } : {}),
+    ...(steer ? { steerIfBusy: true } : {}),
+    noQueue: true,
     ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}),
     ...(delivery?.coalesceKey ? { coalesceKey: delivery.coalesceKey } : {}),
     ...attachments,
@@ -381,11 +392,15 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
   // An Agent card's opening harness command goes before its delivery envelope, which would turn it into text.
   if (render.kind === 'envelope' && await leadsWithHarnessCommand(knownAcpRow(attempt).providerId, pending.message.text)) {
     const command = await injectEmdashPromptDetached(sessionId, pending.message.text, {
-      clientMessageId: `${pending.message.id}:command`, origin: 'manual', sentAt: pending.sentAt });
-    if (command.outcome === 'declined' || command.outcome === 'missing') return command;
+      clientMessageId: `${pending.message.id}:command`, origin: 'manual', sentAt: pending.sentAt, noQueue: true });
+    if (command.outcome !== 'started') return command;
+    // Its envelope follows the command it opens with: queued straight behind it, the pair is one admission.
+    const turn = renderFirstTurn(pending.message.text, render);
+    const sent = await injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt, ...attachments });
+    return sent.outcome === 'queued' ? { ...sent, outcome: 'started' } : sent;
   }
   const turn = renderFirstTurn(pending.message.text, render);
-  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt, ...attachments });
+  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt, noQueue: true, ...attachments });
 }
 
 function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpAdmission): Awaited<ReturnType<LegAdapter['dispatch']>> {
@@ -394,6 +409,9 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   // taken (#552). Any other refusal throws: the prompt may have reached the worker, so it is the owner's exit (unknown).
   if (sent.outcome === 'missing') return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'The ACP runtime has no such session' } };
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
+  if (sent.outcome === 'busy') { attempt.refusedBusy = true; return { result: 'agent-busy' }; }
+  // Every host dispatch is noQueue: a prompt the runtime queued anyway is not one the agent took.
+  if (sent.outcome === 'queued') throw new Error(`Session ${sessionId}: the ACP runtime queued a prompt it was told not to queue`);
   void sent.completion.then(result => {
     if (result.success || result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;
     log.error('ACP prompt completion failed', { sessionId, requestId: sent.turnId, error: result.error });
@@ -408,16 +426,8 @@ async function runAcpStage<K extends StageName>(attempt: AcpAttempt, stages: Acp
   const pi = attempt.row?.providerId === 'pi' && at !== 'identity' && at !== 'workspace';
   const signal = pi ? anySignal([ctx.signal, attempt.startup.deadline]) : ctx.signal;
   signal.throwIfAborted();
-  try {
-    const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
-    return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code)) {
-      const cause = { name: error.name, message: error.code, code: error.code };
-      throw Object.assign(new Error(error.code), { name: ACP_START_FAILED, data: JSON.stringify({ type: 'spawn_failed', cause }) });
-    }
-    throw error;
-  }
+  const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
+  return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
 }
 
 async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>): Promise<void> {

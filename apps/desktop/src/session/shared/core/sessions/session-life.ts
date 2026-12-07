@@ -2,6 +2,7 @@ import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local
 import type { AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
+import type { Session } from '@shared/core/sessions/sessions';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -29,7 +30,7 @@ export interface LifeView {
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; state: Receipt['state']; failure: string | null }[];
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;
@@ -102,4 +103,13 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
     case 'ready': case 'stopping': return activity;
   }
+}
+
+/**
+ * A creation turn's message id, the same on the host (its first pending rows) and on the page that created the session
+ * (its first message drawn before the host has the row). The first keeps the stable id its creation surface minted (the
+ * landed gugu message uses it too).
+ */
+export function creationMessageId(session: Pick<Session, 'id' | 'initialMessageId'>, index: number): string {
+  return index === 0 && session.initialMessageId ? session.initialMessageId : `${session.id}:creation:${index}`;
 }

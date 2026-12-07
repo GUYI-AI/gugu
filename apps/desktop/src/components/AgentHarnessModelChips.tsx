@@ -22,7 +22,7 @@ export function AgentHarnessModelChips({ agentId, className }: { agentId: string
           <span className="truncate">{harness}</span>
         </Chip>
       ) : null}
-      {model ? <Chip appearance="filled" data-agent-model-chip><span className="truncate">{model}</span></Chip> : null}
+      {model ? <Chip appearance="filled" data-agent-model-chip>{model}</Chip> : null}
     </div>
   )
 }

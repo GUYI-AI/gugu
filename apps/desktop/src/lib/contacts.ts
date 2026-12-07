@@ -6,11 +6,8 @@ import { dbPayload } from '@gugu/core/cloud/supabase'
 import { fetchInChunks, compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
-import {
-  agentAvatarStoragePath,
-  managedAgentAvatarPath,
-  validateAgentAvatarFile,
-} from './agentAvatar'
+import { validateAgentAvatarFile } from './agentAvatar'
+import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
 import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
@@ -557,9 +554,8 @@ export const contactsService = {
     const { data, error } = await updateOwnedAgentRow(agentUserId, payload).single()
     if (error) throw new Error(messageForUser(error), { cause: error })
     const updated = data as ContactUser
-    const previousPath = managedAgentAvatarPath(previousAvatar)
-    const nextPath = managedAgentAvatarPath(updated.avatar)
-    if (previousPath && previousPath !== nextPath) {
+    const previousPath = replacedAgentAvatarPath(previousAvatar, updated.avatar)
+    if (previousPath) {
       const { error: cleanupError } = await dataClient.storage.from('avatars').remove([previousPath])
       if (cleanupError) console.warn('[AgentAvatar] failed to clean up replaced avatar', cleanupError)
     }
@@ -574,30 +570,23 @@ export const contactsService = {
   ): Promise<ContactUser> {
     const validationError = validateAgentAvatarFile(file)
     if (validationError) throw new Error(validationError)
-    const ownerId = await getCurrentAuthUserId()
-    const path = agentAvatarStoragePath(ownerId, agentUserId, file.type, crypto.randomUUID())
-    const { error: uploadError } = await dataClient.storage.from('avatars').upload(path, file, {
-      upsert: false,
-      contentType: file.type,
-      // Every upload is a new key whose bytes never change: cache it for a year (same as the human avatar in auth.ts).
-      cacheControl: '31536000',
-    })
-    if (uploadError) throw new Error(messageForUser(uploadError), { cause: uploadError })
-
-    const { data: publicData } = dataClient.storage.from('avatars').getPublicUrl(path)
-    try {
-      const updated = await contactsService.updateOwnedAgentProfile(agentUserId, {
-        ...profile,
-        avatar: publicData.publicUrl,
-      })
-      return updated
-    } catch (error) {
-      const { error: cleanupError } = await dataClient.storage.from('avatars').remove([path])
-      if (cleanupError) {
-        throw new Error(String((error as { message?: unknown } | null)?.message ?? error), { cause: { profileError: error, cleanupError } })
-      }
-      throw error
-    }
+    return setOwnedAgentAvatar({
+      upload: async (path, picture) => {
+        const { error } = await dataClient.storage.from('avatars').upload(path, picture, {
+          upsert: false,
+          contentType: picture.type,
+          // Every upload is a new key whose bytes never change: cache it for a year (same as the human avatar in auth.ts).
+          cacheControl: '31536000',
+        })
+        if (error) throw new Error(messageForUser(error), { cause: error })
+        return dataClient.storage.from('avatars').getPublicUrl(path).data.publicUrl
+      },
+      remove: async (path) => {
+        const { error } = await dataClient.storage.from('avatars').remove([path])
+        if (error) throw error
+      },
+      save: (avatar) => contactsService.updateOwnedAgentProfile(agentUserId, { ...profile, avatar }),
+    }, await getCurrentAuthUserId(), agentUserId, file)
   },
 
   async getContactGroups(userId: string): Promise<ContactGroup[]> {

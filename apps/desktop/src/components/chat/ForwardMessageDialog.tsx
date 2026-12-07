@@ -182,7 +182,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
     const avatar = chatPickRow(chat, name(chat), identitiesById).avatar
-    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
     <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
@@ -191,7 +191,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
         {only ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
-            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--text-primary)]">{name(only)}</span>
+            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -208,7 +208,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
             ? <div className="max-h-[40dvh] overflow-y-auto whitespace-pre-wrap">{detail}</div>
             : <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{line}</span>
-                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--accent)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
+                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--primary)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
               </div>}
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />

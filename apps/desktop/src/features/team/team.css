@@ -1,4 +1,4 @@
-.gg-team-page { display: flex; flex: 1; min-width: 0; height: 100%; color: var(--text-primary); background: var(--bg-primary); font-size: var(--font-body); }
+.gg-team-page { display: flex; flex: 1; min-width: 0; height: 100%; color: var(--fg); background: var(--bg); font-size: var(--font-body); }
 .gg-team-preserved-product { display: contents; }
 .gg-team-retained-surface { display: flex; flex: 1; min-width: 0; overflow: hidden; }
 .gg-team-page h1, .gg-team-page h2 { margin: 0; font-weight: var(--font-weight-semibold); }
@@ -8,7 +8,7 @@
 .gg-team-nav h1 { padding: 8px; margin-bottom: 16px; }
 .gg-team-nav > p { margin: 16px 8px 0; color: var(--muted-fg); }
 .gg-team-nav-item { justify-content: flex-start; }
-.gg-team-nav-item[aria-current=page] { background: var(--selected); color: var(--text-primary); }
+.gg-team-nav-item[aria-current=page] { background: var(--selected); color: var(--fg); }
 .gg-team-content { flex: 1; min-width: 0; overflow: auto; padding: 24px; }
 .gg-team-page-heading { display: flex; align-items: center; margin-bottom: 24px; min-height: var(--control-h-lg); }
 .gg-team-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
@@ -37,7 +37,7 @@
 .gg-team-dialog-backdrop { position: fixed; inset: 0; z-index: var(--z-settings-modal); background: var(--bg-overlay-modal); }
 .gg-team-dialog-viewport { position: fixed; inset: 0; z-index: var(--z-settings-modal); display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; pointer-events: none; }
 .gg-team-dialog { position: relative; flex-shrink: 0; pointer-events: auto; width: min(480px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); overflow: auto; padding: 24px; outline: none;
-  color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-surface); }
+  color: var(--fg); background: var(--bg); border: 1px solid var(--border-color); border-radius: var(--radius-surface); }
 .gg-team-dialog-heading > h2 { font-size: var(--font-title); font-weight: var(--font-weight-semibold); }
 .gg-team-dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .gg-team-dialog-body { display: flex; flex-direction: column; gap: 16px; padding-block: 24px; }
@@ -54,7 +54,7 @@
 .gg-team-pause { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; padding-top: 24px; }
 .gg-team-pause p { margin: 0; line-height: var(--line-height-base); }
 .gg-team-pause > div { display: flex; gap: 8px; }
-.gg-team-access-blocker { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.gg-team-access-blocker { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gg-team-access-blocker > div { display: flex; gap: 8px; }
 .gg-team-account-role { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-control); background: var(--muted); color: var(--muted-fg); }
 .gg-team-auth .gugu-auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
@@ -106,25 +106,25 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-topup-pay { flex: 1; }
 
 .gg-team-auth-mode { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
-.gg-team-auth-mode > button { min-height: 36px; height: auto; padding: 4px; color: var(--text-primary); font-size: inherit; }
+.gg-team-auth-mode > button { min-height: 36px; height: auto; padding: 4px; color: var(--fg); font-size: inherit; }
 
 .gg-team-auth-choosing { width: 340px; }
 .gg-team-auth-choosing .gugu-auth-heading { margin-bottom: 0; }
-.gg-team-auth-choosing .gugu-auth-heading strong { color: var(--text-primary); font-weight: 500; }
+.gg-team-auth-choosing .gugu-auth-heading strong { color: var(--fg); font-weight: 500; }
 .gg-team-auth-choosing .gugu-auth-form { margin-top: 22px; }
 .gg-team-chooser > [data-slot="search-field"] { height: 38px; margin-bottom: 14px; }
 .gg-team-choice-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border); border-radius: 12px; }
 .gg-team-choice-list .gg-team-choice-row { display: flex; width: 100%; height: 52px; min-height: 52px; justify-content: flex-start; gap: 12px; padding: 0 10px; border: 0; border-radius: 8px; text-align: left; }
 .gg-team-choice-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; background: var(--team-choice-avatar); color: var(--card); font-size: var(--font-title); font-weight: 600; }
-.gg-team-choice-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-body); font-weight: 500; }
+.gg-team-choice-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-size: var(--font-body); font-weight: 500; }
 .gg-team-choice-name mark { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.gg-team-choice-role { flex-shrink: 0; color: var(--text-tertiary); font-size: var(--font-caption); font-weight: 400; }
+.gg-team-choice-role { flex-shrink: 0; color: var(--text-secondary); font-size: var(--font-caption); font-weight: 400; }
 .gg-team-choice-arrow { display: none; flex-shrink: 0; color: var(--text-secondary); }
 .gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-arrow { display: block; }
 .gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-role { display: none; }
 .gg-team-choice-empty { margin: 0; padding: 18px 12px; color: var(--text-secondary); text-align: center; font-size: var(--font-caption); }
 .gg-team-choice-alternative { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
-.gg-team-choice-alternative > button { padding: 2px 4px; color: var(--text-primary); font-size: inherit; font-weight: 400; }
+.gg-team-choice-alternative > button { padding: 2px 4px; color: var(--fg); font-size: inherit; font-weight: 400; }
 @media (hover: hover) { .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-arrow { display: block; } .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-role { display: none; } }
 
 .gg-team-choice-row[aria-busy="true"] { opacity: 1; }

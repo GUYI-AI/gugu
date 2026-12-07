@@ -10,17 +10,16 @@ export type SessionInput = {
   admission?: Exclude<SessionInputAdmission, 'accepted'>
   /** Not answered after its attempts: shown undelivered, and sent again when its host or the network comes back. */
   undelivered?: true
-  /** Presentation only: an explicitly queued input remains in the composer queue. */
+  /** Sent while the agent worked: until its host holds it, its copy is drawn in the queue above the composer. */
   queued?: boolean
-  /** Composer-owned, not yet sent. Legacy/mobile `queued` alone is only presentation. */
-  sendQueue?: { order: number; afterInputId?: string; edit?: { draftText: string; originalDraftText: string } }
   baseline?: string[]
   afterTurnId?: string
-  /** The send queue released this input after `afterTurnId`, read from the record its releaser checked.
-   * A page drawing an older record shows it as queued until that turn is on the page (#2367). */
-  releasedFromQueue?: true
-  /** Explicit send-now insertion, never used by automatic queue release. */
-  steerIfBusy?: true
+  /**
+   * The files its words link that this device holds (`holdTurnFile`): drawn from here; one not in the agent's folder yet
+   * the send puts into `folderChatId`'s folder, and the words go with the folder file's link in place of the held one's.
+   */
+  heldFiles?: { id: string; name: string; inFolder?: true }[]
+  folderChatId?: string
 }
 /** Failures the sender itself names; any other send error keeps the host's own words. */
 export type SessionInputFailure =

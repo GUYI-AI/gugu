@@ -31,7 +31,7 @@ it.each([390, 1024])('only moves content below the opened process by its new bod
       { kind: 'message', id: `input-${n}`, seq: 0, role: 'user', text:
         `<gugu_delivery route="chat" from="Peer" from_id="${peer}" from_type="agent" chat="group" chat_kind="group" msg="msg:input-${n}"><![CDATA[Report ${n}]]></gugu_delivery>` },
       { kind: 'mcp-tool-call', id: `send-${n}`, toolCallId: `send-${n}`, seq: 1, title: 'Send',
-        tool: 'message_send', server: 'plugin_gugu-product_gugu', status: 'done',
+        tool: 'message_send', server: 'gugu', status: 'done',
         rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [peer], text: `Update ${n}` }),
         outputText: 'Delivery could not be confirmed.' },
       { kind: 'message', id: `silence-${n}`, seq: 2, role: 'assistant', text: '[NO_REPLY]' },

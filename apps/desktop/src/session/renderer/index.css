@@ -81,8 +81,8 @@
 }
 
 /* spec session-page「拼在一屏的几块是一组」(#7097):左边列表里一组 = 一个框,组员一行一条叠在框里。
-   「项目」「置顶」的会话行和壳画的「对话」那几行(对话行、没有项目的会话行,有话题子行时是连同子行的那一层)用这同一份。
-   每一行画自己那一段 —— 行高不能动(项目区是虚拟滚动,一行 32px 写死),所以框是行身后的 ::before:
+   画框的只有壳画的「对话」那几行(components/ChatListPanel.tsx)。
+   每一行画自己那一段 —— 行高不能动(列表是虚拟滚动),所以框是行身后的 ::before:
    左右各探出 3px,上沿 / 下沿再探出 2px,选中、悬浮照旧画在行自己身上、盖在框之上。
    正看着这组 = 框是页签条那种浅灰、正看着那条是页签那种白(灰条上白页签);不在看 = 只剩一道细框。
    负层级的框要落在一个没有底色的层叠上下文里,否则会被侧栏自己的底色盖掉:滚动区里那层内容钉成独立的一层。 */
@@ -338,17 +338,17 @@
      解析成 rgba(0,0,0,0) 的原因(既有缺陷,本次不动,已单独上报)。
      ❌ 也别在这里发明颜色值:每个会话页段都指向上面已存在的 token。 */
   --color-card: var(--background-1, var(--card));
-  --color-card-foreground: var(--foreground, var(--text-primary));
+  --color-card-foreground: var(--foreground, var(--fg));
   /* popover/dropdown 的实际底色就是 background-quaternary,见 lib/ui/popover.tsx:42
      与 dropdown-menu.tsx:46 —— 桥接跟着既有组件走,不另立一层 */
   --color-popover: var(--background-quaternary, var(--popover));
-  --color-popover-foreground: var(--foreground, var(--text-primary));
+  --color-popover-foreground: var(--foreground, var(--fg));
   --color-primary: var(--primary-button-background, var(--primary));
   --color-primary-foreground: var(--primary-button-foreground, var(--primary-fg));
   /* secondary 与 muted 在 shadcn 默认主题里本就同值;这里跟 button.tsx 的 secondary 变体
      (bg-background-2 + text-foreground-muted)对齐 */
   --color-secondary: var(--background-2, var(--muted));
-  --color-secondary-foreground: var(--foreground-muted, var(--text-primary));
+  --color-secondary-foreground: var(--foreground-muted, var(--fg));
   --color-muted: var(--background-2, var(--muted));
   --color-muted-foreground: var(--foreground-muted, var(--muted-fg));
   /* accent = 高亮项底色(不是品牌色 —— 品牌色走 --color-primary)。
@@ -1476,8 +1476,8 @@ html[data-gugu-dragging] :is(webview, iframe) {
   justify-content: center;
   gap: 5px;
   border-radius: 11px;
-  background: var(--glass-bg);
-  box-shadow: 0 0 0 0.5px var(--glass-border), var(--shadow-glass);
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--border), var(--shadow-glass);
   color: var(--faint-fg);
   cursor: grab;
   -webkit-app-region: no-drag;
@@ -1489,7 +1489,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   :is(.screen-block-grip, .screen-block-close) {
     opacity: 0;
   }
-  :is([data-grip-shown], .session-tab-bar:focus-within, [data-chat-workspace-header]:focus-within) :is(.screen-block-grip, .screen-block-close),
+  :is([data-grip-shown], .session-tab-bar[data-kbd-focus-within], [data-chat-workspace-header][data-kbd-focus-within]) :is(.screen-block-grip, .screen-block-close),
   .screen-block-grip:active {
     opacity: 1;
   }
@@ -1502,11 +1502,11 @@ html[data-gugu-dragging] :is(webview, iframe) {
 }
 .screen-block-grip:hover,
 .screen-block-grip:focus-visible:not([data-pointer-focus]) {
-  background: color-mix(in oklab, var(--state-tint) var(--state-hover-amount), var(--glass-bg));
+  background: color-mix(in oklab, var(--state-tint) var(--state-hover-amount), var(--card));
   color: var(--muted-fg);
 }
 .screen-block-grip:active {
-  background: color-mix(in oklab, var(--state-tint) var(--state-press-amount), var(--glass-bg));
+  background: color-mix(in oklab, var(--state-tint) var(--state-press-amount), var(--card));
   color: var(--fg);
   cursor: grabbing;
 }

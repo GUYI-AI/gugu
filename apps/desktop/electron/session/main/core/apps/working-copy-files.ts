@@ -1,4 +1,4 @@
-import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
+import { requireAgentFileAccess, requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, WORKSPACE_CONFLICT_CODE } from '@gugu/session-core/session-record/contract';
@@ -105,6 +105,34 @@ export async function listWorkingCopy(place: WorkspacePlace, folder: string | un
   } finally {
     if (pageId === null) await view.close();
   }
+}
+
+/**
+ * @@@above-the-copy - the Folder App (owner: 「往上跳出项目目录可以对文件夹 app 放开」) lists any folder of the working copy's
+ * machine by its absolute path, as the folder picker does (`listDeviceDirectory`). What it lists there is outside the working
+ * copy: read-only, each file opened as a person opens it (`@@@outside-file`). Every other App sees the working copy alone.
+ */
+export async function listAppFolder(appId: string, place: WorkspacePlace, folder: string | undefined, pageId: number | null): Promise<AppFileEntry[]> {
+  if (!folder || !path.isAbsolute(folder)) return listWorkingCopy(place, folder, pageId);
+  if (appId !== 'workspace') throw new AppFileError('denied', 'Not permitted: only the Folder App lists a folder outside the working copy');
+  // Its names only: a folder that holds private storage (home, the machine's top) lists; one inside it does not.
+  await requireAgentFileAccess(folder);
+  const { listDeviceDirectory } = await import('@gugu/core/cloud/deviceFs');
+  const listed = await listDeviceDirectory({ path: folder });
+  if (!listed.result) {
+    const code = listed.error?.code === 'permission_denied' ? 'denied' : listed.error?.code === 'not_found' ? 'not-found' : 'invalid';
+    throw new AppFileError(code, listed.error?.message ?? `No folder ${folder} on this computer`);
+  }
+  const at = listed.result.path;
+  const entries = await Promise.all(listed.result.entries.map(async ({ name }): Promise<AppFileEntry | null> => {
+    const absolutePath = path.join(at, name);
+    const stat = await fsp.stat(absolutePath).catch(() => null);
+    if (!stat?.isDirectory() && !stat?.isFile()) return null;
+    // A folder there is a way further, its own path the mark it is only read (`outsideFolder` in the App); a file says it.
+    if (stat.isDirectory()) return { ...workingCopyFolder(place, absolutePath), name, savedName: name, displayName: name, parentId: at, absolutePath };
+    return { ...workingCopyEntry(place, absolutePath, stat), name, savedName: name, displayName: name, parentId: at, absolutePath, readOnly: true };
+  }));
+  return entries.filter((entry): entry is AppFileEntry => entry !== null);
 }
 
 /** The version each page last read of each file: its save is checked against it, here, not by the page. */

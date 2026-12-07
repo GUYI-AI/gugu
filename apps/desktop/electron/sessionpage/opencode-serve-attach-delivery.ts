@@ -57,6 +57,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   readonly deliveryTargetName = 'opencode-serve-attach-v1'
   readonly hostAdapter = 'opencode-serve-attach-v1' as const
   private readonly bindings = new Map<string, Binding>()
+  private liveHooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null = null
   private readonly serves = new Map<string, OpencodeServeSession>()
   /**
    * agentUserId → conversationId for a serve that is still booting. This is **not** a claim — it never
@@ -85,6 +86,12 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   register(binding: Binding): void {
     this.bindings.set(binding.sessionId, binding)
     this.booting.delete(binding.agentUserId)
+    this.liveHooks?.onLive({ guguAgentUserId: binding.agentUserId, sessionId: binding.sessionId })
+  }
+
+  /** The claim is published once the channel takes messages, so registering is this channel's live edge. */
+  setLiveHooks(hooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null): void {
+    this.liveHooks = hooks
   }
 
   /** Boot the serve, create/resume/fork its session, and hand back where attach should connect. */

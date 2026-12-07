@@ -32,3 +32,34 @@ export function replyFailureResetAt(content: string | null): number | undefined 
   const at = Date.parse(value)
   return Number.isFinite(at) ? at : undefined
 }
+
+// An unclassified failure carries the agent's own error after its fixed sentence, as written (only its length is bounded).
+const DETAIL_LINE = '\nError: '
+const DETAIL_MAX = 2000
+
+export function turnFailureDetailLine(raw: string | undefined): string {
+  const detail = raw?.trim()
+  if (!detail) return ''
+  return DETAIL_LINE + (detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX)}…` : detail)
+}
+
+export function turnFailureDetail(content: string | null | undefined): string | null {
+  const at = content?.indexOf(DETAIL_LINE) ?? -1
+  return at < 0 ? null : content!.slice(at + DETAIL_LINE.length) || null
+}
+
+/** The card's one line for an agent's own error: a leading JSON object's `error.message` (or `message`), else the first line. */
+export function turnFailureSummary(detail: string): string {
+  const text = detail.trim()
+  if (text.startsWith('{')) {
+    for (let end = text.indexOf('}'); end >= 0; end = text.indexOf('}', end + 1)) {
+      let value: unknown
+      try { value = JSON.parse(text.slice(0, end + 1)) } catch { continue }
+      const body = value as { error?: { message?: unknown }, message?: unknown }
+      const message = body.error?.message ?? body.message
+      if (typeof message === 'string' && message.trim()) return message.trim()
+      break
+    }
+  }
+  return text.split('\n', 1)[0]!
+}

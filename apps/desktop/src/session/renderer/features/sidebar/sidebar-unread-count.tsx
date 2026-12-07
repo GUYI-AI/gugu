@@ -9,7 +9,7 @@ export function SidebarUnreadCount({ count }: { count: number }) {
   return (
     <span
       aria-label={translate('sidebar.unreadCount', { count })}
-      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--danger-solid)] px-1 text-[length:var(--font-caption)] leading-none font-semibold text-[var(--danger-solid-fg)]"
+      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--danger-solid)] px-1 text-[length:var(--font-caption)] leading-none font-semibold text-[var(--color-white)]"
     >
       {count > 99 ? '99+' : count}
     </span>

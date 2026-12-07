@@ -23,7 +23,7 @@ export function IntegrationGridCard({
         onClick={onSelect}
         className={cn(
           // @@@state-ladder-mix (#2322) 这张卡以前三态里有两态是**死的**:静止取 `bg-background-1`
-          // (= `--card`),悬浮和选中都取 `bg-background-2`(= `--bg-elevated`)—— 而这两个 token
+          // (= `--card`),悬浮和选中都取 `bg-background-2`(= `--card`)—— 而这两个 token
           // 在明暗两套里是**同一个色**(暗 #1a1c24 / 明 #fff)。于是鼠标划过没反应、选中也看不出来,
           // 只有按下那档(`bg-background-3` = `--muted`)是真的。
           // 现在:悬浮/按下改叠状态层(与全仓同一条阶梯,不依赖容器色阶是否塌),

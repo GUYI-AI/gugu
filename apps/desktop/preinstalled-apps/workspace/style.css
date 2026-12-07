@@ -216,7 +216,9 @@ img.details-picture { object-fit: contain; }
 .crumbs-note { margin-inline-start: auto; padding-inline-start: var(--em-spacing-md); }
 @container (max-width: 600px) { .crumbs-note:not(.crumbs-read-only) { display: none; } }
 .folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
-.back { display: inline-flex; align-items: center; gap: 2px; min-height: 22px; padding-inline: 2px var(--em-spacing-xs); border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }
+/* A 24×24 icon, 8px before the path's first folder (design review 12-06). */
+.back { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }
+.back + .crumb { padding-left: 0; }
 .back:disabled { color: var(--em-foreground-passive, var(--em-foreground-muted)); cursor: default; }
 .file[data-dotfile] .file-open { opacity: 0.6; }
 .file-link { color: var(--em-foreground-muted); }
@@ -534,4 +536,10 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 .doc-path[hidden] { display: none; }
 .doc-path > * { flex: none; }
 .doc-path button { border: 0; background: none; padding: 0 2px; color: inherit; font: inherit; min-height: 0; cursor: pointer; }
+.doc-path-sep { padding-inline: var(--em-spacing-xs); opacity: .6; }
+.doc-path-more { display: inline-flex; }
+/* After a top written as its separator (`/`), 「…」 is spaced as a folder would be: `/ … /`. */
+.doc-path > button:first-child + .doc-path-more { padding-inline-start: var(--em-spacing-xs); }
+/* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
+.doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }

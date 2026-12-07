@@ -44,7 +44,7 @@ export function isDeliveredFromAgent(item: ChatItem): boolean {
   if (item.kind !== 'message' || (item as ChatMessage).role !== 'user') return false;
   const message = item as ChatMessage;
   // The message presenter replaces the envelope with its body; the authenticated source remains here.
-  return !!message.guguDelivery || message._meta?.guguOwnerInput === false || isDeliveryEnvelope(message.text);
+  return !!message.guguDelivery || isDeliveryEnvelope(message.text);
 }
 
 /**
@@ -354,10 +354,11 @@ export function flattenTier(
       // Failure and permission rows must remain discoverable without opening a historical A2A fold. A send folds its
       // process once the run has moved past it; while the turn still ends on it, the process is what the viewer
       // watches — whoever the send names, and while the send is still in flight — so only the send goes into the
-      // activity row. A segment that is nothing but the send has no process to keep.
+      // activity row. A segment that is nothing but the send has no process to keep. A run an agent's delivery started
+      // is the same: while it runs, its process stays out of the delivery's fold; it folds in once the turn ends.
       function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
-        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined && event.direction !== 'received'
-          && (event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
+        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined
+          && (event.direction === 'received' || event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
       }
 
       function mustStayVisible(block: ConversationSegment) {

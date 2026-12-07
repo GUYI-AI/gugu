@@ -1,17 +1,19 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { commandRegistry } from '@renderer/lib/commands/registry';
-import { isScreenView, leaveSplit, openInWindow, raiseWindowOf, showInWindow, showSessionBeside, stayInEntry } from '@renderer/app/screen-layout-actions';
+import { isScreenView, leaveSplit, navigateToGroupRoot, openInWindow, raiseWindowOf, showInWindow, showSessionBeside, stayInEntry } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
-import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
+import { AlertTriangle, Archive, ArrowUpRight, LayoutGrid, LogOut, PanelLeft, Sparkles } from '@/lib/icons'
 import { GitFork } from '@/lib/icons'
 import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/apps/spawned-by-app-label';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
+import { agentCardBirth } from '@/lib/messages/pendingAgentCardBridge';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
+import { removeOwnAgentFromGroup } from './remove-own-agent-from-group';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
 import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
@@ -43,7 +45,6 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { SidebarIdentityCard, sidebarIdentityCard } from './sidebar-identity-card';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
-import type { SidebarJoin } from '@/lib/sidebarJoinedGroups';
 import { mountedSessionPresentation, type RemoteSidebarSession } from './sidebar-store';
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status';
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer';
@@ -79,8 +80,6 @@ type SidebarSessionItemProps = {
   expanded?: boolean;
   treeSummary?: SessionBranchSummary;
   onToggle?: () => void;
-  /** 拼在一屏的一组里:这一行是框的哪一段。 */
-  join?: SidebarJoin;
   /** #2548 内层侧栏:这条也固定在左侧栏时,标题前挂那枚小侧栏图标(左侧栏里它自己就是一行,不挂)。 */
   sidebarPinMark?: boolean;
   /**
@@ -89,9 +88,11 @@ type SidebarSessionItemProps = {
    */
   agentAvatar?: boolean;
   /**
-   * 「其他群加入」那一行:点开时停在这屏的群(stayInEntry),❌ 跳回建它的那个群。只有这一行这样开,别的入口照旧(owner 12-05)。
+   * 「其他群加入」那一行:我在别的群建、拉进这个群(`chatId`)的智能体。点开时停在这屏的群(stayInEntry),❌ 跳回建它的那个群;
+   * 只有这一行这样开,别的入口照旧(owner 12-05)。它不是这个群的,不在这里归档:行尾与右键是「去「它的群」」(`home`;
+   * null = 我已不在那个群)与「移出本群」(owner 12-06)。
    */
-  staysInGroup?: boolean;
+  joined?: { chatId: string; home: { chatId: string; name: string } | null };
 };
 
 /** Open a session of the sidebar the way clicking its row does. */
@@ -116,6 +117,14 @@ export function openSidebarSession(projectId: string, sessionId: string, beside 
 }
 
 /** 侧栏里的一条会话(#6264 别的机器上的会话也是这一行:同一张会话表、点开同一个任务视图)。 */
+/** The row's arrival, only within its first moment after the session's birth on this device (agentCardBirth). */
+function arrivingRowProps(sessionId: string): { 'data-arriving'?: true } {
+  const born = agentCardBirth(sessionId);
+  return born !== null && Date.now() - born < ROW_ARRIVAL_MS ? { 'data-arriving': true } : {};
+}
+/** --dur-med (tokens.css). */
+const ROW_ARRIVAL_MS = 200;
+
 export const SidebarSessionItem = observer(function SidebarSessionItem({
   projectId,
   sessionId,
@@ -125,10 +134,9 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   expanded = false,
   treeSummary,
   onToggle,
-  join,
   sidebarPinMark = false,
   agentAvatar = false,
-  staysInGroup = false,
+  joined,
 }: SidebarSessionItemProps) {
   const { windowId } = useScreenBlock();
   const { navigate } = useNavigate();
@@ -213,7 +221,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
     windowId ? openSidebarSession(projectId, sessionId, beside, windowId)
-      : staysInGroup ? stayInEntry(() => openSidebarSession(projectId, sessionId, beside))
+      : joined ? stayInEntry(() => openSidebarSession(projectId, sessionId, beside))
       : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;
@@ -223,6 +231,12 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   // 行尾 hover 那个按钮与右键那一格是同一个动作、同一条确认、同一条主进程链路(archive-session-flow)。
   const archiveLabel = translate('session.archiveTaskTitle');
   const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId }));
+  // 「其他群加入」:去它的群 = 打开那个群(同点左边那一行);移出本群 = 群成员面板里主人请自己的 agent 离开的那一下(同一条确认)。
+  const home = joined?.home ?? null;
+  const goToHome = home ? () => navigateToGroupRoot(home.chatId) : undefined;
+  const removeFromGroup = joined && agentUserId
+    ? () => void removeOwnAgentFromGroup(joined.chatId, agentUserId, title, home?.name ?? null)
+    : undefined;
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.
   const pin = rowPinOf(sessionId, {
@@ -242,6 +256,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: requestArchive,
+    ...(goToHome ? { 'go-to-group': goToHome } : {}),
+    ...(removeFromGroup ? { 'remove-from-group': removeFromGroup } : {}),
     fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
     'copy-id': () => void copySessionId(sessionId),
     'leave-split': () => leaveSplit(blockKey.session(sessionId)),
@@ -255,6 +271,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     canOpenWindow: true,
     // spec session-fork-share:「任意会话可 fork」—— 问的是**来源那条腿**能不能分叉。
     canFork: agentForksOn(harness?.capabilities, row.runtime),
+    ...(removeFromGroup ? { joined: { homeName: home?.name ?? null } } : {}),
   }, new Set(Object.keys(menuRun) as SessionMenuAction[]));
 
   // 另一条会话拖到这一行上 = 挂到这一条下面(spec session-page「把会话拖成 child」)。挂不上的不给落点(nestVerdict):
@@ -352,7 +369,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     <SessionRowShell
       rowRef={rowRef}
       sessionId={sessionId}
-      rowVariant={rowVariant}
       depth={depth}
       hasChildren={hasChildren}
       expanded={expanded}
@@ -370,8 +386,14 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
       isActive={isActive}
       isCursor={isCursor}
       isPendingArchive={isPendingArchive}
-      join={join}
-      quickActions={{ isPinned, onSetPinned: setPinned, archiveLabel, onArchive: requestArchive }}
+      quickActions={{
+        ...(goToHome && home ? { lead: { label: translate('sidebar.goToGroup', { name: home.name }), icon: <ArrowUpRight />, onClick: goToHome } } : {}),
+        isPinned,
+        onSetPinned: setPinned,
+        end: removeFromGroup
+          ? { label: translate('sidebar.removeFromThisGroup'), icon: <LogOut />, onClick: removeFromGroup }
+          : { label: archiveLabel, icon: <Archive />, onClick: requestArchive },
+      }}
       onOpen={openSession}
       rowProps={{
         // 这一行可以拖进 composer 变成一枚 @ 提及(behavior session-page「把会话拖成 @」)。
@@ -394,6 +416,9 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         onPointerLeave: identityCard.onPointerLeave,
         onPointerDown: identityCard.onPointerDown,
         onContextMenu: identityCard.dismiss,
+        // @@@card-arrival - the row of an agent this device just made in a group comes in with its card: it fades in over
+        // --dur-med from that instant, ❌ grows (a row height is not animated, check-panel-motion; no transition on rows).
+        ...arrivingRowProps(sessionId),
       }}
       after={
         identityCardOpen ? (

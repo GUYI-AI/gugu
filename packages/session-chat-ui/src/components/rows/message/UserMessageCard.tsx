@@ -463,11 +463,12 @@ function AttachmentChip(props: AttachmentChipProps) {
   const translate = useChatTranslator();
   const isImage = () => props.attachment.kind !== 'file';
   const box = () => fileRowBox({ kind: 'image', size: props.attachment.imageDimensions }, props.available);
+  const held = () => (isImage() && !props.attachment.dataUrl ? commands().heldAttachment?.(props.attachment) ?? null : null);
   const [resolvedDataUrl] = createResource(
-    () => (!isImage() || props.attachment.dataUrl ? null : props.attachment.id),
+    () => (!isImage() || props.attachment.dataUrl || held() ? null : props.attachment.id),
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
-  const dataUrl = () => props.attachment.dataUrl ?? resolvedDataUrl() ?? undefined;
+  const dataUrl = () => props.attachment.dataUrl ?? held() ?? resolvedDataUrl() ?? undefined;
   // 第二行只写扩展名(CSV、MD),没有扩展名就不画;类型文案归群聊卡片那套,❌ 这里再抄一份。
   const extension = () => /\.([^./]+)$/.exec(props.attachment.name)?.[1].toUpperCase();
 

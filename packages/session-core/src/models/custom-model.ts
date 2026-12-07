@@ -74,7 +74,12 @@ export const customModelEntrySchema = z.object({
   thinkingOptional: z.boolean().optional(),
   /** The provider takes `service_tier: "priority"`; only an OpenAI Chat or Responses address can. */
   fast: z.boolean().optional(),
-  /** The levels the person checked. Present (even empty) wins over the models.dev catalog. */
+  /**
+   * The levels the person checked. Present (even empty) wins over the models.dev catalog.
+   * models.dev is read only for custom models (a person's own connections). Gugu platform models never take
+   * values from it: their window, reasoning levels and image input are the model spec that model-access issues
+   * (`switchable_models`), set by people in the console, where models.dev is only shown as a reference.
+   */
   efforts: z.array(customModelEffortLevelSchema).max(CUSTOM_MODEL_EFFORT_LEVELS.length).optional(),
   /** The level a new session starts on; absent = the request carries none. */
   defaultEffort: customModelEffortLevelSchema.optional(),

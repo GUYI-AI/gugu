@@ -157,7 +157,10 @@ export type SessionMessage = {
  * this turn, as the next one (at once when idle); `coalesceKey` = a queued message of the same key is replaced, not
  * added to. Only the ACP adapter reads it — a terminal session is refused before anything is sent.
  */
-export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
+/** waits: sent while the agent worked, so it shows in the queue above the composer until it goes. queueEdit: the person is
+ * editing it there (nothing goes until they finish). steerIfBusy: inserted (send now). */
+export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
+  coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] };
 
 export type PendingRestart = {
@@ -231,8 +234,6 @@ export type Session = {
   initialMessageId?: string;
   /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
-  /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
-  messageOutbox?: SessionMessage[];
   agentStatus?: AgentStatus | null;
   /** spec agent-status「附属态」:只给显示;null / 缺席 = 退回基础态的画法。 */
   agentStatusDetail?: AgentStatusDetail | null;
