@@ -477,7 +477,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
  * their terms and what to do (`egressErrorText`); the egress already logged the cause.
  */
 class RpcTransportError extends Error {
-  constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
+  constructor(kind = 'connect') { super(egressErrorText(kind)); this.name = 'RpcTransportError'; this.kind = kind }
 }
 
 /** Every REST primitive below sends through here, so a request that got no answer reads the same from each of them. */
@@ -499,6 +499,7 @@ export class RpcHttpError extends Error {
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
     super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
+    this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
     this.authRetryAttempted = options.authRetryAttempted === true
