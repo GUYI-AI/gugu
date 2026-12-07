@@ -67,7 +67,8 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  */
 // 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
 // 11: settled turns live in the turn store (`stored`); `parser` holds the resident ones only.
-export const TIMELINE_ARCHIVE_VERSION = 11;
+// 12: Gugu's tools are read under `mcp__gugu__<tool>` as they enter (`guguToolEvent`), whatever the harness spelled.
+export const TIMELINE_ARCHIVE_VERSION = 12;
 
 export type TimelineArchive = {
   readonly version: number;

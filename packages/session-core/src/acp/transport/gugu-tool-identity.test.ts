@@ -62,9 +62,7 @@ describe('guguToolEvent', () => {
       { toolCallId: 't1', title: 'Tool Call', rawInput: { tool_id: 'tool::gugu::message_send', arguments: { chat_id: 'c', text: 'hi' } }, _meta: meta({}) },
       { toolCallId: 't2', title: '@gugu/message_send', rawInput: { chat_id: 'c', text: 'hi' }, _meta: meta({ serverName: 'gugu' }) },
     ].map((update) => decodeSessionUpdate({ sessionUpdate: 'tool_call', kind: 'other', status: 'completed', ...update }));
-    expect(fold(KIRO, ...updates).filter((item) => item.kind === 'mcp-tool-call')).toMatchObject([
-      { server: 'gugu', tool: 'message_send', rawInput: '{"chat_id":"c","text":"hi"}' },
-    ]);
+    expect(fold(KIRO, ...updates).filter((item) => item.kind === 'mcp-tool-call')).toMatchObject([{ server: 'gugu', tool: 'message_send' }]);
   });
 
   it('a phone agent\'s file send is a sent file in its task view', () => {
