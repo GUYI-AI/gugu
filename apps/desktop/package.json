@@ -9,6 +9,7 @@
     "@dicebear/collection": "^9.4.2",
     "@dicebear/core": "^9.4.2",
     "@headless-tree/core": "^1.7.0",
+    "@headless-tree/react": "^1.7.0",
     "@silurus/ooxml": "0.88.0",
     "@visactor/react-vchart": "^2.1.7",
     "@visactor/vchart": "^2.1.7",
