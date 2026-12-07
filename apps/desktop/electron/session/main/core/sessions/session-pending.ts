@@ -4,7 +4,7 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
@@ -159,7 +159,9 @@ export const lifeStore: LifeStore = {
     return { archived: row.archivedAt !== null, hold: row.hold, resumes: !!(row.providerSessionId || (row.config?.type === 'acp' && row.config.forkFromProviderSessionId)) };
   },
   pending(sessionId) {
-    return lifePending(sessionId).get(sessionId) ?? { queued: [], dispatching: [] };
+    return pendingView(db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+      .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+      .orderBy(asc(sessionPending.seq)).all().map(pendingRow));
   },
   row: readPending,
   enqueue: enqueuePending,
@@ -167,6 +169,27 @@ export const lifeStore: LifeStore = {
     return db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
       .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching', 'failed', 'unknown'])))
       .orderBy(asc(sessionPending.seq)).all().map(pendingRow);
+  },
+  reviseQueued(sessionId, revision) {
+    return db.transaction(tx => {
+      const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+      const rows = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+        .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.state, 'queued'), inArray(sessionPending.messageId, [...ids])))
+        .orderBy(asc(sessionPending.seq)).all();
+      if (rows.length !== ids.length) return false;
+      if (revision.kind === 'order') {
+        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        const slots = rows.map(row => row.pending.seq);
+        tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
+        revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
+        return true;
+      }
+      const meta = metadata(rows[0]!.message.metadata);
+      tx.update(messages).set({ ...(revision.kind === 'text' ? { content: revision.text } : {}),
+        metadata: JSON.stringify({ ...meta, delivery: revisedDelivery(meta.delivery, revision) }) })
+        .where(eq(messages.id, rows[0]!.message.id)).run();
+      return true;
+    });
   },
   commit(sessionId, effects) {
     db.transaction(tx => {

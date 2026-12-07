@@ -298,6 +298,9 @@ function targetError(target: LinkNavigation['target'], error: unknown, t: LinkTr
   if (target.kind === 'chat' && !(error instanceof UnavailableChatReference)) {
     return new Error(t('main:shell.toast.openChatFailed'), { cause: error })
   }
-  const fallback = t(target.kind === 'file' ? 'fileOpenFailed' : 'unavailable')
+  // A file this account reads no row of (`not-found`): its chat is not one of this account's, or it is gone. Trying
+  // again changes neither, so it is never told to.
+  const notFound = (error as { code?: unknown } | null)?.code === 'not-found'
+  const fallback = t(target.kind === 'file' ? (notFound ? 'fileNotInYourChats' : 'fileOpenFailed') : 'unavailable')
   return new Error((target.kind === 'app-detail' || target.kind === 'agent-app-detail' || (target.kind === 'sender' && target.file)) && error instanceof Error ? error.message : fallback, { cause: error })
 }

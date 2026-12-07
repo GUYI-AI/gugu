@@ -170,7 +170,8 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       // 有 hover 的设备:行悬停/聚焦时才显形,隐藏时连点击一起关掉(看不见的钮不许点得到)。
       // 没有 hover 的触屏:一直显示 —— 否则管理者在手机上永远找不到它。
       <span
-        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        data-kbd-scope=""
+        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
       >
         <DropdownMenu.Trigger handle={manageMenu} payload={memberId} onClick={(event) => event.stopPropagation()}
           render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: profile.displayName })}><MoreHorizontal /></IconButton>} />
@@ -200,7 +201,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
               ) : null}
               {canRemove(menuProfile) ? (
                 <MenuItem danger onClick={() => { void remove(menuProfile) }}>
-                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--faint-fg)]">{topicRemovalHint(menuProfile)}</small></span>
+                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{topicRemovalHint(menuProfile)}</small></span>
                     : ownsAgent(menuProfile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')}
                 </MenuItem>
               ) : null}

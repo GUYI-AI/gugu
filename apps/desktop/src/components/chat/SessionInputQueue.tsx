@@ -24,10 +24,11 @@ export function SessionInputQueue({ sessionId, waitingForConnection, life = null
   const mobile = useMobileShell()
   const drawnIds = new Set(mobile ? inTranscript.map(nativeMessageKey) : inTranscript)
   const hostPending = life?.pending.items ?? []
-  const queuedFailures = new Map(mobile ? pending.flatMap(input => input.queued === true && input.failure
-    && !hostPending.some(row => row.messageId === input.id) ? [[input.id, input.failure] as const] : []) : [])
-  const sender = pending.filter(input => !input.sendQueue && (waitingForConnection || queuedFailures.has(input.id))
-    && (!mobile || input.queued !== true || input.failure))
+  // A message sent while the agent worked that did not reach its host: here, with its retry (the queue draws it otherwise).
+  const queuedFailures = new Map(pending.flatMap(input => input.queued === true && input.failure
+    && !hostPending.some(row => row.messageId === input.id) ? [[input.id, input.failure] as const] : []))
+  const sender = pending.filter(input => (waitingForConnection || queuedFailures.has(input.id))
+    && (input.queued !== true || input.failure))
   const bubbles = sessionInputBubbles(sender, hostPending, life?.hold ?? null)
     .filter(bubble => !drawnIds.has(mobile ? nativeMessageKey(bubble.id) : bubble.id) && !pending.some(input => input.id === bubble.id && input.queued === false))
   const retry = (id: string) => { void runNativeInputAction(sessionId, id, pending.find(input => input.id === id)?.deviceId ?? null, () => retrySessionInput(id)) }

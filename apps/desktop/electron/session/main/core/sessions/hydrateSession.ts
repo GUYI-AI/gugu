@@ -5,7 +5,7 @@ import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
 import { resolveSession } from '../projects/utils';
 import { mapSessionRowToSession } from './utils';
-import { markProviderSessionMissing } from './mark-provider-session-missing';
+import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
 
@@ -24,16 +24,15 @@ export async function hydrateSession(
 
 /**
  * The terminal leg's process mechanism: spawn (or reattach) this session's PTY. Returns false when there is nothing to
- * spawn because the engine no longer has the session's record (only the person can resolve that).
+ * spawn because the engine no longer has the session's record.
  */
 export async function spawnPtySession(
   projectId: string,
   sessionId: string
 ): Promise<boolean> {
   const row = await sessionRowInProject(projectId, sessionId);
-  const session = mapSessionRowToSession(row);
-  if (session.providerSessionState === 'missing') return false;
-
+  // A session marked missing is still tried: session-life starts it again only on new input to check whether the
+  // record is back, and a failed resume below marks it missing again.
   const mount = resolveSession(projectId, sessionId);
   if (!mount) throw new Error('Session not found');
 
@@ -68,6 +67,9 @@ export async function spawnPtySession(
       opening ? config?.initialPrompt : undefined,
       forkSource
     );
+    // It resumed, so the record is there: a "missing" mark from an earlier start no longer holds (the ACP host does the
+    // same once its session id comes back).
+    if (isResuming && row.providerSessionId) await clearProviderSessionMissing(sessionId, row.providerSessionId);
     if (forkSource !== undefined && config?.type === 'pty') {
       const { forkFromProviderSessionId: _forked, ...rest } = config;
       db.update(sessions).set({ config: rest }).where(eq(sessions.id, sessionId)).run();

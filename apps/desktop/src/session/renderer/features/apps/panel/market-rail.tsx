@@ -1,14 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
+import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 
 /**
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).
- * The tabs row, then a rail beside the content. The rail's top holds the Market/Installed switch (Skills keeps the place
- * empty), under it what narrows the list: a section's categories in the market, the devices on Installed. Above the
- * content one bar with fixed places: search, the list's own tools (Manage, grid/list), the section's Add button. A
- * section without one of them leaves its place empty, so nothing moves between sections or between Market and
- * Installed.
+ * The tabs row, then a rail beside the content that stays put while the content scrolls (@@@fit-in-scroller). The rail's
+ * top holds the Market/Installed switch (Skills keeps the place empty), under it what narrows the list: a section's
+ * categories in the market, the devices on Installed. Above the content one bar with fixed places: search, the list's
+ * own tools (Manage, grid/list), the section's Add button. A section without one of them leaves its place empty, so
+ * nothing moves between sections or between Market and Installed.
  *
  * What fills the rail, the search place and the tools place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the
@@ -16,7 +17,7 @@ import { ChevronDown, type IconComponent } from '@/lib/icons';
  *
  * Narrow (the container queries in app-store.css): the search box gives up its width first; narrower still, the rail
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
- * itself as a panel.
+ * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
 type Slot = 'rail' | 'search' | 'tools';
 type Shell = { places: Record<Slot, HTMLElement | null>; setRailLabel: (label: string | null) => void };
@@ -40,6 +41,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  useFitInScroller(() => panel.current, () => scrollingAncestor(panel.current), true);
   // The folded rail closes on a choice inside it, a press outside it, and Escape.
   useEffect(() => {
     if (!open) return;

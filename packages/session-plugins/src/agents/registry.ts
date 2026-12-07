@@ -513,7 +513,7 @@ export function resolveSessionTuiDeliveryToolNames(
   // ❌ 没声明就回落裸名 —— 那正是「记账静默丢失」的形状;量过了再来。
   const mcp = provider.capabilities.mcp;
   // 这是终端腿的投递面 ⇒ 读终端腿的形态(两条腿是两个程序的家按腿声明,见 `mcpToolNamesOn`)。
-  const names = mcp.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, 'tui') : { kind: 'unmeasured' as const };
+  const names = mcpToolNamesOn(mcp, 'tui');
   if (names.kind === 'unmeasured') {
     throw new Error(
       `Agent plugin '${providerId}' has no measured MCP tool names; declare capabilities.mcp.toolNames in impl/${providerId}/index.ts`
@@ -566,10 +566,7 @@ export { opencodeFamilyUpdatedTitle } from './helpers/opencode-family-title';
 // @@@5380 agent 事件 hook 的 `notify` 回调值。宿主侧只需要**值**(它进 thread-open 的
 // `config` map),❌ 不再导出 `-c notify=…` 的 argv 拼法 —— 那条腿已经没有宿主消费者了。
 export { codexNotifyConfigValue, stripLegacyCodexNotify } from './impl/codex/hooks';
-export {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
-  CODEX_PLATFORM_DISABLE_APPS_ARGS,
-} from './impl/codex/platform-provider-args';
+export { CODEX_PLATFORM_DISABLE_APPS_ARGS } from './impl/codex/platform-provider-args';
 
 export { antigravityCustomModelLaunch } from './impl/antigravity/api-key-connection';
 export { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';

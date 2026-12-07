@@ -919,6 +919,9 @@ interface ShareArgs {
   thread_root_id?: string | null
   /** The message's text under the file card (首尾空白去掉;空的就没有). */
   caption?: string
+  /** #2581 Files sent at once by reference: one id for the send and how many files it holds, as on commit and forward. */
+  send_group_id?: string
+  send_group_size?: number
 }
 
 /** Sends a file of a chat's folder by reference — no bytes from here; the one way a folder file becomes a file card: the new message row. */

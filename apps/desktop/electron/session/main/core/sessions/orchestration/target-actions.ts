@@ -9,6 +9,8 @@ import { sessionPlatformModels } from '../platform-model-selection';
 import { sessionModelFromDecision } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
 import { refuseItself, sessionParentId } from '../utils';
+import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
+import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import type { SessionAction, SessionRow, SessionSnapshot } from './types';
 import {
   byLastActiveDesc,
@@ -118,7 +120,7 @@ export async function runTargetAction(
     case 'get': {
       const summaries = await readAcpSessionSummaries();
       signal?.throwIfAborted();
-      return { ...snapshot(target, summaries, await sessionModel(target)), preview: await sessionPreview(target.id) };
+      return { ...snapshot(target, summaries, await sessionModel(target)), ...await chatSeatOf(target), preview: await sessionPreview(target.id) };
     }
     case 'stop':
       return stopTargetSession(target, signal);
@@ -144,4 +146,16 @@ export async function runTargetAction(
     default:
       throw new Error(`${actionName} is not a session action`);
   }
+}
+
+/**
+ * Whether the session's agent sits in the chat session_get reports, read from the same roster facts its opening context
+ * reads: a session created in a group is not seated there until the join succeeds.
+ */
+async function chatSeatOf(target: SessionRow): Promise<Pick<SessionSnapshot, 'chat_membership' | 'chat_join_failure'>> {
+  const bornIn = sessionBornInChatId(target.config);
+  if (!bornIn) return {};
+  const seat = birthChatSeat(await localAgentForSession(target.id, process.env), bornIn);
+  if (!seat || seat.chatId !== bornIn) return { chat_membership: 'unconfirmed' };
+  return { chat_membership: seat.membership, ...(seat.joinFailure ? { chat_join_failure: seat.joinFailure } : {}) };
 }
