@@ -13,12 +13,13 @@
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
 import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Check, ChevronRight, Search } from '@/lib/icons'
 import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
-import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives'
+import { useUiPortalContainer, useUiPopupZIndex, OpenLayer, menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 
 // @@@menu-variants - The look of a menu is one recipe, shared with the composer's menus in session-ui (@@@one-menu-look):
@@ -216,8 +217,11 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
 
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
-// A searchable list stops at about ten rows even in a tall window: the field finds the rest.
-const searchableSubmenuPopupStyle: CSSProperties = { width: 260, maxHeight: 'min(var(--available-height), 420px)' }
+/** The height cap of a long menu (@@@menu-long-list). Goes on the menu's popup. */
+export const searchableMenuClassName = menu.menuLongList
+/** An action pinned under a long menu's rows, the search field's twin at the bottom (menu.css.ts `menuPinnedFooter`). */
+export const pinnedMenuFooterClassName = menu.menuPinnedFooter
+const searchableSubmenuPopupStyle: CSSProperties = { width: 260 }
 
 /**
  * The search field at the top of a long menu (a list of members, projects…): it stays put while the rows under it scroll.
@@ -247,17 +251,17 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
   </>)
 }
 
-/** A list of more choices than this gets a MenuSearch over it. */
-const MENU_SEARCH_FROM = 10
-
 /**
  * The rows a MenuSearch leaves, and the search to hand to MenuSubmenu (none while the list is short). Only rows with a label
  * count and match: `labelOf` gives '' for a separator or a heading, and those go while a search is typed.
  */
-export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string, words: { placeholder: string; noResults: string }) {
+export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string) {
+  const { t } = useTranslation('common')
+  const words = { placeholder: t('menu.search'), noResults: t('menu.noResults') }
   const [value, onChange] = useState('')
   const needle = value.trim().toLowerCase()
-  const searchable = rows.filter(row => labelOf(row)).length > MENU_SEARCH_FROM
+  // It matches the labels the rows show, so the row count decides (@@@menu-long-list).
+  const searchable = menuShowsSearch(rows.filter(row => labelOf(row)).length)
   const shown = searchable && needle ? rows.filter(row => labelOf(row).toLowerCase().includes(needle)) : rows
   return { search: searchable ? { value, onChange, ...words, empty: !shown.length } : undefined, shown }
 }
@@ -287,7 +291,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(menuPopup, popupClassName)} data-occludes-browser-page style={style}>
+          <MenuPrimitive.Popup className={cn(menuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={style}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>
