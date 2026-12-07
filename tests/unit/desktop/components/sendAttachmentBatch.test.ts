@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Sending several files: read-only is decided when a message is sent (the chip's 「只读」), and the send comes on screen
 // whole (its rows appended only once all are staged).
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 
@@ -9,11 +9,13 @@ vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({
   attachmentsEndpoint: async () => ({}),
   prepareChatAttachment: async (_endpoint: unknown, file: File) => ({ staging_key: `staged-${file.name}`, sha256: 'ab'.repeat(32), size_bytes: file.size }),
 }))
+// The row's preview URL: jsdom has no blob URLs, and another file of this unisolated run may have installed Node's, which
+// refuses jsdom's File.
+beforeEach(() => { vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test') })
+afterEach(() => { vi.restoreAllMocks() })
 const { sendAttachmentBatch } = await import('../../../../apps/desktop/src/components/chat/sendAttachmentBatch')
 
 it('commits the files picked read-only with read_only, and only those', async () => {
-  // The row's preview URL: jsdom has no blob URLs.
-  if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
   const deck = new File(['deck'], 'deck.pdf', { type: 'application/pdf' })
   const notes = new File(['notes'], 'notes.txt', { type: 'text/plain' })
   const commits: Omit<CommitArgs, 'staging_key'>[] = []
@@ -32,7 +34,6 @@ it('commits the files picked read-only with read_only, and only those', async ()
 })
 
 it('puts every row of a send on screen only once all of them are staged', async () => {
-  if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
   const files = ['a.pdf', 'b.pdf', 'c.mp4'].map(name => new File([name], name))
   const events: string[] = []
   const outbox = {
