@@ -130,3 +130,29 @@ export async function readWholeOpenedFile({
   }
   return whole
 }
+
+/** Above this an opened image's card keeps its icon: its whole file would be read for a 136 px tile. */
+export const OUTPUT_THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024
+
+/**
+ * The thumbnail of an image card (`readOutputImage`): the file read where the session keeps it, by the same read the phone
+ * opens the card with. That read only gives files the session's machine recorded as opened (`readOpenedFile`), wherever
+ * they are, so a picture saved outside the working copy shows too. Larger than OUTPUT_THUMBNAIL_MAX_BYTES → null (icon).
+ */
+export async function readOpenedImageThumbnail(
+  read: (request: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>,
+  conversationId: string,
+  path: string,
+): Promise<Blob | null> {
+  const tooLarge = new AbortController()
+  try {
+    const bytes = await readWholeOpenedFile({
+      read, conversationId, path, signal: tooLarge.signal,
+      onProgress: (_, size) => { if (size > OUTPUT_THUMBNAIL_MAX_BYTES) tooLarge.abort() },
+    })
+    return new Blob([bytes], { type: mimeTypeFromName(path) ?? 'application/octet-stream' })
+  } catch (error) {
+    if (tooLarge.signal.aborted) return null
+    throw error
+  }
+}
