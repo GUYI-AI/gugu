@@ -1741,12 +1741,14 @@ body.barcode-scanner-active #root {
 .gg-winctl--close:hover { background-color: #E81123; color: #fff; }
 
 /* 系统减弱动态:全部动效降级为即时。iteration-count 必须配对压成 1——
-   只压时长的话 infinite 动画(spinner/pulse/shimmer)会变成每圈 0.01ms 的高频闪烁,比不降级更糟。 */
+   只压时长的话 infinite 动画(spinner/pulse/shimmer)会变成每圈 0.01ms 的高频闪烁,比不降级更糟。
+   过渡一律去掉,❌ 压成 0.01ms:transition-property 默认是 all,给每个元素一个时长就把每次属性变化都变成过渡,
+   visibility 要等过渡结束才变 hidden,`invisible` 反而晚一两帧才藏起来(gugu-dev#2317)。 */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
