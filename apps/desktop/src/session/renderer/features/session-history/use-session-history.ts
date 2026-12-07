@@ -21,7 +21,7 @@ const PAGE_LIMIT = 200;
 const FIRST_ROUND_BUDGET_MS = 400;
 const BACKGROUND_ROUND_BUDGET_MS = 1200;
 const ROUND_PAUSE_MS = 300;
-/** 轮数上限:正在被写入的 transcript 每轮都 miss 缓存,pending 可以永远不归零。到顶后停,下次进页再从第 0 轮起。 */
+/** 轮数上限:正在被写入的 transcript 每轮都 miss 缓存,pending 可以永远不归零。到顶后停,下次进页再接着扫盘。 */
 const MAX_ROUNDS = 40;
 
 type SessionHistoryState<TPage> = {
@@ -62,7 +62,9 @@ const directoryPages = replica({
   read: async (_owner, machine: string, query: string): Promise<Round> => {
     const shown = directoryPages.peek(machine, query);
     const previous = shown.state === 'value' ? shown.value : undefined;
-    const round = indexing(previous) ? previous!.round + 1 : 0;
+    // Round 0 (the cache alone) is for a first frame: over a page already shown, reading again goes to the disk at once, so a
+    // page with nothing left to index never says it is indexing.
+    const round = indexing(previous) ? previous!.round + 1 : previous ? 1 : 0;
     const page = await rpcOn(machine === LOCAL_IMPORT_DEVICE ? null : machine).sessionHistory.listDirectories({
       ...(JSON.parse(query) as SessionHistoryDirectoryQuery),
       ...(round === 0

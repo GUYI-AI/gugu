@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { X } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
@@ -74,7 +74,7 @@ export function SessionHistoryBulkBar({
       >
         {job ? (
           <>
-            <Spinner size="sm" />
+            <LoadingIndicator size="inline" />
             <span className="px-1 text-foreground" data-testid="session-history-job-progress">
               {translate(JOB_LABEL[job.kind])}{' '}
               <b className="font-semibold tabular-nums">

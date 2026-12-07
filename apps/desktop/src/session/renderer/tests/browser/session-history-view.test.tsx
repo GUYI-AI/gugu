@@ -726,6 +726,24 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(screen.getByTestId('session-history-progress').element().textContent).not.toMatch(/\d+\/\d+/);
   });
 
+  it('reopening a fully indexed list goes to the disk at once and never says it is indexing', async () => {
+    render();
+    await vi.waitFor(() => expect(directoryParams().map(({ mode }) => mode)).toEqual(['cached', 'fresh']));
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-progress').all()).toHaveLength(0));
+    root?.unmount();
+    container?.remove();
+    mocks.listDirectories.mockClear();
+    const progressSeen: boolean[] = [];
+    const observer = new MutationObserver(() => { progressSeen.push(!!document.querySelector('[data-testid="session-history-progress"]')) });
+    observer.observe(document.body, { subtree: true, childList: true });
+    render();
+    await vi.waitFor(() => expect(directoryParams().map(({ mode }) => mode)).toEqual(['fresh']));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    observer.disconnect();
+    expect(directoryParams().map(({ mode }) => mode)).toEqual(['fresh']);
+    expect(progressSeen).not.toContain(true);
+  });
+
   it('晚到的机器:已画的节不动,它带来的新节接在最后,先写一句在读哪台', async () => {
     const held: Array<() => void> = [];
     const remoteRow = gugu({ key: 'gugu:late', title: 'd22 上晚到的任务', directory: '/home/alice/late', updatedAt: NOW, gugu: { projectId: 'rlate', sessionId: 'late', runtime: 'acp' } });
