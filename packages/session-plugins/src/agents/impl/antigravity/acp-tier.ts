@@ -94,8 +94,9 @@ export async function createAgyProbeRoot(managed: string, scratch: string): Prom
   }
   const cli = join(managed, 'antigravity-cli');
   for (const entry of await readdir(cli, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
     const source = join(cli, entry.name); const target = join(root, 'antigravity-cli', entry.name);
+    // A saved account's vault links `brain` and `conversations` to the shared directories; only files are copied.
+    if (!(await stat(source)).isFile()) continue;
     if (entry.name === 'antigravity-oauth-token' && process.platform !== 'win32') await symlink(source, target);
     else await copyFile(source, target);
   }
