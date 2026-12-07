@@ -62,6 +62,10 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
 }
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
+/** No words: the filters alone ran on the server and found nothing. */
+const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
+  scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
+
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
@@ -249,9 +253,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       )}
       {hasResultsQuery && !view.loading && view.hits !== null && resultIds.length === 0 && (
         <div className="flex flex-col items-center gap-2 px-3 py-10 text-center text-sm text-foreground/45">
-          {/* No words: the filters alone ran on the server and found nothing. */}
-          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query })
-            : translate(view.scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters')}</span>
+          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query }) : translate(filtersFoundNothing(view.scopes))}</span>
           {view.query && (facet !== 'all' || chips.length > 0) && (
             <button type="button" className="text-[length:var(--font-body)] text-foreground/70 underline-offset-4 hover:underline"
               onClick={() => updateSearchSession({ facet: 'all', chips: [], selectedId: null })}>{translate('globalSearch.widen')}</button>
@@ -261,7 +263,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       {showNames && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
     </>
   }
-  const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') ? view.elsewhere : null)()
+  // No line when the other conversations have nothing (❌ "0 more").
+  const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') && view.elsewhere?.count ? view.elsewhere : null)()
   return (
     <div className={PANEL_CLASS} data-testid="global-search">
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
@@ -349,7 +352,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         />
       </div>
 
-      {elsewhere && elsewhere.count > 0 && (
+      {elsewhere && (
         <button type="button" data-testid="global-search-elsewhere" onClick={() => setChips(chips.filter((chip) => chip.kind !== 'in'))}
           className="flex shrink-0 items-center border-t border-foreground/[0.08] px-4 py-2 text-left text-[length:var(--font-body)] text-foreground/60 hover:text-foreground">
           {translate('globalSearch.elsewhere', { count: elsewhere.capped ? `${elsewhere.count}+` : String(elsewhere.count) })}
