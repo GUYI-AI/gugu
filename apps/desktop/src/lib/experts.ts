@@ -1,4 +1,5 @@
 import type { SupportedLocale } from '@gugu/session-shared/format'
+import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 
@@ -83,8 +84,20 @@ export const expertCatalog = replica({
       usedAt: Object.fromEntries((uses.data as { expert_id: string; used_at: string }[]).map((use) => [use.expert_id, use.used_at])),
     }
   },
-  fresh: 5 * 60_000,
+  // @@@client-state-model, signal tier: experts write no account revision. Every write to the account's experts or its
+  // uses of them (any writer: its agents on any machine, the market) sends `expert_changed` to the account's bus; the
+  // catalog is read again on it, on a bus resubscription (a hint may have been missed) and on focus.
+  fresh: Infinity,
+  refreshOnFocus: true,
   persist: { maxBytes: 256 * 1024, maxEntries: 1 },
+  watch: {
+    start: (owner) => {
+      let resumed = false
+      const onSubscribed = () => { if (resumed) void expertCatalog.refresh(); resumed = true }
+      const handle = subscribePrivateUserEventBus(owner, 'expert_changed', () => { void expertCatalog.refresh() }, { onSubscribed })
+      return () => unsubscribePrivateUserEventBus(handle)
+    },
+  },
 })
 
 /** The catalog as a reader in `locale` sees it: each expert's texts in that language where it has them, else its own. */
