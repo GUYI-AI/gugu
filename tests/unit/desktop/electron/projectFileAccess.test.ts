@@ -606,6 +606,27 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await readFile(again))).toBe(sha)
     expect(network.mock.calls.length).toBe(asks)
   })
+  it('opens a file in its system app from this machine\'s copy: one read, one read-only copy per sha, kept while it still holds those bytes', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const content = Buffer.alloc(600_001, 3)
+    const { access, revisions, reads, read } = cloud({ remote: content }), sha = revisions.remote!.sha256!
+    const shown = await read('remote'); await shown.dispose()
+    const opened = await access.openWith({ item_id: 'remote' }, actor, '../shown.bin', null)
+    if ('status' in opened) throw new Error(opened.status)
+    expect(opened.path).toBe(join(tempRoot, `open-${sha}`, 'shown.bin'))
+    expect(digest(await readFile(opened.path))).toBe(sha)
+    expect((await stat(opened.path)).mode & 0o222).toBe(0)
+    expect(reads.remote).toBe(1)
+    // Opened again (its app may still hold it): the same file, not written again.
+    const inode = (await stat(opened.path)).ino
+    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', null)).toMatchObject({ saved: false, path: opened.path })
+    expect((await stat(opened.path)).ino).toBe(inode)
+    // One that no longer holds the bytes is replaced; bytes the window knows are opened without asking the server.
+    await chmod(opened.path, 0o600); await writeFile(opened.path, 'changed')
+    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', await access.here(sha), sha)).toMatchObject({ saved: true })
+    expect(digest(await readFile(opened.path))).toBe(sha)
+    expect(reads.remote).toBe(1)
+  })
   it('an agent\'s download of a file this machine already read is cloned from the cache, not fetched again', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(600_001, 5)

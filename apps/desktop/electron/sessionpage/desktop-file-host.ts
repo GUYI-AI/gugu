@@ -1,4 +1,4 @@
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
@@ -69,12 +69,11 @@ export function installDesktopFileHost({
   const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
   // Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
   subscribeBackendRecovered(resumeDeclaredUploads)
-  const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
+  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
     local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, null, actor, { message }),
     publication: desktopFiles.publish.local,
-    openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),
     records: { known: desktopFiles.knownFile, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
     serve: async (sha256, contentType, file) => {
@@ -85,6 +84,15 @@ export function installDesktopFileHost({
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+      openWith: async (context, name, known, sha256) => {
+        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, sha256, context.signal)
+        if ('status' in opened) return opened
+        // Kept an hour (and across failed OS opens) for opening again, then removed.
+        trackRemoteFileDirectory(remoteFileOpenDirectories, dirname(opened.path))
+        const error = await shell.openPath(opened.path)
+        if (error) throw new Error(`Could not open file: ${error}`)
+        return { saved: true, ...(opened.revision ? { revision: opened.revision } : {}) }
+      },
     },
   })
   /**

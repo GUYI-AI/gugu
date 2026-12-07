@@ -1,6 +1,9 @@
 import type { RuntimeAuth } from '@gugu/core'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import { mkdir } from 'node:fs/promises'
+import { chmod, mkdir, stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { readCachedDeviceId } from '@gugu/core/cloud/deviceRuntime'
 import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, settleDeviceUpload, withUploadedAttachment, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -18,6 +21,7 @@ import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './heldFileRecords'
 import { createProjectFilePublisher } from './projectFilePublication'
 import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
+import { sanitizeRemoteFileName } from './remoteFileOpen'
 
 /** One composition root for native IPC, Apps, MCP and inbox. Identity lookup here never registers or refreshes. */
 type RpcReply = { data: unknown; error: { message: string; code: string; details: string; hint: string } | null }
@@ -111,6 +115,7 @@ function createLocalFileCopies(
 }
 
 function createDesktopFileDownload(
+  tempRoot: string,
   cache: ReturnType<typeof createFileCache>,
   here: ReturnType<typeof createLocalFileCopies>['here'],
   resolve: ReturnType<typeof createFileResolver>,
@@ -124,14 +129,15 @@ function createDesktopFileDownload(
     ? writeFileAt(target, 0o644, partial => copySnapshot(copy.path!, partial))
     : writeFileBytes(copy, target, 0o644)
   /**
-   * A file saved where the person says (`pick`: the save dialog; `null` saves nothing). The bytes are this machine's.
+   * A file saved where the person says (`pick`: the save dialog, or where it opens in its system app, given the sha being
+   * saved when it is known; `null` saves nothing). The bytes are this machine's.
    * `known`: its bytes of the file as the window already knows it, saved without asking the server (local-first, as an
    * open is). Otherwise the server says what the file is now, written from this machine's copy of it (`here`: a file it
    * holds is read where it is), read into the file cache first when it has none. `revision`: the file saved, for the
    * window to know next time.
    */
-  return async (
-    ref: FileRef, actor: FileActor, pick: () => Promise<string | null>, known: FileBytes & { path?: string } | null, signal?: AbortSignal,
+  const download = async (
+    ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: FileBytes & { path?: string } | null, signal?: AbortSignal,
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
     if (known) {
       try { const target = await pick(); if (target) await save(known, target); return { saved: !!target } }
@@ -140,7 +146,7 @@ function createDesktopFileDownload(
     const file = await resolve(ref, actor, signal ? { signal } : {})
     if (file.status !== 'ready') return { status: file.status }
     try {
-      const target = await pick()
+      const target = await pick(file.revision.sha256)
       if (!target) return { saved: false }
       const context: FileContext = { ref, actor, ...(signal ? { signal } : {}) }, { revision } = file
       if (!revision.sha256) await writeFileHandle(file, target, 0o644)
@@ -152,6 +158,30 @@ function createDesktopFileDownload(
       return { saved: true, revision }
     } finally { await file.dispose() }
   }
+  /**
+   * A chat file opened in its system app: saved as `download` saves it, from this machine's copy, at `<temp>/open-<sha>/<name>`,
+   * read-only (a look at the file, not its home). One opened before that still holds these bytes (its app may hold it
+   * open) is opened again as it is. `sha256`: the bytes `known` holds.
+   */
+  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: FileBytes & { path?: string } | null, sha256?: string, signal?: AbortSignal) => {
+    let target: string | null = null
+    const saved = await download(ref, actor, async (sha = sha256) => {
+      if (!sha) throw new Error('A file opened in its app needs its sha256')
+      target = join(tempRoot, `open-${sha}`, sanitizeRemoteFileName(name))
+      const existing = await stat(target).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
+      if (existing) {
+        const hash = createHash('sha256')
+        for await (const bytes of createReadStream(target)) hash.update(bytes)
+        if (hash.digest('hex') === sha) return null
+        await chmod(target, 0o600)
+      }
+      return target
+    }, known, signal)
+    if ('status' in saved) return saved
+    if (saved.saved) await chmod(target!, 0o400)
+    return { ...saved, path: target! }
+  }
+  return { download, openWith }
 }
 
 type DesktopFileAccessDependencies = {
@@ -292,7 +322,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     },
     expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
   }
-  const download = createDesktopFileDownload(cache, here, resolve, saveTo)
+  const { download, openWith } = createDesktopFileDownload(deps.tempRoot, cache, here, resolve, saveTo)
   const uploadHeld = createHeldFileUploader({ identity, store, endpoint })
   const resolveAccount: AccountFileResolver = async (ref, actor, options) => {
     const { accountId, deviceId } = await identity()
@@ -327,7 +357,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
       return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
     },
   })
-  return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download, openWith,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

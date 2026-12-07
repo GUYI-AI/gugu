@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNativeFileHost } from '../../apps/desktop/electron/nativeFileHost'
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileReadError, type FileBytes, type FileContext, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, MissingFileObjectError, fileReadError, type FileBytes, type FileContext, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
@@ -16,22 +16,19 @@ const context = { ref: { item_id: 'item' }, actor: { accountId: 'owner', actorId
 const released = vi.fn()
 const serve = vi.fn(async (sha256: string, _contentType: string, _file: Pick<FileBytes, 'size' | 'read'>) => ({ url: `gugu-preview://served/${sha256}`, release: released }))
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'gugu-native-file-153-')); roots.push(root)
   let owner: string | null = 'owner'
   const file: FileBytes = { size: bytes.length, read: vi.fn(async (offset, length) => bytes.slice(offset, offset + length)), dispose: vi.fn(async () => {}) }
   const local = vi.fn(async () => ({ revision, open: async () => file }))
   const ssh = vi.fn(async () => file)
-  const openPath = vi.fn(async (_path: string) => '')
   const publish = vi.fn(async (_chat: string, _file: unknown, _actor: string, _message?: unknown): Promise<unknown> => ({ id: 'item', version: 1 }))
   const publication = vi.fn(async () => true)
-  const host = createNativeFileHost({ publish, publication, root, owner: async () => owner, alive: () => true, local, ssh, openPath, published: () => {}, serve })
-  const begin = () => host.stage(1, { op: 'begin', name: '../file.bin', revision: commitment }) as Promise<{ id: string }>
-  return { root, host, publish, publication, local, ssh, file, openPath, begin, account: (value: string | null) => { owner = value } }
+  const host = createNativeFileHost({ publish, publication, owner: async () => owner, alive: () => true, local, ssh, serve })
+  return { host, publish, publication, local, ssh, file, account: (value: string | null) => { owner = value } }
 }
 
 describe('native file capabilities are scoped and never expose incomplete originals', () => {
   it('publishes as the authenticated owner and refuses a lost account or closed window', async () => {
-    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
+    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(tmpdir(), 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
     await expect(f.host.publish(1, request)).resolves.toEqual({ id: 'item', version: 1 })
     expect(f.publish).toHaveBeenCalledWith('group', request.file, 'owner', undefined)
     f.account(null)
@@ -46,9 +43,8 @@ describe('native file capabilities are scoped and never expose incomplete origin
   })
   // This machine's bytes (of a sha, or a file it holds) are served at an address, never in IPC frames; dispose takes it down.
   it('serves this machine\'s bytes at an address, and nothing it does not hold', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'gugu-native-file-153-')); roots.push(root)
     const stored = vi.fn(async (sha256: string): Promise<FileBytes | null> => sha256 === 'a'.repeat(64) ? { size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} } : null)
-    const host = createNativeFileHost({ root, owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), openPath: vi.fn(), published: () => {}, stored, serve })
+    const host = createNativeFileHost({ owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), stored, serve })
     const ref = { ref: { attachment_id: 'a'.repeat(64) }, actor: context.actor }
     expect(await host.read(1, ref, { op: 'stored', sha256: 'b'.repeat(64) })).toBeNull()
     const opened = await host.read(1, ref, { op: 'stored', sha256: 'a'.repeat(64), contentType: 'video/mp4' }) as { id: string; size: number; url: string }
@@ -73,52 +69,19 @@ describe('native file capabilities are scoped and never expose incomplete origin
     expect(f.publish).not.toHaveBeenCalled(); expect(f.file.read).not.toHaveBeenCalled()
   })
   it('hands back a null publication: the device uploads what it sends, and the window sends it the ordinary way', async () => {
-    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
+    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(tmpdir(), 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
     f.publish.mockResolvedValueOnce(null)
     await expect(f.host.publish(1, request)).resolves.toBeNull()
   })
   it('keeps handles across a same-account token refresh and revokes them across an account ABA switch', async () => {
     const f = await fixture()
     await f.host.ownerChanged('owner')
-    const { id } = await f.begin()
+    const { id } = await f.host.read(1, context, { op: 'ssh', revision }) as { id: string }
     await f.host.ownerChanged('owner')
-    await f.host.stage(1, { op: 'chunk', id, bytes })
+    expect(await f.host.read(1, context, { op: 'read', id, offset: 0, length: bytes.length })).toEqual(bytes)
     await f.host.ownerChanged('other-owner')
     await f.host.ownerChanged('owner')
-    await expect(f.host.stage(1, { op: 'commit', id })).rejects.toThrow('unavailable')
-    expect(await readdir(f.root)).toEqual([])
-  })
-  it('requires exact size and SHA before an OS open; canonical cache repairs same-length tampering', async () => {
-    const f = await fixture(), { id } = await f.begin()
-    await expect(f.host.open(1, id)).rejects.toThrow('not committed')
-    expect(f.openPath).not.toHaveBeenCalled()
-    await f.host.stage(1, { op: 'chunk', id, bytes })
-    await f.host.stage(1, { op: 'commit', id })
-    await f.host.open(1, id)
-    const path = f.openPath.mock.calls[0]![0]
-    expect(path).toBe(join(f.root, `open-${commitment.sha256}`, 'file.bin'))
-    expect(await readFile(path)).toEqual(Buffer.from(bytes))
-    // A cache file is not trusted just because its size or name still matches.
-    await import('node:fs/promises').then(fs => fs.chmod(path, 0o600))
-    await writeFile(path, new Uint8Array([9, 9, 9]))
-    const again = await f.begin()
-    await f.host.stage(1, { op: 'chunk', id: again.id, bytes })
-    await f.host.stage(1, { op: 'commit', id: again.id })
-    await f.host.open(1, again.id)
-    expect(await readFile(path)).toEqual(Buffer.from(bytes))
-    await expect(f.host.open(1, again.id)).rejects.toThrow('unavailable')
-  })
-
-  it.each(['truncated', 'wrong SHA', 'extra bytes', 'oversized frame', 'invalid bytes'])('refuses %s and cleans its private stage without an OS open', async failure => {
-    const f = await fixture(), { id } = await f.begin()
-    if (failure === 'truncated') await f.host.stage(1, { op: 'chunk', id, bytes: bytes.slice(0, 1) })
-    if (failure === 'wrong SHA') await f.host.stage(1, { op: 'chunk', id, bytes: new Uint8Array([1, 2, 3]) })
-    if (failure === 'truncated' || failure === 'wrong SHA') await expect(f.host.stage(1, { op: 'commit', id })).rejects.toThrow('integrity_failed: File SHA-256 mismatch')
-    else if (failure === 'invalid bytes') await expect(f.host.stage(1, { op: 'chunk', id, bytes: '文字' as unknown as Uint8Array })).rejects.toThrow('Invalid file bytes')
-    else await expect(f.host.stage(1, { op: 'chunk', id, bytes: new Uint8Array(failure === 'extra bytes' ? 4 : FILE_CHUNK_BYTES + 1) })).rejects.toThrow('Invalid file range')
-    expect(await readdir(f.root)).toEqual([])
-    expect(f.openPath).not.toHaveBeenCalled()
-    await expect(f.host.stage(1, { op: 'commit', id })).rejects.toThrow('unavailable')
+    await expect(f.host.read(1, context, { op: 'read', id, offset: 0, length: bytes.length })).rejects.toThrow('unavailable')
   })
 
   it('forwards known, refused and sent files with the original item and actor', async () => {
@@ -126,8 +89,8 @@ describe('native file capabilities are scoped and never expose incomplete origin
     const refused = vi.fn(async () => {})
     const sent = vi.fn(async () => {})
     const files = createNativeFileHost({
-      root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(),
-      openPath: vi.fn(), published: vi.fn(), serve, records: { known, refused, sent },
+      owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(),
+      serve, records: { known, refused, sent },
     })
     const item = { ...context, ref: { item_id: 'item' } }
     expect(await files.read(1, item, { op: 'known' })).toBe(revision)
@@ -171,29 +134,25 @@ describe('native file capabilities are scoped and never expose incomplete origin
     expect(f.file.read).not.toHaveBeenCalled()
   })
 
-  it('dropping a scope aborts only its pending stages and disposes only its snapshots', async () => {
-    const f = await fixture(), own = await f.begin()
-    const other = await f.host.stage(2, { op: 'begin', name: 'other.bin', revision: commitment }) as { id: string }
+  it('dropping a scope disposes only its own snapshots', async () => {
+    const f = await fixture()
     await f.host.read(1, context, { op: 'open', revision })
+    const other = await f.host.read(2, context, { op: 'ssh', revision }) as { id: string }
     await f.host.drop(1)
     expect(f.file.dispose).toHaveBeenCalledOnce()
-    await expect(f.host.stage(1, { op: 'commit', id: own.id })).rejects.toThrow('unavailable')
-    await f.host.stage(2, { op: 'chunk', id: other.id, bytes })
-    await f.host.stage(2, { op: 'commit', id: other.id })
-    await f.host.open(2, other.id)
-    expect(f.openPath).toHaveBeenCalledOnce()
+    expect(await f.host.read(2, context, { op: 'read', id: other.id, offset: 0, length: bytes.length })).toEqual(bytes)
   })
 })
 
 describe('the desktop renderer\'s cloud reads run in main', () => {
   const cloudRevision: FileRevision = { ...commitment, source: 'managed-object', item_id: 'item', chat_id: 'group', file_name: 'file.bin' }
-  const host = (cloud: NonNullable<Parameters<typeof createNativeFileHost>[0]['cloud']>) => createNativeFileHost({ root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), openPath: vi.fn(), published: () => {}, serve, cloud })
+  const host = (cloud: NonNullable<Parameters<typeof createNativeFileHost>[0]['cloud']>) => createNativeFileHost({ owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), serve, cloud })
   it('hands the renderer the verified snapshot at its address, and the acknowledgement\'s refusal as itself', async () => {
     let refuse!: (error: Error) => void
     const acknowledged = new Promise<void>((_, reject) => { refuse = reject }); acknowledged.catch(() => undefined)
     const file: FileBytes = { size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: vi.fn(async () => {}), acknowledged }
     const read = vi.fn(async (_revision: FileRevision, _context: FileContext) => file)
-    const files = host({ read, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn() })
+    const files = host({ read, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn(), openWith: vi.fn() })
     const opened = await files.read(1, context, { op: 'cloud', read: 'r1', revision: cloudRevision }) as { id: string; size: number; url: string; ack?: true }
     expect(opened).toMatchObject({ size: bytes.length, url: `gugu-preview://served/${commitment.sha256}`, ack: true })
     expect(read.mock.calls[0]![1].actor).toEqual(context.actor)
@@ -210,7 +169,7 @@ describe('the desktop renderer\'s cloud reads run in main', () => {
     const preview = vi.fn(async (): Promise<Uint8Array | typeof signed> => signed)
     preview.mockResolvedValueOnce(bytes)
     const expiredPreview = vi.fn(async () => bytes)
-    const files = host({ read: vi.fn(), preview, expiredPreview, download: vi.fn() })
+    const files = host({ read: vi.fn(), preview, expiredPreview, download: vi.fn(), openWith: vi.fn() })
     expect(await files.read(1, context, { op: 'cloud-preview', read: 'preview-bytes', revision: cloudRevision }))
       .toEqual({ bytes })
     expect(await files.read(1, context, { op: 'cloud-preview', read: 'preview-url', revision: cloudRevision }))
@@ -225,20 +184,20 @@ describe('the desktop renderer\'s cloud reads run in main', () => {
   it('lets go of this machine\'s bytes when their address cannot be made', async () => {
     const dispose = vi.fn(async () => {})
     const stored = async (): Promise<FileBytes> => ({ size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose })
-    const files = createNativeFileHost({ root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), openPath: vi.fn(), published: () => {}, stored,
+    const files = createNativeFileHost({ owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), stored,
       serve: async () => { throw new Error('no address') } })
     await expect(files.read(1, { ref: { attachment_id: 'a'.repeat(64) }, actor: context.actor }, { op: 'stored', sha256: 'a'.repeat(64) })).rejects.toThrow('no address')
     expect(dispose).toHaveBeenCalledOnce()
   })
   it('says a failed read as what it was, and a cancelled read stops main\'s', async () => {
-    const files = host({ read: async () => { throw Object.assign(new MissingFileObjectError()) }, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn() })
+    const files = host({ read: async () => { throw Object.assign(new MissingFileObjectError()) }, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn(), openWith: vi.fn() })
     const missing = await files.read(1, context, { op: 'cloud', read: 'r2', revision: cloudRevision }) as { failed: FileReadFailure }
     expect(fileReadError(missing.failed)).toBeInstanceOf(MissingFileObjectError)
-    const refused = await host({ read: async () => { throw Object.assign(new Error('attachments/file-download: forbidden'), { status: 403, code: 'forbidden' }) }, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn() })
+    const refused = await host({ read: async () => { throw Object.assign(new Error('attachments/file-download: forbidden'), { status: 403, code: 'forbidden' }) }, preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn(), openWith: vi.fn() })
       .read(1, context, { op: 'cloud', read: 'r3', revision: cloudRevision }) as { failed: FileReadFailure }
     expect(fileReadError(refused.failed)).toMatchObject({ message: 'attachments/file-download: forbidden', status: 403, code: 'forbidden' })
     let seen!: AbortSignal
-    const stalled = host({ read: (_revision, reading) => new Promise((_, reject) => { seen = reading.signal!; seen.addEventListener('abort', () => reject(seen.reason)) }), preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn() })
+    const stalled = host({ read: (_revision, reading) => new Promise((_, reject) => { seen = reading.signal!; seen.addEventListener('abort', () => reject(seen.reason)) }), preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn(), openWith: vi.fn() })
     const pending = stalled.read(1, context, { op: 'cloud', read: 'r4', revision: cloudRevision }) as Promise<{ failed: FileReadFailure }>
     await vi.waitFor(() => expect(seen).toBeDefined())
     await stalled.read(2, context, { op: 'cancel', read: 'r4' }) // another window's cancel is not this read's
@@ -249,7 +208,7 @@ describe('the desktop renderer\'s cloud reads run in main', () => {
   it('saves a download through main, and says a failed one as what it was', async () => {
     const download = vi.fn(async (_scope: number, _context: FileContext, name: string, _known: FileBytes | null) => name === 'gone.bin' ? { status: 'gone' } : { saved: name !== 'cancel.bin' })
     const stored = vi.fn(async (sha256: string): Promise<FileBytes | null> => sha256 === 'a'.repeat(64) ? { size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} } : null)
-    const files = createNativeFileHost({ root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), openPath: vi.fn(), published: () => {}, serve, stored, cloud: { read: vi.fn(), preview: vi.fn(), expiredPreview: vi.fn(), download } })
+    const files = createNativeFileHost({ owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), serve, stored, cloud: { read: vi.fn(), preview: vi.fn(), expiredPreview: vi.fn(), download, openWith: vi.fn() } })
     expect(await files.read(1, context, { op: 'download', read: 'd1', name: 'file.bin' })).toEqual({ saved: true })
     expect(download.mock.calls[0]!.slice(0, 1)).toEqual([1])
     expect(download.mock.calls[0]![1].actor).toEqual(context.actor)
@@ -265,10 +224,22 @@ describe('the desktop renderer\'s cloud reads run in main', () => {
     expect(fileReadError((await files.read(1, context, { op: 'download', read: 'd4', name: 'file.bin' }) as { failed: FileReadFailure }).failed)).toBeInstanceOf(MissingFileObjectError)
     await expect(files.read(1, context, { op: 'download', read: 'd5' })).rejects.toThrow('A download needs its file name')
   })
+  it('opens a file in its system app through main, from this machine\'s bytes when it holds them', async () => {
+    const openWith = vi.fn(async (_context: FileContext, name: string, _known: FileBytes | null, _sha256?: string) => name === 'gone.bin' ? { status: 'gone' } : { saved: true })
+    const stored = vi.fn(async (sha256: string): Promise<FileBytes | null> => sha256 === 'a'.repeat(64) ? { size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} } : null)
+    const files = createNativeFileHost({ owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), serve, stored, cloud: { read: vi.fn(), preview: vi.fn(), expiredPreview: vi.fn(), download: vi.fn(), openWith } })
+    expect(await files.read(1, context, { op: 'open-with', read: 'o1', name: 'file.bin', sha256: 'a'.repeat(64) })).toEqual({ saved: true })
+    expect(openWith.mock.calls[0]![0].actor).toEqual(context.actor)
+    expect(await openWith.mock.calls[0]![2]!.read(0, bytes.length)).toEqual(bytes)
+    expect(openWith.mock.calls[0]![3]).toBe('a'.repeat(64))
+    expect(await files.read(1, context, { op: 'open-with', read: 'o2', name: 'gone.bin' })).toEqual({ status: 'gone' })
+    expect(openWith.mock.calls[1]![2]).toBeNull()
+    await expect(files.read(1, context, { op: 'open-with', read: 'o3' })).rejects.toThrow('A download needs its file name')
+  })
   it('stops a save still running when its window goes away', async () => {
     let seen!: AbortSignal
     const download = (_scope: number, saving: FileContext) => new Promise<{ saved: boolean }>((_, reject) => { seen = saving.signal!; seen.addEventListener('abort', () => reject(seen.reason)) })
-    const files = host({ read: vi.fn(), preview: vi.fn(), expiredPreview: vi.fn(), download })
+    const files = host({ read: vi.fn(), preview: vi.fn(), expiredPreview: vi.fn(), download, openWith: vi.fn() })
     const pending = files.read(1, context, { op: 'download', read: 'd6', name: 'file.bin' }) as Promise<{ failed: FileReadFailure }>
     await vi.waitFor(() => expect(seen).toBeDefined())
     await files.drop(1)

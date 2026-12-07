@@ -583,27 +583,38 @@ export function workingCopyImageItem(name: string, read: (progress: FileProgress
   }
 }
 
-/** Save one attachment to this computer: main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
-export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
+/**
+ * Main saves (or opens, `open`) one attachment from this machine's copy on the desktop (`nativeDownload`); false where the
+ * page does it. A deleted entry throws.
+ */
+async function savedByMain(source: AttachmentSource, fileName: string, open = false): Promise<boolean> {
   const ref = attachmentFileRef(source)
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
   const known = source.kind === 'item' ? null : await knownFile(source)
-  const saved = ref ? await nativeDownload(ref, fileName, known?.sha256).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
-  if (saved) {
-    if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
-    if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
-    return
-  }
+  const saved = ref ? await nativeDownload(ref, fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  if (!saved) return false
+  if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
+  if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
+  return true
+}
+
+/** Save one attachment to this computer: main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
+export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
+  if (await savedByMain(source, fileName)) return
   const bytes = await attachmentBytes(source)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   const { downloadBlob } = await import('../download')
   await downloadBlob(bytes.blob, fileName)
 }
 
-/** Only the original capability can cross the system-open boundary. */
+/**
+ * Only the original capability can cross the system-open boundary. On the desktop main opens this machine's copy, as it
+ * saves one; elsewhere the page hands the file to the platform.
+ */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
+  if (await savedByMain(source, fileName, true)) return
   const file = await resolveAttachment(source)
   if (file.status !== 'ready') throw new Error(file.status)
   await openFileHandle(file, fileName)
