@@ -13,9 +13,6 @@ export default {
   "agentName": {
     "naming": "正在生成名称…"
   },
-  "needsYou": {
-    "title": "需要你处理"
-  },
   "actions": {
     "copy": "复制",
     "copyFailed": "复制失败"
@@ -86,8 +83,7 @@ export default {
     "makePublic": "开启公开",
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败",
-    "title": "分享智能体"
+    "makePublicFailed": "开启公开失败"
   },
   "dialog": {
     "close": "关闭对话框",
@@ -95,9 +91,6 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试"
-  },
-  "locale": {
-    "label": "语言"
   },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",
@@ -116,8 +109,7 @@ export default {
     "next": "下一条提示",
     "position": "第 {{index}} 条，共 {{total}} 条提示",
     "later": "以后再说",
-    "close": "关闭",
-    "clear": "清除这条通知"
+    "close": "关闭"
   },
   "toast": {
     "dismiss": "关闭提示"

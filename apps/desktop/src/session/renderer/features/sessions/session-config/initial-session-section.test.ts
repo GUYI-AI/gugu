@@ -32,7 +32,6 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/agentModelSelection', async () => {
   const { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL: channel } = await import('@shared/core/agents/platform-model');
   return {
-    fetchAgentHarnessModels: vi.fn(),
     readAgentModelSelection: vi.fn(),
     fetchPlatformModelCatalog: async () => {
       const response = await mocks.invoke(channel, {}) as { models?: Array<PlatformModelOption>; catalogError?: string | null };
@@ -80,6 +79,8 @@ import { SessionViewControl } from './session-view-control';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  /** Settings > Models 里存好的 API key 连接(`listCustomModels` 的读数)。 */
+  customModels: [] as unknown[],
   createSession: vi.fn(),
   sendMessage: vi.fn(),
   created: vi.fn(),
@@ -89,6 +90,8 @@ const mocks = vi.hoisted(() => ({
   droppedPath: '',
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
   placeFolderFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name })),
+  /** A first turn's files go with it (`holdTurnFile`): put in the folder as it is sent, ❌ before. */
+  holdTurnFile: vi.fn((file: File, _where: unknown) => ({ itemId: `item-${file.name}`, name: file.name })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -154,7 +157,7 @@ vi.mock('@renderer/lib/electron-api', () => ({
 
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
-    listCustomModels: async () => ({ success: true, data: [] }),
+    listCustomModels: async () => ({ success: true, data: mocks.customModels }),
     listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
     refreshAuthStatus: async () => ({ success: true, data: { kind: 'unauthenticated' } }),
   }),
@@ -368,6 +371,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
           models: { kind: 'none' },
           effort: { kind: 'none' },
           vendorAccount: { kind: 'not-required', evidence: '只给 KIMI_MODEL_* 一族就跑得起来' },
+          modelProtocols: ['openai-chat-completions'],
           auth: {
             kind: 'supported',
             methods: [
@@ -548,6 +552,7 @@ vi.mock('@renderer/lib/ipc', () => {
 });
 
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -800,7 +805,7 @@ describe('推理档目录:平台模型按模型取交集 (#6447)', () => {
     xhigh: { name: 'Extra high' }, max: { name: 'Max' }, ultra: { name: 'Ultra' },
   };
   const pick = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, six[id as keyof typeof six]]));
-  // 目录里的真实取值(models.dev 2026-09-25 众数,与官方文档 / 实测一致)。
+  // 目录里的真实取值(这两个模型的模型规格,人在中台填)。
   const GLM_53 = { reasoningEfforts: ['low', 'high', 'max'] };
   const CLAUDE_OPUS_5 = { reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
   const create = {
@@ -884,6 +889,7 @@ describe('useInitialSessionState', () => {
     followRendererSession('SIGNED_IN', 'fixture-owner');
     latestState = undefined;
     mocks.droppedPath = '';
+    mocks.customModels = [];
     harnessCatalog(READY_CATALOG);
     harnessCredentialRef.current = 'unknown';
     harnessCredentialRef.lastArgs = null;
@@ -1067,7 +1073,7 @@ describe('useInitialSessionState', () => {
     await act(async () => latestState?.setPrompt('new caption'));
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('original caption\nnew caption');
-    expect(latestState?.attachments).toEqual([]);
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['original.txt']);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-send-failed');
     await remountCreation(key, true);
     await act(async () => latestCreation?.handleCreateSession());
@@ -1088,8 +1094,7 @@ describe('useInitialSessionState', () => {
     await act(async () => latestCreation?.handleCreateSession());
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('');
-    expect(latestState?.attachments).toEqual([]);
-    expect(composerDrafts.forKey(key).pendingMessage?.placed).toHaveLength(1);
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['image.png']);
     await remountCreation(key, true);
     await act(async () => latestState?.setPrompt('retry this image'));
     await act(async () => latestCreation?.handleCreateSession());
@@ -1118,29 +1123,22 @@ describe('useInitialSessionState', () => {
   const cardTurnText = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text;
   const bothFiles = '[first.txt](gugu-file://item-first.txt)\n[second.txt](gugu-file://item-second.txt)';
 
-  it('a first turn whose second file did not go in places only that one on retry and sends both once', async () => {
-    const key = 'partial-placement-retry';
+  it('a first turn\'s files go with it into its new session, held here, ❌ put in the folder before it is sent', async () => {
+    const key = 'first-turn-held-files';
     composerDrafts.set(key, 'two files');
     const pending = deferCreation();
-    const restore = failFirstPlacementOf('second.txt');
-    try {
-      await renderCreation(key, true);
-      const first = new File(['first'], 'first.txt');
-      const second = new File(['second'], 'second.txt');
-      await act(async () => latestState?.enqueueAttachments([first, second]));
-      await act(async () => latestCreation?.handleCreateSession());
-      await act(async () => pending.resolve());
-      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
-      expect(mocks.sendMessage).not.toHaveBeenCalled();
-      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
-      await act(async () => latestCreation?.handleCreateSession());
-      expect(mocks.createSession).toHaveBeenCalledOnce();
-      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
-      expect(mocks.sendMessage).toHaveBeenCalledOnce();
-      expect(mocks.sendMessage.mock.calls[0]?.[0].text).toBe(`two files\n\n${bothFiles}`);
-    } finally {
-      restore();
-    }
+    mocks.holdTurnFile.mockClear(); mocks.placeFolderFile.mockClear();
+    await renderCreation(key, true);
+    const first = new File(['first'], 'first.txt');
+    const second = new File(['second'], 'second.txt');
+    await act(async () => latestState?.enqueueAttachments([first, second]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(mocks.placeFolderFile).not.toHaveBeenCalled();
+    // Held when submitted (its agent's folder is named when it is sent), so the opened session draws them at once.
+    expect(mocks.holdTurnFile.mock.calls.map(([file, where]) => [file, where])).toEqual([[first, {}], [second, {}]]);
+    expect(mocks.sendMessage).toHaveBeenCalledOnce();
+    expect(mocks.sendMessage.mock.calls[0]?.[0]).toMatchObject({ text: `two files\n\n${bothFiles}`, folderChatId: expect.any(String) });
   });
 
   it('a card whose second file did not go into the chat places only that one on the next send', async () => {
@@ -1184,27 +1182,6 @@ describe('useInitialSessionState', () => {
       expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
     } finally {
       restore();
-    }
-  });
-
-  it('a first turn whose files all went in is resent after a failed send without placing them again', async () => {
-    const key = 'placed-send-retry';
-    composerDrafts.set(key, 'two files');
-    const pending = deferCreation();
-    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
-    await renderCreation(key, true);
-    const first = new File(['first'], 'first.txt');
-    const second = new File(['second'], 'second.txt');
-    await act(async () => latestState?.enqueueAttachments([first, second]));
-    await act(async () => latestCreation?.handleCreateSession());
-    await act(async () => pending.resolve());
-    expect(latestState?.attachments).toEqual([]);
-    await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
-    for (const [message] of mocks.sendMessage.mock.calls) {
-      expect(message.text).toBe(`two files\n\n${bothFiles}`);
     }
   });
 
@@ -2614,6 +2591,27 @@ describe('InitialSessionField', () => {
     await guguCatalogAnswers();
     expect(noticeText()).toContain('harnessCatalog.authRequiredWith');
     expect(toolbarOpensSignIn()).toBe(false);
+  });
+
+  it('drops the sign-in notice when one of the person\'s API-key models runs on this harness', async () => {
+    // 阴性对照是上一条:同一家、同一个 auth-required,没有 API key 模型时那句「需要先登录」在。
+    // 有一条这家能跑的 API key 模型时,不登录也有路(Antigravity 没登 Google 照样跑完一轮),❌ 再说「需要先登录」。
+    harnessCatalog({
+      kind: 'auth-required',
+      authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
+      efforts: [],
+      selectedEffort: null,
+    });
+    mocks.customModels = [{
+      id: 'own-key', name: 'Own key', credentialRef: 'own-key-ref', keySaved: true, preset: null,
+      endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }],
+      models: [{ id: 'own-model', label: 'Own model' }],
+    }];
+    modalStore.closeModal(); // 单例:上一条用例开的窗会留到这里。
+    await renderField({ provider: 'kimi' });
+    await guguCatalogAnswers();
+    expect(noticeText()).not.toContain('harnessCatalog.authRequiredWith');
+    expect(modalStore.activeModalId).not.toBe('harnessLoginRequiredModal');
   });
 
   it('drops the harness notice once a platform model is picked', async () => {

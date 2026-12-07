@@ -17,7 +17,7 @@ vi.mock('@renderer/lib/hooks/use-toast', async (importOriginal) => ({ ...await i
  *
  * **为什么必须真浏览器**:要判的是 `opacity-0` 与那几条 group 变体最终算出什么。Tailwind v4 对扫不到的
  * 类**静默丢掉整条 utility**,所以「类名写在 DOM 上」「typecheck 过了」都证明不了它真的生效 ——
- * `group-focus-within/row-actions` 这种带名字的变体尤其要实测。`:hover` 也不是能 dispatch 出来的
+ * `group-row-actions-kbd-focus` 这种自定义变体尤其要实测。`:hover` 也不是能 dispatch 出来的
  * 事件状态,由引擎按指针位置判定,所以这里量到的 1 是引擎自己算的。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -149,11 +149,11 @@ afterEach(() => {
   sidebarIdentityCard.close(sidebarIdentityCard.activeKey ?? '')
 })
 
-function mount(): void {
+function mount(tree?: { expanded: boolean; onToggle: () => void }): void {
   root.render(
     <QueryClientProvider client={new QueryClient()}>
       <SessionLocalizationProvider>
-        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" />
+        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" {...(tree ? { hasChildren: true, ...tree } : {})} />
       </SessionLocalizationProvider>
     </QueryClientProvider>
   )
@@ -266,7 +266,7 @@ it('#5642 键盘 Tab 到归档,它当场现形(不许为了 #5818 把这条弄�
   const archive = Array.from(actions.querySelectorAll('button')).at(-1)
   expect(archive, '行尾该有置顶与归档两枚钮').toBeDefined()
 
-  // 真键盘:焦点落到文档头,一路 Tab 走到归档。`:focus-within` 认的是「容器里有焦点」,
+  // 真键盘:焦点落到文档头,一路 Tab 走到归档。`group-row-actions-kbd-focus` 认的是「键盘焦点在这两枚钮上」,
   // 而这一条要证明的正是它算得出来 —— Tailwind 对生成不出来的带名变体是静默丢掉整条 utility 的。
   await userEvent.click(document.body)
   for (let i = 0; i < 8 && document.activeElement !== archive; i += 1) {
@@ -274,6 +274,71 @@ it('#5642 键盘 Tab 到归档,它当场现形(不许为了 #5818 把这条弄�
   }
   await until('Tab reaches the archive button', () => document.activeElement === archive)
   await settled(actions, 1)
+})
+
+/**
+ * A row with sub-agents draws its chevron in the face's cell (@@@face-is-the-twisty): the chevron on hover or keyboard
+ * focus, the face otherwise. Regression from the row redesign: a click left focus on the chevron (and opening the row made
+ * it the nav cursor), and both kept the chevron after the pointer left.
+ */
+function twisty(): { chevron: HTMLButtonElement; face: HTMLElement; row: HTMLElement } {
+  const row = host.querySelector<HTMLElement>('[data-session-id="conv-1"]')!
+  const chevron = row.querySelector<HTMLButtonElement>('button[aria-expanded]')
+  expect(chevron, 'a row with sub-agents has the chevron').not.toBeNull()
+  return { chevron: chevron!, face: chevron!.previousElementSibling as HTMLElement, row }
+}
+
+/** Remount with the toggled state, as the list does. */
+function treeRow(): { toggles: () => number } {
+  let expanded = false
+  let count = 0
+  const render = () => mount({ expanded, onToggle: () => { expanded = !expanded; count += 1; render() } })
+  render()
+  return { toggles: () => count }
+}
+
+it('sub-agent row: expand, collapse, pointer leaves -> the face is back, not the chevron', async () => {
+  const tree = treeRow()
+  await mounted()
+  const { chevron, face } = twisty()
+  await userEvent.hover(chevron)
+  await settled(chevron, 1)
+  await settled(face, 0)
+
+  await userEvent.click(chevron)
+  await userEvent.click(twisty().chevron)
+  expect(tree.toggles()).toBe(2)
+  expect(document.activeElement, 'the click leaves focus on the chevron: the state the owner saw').toBe(twisty().chevron)
+  await userEvent.hover(park())
+
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: the open row (nav cursor) shows its face once the pointer leaves', async () => {
+  treeRow()
+  await mounted()
+  await clickThenPark(twisty().row)
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: Tab onto the row shows the chevron, Tab onto the chevron keeps it, Enter toggles', async () => {
+  const tree = treeRow()
+  await mounted()
+  await userEvent.click(document.body)
+  for (let i = 0; i < 8 && document.activeElement !== twisty().row; i += 1) await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the row', () => document.activeElement === twisty().row)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+
+  await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the chevron', () => document.activeElement === twisty().chevron)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+  await userEvent.keyboard('{Enter}')
+  expect(tree.toggles()).toBe(1)
+  expect(shown.navigation!.viewParamsStore.session, 'Enter on the chevron only toggles, it does not open the row').toEqual({ projectId: 'proj-1', sessionId: 'task-1' })
 })
 
 it('行尾的归档:按下后指针挪了几个像素再松开,仍是一次点击,不会变成拖走这一行', async () => {

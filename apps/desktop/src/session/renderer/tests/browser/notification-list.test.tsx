@@ -33,7 +33,7 @@ vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSea
 // The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
 vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: markSeen,
-  useNeedsYouSessions: () => ({ attention: 'approval', error: null, count: 100, rows: Array.from({ length: 100 }, (_, index) => ({
+  useNeedsYouSessions: () => ({ error: null, fresh: new Set(['host']), rows: Array.from({ length: 100 }, (_, index) => ({
     deviceId: 'host', machine: 'Host', local: false, phoneHost: false,
     session: { conversationId: `task-${index}`, title: `Task ${index}`, status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true },
   })) }),

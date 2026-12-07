@@ -45,7 +45,7 @@ vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
           kind: 'ready', models: [{ id: 'new-model', name: 'New Codex Model' }], selected: 'new-model', efforts: [], selectedEffort: null,
         } : null,
         // Exact Codex metadata contract; omitting it correctly disables live changes.
-        ...(host.canSwitch ? { liveSetting: { channel: 'provider-thread-settings', ack: 'ack-read-back', busy: 'queue-next-turn', reloadRequired: false, recovery: 'none' } } : {}),
+        ...(host.canSwitch ? { liveSetting: { channel: 'provider-thread-settings', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } : {}),
       },
     })
     return { read: async (includeOwnModels?: true) => {

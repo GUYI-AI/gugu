@@ -67,3 +67,8 @@ export function connectionModelLaunch(input: {
 export function notOnPlatform(platform: SessionpagePlatformModel): boolean {
   return platform.accessSessionId === null && platform.modelCapability === null
 }
+
+/** A custom connection's launch values: a declared model with no platform lease behind it. */
+export function isConnectionLaunch(platform: SessionpagePlatformModel): boolean {
+  return platform.accessSessionId === null && platform.modelCapability !== null
+}

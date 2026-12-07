@@ -3,6 +3,7 @@ import {
   ACCOUNT_REVISION_CURSOR_KEY,
   createAccountRevisionRuntime,
   RESNAPSHOT_AFTER_ROWS,
+  REVISION_PAGE_SIZE,
   type AccountRevisionPage,
 } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
 import { createAccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/account/accountRevisionCoordinator'
@@ -46,7 +47,7 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
   page.resolve({ operations: [operation], hasMore: false })
   await runtime.whenIdle()
 
-  expect(syncSince).toHaveBeenCalledExactlyOnceWith('0', 100, expect.any(AbortSignal))
+  expect(syncSince).toHaveBeenCalledExactlyOnceWith('0', REVISION_PAGE_SIZE, expect.any(AbortSignal))
   expect(published).toHaveBeenCalledTimes(1)
   expect(published).toHaveReturnedWith({ revision: '1' })
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '1' })
@@ -123,7 +124,7 @@ it('stopping during apply scheduling aborts the page and leaves its cursor uncom
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '0' })
 })
 
-// @@@bounded-catch-up — a page source that always has more: `head` rows after the cursor, 100 a page.
+// @@@bounded-catch-up — a page source that always has more: `head` rows after the cursor, `limit` a page.
 function endlessPages(head: () => number, event = 'sample', payload: unknown = null) {
   return vi.fn(async (cursor: string, limit: number): Promise<AccountRevisionPage> => {
     const first = Number(cursor) + 1
@@ -172,13 +173,13 @@ it('replays page by page while the head is within the bound, and reads nothing w
   runtime.start()
   await runtime.whenIdle()
   expect(resnapshot).not.toHaveBeenCalled()
-  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / 100)
+  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / REVISION_PAGE_SIZE)
   expect(selectCursor(repository.snapshot())).toEqual({ revision: String(RESNAPSHOT_AFTER_ROWS) })
 
   runtime.resume()
   await runtime.whenIdle()
   expect(head).toHaveBeenCalledTimes(2)
-  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / 100)
+  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / REVISION_PAGE_SIZE)
 })
 
 it('takes the account snapshot when the server no longer holds the rows after the cursor', async ({ onTestFinished }) => {
@@ -235,15 +236,16 @@ it('a gap that outlives the snapshot goes to the retry backoff instead of snapsh
 it('a snapshot has every consumer read again once, before the operations that follow it', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
-  let head = 2500
+  const far = RESNAPSHOT_AFTER_ROWS + 1500 // past the bound: the drain reads the snapshot
+  let head = far
   const syncSince = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
   const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
     syncSince,
     head: async () => String(head),
     subscribeWake: () => () => {},
     resnapshot: async () => {
-      await repository.transaction(tx => { tx.clear(); tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '2500' }) })
-      head = 2502
+      await repository.transaction(tx => { tx.clear(); tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(far) }) })
+      head = far + 2
     },
   })
   onTestFinished(() => coordinator.stop())
@@ -252,12 +254,12 @@ it('a snapshot has every consumer read again once, before the operations that fo
 
   coordinator.start()
   await coordinator.whenIdle()
-  coordinator.wake('2502')
+  coordinator.wake(String(far + 2))
   await coordinator.whenIdle()
   await coordinator.whenIdle()
 
   expect(order.filter(entry => entry === 'resync')).toHaveLength(1)
-  expect(order.slice(order.indexOf('resync'))).toEqual(['resync', 'op:2501', 'op:2502'])
+  expect(order.slice(order.indexOf('resync'))).toEqual(['resync', `op:${far + 1}`, `op:${far + 2}`])
   expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
 })
 

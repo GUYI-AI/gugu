@@ -1,7 +1,8 @@
 import { useCallback, useRef, type ComponentProps } from 'react'
 import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useVoiceInput } from '@/lib/voice/use-voice-input'
-import { createGatewayVoiceAccess, type VoiceAccess } from '@/lib/voice/voice-access'
+import type { VoiceAccess } from '@/lib/voice/voice-access'
+import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
 export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, ...props }: ComponentProps<typeof ChatComposer> & {

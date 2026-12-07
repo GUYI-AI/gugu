@@ -1048,6 +1048,12 @@
     font-family: var(--font-display);
   }
 
+  /* 完整视图里浮在页底的对话输入框(@@@full-view-float):那一摞在这里占自己的高,浮层的高就是它盖住的那条。 */
+  [data-chat-composer-float] [data-chat-bottom-dock],
+  [data-chat-composer-float] > [data-chat-composer-placement] {
+    position: relative !important;
+  }
+
   /* 聊天页头的高度独立于普通工作区和两工具并排。 */
   [data-chat-workspace-header] {
     --tab-strip-height: 44px;
@@ -1489,7 +1495,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   :is(.screen-block-grip, .screen-block-close) {
     opacity: 0;
   }
-  :is([data-grip-shown], .session-tab-bar:focus-within, [data-chat-workspace-header]:focus-within) :is(.screen-block-grip, .screen-block-close),
+  :is([data-grip-shown], .session-tab-bar[data-kbd-focus-within], [data-chat-workspace-header][data-kbd-focus-within]) :is(.screen-block-grip, .screen-block-close),
   .screen-block-grip:active {
     opacity: 1;
   }

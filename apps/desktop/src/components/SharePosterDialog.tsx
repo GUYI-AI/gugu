@@ -192,7 +192,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
               {genError ?? (qr.state === 'error' ? messageForUser(qr.error) : null)}
             </span>
           ) : generating || !posterDataUrl ? (
-            <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-tertiary)' }}>
+            <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-secondary)' }}>
               {generating ? t('sharing.generatingPoster') : t('sharing.generatingQr')}
             </span>
           ) : (

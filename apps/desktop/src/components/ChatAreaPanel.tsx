@@ -47,7 +47,7 @@ import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
-import { ChatBottomDock } from './chat/ChatBottomDock'
+import { AwayReply, ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
@@ -92,8 +92,9 @@ interface ChatAreaPanelProps {
   onBack?: () => void
   /** #7199「助理」App 里那块:头栏只在搜索时出现(头像、搜索、设置在 App 自己那一排),输入框「和 X 聊天」+「+」;typing = 接在消息流末尾、取代运行条的「它在处理」。 */
   chrome?: { placeholder?: string; attachGlyph: ReactNode; attachMenu?: readonly ComposerAttachAction[]; typing?: ReactNode; composerHeader?: ReactNode; hideRunningStatus?: boolean;runtimeReady?:boolean }
-  /** Block tab-strip slots for actions, title, topics and right-panel tabs; absent on standalone/phone headers. */
-  blockHost?: { actions: HTMLElement | null; icon: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }
+  /** Block tab-strip slots for actions, title, topics and right-panel tabs, and where the composer floats in the block's full
+   * view (null: in its column); absent on standalone/phone headers. */
+  blockHost?: { actions: HTMLElement | null; icon: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null; composer?: HTMLElement | null }
   onOpenUserChat?: (target: MemberProfileChatTarget) => void; onOpenSessionpageAgentFile?: (agentUserId: string, path: string) => Promise<void>
 }
 // ── ChatAreaPanel ──────────────────────────────────────────────────────────────
@@ -384,7 +385,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             alignItems: 'center',
             justifyContent: 'center',
           }}>
-          <PaneEmptyState icon={<MessageCircle size={26} color="var(--text-tertiary)" />} caption={emptyCaption} />
+          <PaneEmptyState icon={<MessageCircle size={26} color="var(--faint-fg)" />} caption={emptyCaption} />
         </div>
       </div>
     )
@@ -550,7 +551,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
            console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
            首条消息落库 rows>0 时列表正常挂载。 */
         loadingMessages || activeAgentActivity ? (
-          <div data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
+          <div data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
         ) : (
           <div style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
             {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
@@ -575,7 +576,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
-      <ChatBottomDock reserve={chatListRows.length === 0} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
+      {activeChatId && blockHost?.composer && <AwayReply chatId={activeChatId} box={blockHost.composer} messages={messages} userId={user?.id ?? null} />}
+      <ChatBottomDock away={blockHost?.composer} reserve={chatListRows.length === 0} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
       {!chrome?.hideRunningStatus && (
         // @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
         // stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；

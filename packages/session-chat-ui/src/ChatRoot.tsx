@@ -90,7 +90,7 @@ import {
   flattenTier, lastConversationMessage,
   isDeliveredFromAgent,
   makeUnitsView,
-  trailingDayKey,
+  announcedDayKey,
   BACKGROUND_TASKS_ID,
   backgroundTasksView,
 } from './state/flatten';
@@ -605,7 +605,7 @@ export function ChatRoot(props: ChatRootProps) {
    * `units` is the committed prefix of `units()`. `indexById` maps an itemId to
    * the index of its FIRST committed unit (active-tier items are handled by a
    * small scan in firstUnitIndexOf, the active turn is always short).
-   * `dayKey` is the calendar day the tier ends on — the `prevDayKey` seed for the
+   * `dayKey` is the calendar day the tier last announced — the `prevDayKey` seed for the
    * active tier, like the prevKind seam: without it every new active turn would
    * re-announce a day separator that is already on screen.
    * `reseed` marks a rebuild that moved units between numeric slots: their
@@ -659,7 +659,7 @@ export function ChatRoot(props: ChatRootProps) {
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
         state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
+        dayKey: announcedDayKey(newUnits, prev.dayKey), reseed: false,
       };
     }
 
@@ -669,7 +669,7 @@ export function ChatRoot(props: ChatRootProps) {
     indexCommittedUnits(units, indexById);
     return {
       state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
-      dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
+      dayKey: announcedDayKey(units),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
     };

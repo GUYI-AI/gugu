@@ -14,7 +14,8 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Unknown } from '../ui/Unknown'
 
 export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
@@ -118,9 +119,9 @@ function FolderRow({ mount, path, agentCount, offline, busy, onRemove }: {
   // the menu, off the row). The open state is the row's own: a `:has()` off the styled element widens invalidation.
   const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
+    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/row relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
       <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
-        onRemove && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-data-[menu-open]/folder:pe-9')}>
+        onRemove && 'group-hover/row:pe-9 group-row-kbd-focus:pe-9 group-data-[menu-open]/row:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
@@ -143,21 +144,23 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   const devices = useSyncExternalStore(subscribeRemoteHostDevices, readRemoteHostDevices)
   const choices = pickableWorkDevices(devices, i18n.language, localId)
   const addMachine = findRemoteHostsBridge()?.openAddMachine
+  const { search, shown } = useMenuSearch(choices, device => device.label)
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={open => { if (!open) search?.onChange('') }}>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
         render={<Button variant="ghost" size="sm" className={centered
           ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
           : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
-      <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
-        <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
+      <DropdownMenu.Content align={centered ? 'center' : 'end'} className={`w-64 max-w-[calc(100vw-2rem)] ${searchableMenuClassName}`}>
+        {search && <MenuSearch {...search} />}
+        <div className={menuGroupLabel}>{t('group.folders.addOn')}</div>
         <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}
           onClick={() => { if (localId) onPick(localId) }}>
           {t('group.folders.local')}
         </MenuItem>
-        {choices.map(device => (
+        {shown.map(device => (
           <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
             icon={<Monitor size={14} />} shortcut={hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
             onClick={() => onPick(device.id)}>
@@ -179,7 +182,7 @@ function RemoveFolderMenu({ name, busy, onRemove, onOpenChange }: { name: string
     <DropdownMenu.Root onOpenChange={open => onOpenChange(open)}>
       <DropdownMenu.Trigger data-testid="group-folder-more"
         render={<IconButton size="sm" aria-label={t('group.folders.more', { name })} disabled={busy}
-          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
+          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-row-kbd-focus:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
       <DropdownMenu.Content align="end">
         <MenuItem danger icon={<Folder size={14} />} onClick={onRemove}>{t('group.folders.remove')}</MenuItem>
       </DropdownMenu.Content>

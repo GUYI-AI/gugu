@@ -112,6 +112,16 @@
   background: var(--muted);
   color: var(--text-secondary);
 }
+/* 铃铛里没有头像的那几类(卡片、密码、事件):同卡片上的图标。 */
+.gg-notification-icon {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  color: var(--text-secondary);
+}
+.gg-notification-icon[data-tier='error'],
+.gg-notification-icon[data-tier='warning'],
 .gugu-notice-card[data-tier='error'] .gugu-notice-card-icon,
 .gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon {
   color: var(--danger-fg);
@@ -123,11 +133,6 @@
 }
 .gugu-notice-card-title {
   font-weight: var(--font-weight-medium);
-}
-/* 铃铛里已读的卡(点过 ✕):同铃铛里已读的行,常规字重、灰色。 */
-.gugu-notice-card[data-read="true"] .gugu-notice-card-title {
-  font-weight: var(--font-weight-regular);
-  color: var(--text-secondary);
 }
 .gugu-notice-card-description {
   margin-top: 4px;

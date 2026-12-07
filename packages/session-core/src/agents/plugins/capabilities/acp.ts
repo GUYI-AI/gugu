@@ -48,11 +48,15 @@ export type LiveSettingChannel =
  *
  * This is deliberately data, not provider logic. The runtime uses the same fields for every
  * adapter; protocol names and request translation stay behind AcpAgentApi.
+ *
+ * A change takes one of two roads (#4846). An in-session channel gets it at once, even while a turn runs; whether the
+ * running turn or the next one uses it is the harness's business, and nothing is shown. `reload-session` goes through
+ * the restart confirmation. A setting the harness can take neither way is `unsupported`: it is chosen when the
+ * session is created.
  */
 export interface LiveSettingCapability {
   channel: LiveSettingChannel;
   ack: 'ack' | 'ack-read-back' | 'pending-next-turn' | 'none';
-  busy: 'queue-next-turn' | 'reject';
   reloadRequired: boolean;
   recovery: 'none' | 'runtime-restart' | 'unsupported';
   /**
@@ -106,7 +110,6 @@ export interface LiveSettingsCapability {
 const unsupportedLiveSetting: LiveSettingCapability = {
   channel: 'unsupported',
   ack: 'none',
-  busy: 'reject',
   reloadRequired: false,
   recovery: 'unsupported',
 };
@@ -128,7 +131,6 @@ const liveSettingSchema = z.object({
     'unsupported',
   ]),
   ack: z.enum(['ack', 'ack-read-back', 'pending-next-turn', 'none']),
-  busy: z.enum(['queue-next-turn', 'reject']),
   reloadRequired: z.boolean(),
   recovery: z.enum(['none', 'runtime-restart', 'unsupported']),
   allowStartupDowngrade: z.boolean().optional(),
@@ -270,7 +272,7 @@ export interface AcpAgentApi {
     channel: LiveSettingChannel;
     configId?: string;
   }): Promise<{
-    status: 'applied' | 'pending_next_turn';
+    status: 'applied';
     effectiveValue?: string;
     configOptions?: readonly SessionConfigOption[] | null;
   }>;

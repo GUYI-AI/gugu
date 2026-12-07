@@ -11,7 +11,7 @@ import { AgentLookupLine } from './agent-lookup-line';
 
 export type SourceKind = 'local' | 'managed' | 'custom';
 
-export const SOURCE_LABELS = {
+const SOURCE_LABELS = {
   local: 'agentsPage.sourceLocal',
   managed: 'agentsPage.sourceManaged',
   custom: 'agentsPage.sourceCustom',

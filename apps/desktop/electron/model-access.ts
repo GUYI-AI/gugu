@@ -68,7 +68,8 @@ interface PlatformModelCatalogItem {
   defaultContextLength?: number
   /**
    * 这个模型认的推理档(`billing.platform_models.reasoning_efforts`,#6447)。选档那一步与 harness 的清单
-   * 取交集;null = 目录没有这条事实(旧服务端 / 还没从 models.dev 查过)⇒ 这个模型不画推理档。
+   * 取交集;null = 这个模型还没填模型规格(目录也列没上架的行)⇒ 这个模型不画推理档。
+   * 推理档是平台模型的模型规格,人在中台填;models.dev ❌ 来源(中台只把它当填写时的参考)。
    */
   reasoningEfforts: readonly string[] | null
   /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
@@ -88,12 +89,12 @@ export interface IssuedModelAccess {
   protocol: ModelAccessProtocol
   expiresAt: string
   /**
-   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),签发时由服务端从 billing.platform_models 读出。
-   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。null = 未知 → 不注入。
+   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),模型规格(gugu-cloud#259)的一项,服务端必带。
+   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。
    */
-  contextWindow: number | null
-  /** 本次签发模型认的推理档(目录逐模型下发,#6447);null = 目录没有这条事实。 */
-  reasoningEfforts: readonly string[] | null
+  contextWindow: number
+  /** 本次签发模型认的推理档(模型规格,服务端必带);[] = 这个模型没有推理档。 */
+  reasoningEfforts: readonly string[]
   /**
    * 这枚会话令牌**还允许换到哪些模型** —— 这条协议下上架的全部平台模型(服务端 `switchableModelSet`)。
    * 永远包含 `model` 自己。会话票就是「这个用户的平台额度」这一件事,不是「这次选的那个模型」。
@@ -108,10 +109,10 @@ export interface IssuedModelAccess {
     id: string
     displayName: string
     alias: string
-    /** 这一条自己的上下文窗口;服务端没给(或非正整数)时为 null → 注入侧省略,让 harness 用自己的默认。 */
-    contextWindow: number | null
-    /** 这一条自己的推理档;同窗口一样各带各的(#6447)。 */
-    reasoningEfforts: readonly string[] | null
+    /** 这一条自己的模型规格(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
+    contextWindow: number
+    reasoningEfforts: readonly string[]
+    inputImage: boolean
   }[]
   /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
   modelId?: string
@@ -119,7 +120,7 @@ export interface IssuedModelAccess {
    * 这枚会话令牌在每条网关路由上能调哪些模型(#6921,服务端 gugu-supabase#95):键是网关路由原文
    * (`/v1/responses`、`/v1/images/generations`…),值是那条路由上能调的模型。
    *
-   * 只给 harness 判断要不要打开它自己的内置工具(codex 出图打 `/v1/images/generations` 的 `gpt-image-2`),
+   * 宿主据此判断这枚令牌能不能用 generate_image(出图路由上给的模型)和联网搜索,
    * ❌ 不进模型选择器 —— 选择器仍只认 `switchableModels`。
    * 老服务端不带这一项 ⇒ 空表 = 没有任何额外能力,行为与改动前逐字一致;❌ 不因缺席报错。
    */
@@ -129,6 +130,12 @@ export interface IssuedModelAccess {
    * 只是这几个不在票的白名单里:调它们那一轮网关回 403(说明由网关自己给);宿主据此让界面刷新目录。旧服务端不带 ⇒ 空。
    */
   membershipLocked: readonly string[]
+  /**
+   * The gateway's sentence for "this account has no credit to spend" (server `spend_blocked.message`, gugu-dev#2368), while
+   * it holds. Text turns hear it from the gateway itself; tools whose route the gateway cannot answer in words (multipart,
+   * task) say it before calling. Absent = can spend, or an older server.
+   */
+  spendBlocked?: string
 }
 
 // A ticket's `expires_at` is on the backend's clock: its answers tune the main process's `serverNow()` (`@@@server-clock`).
@@ -196,9 +203,9 @@ async function invokeModelAccess(
   return invokeModelAccessAs(auth, body)
 }
 
-export function invokeVideoModelAccess(
+export function invokeMediaModelAccess(
   auth: RuntimeAuth,
-  body: { action: 'generate_video' | 'video_status'; session_id: string } & Record<string, unknown>,
+  body: ({ action: 'generate_video' | 'video_status'; session_id: string } | { action: 'media_models'; modality: 'video' | 'image'; size?: string; edit?: boolean }) & Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, body, signal)
@@ -308,7 +315,29 @@ export async function listCustomModelEffortFacts(
   return facts
 }
 
-/** 目录/签发里的上下文窗口:只认正整数,其余(缺省、0、负、非数)一律 null → 注入侧不注入该键。 */
+/**
+ * 模型规格(gugu-cloud#259):窗口、推理档、收不收图。服务端只给模型规格齐全的模型签票、放进可切集合,
+ * 所以签发响应里这三项必在。缺了就是服务端与客户端对不上 —— 响亮失败,
+ * ❌ 当成「未知」悄悄省略(harness 会用自己猜的窗口、档位,或把图片悄悄丢掉)。
+ */
+function specWindow(value: unknown, id: string): number {
+  const window = positiveIntOrNull(value)
+  if (window === null) throw new Error(`model access response is malformed: ${id} is missing model spec value context_window`)
+  return window
+}
+
+function specEfforts(value: unknown, id: string): string[] {
+  const efforts = parsePlatformReasoningEfforts(value)
+  if (efforts === null) throw new Error(`model access response is malformed: ${id} is missing model spec value reasoning_efforts`)
+  return efforts
+}
+
+function specImage(value: unknown, id: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} is missing model spec value input_image`)
+  return value
+}
+
+/** 目录里的上下文窗口:只认正整数,其余一律 null。目录也列还没填模型规格、没上架的模型,那些没有窗口。 */
 function positiveIntOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
@@ -400,13 +429,12 @@ export async function issuePlatformModelAccess(input: {
     model: required(payload.model, 'model'),
     protocol,
     expiresAt: required(payload.expires_at, 'expires_at'),
-    // 缺省即 null → 注入侧按引擎方言处理：能吃自身默认窗口的 harness 省略该键；
-    // 配置文档要求 `limit.context` 的 OpenCode 家族在物化时响亮失败，绝不发无效文档。
-    contextWindow: positiveIntOrNull(payload.context_window),
-    reasoningEfforts: parsePlatformReasoningEfforts(payload.reasoning_efforts),
+    contextWindow: specWindow(payload.context_window, required(payload.model, 'model')),
+    reasoningEfforts: specEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
+    ...spendBlockedField(payload.spend_blocked),
     ...(typeof payload.model_id === 'string' && payload.model_id.trim()
       ? { modelId: payload.model_id.trim() }
       : {}),
@@ -416,8 +444,8 @@ export async function issuePlatformModelAccess(input: {
 }
 
 /**
- * 服务端报的可切集合。形状不对的条目**逐条丢掉**而不是整单抛:少一条候选只是少一个可选模型,
- * 而抛出去会让一条本来跑得动的会话开不起来 —— 这一项是「还能换到哪些」,不是「这次用哪个」。
+ * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型规格的整单抛(见 `specWindow`)——
+ * 服务端只把模型规格齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
  * 整项缺席(旧版 edge function)⇒ 空数组 ⇒ 注入侧退回单模型形态。
  */
 function switchableModels(
@@ -437,8 +465,9 @@ function switchableModels(
       : id
     out.push({
       id, displayName, alias,
-      contextWindow: positiveIntOrNull(row.context_window),
-      reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
+      contextWindow: specWindow(row.context_window, id),
+      reasoningEfforts: specEfforts(row.reasoning_efforts, id),
+      inputImage: specImage(row.input_image, id),
     })
   }
   return out
@@ -450,9 +479,14 @@ const accessLog = createLogger('model-access')
  * 服务端报的「路由 → 能调的模型」。与 `switchableModels` 同一条纪律:形状不对的**逐条丢掉**,❌ 整单抛 ——
  * 这一项只决定 harness 要不要多开一个内置工具,而抛出去会让一条本来跑得动的会话开不起来。
  * 整项缺席(老服务端)⇒ 空表,不出声;**在场却丢了东西**就记一笔 —— 否则服务端契约坏掉与「老服务端」
- * 在产品面上一模一样(出图工具不在),而排查要从界面一路挖到 edge function。
+ * 在产品面上一模一样(generate_image 与联网搜索不在),而排查要从界面一路挖到 edge function。
  */
 /** 服务端 `membership_locked`:签发与续期同一个形状,坏值丢掉。 */
+function spendBlockedField(value: unknown): { spendBlocked?: string } {
+  const message = (value as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string' && message.trim() ? { spendBlocked: message.trim() } : {}
+}
+
 function membershipLockedAliases(value: unknown): string[] {
   return Array.isArray(value)
     ? value.flatMap((alias) => typeof alias === 'string' && alias.trim() ? [alias.trim()] : [])
@@ -889,7 +923,7 @@ export async function checkpointPlatformModelAccess(
 export async function renewPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
   accessSessionId: string,
-): Promise<{ expiresAt: string; membershipLocked: readonly string[] }> {
+): Promise<{ expiresAt: string; membershipLocked: readonly string[]; spendBlocked?: string }> {
   const ledger = await readAccessLedgerEntry(accessLedgerPath(accessSessionId))
   const auth = await requireRuntimeAuth(authProvider, 'platform model renewal')
   assertTeamTaskSession(auth, ledger?.teamTask)
@@ -898,7 +932,7 @@ export async function renewPlatformModelAccess(
   const payload = await invokeModelAccessAs(auth, { action: 'renew', session_id: accessSessionId })
   const locked = membershipLockedAliases(payload.membership_locked)
   if (ledger?.teamTask) assertSameTeamFunding(parseTeamTaskFunding(payload.funding), ledger.teamTask.funding)
-  return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked }
+  return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked, ...spendBlockedField(payload.spend_blocked) }
 }
 
 export async function resolveAgentModelLaunch(input: {

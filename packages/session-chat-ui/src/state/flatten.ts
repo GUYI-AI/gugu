@@ -20,7 +20,7 @@ import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@s
 import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles } from '@session-chat/core/units';
 import { localDayKey } from '@session-chat/lib/day-boundary';
-import type { ChatItem, ChatMessage, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
+import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
 import { collectOpenedOutputs, outputsOfRun } from '@session-chat/state/opened-outputs';
 import { completedTurnResult, itemIsUser, pendingTurnHeader, placeholderTurnHeader, planTurnFoldRuns, turnFoldView, turnProcessExpanded, type TurnFoldPlan } from '@session-chat/state/turn-fold';
@@ -354,10 +354,11 @@ export function flattenTier(
       // Failure and permission rows must remain discoverable without opening a historical A2A fold. A send folds its
       // process once the run has moved past it; while the turn still ends on it, the process is what the viewer
       // watches — whoever the send names, and while the send is still in flight — so only the send goes into the
-      // activity row. A segment that is nothing but the send has no process to keep.
+      // activity row. A segment that is nothing but the send has no process to keep. A run an agent's delivery started
+      // is the same: while it runs, its process stays out of the delivery's fold; it folds in once the turn ends.
       function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
-        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined && event.direction !== 'received'
-          && (event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
+        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined
+          && (event.direction === 'received' || event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
       }
 
       function mustStayVisible(block: ConversationSegment) {
@@ -662,26 +663,20 @@ export type UnitsView = {
   at(i: number): RenderUnit | undefined;
 };
 
-// ── trailingDayKey ────────────────────────────────────────────────────────────
+// ── announcedDayKey ─────────────────────────────────────────────────────────
 
 /**
- * The calendar day a tier ends on — i.e. what its successor should be seeded
- * with as `prevDayKey`.
+ * The calendar day a tier last announced: what its successor is seeded with as `prevDayKey`.
  *
- * Walks back to the last turn that actually knows when it happened. `fallback`
- * (the day the tier *started* on) is returned when none of these turns carry a
- * clock, because a tier of replayed turns leaves the day context exactly as it
- * found it — it is silence, not a new day.
+ * Read off the rows: the day of the last day separator among them. It cannot be read off the turns, since a turn can
+ * be in a tier without announcing its day (joined to the turn before it, hidden, or without a clock), and the next
+ * tier must announce a day exactly when the rows above it have not. `fallback` is the day the tier started on, for a
+ * tier that announced none: it leaves the day as it found it.
  */
-export function trailingDayKey(
-  turns: readonly TranscriptTurn[],
-  fallback?: string,
-  latestTurnId = turns.at(-1)?.id
-): string | undefined {
-  for (let i = turns.length - 1; i >= 0; i--) {
-    if (turns[i].id !== latestTurnId && isEmptyAgentTurn(turns[i]) && !turns[i].items.some(itemIsUser)) continue;
-    const startedAt = turns[i].startedAt;
-    if (startedAt !== undefined) return localDayKey(startedAt);
+export function announcedDayKey(units: readonly RenderUnit[], fallback?: string): string | undefined {
+  for (let i = units.length - 1; i >= 0; i--) {
+    const unit = units[i];
+    if (unit.kind === 'day-separator') return localDayKey((unit.data as DaySeparatorItem).startedAt);
   }
   return fallback;
 }

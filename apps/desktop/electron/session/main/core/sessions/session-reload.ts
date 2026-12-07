@@ -19,6 +19,7 @@ import {
   forgetSessionPlatformModel,
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection'
+import { effortAfterModelChoice, recordedModelOf } from '@main/core/sessions/effort-after-model-choice'
 import { recordUnstartedSessionChoice } from '@main/core/sessions/record-unstarted-session-choice'
 import { sessionService } from '@main/core/sessions/session-service'
 import {
@@ -213,7 +214,6 @@ async function reloadEmdashSessionNow(input: {
       throw new Error(`session ${sessionId} PTY reload does not take a permission change`)
     }
     const effortChanged = input.effort !== undefined
-    const nextEffort = typeof input.effort === 'string' && input.effort.trim() ? input.effort.trim() : null
     let configBeforePatch: typeof sessions.$inferSelect.config | null = null
     const replaceProviderSession = sourceChanged && sourceChangeSession === 'replace'
     const forkProviderSession = needsNewThread
@@ -233,10 +233,14 @@ async function reloadEmdashSessionNow(input: {
       configBeforePatch = current
       const nextConfig = { ...current }
       if (input.contextChoice) nextConfig.contextChoice = input.contextChoice
-      if (effortChanged) {
-        if (nextEffort) nextConfig.effort = nextEffort
-        else delete nextConfig.effort
-      }
+      const keptEffort = effortAfterModelChoice({
+        current: current.effort,
+        effort: input.effort,
+        before: await recordedModelOf(sessionId, current),
+        after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
+      })
+      if (keptEffort) nextConfig.effort = keptEffort
+      else delete nextConfig.effort
       if (!nextModel) {
         // 只换档位:模型与计费路都不动。
       } else if (input.modelSource === 'platform') {
@@ -368,10 +372,14 @@ async function reloadEmdashSessionNow(input: {
     }
     configBeforePatch = current
     const nextConfig = { ...current, ...configPatch }
-    if (input.effort !== undefined) {
-      if (input.effort) nextConfig.effort = input.effort
-      else delete nextConfig.effort
-    }
+    const keptEffort = effortAfterModelChoice({
+      current: current.effort,
+      effort: input.effort,
+      before: await recordedModelOf(sessionId, current),
+      after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
+    })
+    if (keptEffort) nextConfig.effort = keptEffort
+    else delete nextConfig.effort
     if (nextModel && input.modelSource === 'platform') {
       // `config.model` is the harness-native half of the record; the platform model lives only in
       // the per-conversation platform KV below. The host hands that KV to the runtime as

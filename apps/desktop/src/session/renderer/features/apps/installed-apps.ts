@@ -57,7 +57,7 @@ export interface AppTabContributionEntry {
   perSession: boolean;
 }
 
-export type InstalledAppsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
+type InstalledAppsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
 
 export type InstalledAppsList = NonNullable<Awaited<ReturnType<InstalledAppsApi['list']>>['data']> & {
   /** The phone only: why its App store index could not be read. */

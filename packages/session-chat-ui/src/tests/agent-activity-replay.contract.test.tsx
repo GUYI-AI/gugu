@@ -23,7 +23,7 @@ const incoming = (id: string): TranscriptTurn => ({ ...quiet(id), items: [
 ] });
 const send = (id: string, advisory: boolean): TranscriptTurn => ({ ...quiet(id), items: [
   { kind: 'mcp-tool-call', id: `${id}-send`, toolCallId: `${id}-send`, seq: 1, title: 'Send',
-    tool: 'message_send', server: 'plugin_gugu-product_gugu', status: 'done',
+    tool: 'message_send', server: 'gugu', status: 'done',
     rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [peer], reply_to_message_id: 'msg:source',
       text: '@桌面主管（Claude，d22） 可以。23:00 给我定论。接入、审查、实测都过了就带，没过就等下一班。' }),
     outputText: `replied (id=msg:6417511d-8f36-4cbc-8cbb-81ce9f97df73)${advisory ? '\n提醒:你在这个群里 1 小时内已发 34 条,其间没有人发言。不急的话先停一下,等有人说话或 @ 你再继续。' : ''}` },

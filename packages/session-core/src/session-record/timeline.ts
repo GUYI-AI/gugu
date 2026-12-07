@@ -1,5 +1,6 @@
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
+import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -66,7 +67,8 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  */
 // 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
 // 11: settled turns live in the turn store (`stored`); `parser` holds the resident ones only.
-export const TIMELINE_ARCHIVE_VERSION = 11;
+// 12: Gugu's tools are read under `mcp__gugu__<tool>` as they enter (`guguToolEvent`), whatever the harness spelled.
+export const TIMELINE_ARCHIVE_VERSION = 12;
 
 export type TimelineArchive = {
   readonly version: number;
@@ -98,7 +100,7 @@ export type TimelineArchive = {
 };
 
 /** The record's turns that left memory for the turn store (`TimelineTurnStore`), a whole number of segments. */
-export type StoredTurns = {
+type StoredTurns = {
   readonly generation: string;
   readonly count: number;
   /** Each one's start (null: none), in record order: where the journal's turns go among them (`withJournalTurns`). */
@@ -930,11 +932,12 @@ class RecordTimeline implements SessionTimeline {
         // 没有活着的一轮时 reducer 自己 no-op，所以重复的边界是安全的。
         this.parser.settleTurn(outcomeOf(entry.boundary), at);
       } else if (entry.event) {
-        this.keepImageOrigins(entry.imageOrigins, entry.event);
+        const event = guguToolEvent(entry.event, this.source.locator.toolNames);
+        this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
-        this.trackSettlement(entry.event, at);
+        this.trackSettlement(event, at);
       }
       changed = true;
     }

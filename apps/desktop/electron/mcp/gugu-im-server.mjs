@@ -9,7 +9,7 @@ import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -33,7 +33,7 @@ import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widg
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -42,7 +42,8 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -476,7 +477,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
  * their terms and what to do (`egressErrorText`); the egress already logged the cause.
  */
 class RpcTransportError extends Error {
-  constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
+  constructor(kind = 'connect') { super(egressErrorText(kind)); this.name = 'RpcTransportError'; this.kind = kind }
 }
 
 /** Every REST primitive below sends through here, so a request that got no answer reads the same from each of them. */
@@ -498,6 +499,7 @@ export class RpcHttpError extends Error {
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
     super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
+    this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
     this.authRetryAttempted = options.authRetryAttempted === true
@@ -652,6 +654,10 @@ async function ownerDirectChatId(address, deps) {
   if (userId !== await currentAuthUserId(deps)) {
     throw new Error(`chat_id ${address} is not a chat: an identity address works here only for your owner (your private chat with them); for anyone else use an id from message_conversations`)
   }
+  return openOwnerDirectChat(deps)
+}
+/** This agent's private chat with its owner, opened if it has none yet. */
+async function openOwnerDirectChat(deps) {
   const chatId = await deps.restRpc('open_dm', { p_target_user_id: deps.context.agentId })
   if (typeof chatId !== 'string' || !UUID_RE.test(chatId)) throw new Error('open_dm returned no chat for your owner')
   return chatId
@@ -673,6 +679,11 @@ async function resolveChatIdInput(chatId, deps) {
   // own name, not later as an unreadable member list of a chat that cannot exist. Opaque non-UUID ids still pass on.
   if (/^[0-9a-f-]+$/i.test(publicId) && publicId.includes('-')) {
     throw new Error(`chat_id ${publicId} is not a valid ID. Copy the exact chat ID from the delivery context or message_conversations; a UUID must have the 8-4-4-4-12 form.`)
+  }
+  // Hex without dashes and with a letter: the first characters of a UUID, as ids are cited in text ("8+ characters"). As
+  // an opaque id it names no chat, and every read of it comes back empty.
+  if (/^[0-9a-f]{8,}$/i.test(publicId) && /[a-f]/i.test(publicId)) {
+    throw new Error(`chat_id ${publicId} is a shortened ID. Pass the whole chat ID (8-4-4-4-12) from the delivery context or message_conversations.`)
   }
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
@@ -905,9 +916,11 @@ function summarizeWorkspaceItem(item) {
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows) || !rows.length) {
+    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
+    // does (or no chat has this id), not that the chat is empty.
     throw new Error(
-      `Could not read the member list of chat ${chatId}. This does not mean it has no members (you are one); this read failed. `
-      + 'Retry once; if it still fails the chat is not visible to you now: check with message_conversations whether you are still in it.'
+      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
+      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
     )
   }
   return rows
@@ -993,7 +1006,7 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
  * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
  * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
  */
-export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
+export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId, folder }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
@@ -1005,10 +1018,10 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   }
   const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
   const name = resolveUploadName(args)
-  // An App's data file is at the top (子文件夹): looked for there only, by the name as the database keeps names (`p_exact`:
-  // its own rule, case not counted) — never worked out here.
+  // An App's data file is in `folder` (its `.appdata/<id>` for an App that names its chat file; else the top): looked for
+  // there only, by the name as the database keeps names (`p_exact`: its own rule, case not counted) — never worked out here.
   const [same] = await workspaceRpcRows(deps, 'workspace_list_as', {
-    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: '', p_exact: true, p_offset: 0, p_limit: 1,
+    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: folder ?? '', p_exact: true, p_offset: 0, p_limit: 1,
   }, 'app_install')
   if (same) return { item: summarizeWorkspaceItem(same), link: workspaceFileLink(same), reused: true }
   const { size } = await uploadTarget('app_install', args)
@@ -1016,7 +1029,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
     : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await putFile(args, deps, { chatId: chat, label: 'app_install' })
+  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
@@ -1614,7 +1627,7 @@ async function handleMessage(args, deps) {
         ? 'topic_invite'
         : 'message_send'
   // message_send carries a file as well: then its text is the file's caption and may be left out.
-  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path)
+  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path || args.files)
   if (requestedAction === 'send' && !hasFile && !String(args.text ?? '').trim()) throw new Error('message_send: give text, a file (file / file_path), or both')
   if (args.read_only === true && !hasFile) throw new Error('message_send: read_only is for the file you send; give file or file_path')
   if (requestedAction === 'send' || requestedAction === 'contact-friend' || requestedAction === 'topic-invite') {
@@ -2510,12 +2523,19 @@ async function carriedExpertBlock(deps, agentId) {
 
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    // The picture is checked before anything is saved: a file that is no picture fails the whole call.
+    const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
     // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
     const id = await deps.restRpc('save_expert', {
       p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
       p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
       ...(args.skills === undefined ? {} : { p_skills: args.skills }),
     }, 'identity')
+    // The picture goes up under the saved expert's id, so it can only follow the save: a failure there names the expert
+    // already saved, so a retry passes its expert_id instead of creating it again.
+    if (picture) await setExpertAvatar(id, picture, deps).catch((error) => {
+      throw new Error(`expert_save: expert ${id} was saved, but its picture was not (${error instanceof Error ? error.message : String(error)}). Call expert_save again with expert_id ${id} and avatar_path; do not create it again.`)
+    })
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
@@ -2525,7 +2545,7 @@ async function handleExpert(args, deps) {
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
     return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
   }
   if (args.action === 'use') {
@@ -2607,27 +2627,27 @@ async function handleProfile(args, deps) {
 // An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
 // agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
 // sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
-const AVATAR_EDGE = 512
-const AVATAR_MAX_BYTES = 500 * 1024
-async function ownAvatarPicture(filePath, deps) {
+const AVATAR_EDGE = 256
+const AVATAR_MAX_BYTES = 100 * 1024
+async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
   const args = { file_path: filePath }
   const name = basename(String(filePath))
-  const { size } = await uploadTarget('profile_update', args)
+  const { size } = await uploadTarget(tool, args)
   if (size > AGENT_AVATAR_MAX_BYTES) {
-    throw new Error(`profile_update: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
+    throw new Error(`${tool}: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
   }
-  const bytes = new Uint8Array(await readUploadBytes('profile_update', args, AGENT_AVATAR_MAX_BYTES))
-  const notPicture = `profile_update: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
+  const bytes = new Uint8Array(await readUploadBytes(tool, args, AGENT_AVATAR_MAX_BYTES))
+  const notPicture = `${tool}: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
   if (!imagePixelSize(bytes)) throw new Error(notPicture)
-  if (!deps.scaleImage) throw new Error('profile_update: this host cannot scale pictures, so it cannot set an avatar')
+  if (!deps.scaleImage) throw new Error(`${tool}: this host cannot scale pictures, so it cannot set an avatar`)
   for (const quality of [0.9, 0.7, 0.5]) {
     const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
       // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
       // in time): say what it said, not that the file is no picture.
-      .catch((error) => { throw new Error(`profile_update: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
+      .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
     if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
   }
-  throw new Error(`profile_update: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+  throw new Error(`${tool}: ${name} stays above ${AVATAR_MAX_BYTES / 1024} KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
 }
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
@@ -2646,6 +2666,20 @@ async function setOwnAvatar(file, deps) {
       return url
     },
   }, await currentAuthUserId(deps), agentId, file)
+}
+
+// An expert's face: the same upload as an agent's own (setOwnedAgentAvatar: a new key under the owner's prefix each time,
+// the replaced picture removed), saved on the expert's row by identity.set_expert_avatar.
+async function setExpertAvatar(expertId, file, deps) {
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const replaced = replacedAgentAvatarPath(await deps.restRpc('set_expert_avatar', { p_expert_id: expertId, p_avatar: url }, 'identity'), url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced expert avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), `expert-${expertId}`, file)
 }
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
@@ -2849,19 +2883,55 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+// A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
+// the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
+// A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
+const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
+  const adapter = deps.context.generateImage
+  if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
+  let image
+  if (image_path !== undefined) {
+    const original = new Uint8Array(await readUploadBytes('generate_image', { file_path: image_path }, IMAGE_EDIT_MAX_BYTES))
+    const type = imageContentType(original)
+    if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
+    image = { bytes: original, contentType: type }
+  }
+  const { bytes, contentType, model: used, price_cny } = await adapter.run(
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    deps.signal ?? new AbortController().signal,
+  )
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
+    { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
+  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
+    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
+}
+
+async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  const chatId = await requireChat({ chat_id }, deps)
+  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
+  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
+  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
   const members = await memberRowsOfMyChat(chatId, deps)
   if (!members.some(member => String(member.user_id) === agentId)) {
     throw new Error('generate_video: the agent must be a member of the destination chat')
   }
   return adapter.run(
-    { chatId, callId, prompt, durationSeconds },
+    { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
+}
+
+/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
+async function mediaModels({ modality }, deps) {
+  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
+  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
+  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3027,6 +3097,7 @@ function withFolderFile(row) {
 
 /** message_send's file, for your owner: the folder file is saved here first, since an owner notification keeps a task-file snapshot. */
 async function ownerNotificationFile(args, deps) {
+  if (args.files) throw new Error('message_send: a notification to your owner carries one file (file or file_path); send the others in their chat, or one by one')
   let filePath = args.file_path
   let name = args.file_name
   let mime = args.mime_type
@@ -3075,7 +3146,7 @@ function attachmentUploadFailure(error) {
 
 function sentAttachmentFields(message) {
   const folder = typeof message.file_item_id === 'string' ? { file: groupFileLink(message.file_item_id) } : {}
-  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
+  // Size and type let the task timeline draw the same file card as the chat (sentChatMessagesOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
   return { folder, card }
@@ -3090,6 +3161,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
+  if (args.files) return sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused })
   if (args.folder !== undefined && (!args.file_path || args.file)) {
     throw new Error('message_send: folder places a new file from file_path; a folder file you send or replace stays where it is (move it with the Files App)')
   }
@@ -3114,17 +3186,65 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
 }
 
+/** A uuid of its own for each file of a send, the same on every try of the same message (a retried send repeats none). */
+function sendGroupMemberId(messageId, index) {
+  const hex = createHash('sha256').update(`${messageId}:file:${index}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 /**
- * The folder file a send's file_path became, put once per call: a retried send (a refreshed sign-in) names the file the
- * first attempt put rather than putting a second.
+ * Several files sent at once (`files`): one send, as the composer's attachments are (the chat draws them as one album).
+ * Each file is the folder file it names, or one put from this computer exactly as file_put puts it (folder, read_only and
+ * temporary apply to every new one); the text is the last file's caption, and that message is the send's id.
+ */
+async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused }) {
+  if (args.file || args.file_path || args.stamp) throw new Error('message_send: give files, or file / file_path for one file; not both')
+  if (isWhisper) throw new Error('message_send: a whisper carries one new file (file_path); send several files openly')
+  if (args.files.length < 2 || args.files.length > SEND_GROUP_MAX_FILES) {
+    throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file or file_path, more go as further sends`)
+  }
+  const { caption, ...each } = meta
+  // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
+  const group = sendGroupMemberId(messageId, 'group')
+  const sent = []
+  for (const [index, entry] of args.files.entries()) {
+    const last = index === args.files.length - 1
+    const shared = groupEntryArgs(args, entry)
+    const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
+    const message = await shareAttachment(await deps.attachmentsEndpoint(), {
+      item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
+      chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
+      send_group_id: group, send_group_size: args.files.length,
+      ...(!item && args.read_only === true ? { read_only: true } : {}),
+    }).catch(refused)
+    if (!message?.id) throw new Error('message_send: the server did not confirm the send')
+    const { folder, card } = sentAttachmentFields(message)
+    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...folder, ...card })
+  }
+  // The send is known by its last file's message, which carries the caption.
+  const id = sent.at(-1).message_id
+  const delivery = await readSendReceipt(deps, chatId, id, true)
+  return JSON.stringify({ status: 'sent', message_id: id, files: sent, ...delivery,
+    source_link: conversationLink(chatId, String(id).replace(/^msg:/, '')) })
+}
+
+/** One entry of `files` with the arguments every file of the send shares. */
+function groupEntryArgs(args, entry) {
+  return { ...entry, ...(args.folder !== undefined ? { folder: args.folder } : {}),
+    ...(args.read_only !== undefined ? { read_only: args.read_only } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) }
+}
+
+/**
+ * The folder file a send's file_path became, put once per call (`key`: the call's arguments, or the `files` entry it
+ * came from): a retried send (a refreshed sign-in) names the file the first attempt put rather than putting a second.
  */
 const placedFiles = new WeakMap()
-async function placedFileOf(args, deps, chatId) {
-  if (!placedFiles.has(args)) {
+async function placedFileOf(args, deps, chatId, key = args) {
+  if (!placedFiles.has(key)) {
     const folder = args.file ? undefined : (args.folder ?? ATTACHMENTS_FOLDER)
-    placedFiles.set(args, putFile(args, deps, { chatId, folder, label: 'message_send' }))
+    placedFiles.set(key, putFile(args, deps, { chatId, folder, label: 'message_send' }))
   }
-  return await placedFiles.get(args)
+  return await placedFiles.get(key)
 }
 
 /**
@@ -3275,6 +3395,10 @@ export const TOOL_DEFS = [
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
       read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a folder file is sent as a read-only copy).'),
+      files: z.array(z.union([
+        z.object({ file: folderFileSchema.describe('A folder file (gugu-file://<id>).') }).strict(),
+        z.object({ file_path: putFileArgs().file_path, file_name: putFileArgs().file_name, mime_type: putFileArgs().mime_type }).strict(),
+      ])).optional().describe(`2 to ${SEND_GROUP_MAX_FILES} files sent at once, as one send: each {file} or {file_path} as above; folder, read_only and temporary apply to all; the text is the caption.`),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'send' }, deps),
   },
@@ -3297,12 +3421,25 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: GENERATE_IMAGE_TOOL,
+    writer: true,
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
+    schema: imageGenerationArgs,
+    handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
+  },
+  {
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
+  },
+  {
+    name: MEDIA_MODELS_TOOL,
+    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
+    schema: mediaModelsArgs,
+    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,
@@ -3620,7 +3757,7 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 512×512 px and becomes your face everywhere.',
+    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 256×256 px and becomes your face everywhere.',
     schema: z.object({
       display_name: z.string().optional(),
       avatar_path: uploadFilePathSchema.optional(),
@@ -3632,11 +3769,13 @@ export const TOOL_DEFS = [
   {
     name: 'expert_save',
     writer: true,
-    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. Returns its id. Read guide_read expert-manager first.',
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. It can carry skills and a face (avatar_path). Returns its id. Read guide_read expert-manager first.',
     schema: z.object({
       expert_id: z.string().optional(),
       ...EXPERT_FIELDS,
       skills: EXPERT_SKILLS,
+      avatar_path: z.string().optional()
+        .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB), e.g. one generate_image saved: scaled to 256×256 px, it becomes the expert\'s face.'),
     }),
     handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
   },
@@ -3776,7 +3915,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')
-  // The task timeline draws this send from its arguments and this receipt (sentMessageOf): the chat it landed in and the
+  // The task timeline draws this send from its arguments and this receipt (sentChatMessagesOf): the chat it landed in and the
   // widget's identity ride here.
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }

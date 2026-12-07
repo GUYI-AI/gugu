@@ -5,6 +5,7 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { forgetSessionPlatformModel, recordSessionPlatformModel } from './platform-model-selection';
+import { effortAfterModelChoice, recordedModelOf } from './effort-after-model-choice';
 
 /**
  * 一条**从没起来过**的会话(没有 provider 会话可续)换模型 / 档位:只把选择落进会话记录。
@@ -58,11 +59,14 @@ export async function recordUnstartedSessionChoice(input: {
   } else if (input.resetModel) {
     delete next.model;
   }
-  const effort = typeof input.effort === 'string' && input.effort.trim() ? input.effort.trim() : null;
-  if (input.effort !== undefined) {
-    if (effort) next.effort = effort;
-    else delete next.effort;
-  }
+  const effort = effortAfterModelChoice({
+    current: current.effort,
+    effort: input.effort,
+    before: await recordedModelOf(sessionId, current),
+    after: model ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: model } : null,
+  });
+  if (effort) next.effort = effort;
+  else delete next.effort;
   await db.update(sessions).set({ config: next as typeof current }).where(eq(sessions.id, sessionId));
   try {
     if (model) {
@@ -79,7 +83,8 @@ export async function recordUnstartedSessionChoice(input: {
   const changes: { model?: string | null; effort?: string | null; contextChoice?: SessionContextChoice } = {};
   if (input.contextChoice) changes.contextChoice = input.contextChoice;
   if (model || input.resetModel) changes.model = model && input.modelSource === 'own' ? model : null;
-  if (input.effort !== undefined) changes.effort = effort;
+  // A dropped level is a change too: the renderer's start input must not keep the old model's level.
+  if (input.effort !== undefined || (current.effort || undefined) !== effort) changes.effort = effort ?? null;
   if (Object.keys(changes).length > 0) {
     events.emit(sessionChangedChannel, { sessionId, projectId: row.projectId, changes });
   }

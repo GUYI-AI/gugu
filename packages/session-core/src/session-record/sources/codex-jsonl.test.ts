@@ -20,7 +20,7 @@ import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
 import { readRecordImage } from './record-images';
-import { sentMessageOf } from '../sent-message';
+import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
 
@@ -772,9 +772,25 @@ describe('codex rollout 记录源', () => {
         { mimeType: 'image/jpeg', data: '/9j/AAAA' },
         { mimeType: 'image/png', data: 'iVBORBBBB' },
       ]);
-      expect(pictures.outputText).toBe('Wall time: 3.7 seconds\nOutput:\nPicture: 952 wide, light');
+      expect(pictures.outputText).toBe('Picture: 952 wide, light');
       expect(words.outputText).toBe('only words');
       expect(words).not.toHaveProperty('images');
+    });
+
+    // #4854 (a real record, 12-07): file_put's answer is read back as the tool gave it, so its link is known; Codex's
+    // "Wall time" item before it is its framing, not the answer.
+    it('a file_put read back: its answer is the tool JSON, without Codex\'s Wall time item', async () => {
+      const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-07T14:34:12.000Z', type: 'response_item', payload });
+      const answer = '{"status":"put","file":"gugu-file://1325e9d6-c8f0-4f23-bc36-daba40129266","path":"d.md","type":"document"}';
+      const { timeline } = await build([
+        line({ type: 'function_call', name: 'file_put', namespace: 'mcp__gugu', arguments: JSON.stringify({ chat_id: 'gugu:1', file_path: '/home/me/d.md' }), call_id: 'call_put' }),
+        line({ type: 'function_call_output', call_id: 'call_put', output: [
+          { type: 'input_text', text: 'Wall time: 1.6564 seconds\nOutput:' },
+          { type: 'input_text', text: answer },
+        ] }),
+      ]);
+      const [put] = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(put).toMatchObject({ kind: 'mcp-tool-call', server: 'gugu', tool: 'file_put', outputText: answer });
     });
 
     // Code mode (11-23, a real record): the model's call is `exec` and its script output; the MCP call the script made,
@@ -786,7 +802,7 @@ describe('codex rollout 记录源', () => {
       const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
       expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
-      expect(sentMessageOf(tools[1]!)).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
+      expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
     });
 
     // 复核 10f3ea946c:同一批图别存两份(rawOutput 一份、images 一份 —— 真记录里存档 6.7 → 13.4 MB)。

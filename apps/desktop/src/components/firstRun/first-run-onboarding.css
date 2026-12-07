@@ -10,7 +10,7 @@
 .first-run-column { display: flex; width: min(600px, 100%); min-height: 0; flex-direction: column; padding: 120px 0 32px; box-sizing: content-box; padding-inline: 24px; }
 .first-run-head { position: relative; display: flex; flex: none; }
 .first-run-head-text { display: flex; min-width: 0; flex-direction: column; }
-.first-run-step-count { margin: 0 0 12px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.first-run-step-count { margin: 0 0 12px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ta-onb-title { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 600; color: var(--fg); }
 .ta-onb-sub { margin: 5px 0 0; font-size: var(--font-prose); line-height: var(--lh-prose); color: var(--muted-fg); }
 /* 标题右边那一格(资料页的头像和「换头像」):顶和页码齐平,靠这一列的右边;不占高度,下面的内容每页从同一高度开始。 */
@@ -34,9 +34,8 @@
 .first-run-frame .ta-input:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* 「帮助改进咕咕」勾选(owner 11-09 方案 B):小字,不和称呼身份抢视线;桌面端在底部一行的左边。 */
 .ta-onb-check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); text-align: left; cursor: pointer; }
-.ta-onb-check input { flex: none; margin: 2px 0 0; accent-color: var(--fg); cursor: pointer; }
+.ta-onb-check input { margin: 2px 0 0; }
 /* 应用没有全局声明 color-scheme,原生复选框在深色下会画成亮白方块;只给这一个控件声明深色。 */
-[data-theme='dark'] .ta-onb-check input { color-scheme: dark; }
 /* 「认识你」(FirstRunProfile):身份一排胶囊单选(ui/Button 的 option 变体),这里只管换行与间距。 */
 .ta-onb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 

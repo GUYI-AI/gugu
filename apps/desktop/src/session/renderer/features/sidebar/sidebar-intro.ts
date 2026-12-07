@@ -14,7 +14,7 @@
  * - Never on the phone: the head is the task page's sidebar, and the task renderer is desktop-only
  *   (docs/design/ui-visual-spec.md §2, check-ui-visual-spec).
  */
-export const SIDEBAR_TIPS = ['collapse', 'history'] as const;
+const SIDEBAR_TIPS = ['collapse', 'history'] as const;
 export type SidebarTip = (typeof SIDEBAR_TIPS)[number];
 
 /** As read from `interface`. */

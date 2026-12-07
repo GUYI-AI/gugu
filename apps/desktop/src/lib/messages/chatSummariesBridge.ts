@@ -167,7 +167,7 @@ export function agentChatOf(agentUserId: string): { chatId: string; summary: Cha
 }
 
 /** 会话页:壳那边的对话变了(有了消息、改了名)。 */
-export function subscribeChatSummaries(listener: () => void): () => void {
+function subscribeChatSummaries(listener: () => void): () => void {
   window.addEventListener(EVENT, listener)
   return () => window.removeEventListener(EVENT, listener)
 }
@@ -182,11 +182,6 @@ export function subscribeChatNames(listener: () => void): () => void {
 export function readChatSummary(chatId: string): ChatSummary | null {
   const summaries = read()
   return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all', activityAt: null }) : null
-}
-
-/** 会话页:这个对话有没有过消息;壳还没告诉过 = null(还不知道,❌ 当成没有)。 */
-export function useChatHasMessages(chatId: string | undefined): boolean | null {
-  return useSyncExternalStore(subscribeChatSummaries, () => (chatId ? (readChatSummary(chatId)?.hasMessages ?? null) : null), () => null)
 }
 
 /** 会话页:壳那边全部对话的摘要(⌘K 面板搜对话和话题);壳还没告诉过 = 空。 */

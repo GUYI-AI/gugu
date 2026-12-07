@@ -44,17 +44,18 @@ export function DetailsTiles({ children }: { children: ReactNode }) {
   return <div data-testid="details-tiles" className="mb-5 grid grid-cols-4 gap-2">{children}</div>
 }
 
-export function DetailsTile({ icon, label, testId, ...props }: { icon: ReactNode; label: string; testId?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+export function DetailsTile({ icon, label, testId, mark, ...props }: { icon: ReactNode; label: string; testId?: string; mark?: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <ButtonPrimitive data-testid={testId} {...props}
-      className="flex h-[62px] min-w-0 cursor-pointer flex-col items-center justify-center gap-[5px] rounded-xl bg-[var(--muted)] text-[length:var(--font-caption)] text-[var(--fg)] hover:bg-[color-mix(in_oklab,var(--fg)_6%,var(--muted))]">
+      className="relative flex h-[62px] min-w-0 cursor-pointer flex-col items-center justify-center gap-[5px] rounded-xl bg-[var(--muted)] text-[length:var(--font-caption)] text-[var(--fg)] hover:bg-[color-mix(in_oklab,var(--fg)_6%,var(--muted))]">
+      {mark && <span className="absolute top-1.5 right-1.5 flex empty:hidden">{mark}</span>}
       <span className="flex shrink-0 [&_svg]:size-[18px]">{icon}</span><span className="line-clamp-2 max-w-full px-[2px] text-center leading-[14px] break-words [text-wrap:balance]">{label}</span>
     </ButtonPrimitive>
   )
 }
 
 export function DetailsGroupTitle({ children }: { children: ReactNode }) {
-  return <div className="px-1 pb-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]">{children}</div>
+  return <div className="px-1 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{children}</div>
 }
 
 export function DetailsList({ children }: { children: ReactNode }) {
@@ -77,7 +78,7 @@ export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId,
     <span className={`flex shrink-0 [&_svg]:size-4 ${danger ? '' : 'text-[var(--muted-fg)]'}`}>{icon}</span>
     <span className="shrink-0 whitespace-nowrap">{label}</span>
     {end != null || chevron ? (
-      <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)] ${text ? 'min-w-0 flex-1' : 'max-w-full shrink-0'}`}>
+      <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)] ${text ? 'min-w-0 flex-1' : 'max-w-full shrink-0'}`}>
         {text ? <span className="min-w-0 truncate" title={String(end)}>{end}</span> : end}
         {chevron ? <ChevronRight className="size-3.5 shrink-0" /> : null}
       </span>

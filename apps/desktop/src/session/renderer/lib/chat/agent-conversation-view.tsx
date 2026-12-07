@@ -1,4 +1,4 @@
-import { connectDeliveredMessagePresentation, deliveredVideo, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
+import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
@@ -49,7 +49,7 @@ function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscri
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
     /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-  return { ...hostCommands, resolveAttachment, resolveVideo: deliveredVideo,
+  return { ...hostCommands, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
     onViewAttachment: arg => arg.attachment.kind === 'file' || arg.attachment.kind === 'annotation' ? hostCommands?.onViewAttachment?.(arg)
       : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),

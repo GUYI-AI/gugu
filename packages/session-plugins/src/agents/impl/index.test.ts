@@ -14,7 +14,7 @@ import {
   type SessionMaterializationField,
   mcpToolNamesOn,
 } from '@gugu/session-core/agents/plugins';
-import { AcpTranscriptParser, decodeSessionUpdate } from '@gugu/session-core/acp';
+import { AcpTranscriptParser, decodeSessionUpdate, guguToolEvent } from '@gugu/session-core/acp';
 import { INSTALL_METHODS } from '@gugu/session-core/deps';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -108,6 +108,8 @@ function channelProbeBundle(
             dialect: modelDialect,
             model: 'native-channel-model-probe',
             reasoningEffort: 'high',
+            // 平台模型的窗口是契约的一项、必在;要求它的物化器(kimi)缺了就 throw。
+            contextWindow: 200_000,
             serviceTier: 'flex',
             platformProvider: {
               baseUrl: 'http://127.0.0.1:44100/native-channel-relay/v1',
@@ -210,23 +212,43 @@ function probeNativeUnitSurface(
 }
 
 describe('pluginRegistry', () => {
-  // A harness that lists gugu tools under its own spelling has its calls drawn in the task page (tool name, sent card)
-  // only when the timeline folds that spelling into a gugu MCP call.
+  // A harness that spells gugu tools its own way has its calls drawn in the task page (tool name, sent card) only when
+  // the fold, given the session's declaration, reads that spelling as a gugu MCP call. Every declared kind is driven.
   it('folds every declared gugu tool spelling into a gugu MCP call', () => {
     const declared = pluginRegistry.getAll().flatMap((plugin) => {
       const mcp = plugin.capabilities.mcp;
       if (mcp.kind !== 'supported') return [];
-      return (['acp', 'tui'] as const).flatMap((surface) => {
-        const names = mcpToolNamesOn(mcp.toolNames, surface);
-        return names.kind === 'listed' ? [[`${plugin.metadata.id}/${surface}`, names.prefix] as const] : [];
-      });
+      return (['acp', 'tui'] as const).map((surface) => [`${plugin.metadata.id}/${surface}`, mcpToolNamesOn(mcp, surface)] as const);
     });
-    expect(declared.map(([, prefix]) => prefix)).toEqual(expect.arrayContaining(['mcp__gugu__', 'gugu_', 'gugu-']));
-    for (const [harness, prefix] of declared) {
+    // How a model on that leg calls `widget_send {x: 1}`; null: the leg's harness reports the call canonically already
+    // (its connection adapter joins it) or the leg is unmeasured.
+    const callOf = (names: (typeof declared)[number][1]) => {
+      switch (names.kind) {
+        case 'listed': return { title: `${names.prefix}widget_send`, rawInput: '{"x":1}' };
+        case 'proxied': {
+          const call = { [names.toolArg]: `${names.prefix}widget_send`, ...(names.argsArg ? { [names.argsArg]: { x: 1 } } : { x: 1 }) };
+          return { title: names.proxyTool, rawInput: JSON.stringify(names.callsArg ? { [names.callsArg]: [call] } : call) };
+        }
+        default: return null;
+      }
+    };
+    const kinds = new Set(declared.map(([, names]) => names.kind));
+    expect([...kinds]).toEqual(expect.arrayContaining(['listed', 'proxied', 'namespaced', 'server-proxied', 'unmeasured']));
+    for (const [harness, names] of declared) {
+      const call = callOf(names);
+      if (!call) continue;
       const parser = new AcpTranscriptParser({ sessionId: 's' });
-      parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: `${prefix}widget_send`, kind: 'other', status: 'completed' }));
-      expect(parser.activeTurn?.items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: expect.stringMatching(/^(gugu|plugin_.+_gugu)$/), tool: 'widget_send' }]);
+      parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: call.title, kind: 'other', status: 'completed', rawInput: JSON.parse(call.rawInput) }), names));
+      const items = parser.activeTurn?.items ?? [];
+      expect(items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: 'gugu', tool: 'widget_send' }]);
+      expect(JSON.parse((items[0] as { rawInput?: string }).rawInput ?? 'null'), harness).toEqual({ x: 1 });
     }
+  });
+
+  it('reads no spelling the session did not declare', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 's' });
+    parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: 'gugu_widget_send', kind: 'other', status: 'completed' }), { kind: 'unmeasured' }));
+    expect(parser.activeTurn?.items).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
   });
 
   // @@@permission-four-rungs — 判据必须打在**真实注册表**上,不是测试自己写的 spec fixture。
@@ -1073,7 +1095,10 @@ describe('pluginRegistry', () => {
       { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
       bundle,
     );
-    expect(materialized.env[root.envVar]).toBe(join(bundle.env.GUGU_HOME!, ...root.guguHomePath));
+    // The session runs on its own view of that root (`sessionConfigRootView`): every entry links back to it.
+    expect(materialized.directorySymlinkOverlays).toEqual([
+      expect.objectContaining({ sourcePath: join(bundle.env.GUGU_HOME!, ...root.guguHomePath), path: materialized.env[root.envVar] }),
+    ]);
   });
 
   // The renderer wires `reload-session` only for the model dimension (planModelSwitch); any other dimension
@@ -1108,15 +1133,14 @@ describe('pluginRegistry', () => {
   });
 
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
-  // running turn ⇒ busy reject. Without this dimension a qwen Work session opened only in full access — on qwen's own
+  // running turn (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
   it('declares the qwen permission dimension on the measured config channel (#6953)', () => {
     expect(pluginRegistry.get('qwen')!.capabilities.acp.liveSettings).toEqual({
-      model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+      model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1130,14 +1154,12 @@ describe('pluginRegistry', () => {
       model: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
       },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1145,10 +1167,17 @@ describe('pluginRegistry', () => {
       effort: {
         channel: 'unsupported',
         ack: 'none',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'unsupported',
       },
+    });
+  });
+
+  // #4846: Copilot 1.0.121 neither switches model in a session nor after a reload; the model is chosen at creation,
+  // and the undeclared `model` option is still reached through `configId` when a session starts.
+  it('declares the Copilot model as chosen at creation, still assertable at startup', () => {
+    expect(pluginRegistry.get('copilot')!.capabilities.acp.liveSettings?.model).toEqual({
+      channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported',
     });
   });
 

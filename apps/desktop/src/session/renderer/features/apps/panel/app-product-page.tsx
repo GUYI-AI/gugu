@@ -592,7 +592,7 @@ export function formatSize(bytes: number): string {
 }
 
 /** 几样东西连成一句(「A、B 和 C」/「A, B, and C」),❌ 拿 · 串。 */
-export function listOf(items: readonly string[], locale: string): string {
+function listOf(items: readonly string[], locale: string): string {
   try {
     return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
   } catch {

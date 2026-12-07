@@ -6,6 +6,7 @@ import {
 } from '@gugu/session-core/agents/plugins';
 import { miseDependency } from '@gugu/session-core/agents/plugins/helpers';
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
+import { withServerTitledMcpIdentity } from './mcp-call';
 import { KIRO_LOGIN_METHOD_ID, kiroAuthStatus } from './auth';
 import { icon } from './icon';
 import { kiroMcpAdapter } from './mcp';
@@ -56,12 +57,15 @@ const plugin = definePlugin(
       // The first session unpacks the bundled agent server.
       startup: { noticeKey: 'chat.kiroPreparing' },
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        // Measured on kiro-cli 3.8.2 with a Builder ID (#4846): a change made while a turn runs is acked, the running
+        // turn's requests keep the old model and the next turn's use the new one (kiro.log `q.create_response.request`).
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
         // Presets are seeded when a session is opened and cannot be withdrawn (kiro.dev/docs/permissions), so changing
-        // tier means reopening the session with the new preset.
-        permission: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+        // tier means reopening the session with the new preset. Measured on 3.8.2 (#4846): a command ran unasked under
+        // allow-all; after a restart that loaded the session with read-workspace, the next command asked first.
+        permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
         // The free-tier models report no `effortLevel`; not measured on a model that has one.
-        effort: { channel: 'unsupported', ack: 'none', busy: 'reject', reloadRequired: false, recovery: 'unsupported' },
+        effort: { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
       },
     },
     autoApprove: {
@@ -86,12 +90,16 @@ const plugin = definePlugin(
       kind: 'supported',
       scope: 'global',
       supportedTransports: ['stdio', 'http'],
-      // V3 loads MCP tools on demand: the model calls `tool_load`, then `tool_call {tool_id:'gugu::<tool>'}`.
+      // V3 loads MCP tools on demand: the model calls `load_resource`, then `tool_call {tool_id:'tool::gugu::<tool>', arguments}`
+      // (3.0.0 spelled it `gugu::<tool>` with the arguments beside tool_id). This is what its model is told. Its ACP stream
+      // reports the call itself under another name, which its connection reads (`withServerTitledMcpIdentity`).
       toolNames: {
         kind: 'proxied',
-        prefix: 'gugu::',
+        prefix: 'tool::gugu::',
         proxyTool: 'tool_call',
-        evidence: 'kiro-cli 3.0.0 real turn 2026-11-08: usedTools [tool_load, tool_call], rawInput {"tool_id":"gugu::ping_probe"}',
+        toolArg: 'tool_id',
+        argsArg: 'arguments',
+        evidence: 'kiro-cli 3.8.2 real turn 2026-12-06: usedTools [tool_call, load_resource, tool_call], rawInput {"tool_id":"tool::gugu::message_send","arguments":{…}}',
       },
     },
     trust: { kind: 'none' },
@@ -146,19 +154,22 @@ const plugin = definePlugin(
   { icon }
 );
 
+const kiroAcp = createNativeAcpBehavior(() => ({
+  args: ['acp', '--agent-engine=v3'],
+  // Left alone, Kiro replaces its own binary in place on startup (measured: the 3.0.0 mise install reported 3.1.0
+  // after the first session). The version that runs is the one Gugu installed; updates go through mise.
+  env: { KIRO_NO_AUTO_UPDATE: '1' },
+}), {
+  preApprove: preApproveGuguTool,
+});
+
 export const provider = registerPluginBehavior(plugin, {
   auth: { checkStatus: kiroAuthStatus },
   sessionBundle: { materialize: materializeKiroSessionBundle },
   mcp: kiroMcpAdapter(),
   acp: {
-    ...createNativeAcpBehavior(() => ({
-      args: ['acp', '--agent-engine=v3'],
-      // Left alone, Kiro replaces its own binary in place on startup (measured: the 3.0.0 mise install reported 3.1.0
-      // after the first session). The version that runs is the one Gugu installed; updates go through mise.
-      env: { KIRO_NO_AUTO_UPDATE: '1' },
-    }), {
-      preApprove: preApproveGuguTool,
-    }),
+    ...kiroAcp,
+    connect: (io, toClient) => kiroAcp.connect(io, withServerTitledMcpIdentity(toClient)),
     catalogModelsInConfigUpdate: true,
     // Measured on 3.0.0: `<｜DSML｜function_calls` shows in the reply before each tool call; the call itself runs.
     modelsLeakingToolCallMarkers: ['deepseek-3.2'],

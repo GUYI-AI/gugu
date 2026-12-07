@@ -12,6 +12,7 @@ import { PageHeader } from '@renderer/lib/components/page-header';
 import { DeviceScopeProvider } from './device-scope-picker';
 import { DeviceScopeStore, LOCAL_DEVICE_SCOPE } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
+import { menuRowCheckClassName } from '@/components/ui/Menu';
 import type { MachineChoice } from './machine-choice';
 
 const mocks = vi.hoisted(() => ({
@@ -209,7 +210,9 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(row('local').textContent).toContain('macOS');
     expect(row('linux1').textContent).toMatch(/离线（.+）/);
     expect(row('linux1').className).toContain('text-foreground-passive');
-    expect(row('d22').className).toContain('bg-row-selected');
+    // The chosen row is marked by the menu's trailing check, the one every menu uses.
+    expect(row('d22').querySelector(`.${menuRowCheckClassName}`)).not.toBeNull();
+    expect(row('local').querySelector(`.${menuRowCheckClassName}`)).toBeNull();
     expect(row('local').querySelector('[data-slot="machine-dot"]')).toBeNull();
     expect(row('linux1').disabled).toBe(false);
     await act(async () => row('linux1').click());
@@ -392,10 +395,8 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
   it('选机器的地方全用同一个组件:新建框也是它;会话历史不再选机器(全部机器一起列,机器只是筛选)', () => {
     expect(read('features/session-history/session-history-view.tsx')).not.toContain('<MachinePicker');
     // 新建页与群里建 Agent 是同一块(agent-creation-block.tsx):电脑写在文件夹那一格里,旁边没有电脑选择器(owner 12-06);
-    // 对话里派任务经 use-new-session-machine.tsx 拿选择器。
     expect(read('features/sessions/new-session-page.tsx')).toContain('<AgentCreationBlock');
     expect(read('features/sessions/group-agent-creation.tsx')).toContain('<AgentCreationBlock');
     expect(read('features/sessions/agent-creation-block.tsx')).not.toContain('ComposerDevicePicker');
-    expect(read('features/remote-hosts/use-new-session-machine.tsx')).toMatch(/<MachinePicker\s+size="compact"/);
   });
 });

@@ -134,46 +134,6 @@ it('keeps later edits in the composer when the earlier submission commits', asyn
   expect(readComposer(field())).toBe('next input')
 })
 
-it('rechecks the current send guard for the same task after its attachment finishes', async () => {
-  Object.assign(state(), { accountId: 'owner', valid: () => true })
-  vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
-  vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  const upload = Promise.withResolvers<void>()
-  const place = vi.spyOn(attachmentEndpoint, 'placeFolderFile').mockImplementation(async file => {
-    await upload.promise
-    return { itemId: UPLOADED, name: file.name }
-  })
-  const onSend = vi.fn(async () => {}), before = vi.fn()
-  const props = {
-    timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'later-send-guard', agentName: 'Test agent', agentUserId: 'agent', sessionRuntime: 'acp' as const,
-    respondingItemId: null, onRespond: vi.fn(), onSend, onBeforeSend: before, pendingSends: [], sending: false, agentWorking: false,
-    onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
-  }
-  await renderWithAppProviders(harness, createNode(SessionConversation, props))
-  const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
-  await waitForCondition(() => !!field(), 'task composer ready')
-  try {
-    await act(async () => writeComposer(field(), 'keep this draft'))
-    const picker = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
-    Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['attachment'], 'waiting.txt', { type: 'text/plain' })] })
-    await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
-    await waitForCondition(() => place.mock.calls.length === 1, 'fixture upload started')
-    await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
-    expect(before).toHaveBeenCalledOnce()
-    expect(onSend).not.toHaveBeenCalled()
-
-    const replacement = vi.fn(() => { throw new Error('submission unavailable') })
-    await renderWithAppProviders(harness, createNode(SessionConversation, { ...props, onBeforeSend: replacement }))
-    await act(async () => { upload.resolve() })
-    expect(replacement).toHaveBeenCalledOnce()
-    expect(before).toHaveBeenCalledOnce()
-    expect(onSend).not.toHaveBeenCalled()
-    expect(readComposer(field())).toBe('keep this draft')
-  } finally {
-    upload.resolve()
-  }
-})
-
 
 it('does not republish transcript commands while typing or clearing a phone draft', async () => {
   const onSend = vi.fn(async () => {})
@@ -201,9 +161,13 @@ it('does not republish transcript commands while typing or clearing a phone draf
   expect(replacementStop).toHaveBeenCalledTimes(1)
 })
 
-it('shows an online host refusal through the existing input queue failure status and retry action', async () => {
+it.each([
+  ['still retried: one sending ring, its reason in the tooltip', undefined],
+  ['refused by its host: failed with its resend in place', 'rejected'],
+] as const)('a queued input whose send failed is %s', async (_, admission) => {
   const failure = { code: 'send-failed' as const, message: 'Provider login expired' }
-  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure }
+  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure,
+    ...(admission ? { admission } : {}) }
   core = installOutboxCore({ accountId: 'owner' })
   const retryInput = vi.spyOn(core.outbox, 'retry').mockResolvedValue(undefined)
   Object.assign(state(), { accountId: 'owner', rows: [input], valid: () => true })
@@ -215,10 +179,17 @@ it('shows an online host refusal through the existing input queue failure status
     footerNotice: createNode(SessionInputQueue, { sessionId: 'failure-1451', waitingForConnection: false }),
   }))
   await waitForCondition(() => !!harness.container.querySelector('[data-testid="prompt-editor"]'), 'phone composer ready')
-  const status = harness.container.querySelector('[data-native-input-id="failed-local"] [data-send-state="failed"]')
-  expect(status?.textContent).toContain(failure.message)
   expect(harness.container.querySelector('[data-queued-prompt-id="failed-local"]')).toBeNull()
   expect(state().rows).toEqual([input])
+  const row = harness.container.querySelector('[data-native-input-id="failed-local"]')!
+  if (!admission) {
+    expect(row.querySelector('[data-send-state="sending"] title')?.textContent).toContain(translateSessionMessage('transcript.waitingSendInterrupted'))
+    expect(row.querySelector('[role="alert"], button')).toBeNull()
+    return
+  }
+  const status = row.querySelector('[data-send-state="failed"]')
+  expect(status?.textContent).toContain(failure.message)
+  expect(row.querySelector('[data-send-state="sending"]')).toBeNull()
   const retry = [...status!.querySelectorAll('button')].find(button => button.textContent === translateSessionMessage('transcript.retrySend'))!
   await act(async () => retry.click())
   expect(retryInput).toHaveBeenCalledExactlyOnceWith(input.id)

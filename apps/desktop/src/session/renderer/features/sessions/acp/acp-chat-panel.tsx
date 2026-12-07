@@ -24,7 +24,7 @@ import { autorun } from 'mobx';
 import { observer, useObserver } from 'mobx-react-lite';
 import { collectBackgroundCommands, collectSubagents } from '@renderer/features/sessions/view/background-task-rosters';
 import { dismissSubagent } from '@renderer/features/sessions/view/subagent-dismissals';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
@@ -32,11 +32,12 @@ import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
+import { FullViewComposerContext, FullViewReplyPill } from '@renderer/features/tabs/full-view-composer';
+import { placeIn } from '@renderer/lib/layout/place-in';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
   makeFileLinkHandlers,
   openFileBesideConversation,
-  readSessionOutputThumbnail,
   reopenSessionOutput,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
 // TODO(conversations-extraction): Pass task state into ACP chat instead of importing task stores.
@@ -66,10 +67,12 @@ import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
+import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
 import { openDiagramViewer } from '@/lib/imageViewer';
 import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
+import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
@@ -92,7 +95,7 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
-import { guguReasonOf } from '@gugu/session-core/session-record/contract';
+import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useBoundChatView } from './use-bound-chat-view';
 import { useSessionHeroCopy } from './use-session-hero-copy';
@@ -151,6 +154,17 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
+  // The workspace's full view floats this conversation's own composer over the page (@@@full-view-float): the transcript's
+  // composer layer (the slot the composer is portaled into) moves into the box and back, the same nodes, so its draft and focus
+  // stay. A transcript gone meanwhile took its home with it: the layer goes too.
+  const fullView = useContext(FullViewComposerContext);
+  const away = tabKind === 'side-chat' ? null : fullView?.box ?? null;
+  useLayoutEffect(() => {
+    const layer = composerSlot?.parentElement, home = layer?.parentElement;
+    if (!away || !layer || !home) return undefined;
+    placeIn(layer, away);
+    return () => (home.isConnected ? placeIn(layer, home) : layer.remove());
+  }, [away, composerSlot]);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
   const [viewer, setViewer] = useState<
     { src?: string; alt?: string; text?: string; truncated?: boolean } | null
@@ -396,8 +410,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const retry = { label: translate('transcript.condition.retry'), run: () => store.retry() };
     const condition = ((): PanelCondition => {
       switch (error.kind) {
-        case 'agent_home_import':
-          return { code: 'start-failed', detail: error.message, actions: [retry] };
         case 'harness_not_installed':
           // 引擎不在盘上 —— 重试修不好它,所以这一行 ❌ 不给「再试一次」,给安装入口。
           return {
@@ -625,7 +637,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   });
   const openWebLink = useOpenWebLink();
   const transcriptCommands = useMemo<ChatCommands>(
-    () => ({
+    () => {
+      // A file this session opened or sent, read on the machine the session runs on.
+      const readSessionFile = (request: SessionpageOpenedFileReadRequest) => {
+        const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null;
+        return readConversationFile(!machine, machine ?? '', request);
+      };
+      return ({
       ...outputMenu.commands,
       onHeldShown: (itemId) => store?.fillHeldTurn(itemId),
       onConversationReply: sourceMessage.reveal,
@@ -635,7 +653,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       conversationAgentSession: () => store?.sessionId ?? null,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
-      readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
+      readConversationFile: readSessionFile,
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
@@ -717,6 +735,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       resolveAttachment: (attachment) =>
         store ? resolveAttachmentDataUrl(store, attachment.id) : Promise.resolve(null),
+      heldAttachment: (attachment) => heldDeliveredAttachment(attachment.id),
       onViewMermaid: (arg) => {
         if (!store) return;
         mermaidViewerRender.current?.abort();
@@ -761,9 +780,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);
       },
+      // The card exists because this session opened the file: its machine reads it under that same record, as the phone does.
       readOutputImage: async (output) => {
         if (!store || output.kind !== 'file') return null;
-        return readSessionOutputThumbnail(store.projectId, store.sessionId, output.path);
+        return readOpenedImageThumbnail(readSessionFile, store.sessionId, output.path);
       },
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;
@@ -792,7 +812,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onDismissBackgroundTask: ({ entryId }) => {
         if (store) dismissSubagent(store.sessionId, entryId);
       },
-    }),
+      });
+    },
     [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink]
   );
 
@@ -876,6 +897,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
+      {/* A reply came while the conversation was hidden behind the full view: the line over the floating composer. */}
+      {away && fullView && sessionStore && !sessionStore.seen && <FullViewReplyPill box={away} onClick={fullView.exit} />}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

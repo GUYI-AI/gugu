@@ -465,7 +465,8 @@
                               （@@@window-layer），行一直点得到，从它开出来的菜单就得开在任何页面层之上（#6699） */
 
   /* ── Semantic theme tokens ───────────────────────────────────────────────── */
-  /* 三档文字色。⚠️ 第三档**不是正文色**，是装饰色（图标、状态点、禁用态）。
+  /* 三档文字色：--fg、--text-secondary(→--muted-fg)、第三档直接写 --faint-fg（12-06 删掉了与它处处等值的别名
+     --text-tertiary）。⚠️ 第三档**不是正文色**，是装饰色（图标、状态点、禁用态）。
      实测（tests/unit/desktop/styles/textContrast.test.ts 会持续核）：
        档次        暗色对 --card   亮色对 --page
        primary       13.49            17.18
@@ -475,7 +476,6 @@
      #767676，与 secondary 的 #737373 只差 3 个色阶，肉眼无差 —— 提亮等于把三档压成两档。
      所以约定是「换用途」不是「换值」：承载信息的文字一律 primary / secondary。 */
   --text-secondary: var(--muted-fg);
-  --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
   /* @@@primary-ink —— 品牌色 = 墨,与 --primary 同一个值,❌ 不是第二个 accent。 */
@@ -755,7 +755,6 @@
   --nav-rail: var(--page); /* #7333 rail 与会话列表同在窗口底层 */
   --input-bg: color-mix(in oklab, var(--card) 60%, transparent);
   --text-secondary: var(--muted-fg);
-  --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
   /* @@@shadow-lift —— 浅色侧**只**重定义这一档,上面那一排别名跟着它走,
@@ -1065,6 +1064,28 @@ button, [role="button"] {
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
 }
 
+/* 勾选框 = 产品勾选框(@renderer/lib/ui/checkbox):16 圆、细边,选中填墨 + 反相勾(gugu-dev#2354)。
+   桌面里的原生 <input type="checkbox"> 都画成这一颗,不再是系统的蓝色;:where() 零特异性,任务列表等有意用原生样式的地方照旧覆盖。 */
+:where(input[type='checkbox']:not([role='switch'])) {
+  appearance: none; -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px; height: 16px;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  vertical-align: -3px;
+  cursor: pointer;
+}
+:where(input[type='checkbox']:not([role='switch'])):checked { border-color: var(--fg); background-color: var(--fg); }
+:where(input[type='checkbox']:not([role='switch'])):checked::after {
+  content: ''; position: absolute; left: 5px; top: 2.5px; width: 3.5px; height: 7px;
+  border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+:where(input[type='checkbox']:not([role='switch'])):disabled { background-color: var(--border-strong); cursor: not-allowed; }
+:where(input[type='checkbox']:not([role='switch'])):checked:disabled { border-color: var(--muted-fg); background-color: var(--muted-fg); }
+
 /* ───────────── theme batch D(宿主组件:二维码、形象工坊、看图 / 文档预览)───────────── */
 :root {
   /* 二维码两套主题都要深字浅底才扫得出:码和码底下的白框都用这一对,不随主题变。 */
@@ -1093,7 +1114,7 @@ button, [role="button"] {
    session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
    16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
    softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Phones end the stream at the
-   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven like .gg-topic-list:
+   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven (animation-timeline):
    no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
@@ -1140,7 +1161,7 @@ input {
     background: var(--border-color);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--text-tertiary);
+    background: var(--faint-fg);
   }
 }
 
@@ -1164,14 +1185,8 @@ input {
   to { transform: rotate(360deg); }
 }
 .gg-ring-march { transform-origin: center; animation: gg-ring-march 1.4s linear infinite; }
-@keyframes gg-receive-wave {
-  0%, 60%, 100% { transform: translateY(0); opacity: .45; }
-  30% { transform: translateY(-2px); opacity: 1; }
-}
-.gg-receive-dot { animation: gg-receive-wave 1.05s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .gg-ring-march { animation: none; }
-  .gg-receive-dot { animation: none; }
 }
 
 @keyframes msgEnter {
@@ -1742,12 +1757,14 @@ body.barcode-scanner-active #root {
 .gg-winctl--close:hover { background-color: #E81123; color: #fff; }
 
 /* 系统减弱动态:全部动效降级为即时。iteration-count 必须配对压成 1——
-   只压时长的话 infinite 动画(spinner/pulse/shimmer)会变成每圈 0.01ms 的高频闪烁,比不降级更糟。 */
+   只压时长的话 infinite 动画(spinner/pulse/shimmer)会变成每圈 0.01ms 的高频闪烁,比不降级更糟。
+   过渡一律去掉,❌ 压成 0.01ms:transition-property 默认是 all,给每个元素一个时长就把每次属性变化都变成过渡,
+   visibility 要等过渡结束才变 hidden,`invisible` 反而晚一两帧才藏起来(gugu-dev#2317)。 */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -1775,7 +1792,6 @@ body.barcode-scanner-active #root {
     --text-secondary: var(--fg);
     --muted-fg: var(--fg);
     /* 三档是装饰色（见上方文字色注释），提到二档取值即可 —— 仍比正文轻，但不再是那个过不了 AA 的值 */
-    --text-tertiary: var(--muted-fg);
     --faint-fg: var(--muted-fg);
   }
 }

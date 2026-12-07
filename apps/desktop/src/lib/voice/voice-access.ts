@@ -144,14 +144,3 @@ export async function gatewayVoiceInvoke(body: Record<string, unknown>, userId =
   }
   return payload
 }
-
-/** The model is the device's pick (Settings → Models → Voice input) from the service's current list. */
-export function createGatewayVoiceAccess(chooseModel = async () => {
-  const [{ voiceModels, chooseVoiceModel }, { readDevicePreferences }] = await Promise.all([
-    import('./voice-models'), import('@/lib/devicePreferences'),
-  ])
-  return chooseVoiceModel(await voiceModels.fetch(), readDevicePreferences().voiceInputModel)
-}): VoiceAccess {
-  const userId = getRendererSession()?.user.id
-  return createVoiceAccess(body => gatewayVoiceInvoke(body, userId), chooseModel)
-}

@@ -54,7 +54,7 @@ export const MODEL_CONFIG_DIALECT = { requiresContextWindow: new Set<ModelConfig
 
 /**
  * 签发响应的 `callable_routes`(#6921):网关路由原文(`/v1/images/generations`)→ 这枚会话令牌在那条路由上能调的模型。
- * 只给 harness 判断要不要打开对应的内置工具(codex 出图),❌ 不进模型选择器。
+ * 只给 harness 判断要不要打开对应的内置工具(codex 联网搜索),❌ 不进模型选择器。
  */
 export type PlatformCallableRoutes = Readonly<Record<string, readonly string[]>>;
 
@@ -116,6 +116,11 @@ export interface SessionModelCapability {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
+    /**
+     * Takes image input: a platform model's model spec `input_image`, always present for platform models.
+     * Absent only for models of the user's own connections, which have no model spec: nothing is declared.
+     */
+    inputImage?: boolean
   }[]
   /**
    * The reasoning levels this platform model accepts (`billing.platform_models.reasoning_efforts`, #6447).

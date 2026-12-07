@@ -63,6 +63,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
                     icon: entries.get(chatPartSlotKey('icon', chatId)) ?? null,
                     title: entries.get(chatPartSlotKey('title', chatId)) ?? null,
                     tabs: entries.get(chatPartSlotKey('tabs', chatId)) ?? null,
+                    composer: entries.get(chatPartSlotKey('composer', chatId)) ?? null,
                   }}
                   {...handlers}
                 />

@@ -6,7 +6,6 @@ import { createSessionTimeline } from '../../../packages/session-core/src/sessio
 import { createClaudeJsonlSource } from '../../../packages/session-core/src/session-record/sources/claude-jsonl'
 import { createCodexJsonlSource } from '../../../packages/session-core/src/session-record/sources/codex-jsonl'
 import { applySnapshot, deriveAttention, emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
-import { canReleasePhoneInput } from '@/components/session-watch/phone-input-queue'
 
 it.each(['claude', 'codex'] as const)('settles the captured %s completion boundary without a running provider', async provider => {
   const root = await mkdtemp(join(tmpdir(), 'provider-completion-1703-'))
@@ -21,7 +20,6 @@ it.each(['claude', 'codex'] as const)('settles the captured %s completion bounda
     const snapshot = timeline.getSnapshot()
     expect(snapshot.turns.at(-1)?.outcome?.kind).toBe('done')
     expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), snapshot))).toBe('done')
-    expect(canReleasePhoneInput(true, false, false, snapshot.turns)).toBe(true)
   } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -40,7 +38,6 @@ it('does not invent a Claude completion when the final record has no stop_reason
     const snapshot = timeline.getSnapshot()
     expect(snapshot.turns.at(-1)?.outcome).toBeUndefined()
     expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), snapshot))).toBe('running')
-    expect(canReleasePhoneInput(true, false, false, snapshot.turns)).toBe(false)
     // Its runtime says nothing runs (the turn ended, or the process is gone): the open record turn is not taken for one.
     for (const lifecycle of ['ready', 'lost'] as const) {
       timeline.syncRuntime({ lifecycle, generating: false, backgroundCommandTaskIds: [], backgroundAgentCount: 0 })

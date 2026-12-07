@@ -13,15 +13,16 @@ import { setLocalePreference } from '@/i18n';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { reaction, runInAction } from 'mobx';
 import { WireError } from '@gugu/session-wire';
-import type { SessionInput } from '@/lib/sessionInput';
 import { installAcpChatStoreHost } from './acp-chat-store.test-host';
 
 const custody = vi.fn(async (..._args: unknown[]) => {});
 vi.mock('./queue-native-input', () => ({ sendThroughCustody: custody, canQueueNativeInput: () => false }));
-const reorderLocal = vi.fn(async (_sessionId: string, _ids: readonly string[]) => {});
-vi.mock('@/lib/outbox/kinds/sessionInput', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/outbox/kinds/sessionInput')>(),
-  reorderQueuedSessionInputs: reorderLocal,
+const changeQueue = vi.fn(async (_sessionId: string, _action: unknown) => {});
+const waitingRow = (messageId: string, seq: number) => ({ seq, messageId, kind: 'session-direct', text: messageId, preview: messageId, state: 'queued', waits: true, failure: null });
+vi.mock('../stores/session-life-views', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../stores/session-life-views')>(),
+  changeSessionQueue: changeQueue,
+  sessionLifeView: () => ({ pending: { count: 2, items: [waitingRow('local-1', 1), waitingRow('local-2', 2)] } }),
 }));
 
 const toasts: Array<{ title: string; description?: string; variant?: string }> = [];
@@ -59,7 +60,7 @@ function makeSideChat(): InstanceType<StoreCtor> {
 beforeEach(() => {
   toasts.length = 0;
   custody.mockClear();
-  reorderLocal.mockClear();
+  changeQueue.mockClear();
 });
 
 describe('#3500 发送只走 custody', () => {
@@ -110,16 +111,24 @@ describe('#3507 会话不在时的其余副作用', () => {
       translateSessionMessage('acpFailure.resolvePermission'),
       (store) => store.resolvePermission('request-3507', 'allow-once'),
     ],
-    ['edit queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.editQueuedPrompt('q-1', 'edit')],
-    ['delete queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.deleteQueuedPrompt('q-1')],
-    [
-      'reorder queued prompts',
-      translateSessionMessage('acpFailure.editQueued'),
-      (store) => store.reorderQueuedPrompts(['q-1']),
-    ],
-    ['send queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('q-1', { steers: false })],
-    ['steer queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('q-1', { steers: true })],
   ];
+  // The waiting messages are the host's rows: a change goes to the host with or without a native session, and its refusal is said.
+  const refusedQueueActions: Array<[label: string, title: string, invoke: (store: InstanceType<StoreCtor>) => void | Promise<unknown>]> = [
+    ['edit queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.editQueuedPrompt('local-1', 'edit')],
+    ['delete queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.deleteQueuedPrompt('local-1')],
+    ['reorder queued prompts', translateSessionMessage('acpFailure.editQueued'), (store) => store.reorderQueuedPrompts(['local-2', 'local-1'])],
+    ['send queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('local-1', { steers: false })],
+    ['steer queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('local-1', { steers: true })],
+  ];
+
+  it.each(refusedQueueActions)('%s refused by the host fails loudly', async (_label, title, invoke) => {
+    const store = makeStore();
+    changeQueue.mockRejectedValueOnce(new Error('The queued message already went'));
+    await invoke(store);
+    await vi.waitFor(() => expect(toasts.some((entry) => entry.title === title), `${title} was silently skipped`).toBe(true));
+    expect(toasts.at(-1)?.variant).toBe('destructive');
+    store.dispose();
+  });
 
   it.each(absentSessionActions)('%s fails loudly', async (_label, title, invoke) => {
     const store = makeStore();
@@ -130,15 +139,10 @@ describe('#3507 会话不在时的其余副作用', () => {
     expect(toasts.at(-1)?.variant).toBe('destructive');
   });
 
-  it('reorders durable local entries without requiring a native session', async () => {
+  it('reorders the host\'s waiting messages without requiring a native session', async () => {
     const store = makeStore();
-    const inputs = ['local-1', 'local-2'].map((id, order): SessionInput => ({
-      id, accountId: 'account', deviceId: null, sessionId: store.runtimeSessionId,
-      text: id, createdAt: order, queued: true, sendQueue: { order },
-    }));
-    (store as unknown as { _senderInputs: readonly SessionInput[] })._senderInputs = inputs;
     store.reorderQueuedPrompts(['local-2', 'local-1']);
-    expect(reorderLocal).toHaveBeenCalledWith(store.runtimeSessionId, ['local-2', 'local-1']);
+    expect(changeQueue).toHaveBeenCalledWith(store.runtimeSessionId, { kind: 'reorder', ids: ['local-2', 'local-1'] });
     expect(toasts).toEqual([]);
     store.dispose();
   });
@@ -259,7 +263,7 @@ describe('#5636 mid-turn permission mode feedback', () => {
     return { store, state };
   }
 
-  it('shows the selected mode immediately and labels it for the next turn', async () => {
+  it('shows the selected mode immediately, with no notice about which reply it reaches', async () => {
     const { store, state } = makeWorkingStore(async () => ({
       success: true,
       data: { status: 'applied' },
@@ -268,17 +272,12 @@ describe('#5636 mid-turn permission mode feedback', () => {
     store.setMode('read-only');
 
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toMatchObject({
-      variant: 'info',
-      title: 'Permission mode queued',
-    });
     await Promise.resolve();
     expect(store.permissionMode).toBe('read-only');
 
     state.isGenerating = false;
     state.activeTurnId = null;
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toBeNull();
   });
 
   it('rolls the optimistic mode back and reports a failed update', async () => {
@@ -293,47 +292,24 @@ describe('#5636 mid-turn permission mode feedback', () => {
     await Promise.resolve();
 
     expect(store.permissionMode).toBe('full-access');
-    expect(store.permissionModeChangeNotice).toBeNull();
     expect(toasts.some((entry) => entry.title === translateSessionMessage('acpFailure.changeSetting'))).toBe(true);
   });
 });
 
 describe('queued prompt visibility and reorder', () => {
-  it('keeps typed prompts visible while preserving communication slots', () => {
+  it('keeps typed prompts visible and hands the host an older runtime\'s order; the host keeps its hidden slots', () => {
     const store = makeStore();
     const current = [
       { id: 'manual-1', text: 'manual 1', origin: 'manual' as const, createdAt: 1, updatedAt: 1 },
       { id: 'typed-1', text: 'typed 1', origin: 'typed' as const, createdAt: 2, updatedAt: 2 },
-      {
-        id: 'communication-1',
-        text: 'communication 1',
-        origin: 'communication' as const,
-        createdAt: 3,
-        updatedAt: 3,
-      },
+      { id: 'communication-1', text: 'communication 1', origin: 'communication' as const, createdAt: 3, updatedAt: 3 },
       { id: 'manual-2', text: 'manual 2', origin: 'manual' as const, createdAt: 4, updatedAt: 4 },
     ];
-    const submitted: string[][] = [];
-    store.session = {
-      sessionState: { current: () => ({ queuedPrompts: current }) },
-      changeQueuePromptOrder: (ids: string[]) => {
-        submitted.push(ids);
-        return Promise.resolve({ success: true as const, data: undefined });
-      },
-      // 测试替身边界
-    } as any;
-
-    expect(current.filter(isVisibleQueuedPrompt).map((prompt) => prompt.id)).toEqual([
-      'manual-1',
-      'typed-1',
-      'manual-2',
-    ]);
-
-    store.reorderQueuedPrompts(['manual-2', 'typed-1', 'manual-1']);
-
-    expect(submitted).toEqual([
-      ['manual-2', 'typed-1', 'communication-1', 'manual-1'],
-    ]);
+    store.session = { sessionState: { current: () => ({ queuedPrompts: current }) } } as never;
+    expect(current.filter(isVisibleQueuedPrompt).map((prompt) => prompt.id)).toEqual(['manual-1', 'typed-1', 'manual-2']);
+    expect(store.queuedPrompts.map(prompt => prompt.id)).toEqual(['manual-1', 'typed-1', 'manual-2', 'local-1', 'local-2']);
+    store.reorderQueuedPrompts(['manual-2', 'typed-1', 'manual-1', 'local-1', 'local-2']);
+    expect(changeQueue).toHaveBeenCalledWith(store.runtimeSessionId, { kind: 'reorder', ids: ['manual-2', 'typed-1', 'manual-1'] });
   });
 });
 

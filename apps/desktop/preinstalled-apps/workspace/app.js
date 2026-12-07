@@ -35,8 +35,8 @@ const STRINGS = {
     new: '新建',
     newDoc: '新建文档',
     newName: '新文档.md',
-    showAppData: '显示应用数据',
-    hideAppData: '隐藏应用数据',
+    showAppData: '显示隐藏文件',
+    hideAppData: '不显示隐藏文件',
     newFolder: '新建文件夹',
     newFolderName: '新建文件夹',
     newFile: '新建文件',
@@ -297,8 +297,8 @@ const STRINGS = {
     new: 'New',
     newDoc: 'New document',
     newName: 'Untitled.md',
-    showAppData: 'Show App data',
-    hideAppData: 'Hide App data',
+    showAppData: 'Show hidden files',
+    hideAppData: 'Hide hidden files',
     newFolder: 'New folder',
     newFolderName: 'New folder',
     newFile: 'New file',
@@ -588,6 +588,7 @@ const state = {
   backWanted: false, // a folder is open: the host's Back should be a folder up (holdBack)
   releaseBack: null, // the held claim's release, once it has succeeded
   folder: null, // the folder the list shows (子文件夹): a folder entry's id, null for the top
+  reveal: null, // a file of that folder the host asked to show (「在群文件夹中显示」): picked and scrolled to once drawn
   listed: new Set(), // the folders whose contents are known ('' the top): both roots are read one folder at a time
   more: new Map(), // the chat folders read so far ('' the top): { last } the last row read; the rest is read when wanted
   searched: null, // a search's answer from the whole chat: { needle, entries, full } (full: there may be more)
@@ -755,7 +756,7 @@ async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
   hearOpenInApps()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder ? ctx.viewState : undefined
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
@@ -766,12 +767,15 @@ async function applyContext(ctx) {
     state.picked = new Set(Array.isArray(restored.picked) ? restored.picked.filter((id) => typeof id === 'string') : [])
     state.selecting = restored.selecting === true
     state.pickFrom = typeof restored.pickFrom === 'string' ? restored.pickFrom : null
+    state.reveal = typeof restored.reveal === 'string' ? restored.reveal : null
     $('filter').value = state.filter
     $('filter-clear').hidden = !state.filter
     showSearch(!!state.filter, false)
   }
   state.t = stringsFor(ctx.locale)
   document.documentElement.lang = isZh(ctx.locale) ? 'zh-CN' : 'en'
+  // The host's own controls over this page (its full view): kept clear of by the pills, the toolbar and the page's end (@@@doc-pills).
+  for (const edge of ['top', 'right', 'bottom']) document.body.style.setProperty(`--cover-${edge}`, `${ctx.layout?.cover?.[edge] ?? 0}px`)
   renderChrome()
   // The list is drawn now; a handed file once it is shown or has failed (`showDoc`, `showDocMessage`).
   if (!ctx.file) reveal()
@@ -808,6 +812,7 @@ async function applyContext(ctx) {
     // The same place, more said of it (its path, its machine): the line that says where it is says so.
     renderCrumbs()
     if (restored && inWorkspace() && !ctx.file) void listDownTo(state.folder ?? '')
+    else if (restored && state.root === 'chat' && !ctx.file) void refreshList()
   }
   // The host hands this page a file when it picked this App for it (真源 §2.6: a click goes to the host,
   // which picks the most specific claim; .md and plain .json are this App's). The host's header then has
@@ -1167,8 +1172,12 @@ function relativeTime(iso) {
 const changedAt = (entry) => entry.updatedAt ?? entry.createdAt
 
 const isFolder = (entry) => entry.type === 'folder'
-// App data is what an App's tab names as its chatFile (entry.appState, from its declaration); a file claimed by suffix is a person's.
-const visibleEntry = (entry) => state.showAppData || !entry.appState
+// Hidden until 「显示隐藏文件」: a chat file whose name starts with a dot, or inside such a folder (.appdata, where Apps
+// keep their data), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
+// its declaration). A file claimed by suffix is a person's.
+// A working copy is the machine's own folder, shown as it is there: only a chat's files are hidden this way.
+const hiddenName = (entry) => !inCopy(entry) && [entry.name ?? '', ...(entry.path ?? '').split('/')].some((part) => part.startsWith('.'))
+const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hiddenName(entry))
 
 async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
@@ -1181,7 +1190,7 @@ async function folderContextMenu(x, y) {
   if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
 }
 
-// A chat folder's own menu, on its empty space: whether App data shows, and the folder's rules.
+// A chat folder's own menu, on its empty space: whether hidden files show, and the folder's rules.
 async function chatFolderMenu(x, y, chat) {
   const show = !state.showAppData
   try {
@@ -1287,7 +1296,9 @@ function renderList() {
   const filtering = Object.values(state.filters).some(Boolean)
   // Another order, a kind or a filter is about every file of the folder: the rest of it is read first.
   // (One whose read failed says so in the banner, and shows what it has.)
-  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering)
+  // A file asked to be shown (`state.reveal`) and not read yet is further down the folder: the rest is read for it too.
+  const revealed = state.reveal && !needle ? state.entries.find((e) => e.id === state.reveal && (e.parentId ?? '') === here) : undefined
+  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering || (!!state.reveal && !revealed))
   if (wantsAll) void readMore(here, true)
   if (wantsAll || (!shown.length && canRead() && !state.listError && !state.listed.has(state.folder ?? ''))) {
     list.replaceChildren()
@@ -1313,6 +1324,12 @@ function renderList() {
   // other orders: every file, one list. A long section shows its first SECTION_ROWS with 「再显示 N 条」 under them.
   const drawn = []
   const draw = (entries) => { for (const entry of entries) { rows.push(item(entry)); drawn.push(entry) } }
+  // Its section is opened for it, in full: it is drawn wherever it falls.
+  if (revealed) {
+    const key = fileUnavailable(revealed) ? unavailableState(revealed) : sectionOf(changedAt(revealed), now).key
+    state.closedSections.delete(key)
+    state.openSections.add(key)
+  }
   if (state.sort === 'recent') {
     const sections = []
     for (const entry of files) {
@@ -1348,8 +1365,13 @@ function renderList() {
   // 多选: what is picked stays picked while it is on screen; the order a range runs along is the order drawn (a folded
   // section, or the rows past 「再显示」, are not on screen: neither picked nor in a range).
   state.order = drawn.map((e) => e.id)
+  // The file asked to be shown, drawn (or the folder read to its end without it): it is the one picked, in sight.
+  const shownRow = revealed && state.order.includes(revealed.id) ? revealed.id : null
+  if (shownRow) state.picked = new Set([shownRow])
+  if (revealed || (state.reveal && !partial && !state.listing)) state.reveal = null
   for (const id of state.picked) if (!state.order.includes(id)) state.picked.delete(id)
   renderPicks()
+  if (shownRow) [...list.querySelectorAll('li.file')].find((li) => li.dataset.id === shownRow)?.scrollIntoView({ block: 'center' })
   // A row's menu goes with its row (the list is drawn anew when the workspace changes).
   if (state.menuAnchor && !state.menuAnchor.isConnected) closeMenu()
   if (state.details) {
@@ -1909,7 +1931,8 @@ async function showMoveDialog(entry) {
   const off = new Set(isFolder(entry) ? [entry.id, ...under(entry.id).map((e) => e.id)] : [])
   const rows = []
   const add = (folderId, depth) => {
-    for (const folder of inside(folderId).filter(isFolder).sort(folderOrder)) {
+    // A hidden folder is a place to move to only while hidden files are shown, as it is in the list.
+    for (const folder of inside(folderId).filter(isFolder).filter(visibleEntry).sort(folderOrder)) {
       if (off.has(folder.id)) continue
       rows.push({ id: folder.id, name: shownName(folder), depth })
       add(folder.id, depth + 1)

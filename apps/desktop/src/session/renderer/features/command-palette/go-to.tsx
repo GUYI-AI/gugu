@@ -69,7 +69,9 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     const agents = new Set(found.flatMap(item => sessionAgentBindings.bindingFor(item.id)?.agentUserId ?? []));
     return { found, agents };
   });
-  const named = useNameMatches(search, search ? 20 : 5);
+  // Names only for typed words, as in global search: with nothing typed there is no name to match, and the
+  // unranked contact list would put agents nobody uses above the recent ones.
+  const named = useNameMatches(search, 20, !!search);
 
   const rows: Row[] = [
     ...(sessions?.found ?? []).map((item): Row => ({

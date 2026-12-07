@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import type { AppFileEntry } from '@shared/extensions/app-runtime-protocol';
 import { guguError, type GuguHost } from './host';
 import type { FileInternals } from './open-file';
-import { fromBase64, toBase64 } from './open-file-codec';
+import { base64ToBytes, bytesToBase64 } from '@shared/lib/base64';
 import { internals, liveObject } from './open-file-internals';
 
 /** `f.snapshot()`'s answers → the replica and the Yjs snapshot taken with them (opaque to the App). */
@@ -94,12 +94,12 @@ export class StoredTextSnapshot {
       anchor: { value: (index: number, assoc: -1 | 1 = 1) => {
         if (!Number.isInteger(index) || index < 0 || index > this.text.length) throw guguError('invalid', `index ${index} is outside 0…${this.text.length}`);
         const position = Y.createRelativePositionFromTypeIndex(this.text, index, assoc < 0 ? -1 : 0);
-        return `stored:${toBase64(Y.encodeRelativePosition(position))}`;
+        return `stored:${bytesToBase64(Y.encodeRelativePosition(position))}`;
       } },
       resolve: { value: (anchor: string) => {
         if (typeof anchor !== 'string' || !anchor.startsWith('stored:')) return null;
         try {
-          const position = Y.decodeRelativePosition(fromBase64(anchor.slice('stored:'.length)));
+          const position = Y.decodeRelativePosition(base64ToBytes(anchor.slice('stored:'.length)));
           const absolute = Y.createAbsolutePositionFromRelativePosition(position, this.doc);
           return absolute && absolute.type === this.text ? absolute.index : null;
         } catch {

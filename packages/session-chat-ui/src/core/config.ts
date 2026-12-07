@@ -209,7 +209,7 @@ function toVariantMetrics(role: TypeRole, familyCssStr: string): VariantMetrics 
  * Derive a FontConfig (pretext measurement side) from a ChatConfig.
  * Both `boldItalic` and `body-bold` read the same weight; boldItalic adds italic style.
  */
-export function toFontConfig(config: ChatConfig): FontConfig {
+function toFontConfig(config: ChatConfig): FontConfig {
   const sans = familyCss(config, 'sans');
   const mono = familyCss(config, 'mono');
   const r = config.roles;

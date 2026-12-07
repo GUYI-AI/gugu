@@ -56,7 +56,7 @@ const agent: AgentPayload = {
 function program(dependencyId: string, leg: 'tui' | 'acp'): AgentProgramStatus {
   return {
     dependencyId, name: dependencyId, binaryName: dependencyId, legs: [leg],
-    reading: 'installed', status: 'available', version: null, managed: false, managedVersion: null, managedUpdateAvailable: false,
+    reading: 'installed', status: 'available', version: null, managed: false, managedVersion: null, managedUpdateAvailable: false, managedLatestVersion: null,
   };
 }
 
