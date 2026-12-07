@@ -12,7 +12,6 @@
 
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { fileLinkHrefs, withFileReadings } from '@session-chat/core/markdown/file-readings';
 import { useStreamAnimation } from '@session-chat/components/contexts/StreamContext';
 import { useTheme } from '@session-chat/components/contexts/ThemeContext';
 import { BlockFrame } from '@session-chat/components/engine/block-frame';
@@ -142,9 +141,9 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         const id = untrack(() => props.node.layout.id);
         root.innerHTML = html;
         onCleanup(hydrateMentionIcons(root));
-        // The chat files its pills link that the host has not read yet: read, the block is measured again with them.
-        const files = fileLinkHrefs(root);
-        if (files.length) commands().onFileLinksShown?.(files);
+        // The chat files its pills link: the host reads them, and the block is built again with what it read.
+        const files = untrack(() => props.node.layout.raw.fileLinks);
+        if (files) commands().onFileLinksShown?.(files);
         highlightNestedCode(root, caches);
         // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
         if (stream?.streaming()) {
@@ -199,16 +198,14 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
 
   measure(block: HtmlBlock, ctx: MeasureCtx): Measured<HtmlLeafLayout> {
     const width = Math.max(1, ctx.width);
-    // A file pill is laid out with what the host read of it (its name), so it is measured at the width it paints at.
-    const html = withFileReadings(block.html, ctx.fileReading);
-    const metrics = measureHtml(html === block.html ? block : { ...block, html }, width, ctx.theme);
+    const metrics = measureHtml(block, width, ctx.theme);
     const layout: HtmlLeafLayout = {
       kind: 'html',
       id: block.id,
       top: 0,
       height: metrics.height,
       contentWidth: metrics.width,
-      html,
+      html: block.html,
       raw: block,
     };
     return { height: metrics.height, width: metrics.width, layout };

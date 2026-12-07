@@ -40,6 +40,7 @@ import {
 } from './highlight/highlighter';
 import type { CommandProvider } from './markdown/command-provider';
 import type { Block } from './markdown/document';
+import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
 import { parseMarkdownToBlocks } from './markdown/parse';
 
@@ -356,10 +357,13 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 export function createParseCaches(
   mentionProvider?: MentionProvider,
   commandProvider?: CommandProvider,
-  uri?: string
+  uri?: string,
+  /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
+  fileLinks?: () => FileLinkReadings
 ): ParseCaches {
-  // Block parse cache — keyed by messageId, the most recently read last; the oldest go past BLOCK_CACHE_MAX.
-  const blockCache = new Map<string, { text: string; blocks: Block[] }>();
+  // Block parse cache — keyed by messageId and the file readings its text was built with, the most recently read last;
+  // the oldest go past BLOCK_CACHE_MAX.
+  const blockCache = new Map<string, { text: string; files: FileLinkReadings | undefined; blocks: Block[] }>();
 
   // Streaming parse records — keyed by messageId. Cleared when the non-streaming
   // parseBlocks path is taken (i.e. on turn freeze).
@@ -371,14 +375,16 @@ export function createParseCaches(
     parseBlocks(id, markdown) {
       // Clear any streaming record — this path is taken after turn freeze.
       streamCache.delete(id);
+      // A text linking chat files is built with what the host read of them: a new reading builds it again.
+      const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
       const hit = blockCache.get(id);
       blockCache.delete(id);
-      if (hit && hit.text === markdown) {
+      if (hit && hit.text === markdown && hit.files?.readings === files?.readings && hit.files?.unreadable === files?.unreadable) {
         blockCache.set(id, hit);
         return hit.blocks;
       }
-      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri);
-      lruSet(blockCache, id, { text: markdown, blocks }, BLOCK_CACHE_MAX);
+      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri, files);
+      lruSet(blockCache, id, { text: markdown, files, blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
 

@@ -98,14 +98,14 @@ export type ChatSessionState = {
   setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
-  /** What the host read of a chat file a message links (`onFileLinksShown`); rows re-measure with its name. */
+  /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
   setFileReading(href: string, reading: FileReading): void;
 };
 
 /** A MessageBody as the host drew it, in px. */
 export type BodySize = { width: number; height: number };
-export type { FileReading } from '../core/markdown/file-readings';
-import type { FileReading } from '../core/markdown/file-readings';
+export type { FileReading } from '../core/markdown/to-html';
+import type { FileReading } from '../core/markdown/to-html';
 
 export type ChatSessionSnapshot = {
   readonly permissions: readonly AcpPermissionRequest[];
@@ -130,8 +130,8 @@ export type ChatSessionSnapshot = {
   readonly deliveredMessages?: ReadonlyMap<string, DeliveryMessagePresentation>;
   /** Last drawn size of a sent message's slot; kept with the conversation so a remounted view measures it at once. */
   bodySize(messageId: string): BodySize | undefined;
-  /** What the host read of a linked chat file, by its link; kept with the conversation like `bodySize`. */
-  fileReading(href: string): FileReading | undefined;
+  /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
+  readonly fileReadings: ReadonlyMap<string, FileReading>;
   terminalSnapshot(terminalId: string): TerminalState | null;
 };
 
@@ -257,7 +257,8 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
   createRoot((dispose) => {
     disposeRoot = dispose;
     transcript = createTranscript(ctx.folderFileSize);
-    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri);
+    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri,
+      () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);
@@ -383,7 +384,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get nativePublicationFailures() { return nativePublicationFailures(); },
     get deliveredMessages() { return deliveredMessages(); },
     bodySize: (messageId) => bodySizes().get(messageId),
-    fileReading: (href) => fileReadings().get(href),
+    get fileReadings() { return fileReadings(); },
     get backgroundTasks() {
       return backgroundTasks();
     },
@@ -410,7 +411,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     },
     setFileReading: (href, reading) => {
       const known = fileReadings().get(href);
-      if (known && known.name === reading.name && known.unavailable === reading.unavailable && known.title === reading.title) return;
+      if (known && known.name === reading.name && known.reason === reading.reason) return;
       setFileReadings(new Map(fileReadings()).set(href, reading));
     },
     setTerminals: (next) => setTerminals(new Map(next.map(terminal => [terminal.terminalId, terminal]))),

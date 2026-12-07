@@ -42,6 +42,7 @@ export type {
   HeightmapStore,
   ChatSessionState,
   ChatSessionSnapshot,
+  FileReading,
   PendingPrompt,
   ConnectSessionSource,
   ConnectSessionOptions,

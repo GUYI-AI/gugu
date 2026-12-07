@@ -37,7 +37,10 @@ import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom';
 import { Hint } from '@/components/ui/Tooltip';
 import { FailedSendStatus } from '@/components/chat/FailedSendStatus';
-import { readLinkedFile } from '@/components/markdown/linkedFileReading';
+import { linkedFileReading } from '@/components/markdown/linkedFileReading';
+import { chatFileMetadata } from '@/lib/fileMetadataReplica';
+import { refreshFailure, useReplicas, valueOf } from '@/lib/replica';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { lendSessionFileReader } from '@/lib/sessionFileReaders';
 import { readWholeOpenedFile } from '@/components/session-watch/opened-output-open';
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -131,15 +134,19 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     return () => setInputFailures(current => current.filter(entry => entry !== target));
   }, []);
 
-  // The chat files a painted block links: read once each, as the chat's file pill reads them, into the conversation's
-  // state, which lays the transcript's pill out with the name (or greys it with why it cannot be read).
+  // The chat files a painted block links, followed as the chat's file pill follows them (its live replica): each answer,
+  // a file deleted later included, goes to the conversation's state, which builds the pill with it.
+  const [fileLinks, setFileLinks] = useState<readonly string[]>([]);
   const onFileLinksShown = useCallback<NonNullable<ChatCommands['onFileLinksShown']>>(hrefs => {
-    for (const href of hrefs) {
-      const state = propsRef.current.state.session;
-      if (state.state.fileReading(href)) continue;
-      void readLinkedFile(href).then(reading => { if (reading) propsRef.current.state.session.setFileReading(href, reading); });
-    }
+    setFileLinks(known => hrefs.every(href => known.includes(href)) ? known : [...new Set([...known, ...hrefs])]);
   }, []);
+  const fileReadings = useReplicas(chatFileMetadata, fileLinks.map(href => [parseGroupFileLink(href)?.itemId ?? ''] as [string]));
+  useEffect(() => {
+    fileLinks.forEach((href, index) => {
+      const reading = fileReadings[index]!;
+      if (reading.state !== 'unknown') propsRef.current.state.session.setFileReading(href, linkedFileReading(valueOf(reading) ?? null, refreshFailure(reading) !== null));
+    });
+  }, [fileLinks, fileReadings]);
 
   // What the agent sent to people: the slot each row reserves goes to the app's SentMessageBodyHost, which draws the
   // chat's own MessageBody there and reports its size back into this conversation's state.
