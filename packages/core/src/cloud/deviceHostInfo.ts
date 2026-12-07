@@ -13,7 +13,7 @@ import { arch as osArch, homedir as osHomedir, platform as osPlatform, release a
 import { join } from 'node:path'
 import { assistantHomeKind } from '../shared/assistantPolicy'
 import type { DeviceHostInfo, DeviceServerDisk, DeviceServerRollback, DeviceServerUpdate } from '../shared/types/deviceHost'
-import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_ACTIVITY_STALE_MS } from './serverMachineHealth'
+import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_ACTIVITY_STALE_MS, serverUpdateStaleMs } from './serverMachineHealth'
 import { readServerConnectVia } from './serverConnectVia'
 import { tunnelActiveAt, tunnelRelayUp } from './remoteTunnel'
 
@@ -32,13 +32,6 @@ const SERVER_ROLLBACK_REPORT_MS = 7 * 24 * 60 * 60 * 1000
  * 账号进程钉在和桌面匹配的那一版上,自己的版本说明不了守护进程跑的是哪一版 —— 要知道就读这一份。
  */
 export const SUPERVISOR_HEALTH_FILE = 'supervisor-health.json'
-
-/** 「下载中」最多这么久不更新就当它已经不在下载了(守护进程可能半路没了)。 */
-const SERVER_UPDATE_DOWNLOADING_STALE_MS = 2 * 60 * 60 * 1000
-/** 「就绪、等空闲」每 30 秒续写一次;超过这么久没续写 = 守护进程已不在等,不再报。 */
-const SERVER_UPDATE_READY_STALE_MS = 10 * 60 * 1000
-/** #6264「更新没成功」守护进程每分钟续写;同样超过这么久没续写 = 它已不在,不再报。 */
-const SERVER_UPDATE_FAILED_STALE_MS = SERVER_UPDATE_READY_STALE_MS
 
 /** darwin 内核主版本 → macOS 版本号。20→11(Big Sur)… 24→15;25 起苹果把版本号跳到 26(Tahoe)。 */
 function macosVersionFromDarwin(release: string): string | null {
@@ -91,10 +84,7 @@ export function parseServerUpdateState(text: string, nowMs: number, activityText
   if (data.state !== 'downloading' && data.state !== 'ready' && data.state !== 'switching' && data.state !== 'failed') return null
   if (typeof data.version !== 'string' || !data.version) return null
   if (typeof data.at !== 'number' || !Number.isFinite(data.at)) return null
-  const age = nowMs - data.at
-  const limit =
-    data.state === 'downloading' ? SERVER_UPDATE_DOWNLOADING_STALE_MS : data.state === 'failed' ? SERVER_UPDATE_FAILED_STALE_MS : SERVER_UPDATE_READY_STALE_MS
-  if (age > limit) return null
+  if (nowMs - data.at > serverUpdateStaleMs(data.state)) return null
   const update: DeviceServerUpdate = { state: data.state, version: data.version }
   if (data.state === 'failed' && (data.cause === 'boot' || data.reason === 'boot-failed')) update.reason = 'boot-failed'
   if (data.state === 'ready' && activityText) {
