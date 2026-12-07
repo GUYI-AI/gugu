@@ -302,10 +302,10 @@ const plugin = definePlugin(
       startupDelivery: 'delivery-bridge',
     },
     /**
-     * 聊天面板腿 `session/load` / `session/resume`;终端腿续跑 `--conversation <id>`。
-     * 分叉由咕咕在 `agy` 自己的存档上做(`./fork.ts`:SQLite 一致快照 + 库内旧 id 等长改写,来源不动):
-     * 聊天面板腿经 `acp.forkSessionInStorage`,随后 `session/load`;终端腿的 `agy` 没有任何启动参数能分叉
-     * (`agy --help` 全表)⇒ 经 `sessions.forkSessionInStorage`,宿主随后 `--conversation <新 id>` 续跑。
+     * 聊天面板腿 `session/load` / `session/resume`,分叉是标准 `session/fork`(1.5.23 起,`initialize` 报
+     * `sessionCapabilities.fork`);终端腿续跑 `--conversation <id>`,而 `agy` 没有任何启动参数能分叉(`agy --help`
+     * 全表)⇒ 咕咕在它自己的存档上分叉(`./fork.ts`,经 `sessions.forkSessionInStorage`),宿主随后
+     * `--conversation <新 id>` 续跑。
      */
     sessions: {
       kind: 'resumable',
@@ -367,8 +367,6 @@ export const provider = registerPluginBehavior(plugin, {
     authenticateWhenAdvertised: ANTIGRAVITY_GATEWAY_AUTH,
     // 用户 skill 它读进了系统提示却不经 ACP 报 ⇒ 咕咕按它认的四处目录补进「/」面板(见 ./skills.ts)。
     discoverCommands: discoverAntigravitySkills,
-    // 复制存档并改写 id,运行时再 `session/load`(见 ./fork.ts)。
-    forkSessionInStorage: (ctx) => forkAntigravityCliSession(ctx),
     // 规则文件它一处都不读 ⇒ 咕咕按官方文档的位置读出来,随会话级背景进第一轮(见 ./rules.ts)。
     readRules: readAntigravityRules,
     // 失败的回合它报成 end_turn(错误写成一句回复,或只在 stderr 留一行)⇒ 认出来按失败结算(见 ./turn-failure.ts)。

@@ -5,7 +5,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import type { AcpStorageForkContext } from '@gugu/session-core/agents/plugins';
 
 /**
- * Antigravity 的分叉 —— 咕咕在 `agy` 自己的会话存档上做。
+ * Antigravity 终端腿的分叉 —— 咕咕在 `agy` 自己的会话存档上做(聊天面板腿走标准 `session/fork`)。
  *
  * ## 为什么要改写 id
  *

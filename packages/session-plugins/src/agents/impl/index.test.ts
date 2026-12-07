@@ -1646,8 +1646,8 @@ describe('pluginRegistry', () => {
 
     expect(
       pluginRegistry.get('antigravity')!.behavior.acp?.forkSessionInStorage,
-      'antigravity forks through its storage adapter',
-    ).toBeTypeOf('function');
+      'antigravity forks its chat leg through the standard session/fork',
+    ).toBeUndefined();
 
     for (const id of unresolvedForkAdapters) {
       const provider = pluginRegistry.get(id)!;

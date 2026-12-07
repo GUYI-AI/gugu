@@ -368,13 +368,14 @@ export const antigravitySessionBundleDescriptor = {
   },
   surfaces: ANTIGRAVITY_SESSION_TUI_ENABLED ? ['acp', 'tui'] : ['acp'],
   /**
-   * `agy acp` 与它在聊天面板腿上用到的东西从 1.5.0 起才有(二进制里的 changelog:`agy acp` 子命令、第二条
-   * `session/prompt` 插话、default / accept-edits / plan 三档、按会话的模型与思考深度、`session/resume`)。
-   * 更旧的 agy 起不来这条腿 ⇒ 说版本太低并挡住启动,❌ 退回别的程序。`agy --version` 只打一行版本号(1.5.25 实测)。
+   * 聊天面板腿用到的东西,按 agy 二进制里的 changelog:1.5.0 起有 `agy acp` 子命令、第二条 `session/prompt` 插话、
+   * default / accept-edits / plan 三档、按会话的模型与思考深度、`session/resume`;1.5.23 起有标准 `session/fork`
+   * (分叉走它)⇒ 下限 1.5.23。更旧的 agy 说版本太低并挡住启动,❌ 退回别的程序。终端腿同一个程序、同一个下限。
+   * `agy --version` 只打一行版本号(1.5.25 实测)。
    */
   runtimeCompatibility: {
-    acp: { kind: 'semver-supported-floor', supportedFloor: '1.5.0', versionArgs: ['--version'] },
-    tui: { kind: 'semver-supported-floor', supportedFloor: '1.5.0', versionArgs: ['--version'] },
+    acp: { kind: 'semver-supported-floor', supportedFloor: '1.5.23', versionArgs: ['--version'] },
+    tui: { kind: 'semver-supported-floor', supportedFloor: '1.5.23', versionArgs: ['--version'] },
   },
   sessionpage: {
     /**

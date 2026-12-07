@@ -302,10 +302,10 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
     expect(mcp.toolNames.surfaces.tui).not.toHaveProperty('server');
   });
 
-  it('分叉两条腿都有:终端腿经 sessions.forkSessionInStorage 在 antigravity-cli 存档上分叉,聊天面板腿经 acp 那一格', () => {
+  it('分叉两条腿都有:终端腿经 sessions.forkSessionInStorage 在 antigravity-cli 存档上分叉,聊天面板腿走标准 session/fork', () => {
     expect(agy().capabilities.sessions.fork).toBe('supported');
     expect(agy().behavior.sessions?.forkSessionInStorage).toBeTypeOf('function');
-    expect(agy().behavior.acp?.forkSessionInStorage).toBeTypeOf('function');
+    expect(agy().behavior.acp?.forkSessionInStorage).toBeUndefined();
   });
 });
 
