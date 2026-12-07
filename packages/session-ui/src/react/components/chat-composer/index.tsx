@@ -210,10 +210,8 @@ export interface ChatComposerProps {
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
   /** Lets the host handle pasted and dropped images instead of the data-URL path. */
   onImageFilesDropped?: (files: File[], source?: 'paste' | 'drop') => void;
-  /** Places images at their draft markers. Phone capsules retain their photo tiles and quality controls. */
+  /** Places images at their draft markers. Phone capsules retain their photo tiles. */
   inlineImages?: boolean;
-  onAttachmentQualityChange?: (id: string) => void;
-  attachmentQualityLocked?: boolean;
   /** Given: each attachment chip has a 「只读」 toggle (off by default); read-only is decided when the message is sent. */
   onAttachmentReadOnlyChange?: (id: string) => void;
   /** Hands ordinary files to the host for filesystem path mentions. */
@@ -824,7 +822,7 @@ function renderComposerBar(
 ) {
   const {
     permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
-    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked, onAttachmentReadOnlyChange,
+    onAttachmentsChange, onRetryAttachment, onAttachmentReadOnlyChange,
   } = props;
   const {
     disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
@@ -846,7 +844,7 @@ function renderComposerBar(
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
       {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
-        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked}
+        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} />}
 
       {renderComposerEditorArea(props, state, promptEditor)}

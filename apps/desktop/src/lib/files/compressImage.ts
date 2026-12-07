@@ -1,0 +1,36 @@
+/**
+ * The one way an image is made smaller before it is sent: phone photos (Photos, Camera, recent photos) and screenshots
+ * pasted into an agent's composer.
+ * - JPEG at 0.85: every WebView encodes it; iOS cannot encode WebP from a canvas.
+ * - At most 2048×2048 worth of pixels rather than a 2048 long edge: a 1080×2400 phone screenshot keeps every pixel and
+ *   its text stays sharp, while a 12 MP photo still comes down to about 2450×1630.
+ * - JPEG has no alpha: transparent pixels land on white, not black.
+ * A GIF or SVG keeps its bytes, and so does an image that is already small, one this device cannot decode, or one the
+ * encoding does not make smaller. Whoever wants the original attaches it as a file.
+ */
+const MAX_PIXELS = 2048 * 2048
+const QUALITY = 0.85
+const SMALL_ENOUGH = 512 * 1024
+
+export async function compressImage(file: File): Promise<File> {
+  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return file
+  const bitmap = await createImageBitmap(file).catch(() => null)
+  if (!bitmap) return file
+  try {
+    const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (bitmap.width * bitmap.height)))
+    if (scale === 1 && file.size <= SMALL_ENOUGH) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) return file
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
+    if (!blob || blob.size >= file.size) return file
+    return new File([blob], (file.name || 'image').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified })
+  } finally {
+    bitmap.close()
+  }
+}

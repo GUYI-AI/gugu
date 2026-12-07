@@ -27,7 +27,7 @@ import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
-import { compressPhoto } from './compressPhoto'
+import { compressImage } from '@/lib/files/compressImage'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { Camera, Check, Image, Paperclip } from '@/lib/icons'
@@ -125,7 +125,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   // 照片 / 拍摄先原样进附件区,压完按 id 记下压缩件,按此刻的「原图」勾选决定发哪一份:
   // 这期间发送、删除、切会话都找不到这个 id,换不到别处去。
   const keepCompressed = useCallback((id: string, file: File) => {
-    void compressPhoto(file).then((compressed) => {
+    void compressImage(file).then((compressed) => {
       if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file
         ? { ...item, file: sendOriginalRef.current ? file : compressed, photo: { original: file, compressed } } : item))
     })

@@ -1216,7 +1216,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         }}
         onDirectoriesDropped={attachDirectories}
         onRetryAttachment={fileUploads.retry}
-        onAttachmentQualityChange={id => { if (!sendingRef.current) fileUploads.toggleQuality(id); }}
         dataDropTypes={dataDropTypes}
         onDataDropped={onDataDropped}
         onViewAttachment={(att, cell) => {

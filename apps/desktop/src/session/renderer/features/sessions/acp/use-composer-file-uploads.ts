@@ -11,7 +11,7 @@ import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint';
 import { holdTurnFile } from '@/lib/outbox/kinds/sessionInput';
-import { selectedScreenshot, screenshotQuality, toggleScreenshotQuality, retryScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
+import { selectedScreenshot, isPastedScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { log } from '@renderer/utils/logger';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -30,7 +30,7 @@ type ComposerFileUploadArgs = {
   to: () => Promise<FolderFileTarget>;
   setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>;
   translate: Translate;
-  /** A pasted screenshot offers its original or a compressed copy (an existing session's composer). */
+  /** A pasted screenshot goes compressed (an existing session's composer). */
   screenshots?: boolean;
 };
 
@@ -58,15 +58,15 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     const upload: Upload = { file, controller, settled: Promise.resolve(false), placed: null, status: 'running' };
     uploads.set(chipId, upload);
     const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
-    const quality = readArgs().screenshots ? screenshotQuality(file) : undefined;
-    patch(chipId, { imageQuality: quality, state: 'uploading', progress: quality === 'compressed' ? undefined : 0, cancelable: true, retryable: undefined,
-      meta: quality === 'compressed' ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
+    const screenshot = readArgs().screenshots === true && isPastedScreenshot(file);
+    patch(chipId, { state: 'uploading', progress: screenshot ? undefined : 0, cancelable: true, retryable: undefined,
+      meta: screenshot ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
     const to = (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
     let selected = file;
-    upload.settled = Promise.all([readArgs().screenshots ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
+    upload.settled = Promise.all([screenshot ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
       controller.signal.throwIfAborted();
       selected = source;
-      const previewUrl = quality ? await screenshotPreview(source) : undefined;
+      const previewUrl = screenshot ? await screenshotPreview(source) : undefined;
       controller.signal.throwIfAborted();
       if (active()) patch(chipId, { name: source.name, mimeType: source.type, progress: 0, meta: progressMeta(0, source.size), ...(previewUrl ? { previewUrl } : {}) });
       return placeFolderFile(source, destination, { signal: controller.signal, onProgress: (sent, total) => {
@@ -76,7 +76,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       if (!active()) return false;
       upload.placed = placed;
       upload.status = 'done';
-      patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (quality ? ` (${readArgs().translate(selected === file ? 'composer.screenshotOriginal' : 'composer.screenshotCompressed')})` : '') });
+      patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (selected !== file ? ` (${readArgs().translate('composer.screenshotCompressed')})` : '') });
       return true;
     }, (error: unknown) => {
       upload.status = 'failed';
@@ -85,22 +85,12 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       const tooLarge = error instanceof AttachmentsError && error.code === 'too_large';
       const code = (error as { code?: string })?.code;
       const key = code === 'task_identity_missing' ? 'composer.attachmentIdentityRequired'
-        : code === 'screenshot_processing_failed' ? 'composer.screenshotFailed'
         : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
       patch(chipId, { state: 'error', progress: undefined, cancelable: undefined,
         meta: readArgs().translate(key), retryable: !tooLarge && code !== 'task_identity_missing' });
       return false;
     });
     return upload.settled;
-  };
-
-  const toggleQuality = (chipId: string) => {
-    const upload = uploads.get(chipId);
-    if (!upload || !readArgs().screenshots || !screenshotQuality(upload.file)) return;
-    upload.controller.abort();
-    uploads.delete(chipId);
-    toggleScreenshotQuality(upload.file);
-    void start(chipId, upload.file);
   };
 
   /** 上一枚 chip(已经在条上的就地接着用)并立刻开始放。 */
@@ -112,7 +102,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
         : [...prev, placing]);
       const settled = start(chip.id, file);
       // 粘贴的截图由 start 按选中的那份出预览;其余还没有预览的图片在这里读一份缩略图。
-      if (chip.kind === 'image' && !chip.previewUrl && !screenshotQuality(file)) {
+      if (chip.kind === 'image' && !chip.previewUrl && !(readArgs().screenshots && isPastedScreenshot(file))) {
         void readFileAsDataUrl(file).then((previewUrl) => {
           if (previewUrl && uploads.get(chip.id)?.file === file) patch(chip.id, { previewUrl });
         });
@@ -124,7 +114,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   const retry = (
     (chipId: string) => {
       const upload = uploads.get(chipId);
-      if (upload?.status === 'failed') { retryScreenshot(upload.file); void start(chipId, upload.file); }
+      if (upload?.status === 'failed') void start(chipId, upload.file);
     }
   );
 
@@ -210,7 +200,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     target.current = null;
   });
 
-  return { add, replaceImage, retry, toggleQuality, keepOnly, failed, handOver, placeEach, has, forget, clear,
+  return { add, replaceImage, retry, keepOnly, failed, handOver, placeEach, has, forget, clear,
     draftFile: (chipId: string) => uploads.get(chipId)?.file };
 }
 
