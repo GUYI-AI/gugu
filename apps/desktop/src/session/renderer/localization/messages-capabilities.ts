@@ -393,7 +393,6 @@ export const enUSCapabilityMessages = {
     'Storage was cleared, but the profile is still listed. {detail}',
 
   // ── settings · agents page ─────────────────────────────────────────────────
-  'agentsPage.signInStep': 'Step {current} of {total}',
   'agentsPage.signInChooseMethod': 'Choose how to sign in to {provider}',
   'agentsPage.signInCancel': 'Cancel sign-in',
   'agentsPage.signInRetry': 'Try again',
@@ -1273,7 +1272,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.deleteProfileStillListed': '存储已清除，但该配置仍在列表中。{detail}',
 
   // ── 设置 · 智能体页 ─────────────────────────────────────────────────────────
-  'agentsPage.signInStep': '第 {current} 步，共 {total} 步',
   'agentsPage.signInChooseMethod': '选择 {provider} 的登录方式',
   'agentsPage.signInCancel': '取消登录',
   'agentsPage.signInRetry': '重试',

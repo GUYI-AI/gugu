@@ -25,7 +25,7 @@ import { AGENT_DEPENDENCIES, getDependencyDescriptor } from './registry';
 type DesktopDependencyManager = HostDependencyManager<LocalExecutionContext>;
 
 const offeredAgentDependencies = AGENT_DEPENDENCIES.filter((dependency) =>
-  listPlugins().some((provider) => provider.metadata.id === (dependency.ownerId ?? dependency.id))
+  listPlugins().some((provider) => provider.metadata.id === dependency.id)
 );
 
 function syncGitExecutable(event: DependencyStatusUpdatedEvent): void {
@@ -89,10 +89,9 @@ export const localDependencyManager = new HostDependencyManager(localExecutionCo
   // 量一家 agent 的版本,用的就是它真跑起来时那份环境(#5702)。从前用的是通用外部工具环境 ——
   // 于是「面板上显示装没装 / 什么版本」和按下开始之后的那次运行,各在一个环境里,而且不报错。
   // 实测(2026-09-16 MBP):`<bin> --version` 跑的是选中那份,但读不到设置里为这一家填的变量。
-  // 伴随程序(#6335)跑起来就是属主那一家的某条腿 ⇒ 环境按属主算(`getPlugin('antigravity-cli')` 会抛)。
   resolveProbeEnv: (descriptor) =>
     descriptor.category === 'agent'
-      ? resolveLocalAgentSpawnEnv(descriptor.ownerId ?? descriptor.id, 'version-probe')
+      ? resolveLocalAgentSpawnEnv(descriptor.id, 'version-probe')
       : Promise.resolve(undefined),
   // 不能执行的家(ACP 注册表那一形态,#6335):咕咕装的那份,版本读启动器上的发行标记。
   readManagedVersion: readManagedLauncherRelease,

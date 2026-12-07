@@ -153,10 +153,6 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
-  /** Other programs resolved by the host, preserving the user's selected installations. */
-  programs?: Readonly<Record<string, string>>;
-  /** Login only: null selects the primary program; a string selects a declared companion. */
-  authProgram?: string | null;
   /** Main-process-issued platform credentials. Present only on the private ACP worker path. */
   platform?: AcpPlatformInjection;
   /**

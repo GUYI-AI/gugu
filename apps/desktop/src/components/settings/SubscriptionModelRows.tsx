@@ -38,7 +38,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const [renaming, setRenaming] = useState(false);
   const reading = useConnectionDetails(machine, agent.id, connection.id);
   const details = reading.state === 'value' ? reading.value : undefined;
-  const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
+  const { auth } = useAgentAuthStatus(agent.id, { machine, probe: false });
   const status = expiredCurrentAccount(connection.current, auth?.status) ?? details?.status;
   const signedIn = status?.kind === 'authenticated' ? status : undefined;
   const plan = details?.plan;

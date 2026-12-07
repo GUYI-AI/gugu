@@ -348,7 +348,7 @@ describe('pluginRegistry', () => {
       devin: ['acp', 'tui'],
       qwen: ['acp', 'tui'],
       droid: ['acp', 'tui'],
-      // #6335:两条腿、两个程序 —— 聊天面板 `agy_acp_server` + 终端 `agy`(2026-09-24 第二层接回)。
+      // 两条腿都跑 `agy`:聊天面板 `agy acp`,终端 `agy`。
       // Windows 上终端腿不开(`ANTIGRAVITY_SESSION_TUI_ENABLED`,理由见该家 session-bundle)。
       antigravity: ANTIGRAVITY_SESSION_TUI_ENABLED ? ['acp', 'tui'] : ['acp'],
       cursor: ['acp', 'tui'],
@@ -1523,7 +1523,7 @@ describe('pluginRegistry', () => {
       )
     );
     expect(withRunnableLogin.map((provider) => provider.metadata.id).sort()).toEqual([
-      // #6335:antigravity 没有登录子命令,走协议登录(ACP `authenticate`)。
+      // antigravity:`agy acp --login`。
       'antigravity',
       'claude',
       // #7525:codebuddy 也没有登录子命令,走协议登录(ACP `authenticate`,国际版 / 中国版两条)。
@@ -1621,7 +1621,7 @@ describe('pluginRegistry', () => {
       'dsh',
     ] as const;
     const verifiedForkAdapters = [
-      // agy_acp_server 的 `session/fork` 是空桩;分叉由宿主在它的存档上做(./antigravity/fork.ts,#6335)。
+      // agy ≥1.5.23 的 ACP `session/fork`;终端腿仍由宿主在存档上做(./antigravity/fork.ts)。
       'antigravity',
       'claude',
       'codex',
@@ -1823,12 +1823,7 @@ describe('pluginRegistry', () => {
     //           没有它启动器就发布了一条跑不起来的路(实测 `exec: node: not found`)。
     // ACP 注册表:落点读注册表那一条,这里只卡 agent id 与 `package` 同名、且不带 npm 下载源(#6335)。
     for (const d of pluginRegistry.getAll()) {
-      // 伴随程序(#6335)的装法与主程序同一套约束。
-      const installCommandSets = [
-        d.capabilities.hostDependency.installCommands,
-        ...(d.capabilities.hostDependency.companions ?? []).map((c) => c.dependency.installCommands),
-      ];
-      for (const [platform, options] of installCommandSets.flatMap((set) => Object.entries(set))) {
+      for (const [platform, options] of Object.entries(d.capabilities.hostDependency.installCommands)) {
         for (const option of options ?? []) {
           const target = option.target;
           expect(target?.kind, `${d.metadata.id}.${platform} mise option needs a mise target`).toBe(

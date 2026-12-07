@@ -81,7 +81,7 @@ function fixture() {
 it('uses the headless override with the login root and method environment', async () => {
   const { scope, host, runContext, buildHeadlessLoginCommand, buildLoginCommand } = fixture();
   try {
-    const result = await host.buildLoginCommand(provider, 'device', runContext, undefined, { headless: true });
+    const result = await host.buildLoginCommand(provider, 'device', runContext, { headless: true });
     const env = expect.objectContaining({ LOGIN_ROOT: 'sign-in', SHARED: 'method' });
     expect(result).toEqual({ success: true, data: { command: '/fixture/device-login', args: ['use-code'], env } });
     expect(buildHeadlessLoginCommand).toHaveBeenCalledWith({ cli: '/fixture/primary', env }, 'device');
@@ -98,7 +98,7 @@ it('uses the declared local args when the override returns null and refuses brow
       success: true,
       data: { command: '/fixture/primary', args: ['browser-login'], env: expect.objectContaining({ LOGIN_ROOT: 'sign-in' }) },
     });
-    expect(await host.buildLoginCommand(provider, 'browser', runContext, undefined, { headless: true })).toEqual({
+    expect(await host.buildLoginCommand(provider, 'browser', runContext, { headless: true })).toEqual({
       success: false,
       error: { type: 'invalid-state', message: "Auth method 'browser' of provider 'fixture-agent' has no headless sign-in" },
     });
@@ -121,13 +121,11 @@ it('passes ACP inputs to the selected CLI and layers the final launch environmen
         autoReviewAllowed: false,
         autoReviewReason: 'review-unavailable',
       },
-      authProgram: 'primary',
       capabilitySpawnEnv: { SHARED: 'capability' },
       capabilitySpawnArgs: ['extra-capability'],
     });
     expect(buildSpawn).toHaveBeenCalledWith(expect.objectContaining({
       cli: '/fixture/primary',
-      authProgram: 'primary',
       connectionArgs: ['connection-arg'],
       adapterEntry: '/fixture/adapter',
       capabilityEnv: { SHARED: 'capability' },

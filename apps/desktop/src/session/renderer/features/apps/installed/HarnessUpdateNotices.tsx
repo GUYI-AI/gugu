@@ -30,9 +30,9 @@ export function HarnessUpdateNotices() {
     const updating = busy.has(id)
     const control = installedAgentControl(agent, reading, updating)
     const step = control.update
-    if (!step || !control.managedUpdateVersions) continue
+    if (!step || control.managedUpdateVersion === null) continue
     const name = agent.name
-    const version = control.managedUpdateVersions.filter(Boolean).join(' / ')
+    const version = control.managedUpdateVersion
     const failure = updating ? null : failures.get(id) ?? null
     const action = {
       label: () => translateSessionMessage('agentsPage.updateAction'),

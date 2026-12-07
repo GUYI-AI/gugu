@@ -89,7 +89,7 @@ export function useHarnessModelCatalog(
     ? reading.value.state
     : reading.state === 'error' ? { kind: 'unavailable', reason: errorReason(reading.error) } : { kind: 'unknown' };
   // #6264 目录探针判不出「登录已失效」,叠上那台机器的 worker 发布的那一格(只订阅,不探)。
-  const { auth, connectionAuth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
+  const { auth, connectionAuth } = useAgentAuthStatus(providerId, { probe: false, machine });
   const state = withoutSignedOutSubscriptions(withAuthExpiry(probed, isAuthExpired(auth)), connectionAuth);
 
   return {

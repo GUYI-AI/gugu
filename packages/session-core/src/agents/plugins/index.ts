@@ -144,10 +144,8 @@ export type {
   AgentAuthDescriptor,
   AgentAuthMethod,
   AgentAuthStatus,
-  AgentProgramAuthDescriptor,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
-  IAgentProgramAuthBehavior,
 } from './capabilities/auth';
 
 export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';

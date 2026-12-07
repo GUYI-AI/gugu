@@ -459,7 +459,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * #5808 原样复发。理由全文在 @@@own-model-tier。
    */
   // #6264 会话在别的机器上:这条登录读数也问那台机器(一套工作台)。
-  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, undefined, {
+  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, {
     machine: machineRegistry.machineOf(store.projectId),
   });
   const costSource =
