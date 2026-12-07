@@ -61,7 +61,7 @@ describe('session composer files', () => {
     });
     const { uploads } = composer();
     const file = new File(['x'.repeat(1000)], 'big.png', { type: 'image/png' });
-    void uploads.add({ id: 'chip', name: file.name, kind: 'image', mimeType: file.type }, file);
+    void uploads.add({ id: 'chip', name: file.name, kind: 'image', mimeType: file.type, previewUrl: 'blob:preview' }, file);
     await vi.waitFor(() => expect(signal).toBeDefined());
     expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', { itemId: 'held:agent-dm', name: 'big.png' }]]));
     expect(holdTurnFile).toHaveBeenLastCalledWith(file, { folderChatId: 'agent-dm' });
