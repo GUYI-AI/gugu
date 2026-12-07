@@ -30,6 +30,7 @@ export function TabCloseButton({
         floating && (centered ? 'left-1/2 -translate-x-1/2' : 'right-1')
       )}
       data-tab-close-floating={floating ? '' : undefined}
+      data-kbd-scope=""
     >
       {/* 状态(转圈、脏点、git 图标、角标)与 × 同坑,× 露面时它让开 —— 显隐判据必须与下面的钮逐字对齐。
           以前只在悬浮时让开:活动页签的 × 是常驻的,于是不悬浮时「运行中」的转圈与 × 叠成一团(owner 实机圈出)。 */}

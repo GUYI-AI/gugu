@@ -146,7 +146,7 @@ function ExportMessageRow({ source, message }: { source: string; message: string
 
 function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
   return <SettingsRow {...row}
-    data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row" />
+    data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} data-kbd-scope="" className="gg-import-row" />
 }
 
 export type ModelImports = { count: (source: string) => number; hasSaved?: (source: string) => boolean; open: (source: string) => void; refresh?: () => void }

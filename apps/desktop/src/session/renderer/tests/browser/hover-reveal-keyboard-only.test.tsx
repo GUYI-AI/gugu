@@ -66,37 +66,37 @@ it.each([
 });
 
 it('kbd-focus-within (member ⋯, tab close): hidden after a click, shown for Tab', async () => {
-  const host = mount('<span data-revealed class="opacity-0 kbd-focus-within:opacity-100"><button data-control>act</button></span>');
+  const host = mount('<span data-kbd-scope data-revealed class="opacity-0 kbd-focus-within:opacity-100"><button data-control>act</button></span>');
   expect(await clickThenTab(host, opacityOf(host))).toEqual({ afterClick: '0', afterTab: '1' });
 });
 
 it('the split view grip: hidden after clicking a tab, shown when Tab lands in the tab bar', async () => {
-  const host = mount('<div class="session-tab-bar"><button data-control>tab</button><span data-revealed class="screen-block-grip">⋮⋮</span></div>');
+  const host = mount('<div class="session-tab-bar" data-kbd-scope><button data-control>tab</button><span data-revealed class="screen-block-grip">⋮⋮</span></div>');
   expect(await clickThenTab(host, opacityOf(host))).toEqual({ afterClick: '0', afterTab: '1' });
 });
 
 it("a message's owner label: hidden after clicking a button in the message, shown for Tab", async () => {
-  const host = mount(`<div><div data-message-bubble-column><div class="msg-sender"><span data-revealed data-message-agent-owner>Ann's agent</span></div>
+  const host = mount(`<div data-kbd-scope><div data-message-bubble-column><div class="msg-sender"><span data-revealed data-message-agent-owner>Ann's agent</span></div>
     <button data-control>quote</button></div></div>`);
   const visibility = () => getComputedStyle(host.querySelector('[data-revealed]')!).visibility;
   expect(await clickThenTab(host, visibility)).toEqual({ afterClick: 'hidden', afterTab: 'visible' });
 });
 
 it("the group column head's fill: none after clicking Create agent, drawn for Tab", async () => {
-  const host = mount('<div class="gg-inner-head-double"><div data-inner-head style="position:relative;height:40px"><button data-control>Create agent</button></div></div>');
+  const host = mount('<div class="gg-inner-head-double"><div class="group/head" data-inner-head style="position:relative;height:40px"><button data-control>Create agent</button></div></div>');
   const fill = () => getComputedStyle(host.querySelector('[data-inner-head]')!, '::before').content;
   expect(await clickThenTab(host, fill)).toEqual({ afterClick: 'none', afterTab: '""' });
 });
 
 it("an import row's cancel: hidden after a click in the row, shown for Tab", async () => {
-  const host = mount('<div class="gg-import-row" data-cancellable><button data-control>row</button><button data-revealed class="gg-import-cancel">Cancel</button></div>');
+  const host = mount('<div class="gg-import-row" data-cancellable data-kbd-scope><button data-control>row</button><button data-revealed class="gg-import-cancel">Cancel</button></div>');
   expect(await clickThenTab(host, opacityOf(host))).toEqual({ afterClick: '0', afterTab: '1' });
 });
 
 // The reveal rules ask `:has()` of containers (message rows, tab bars). A mouse/keyboard switch inside one message must
 // re-style that message, not the conversation: 300 messages on the page.
 it('a mouse/keyboard switch inside one message re-styles that message, not the list', async () => {
-  const row = `<div><div data-message-bubble-column><div class="msg-sender"><span data-message-agent-owner>o</span></div><p><span>text</span></p><button>quote</button></div></div>`;
+  const row = `<div data-kbd-scope><div data-message-bubble-column><div class="msg-sender"><span data-message-agent-owner>o</span></div><p><span>text</span></p><button>quote</button></div></div>`;
   // The message under test comes first (in view, no scrolling), 299 bystanders after it.
   const host = mount(`<div id="list">${row.repeat(300)}</div>`);
   const quote = host.querySelector<HTMLButtonElement>('#list button')!;
