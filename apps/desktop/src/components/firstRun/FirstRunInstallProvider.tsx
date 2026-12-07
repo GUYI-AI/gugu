@@ -22,7 +22,6 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
   const { translate } = useSessionMessages()
   const installation = useAgentInstallationStatuses()
   const [sessions, setTasks] = useState<InstallTask[]>([])
-  const [hidden, setHidden] = useState(false)
   const update = (session: InstallTask) => setTasks((current) => current.some((item) => item.id === session.id)
     ? current.map((item) => item.id === session.id ? session : item)
     : [...current, session])
@@ -50,7 +49,6 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
   // A usable copy here stays the one in use: nothing is written, the selection stays auto, as Settings stores for a
   // local copy that is first on PATH. Anything else gets Gugu's own copy, without asking.
   const start = (ids: FirstRunHarness[]) => {
-    setHidden(false)
     for (const id of ids) {
       const known = current.current.find((session) => session.id === id)
       if (known && known.state !== 'failed') continue
@@ -60,8 +58,8 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
     }
   }
 
-  useNotice('first-run-install', showNotification && sessions.length > 0 && !hidden ? {
-    title: t('firstRun.backgroundInstall'), ongoing: true, onDismiss: () => setHidden(true),
+  useNotice('first-run-install', showNotification && sessions.length > 0 ? {
+    title: t('firstRun.backgroundInstall'), ongoing: true,
     description: <div data-testid="first-run-install-notification">
       {sessions.map((session) => <InstallTaskRow key={session.id} session={session} onRetry={() => start([session.id])}
         onCancel={() => { void rpc.agents.cancelInstall(session.id).catch((error: unknown) => update({ ...session, error: messageForUser(error) })) }} />)}

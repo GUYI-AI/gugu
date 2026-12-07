@@ -36,7 +36,7 @@ it('uses the current inherited action when a higher priority notice keeps the sa
   } finally { harness.cleanup(); }
 });
 
-it('keeps a dismissal through refresh and reopens it for a different attempt', async () => {
+it('shows one card per attempt: the same attempt again is the same card, a new attempt takes the old one down first', async () => {
   const harness = createReactHarness();
   const resource = 'different-attempt';
   const failed: SessionInputNotice = { title: 'Send failed', attempt: 1 };
@@ -45,14 +45,16 @@ it('keeps a dismissal through refresh and reopens it for a different attempt', a
   outlet.dismiss.mockClear();
   try {
     await render(failed);
-    outlet.notify.mock.lastCall?.[0].onDismiss?.();
     await render(undefined);
     await render(failed);
     expect(outlet.notify).toHaveBeenCalledOnce();
+    expect(outlet.dismiss).not.toHaveBeenCalled();
 
+    // Whether a closed card comes back is lib/notices' rule; a new attempt is a new failure, shown as such.
     await render({ ...failed, attempt: 2 });
+    expect(outlet.dismiss).toHaveBeenCalledExactlyOnceWith(resource);
     expect(outlet.notify).toHaveBeenCalledTimes(2);
     await render(null);
-    expect(outlet.dismiss).toHaveBeenCalledExactlyOnceWith(resource);
+    expect(outlet.dismiss).toHaveBeenCalledTimes(2);
   } finally { harness.cleanup(); }
 });

@@ -11,6 +11,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
+import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
@@ -92,7 +93,9 @@ it.each([null, 'remote-headless'])('opens Data Import for %s without copying dat
   expect(calls.diffHome).not.toHaveBeenCalled()
 })
 
-it('offers one persistent first-install prompt and only remembers an explicit action', async () => {
+// Whether a card that was acted on or closed comes back is the notification centre's (lib/notification-center); this module only
+// hands the card to it as read when the person acts on it.
+it('offers one persistent first-install prompt; acting on it closes the card as read', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
   const homes = await firstInstallImportHomes.fetch()
   expect(calls.scanHomes).toHaveBeenCalledWith({ firstInstallOnly: true })
@@ -104,15 +107,15 @@ it('offers one persistent first-install prompt and only remembers an explicit ac
   const [notice] = calls.notice.mock.calls[0]!
   expect(notice).toMatchObject({ ongoing: true })
   expect(notice).not.toHaveProperty('presentation')
-  expect(localStorage.getItem(notice.key)).toBeNull()
   expect(calls.importHome).not.toHaveBeenCalled()
   const open = vi.fn()
+  const close = vi.spyOn(persistentNotices, 'close')
   window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
   notice.action.onClick()
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
-  expect(localStorage.getItem(notice.key)).toBe('1')
+  expect(close).toHaveBeenCalledExactlyOnceWith(notice.key)
   expect(calls.importHome).not.toHaveBeenCalled()
-  localStorage.removeItem(notice.key)
+  close.mockRestore()
 })
 
 it('uses the existing explicit group import for Codex without importing on mount', async () => {
@@ -290,6 +293,17 @@ it('deduplicates the existing prompt by account and machine and routes its actio
   localStorage.removeItem(notice.key)
 })
 
+// Builds before the notification centre wrote these flags when the prompt was closed; they are still read, never written.
+it('does not show a prompt an older build recorded as closed', () => {
+  localStorage.setItem('gugu.firstInstallImport.v1:old-account:local', '1')
+  localStorage.setItem('gugu.firstInstallImport.v1', '1')
+  showFirstInstallImportNotice([home], null, 'old-account')
+  showFirstInstallImportNotice([home])
+  expect(calls.notice).not.toHaveBeenCalled()
+  localStorage.removeItem('gugu.firstInstallImport.v1:old-account:local')
+  localStorage.removeItem('gugu.firstInstallImport.v1')
+})
+
 it('uses connected-machine discovery for the existing prompt and stops publishing after unmount', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   const stop = watchFirstInstallImportNotices('watch-account')
@@ -353,7 +367,8 @@ it('uses the existing import notice for model-only discovery', () => {
   expect(calls.notice).toHaveBeenCalledTimes(1);
   const [notice] = calls.notice.mock.calls[0]!;
   expect(notice.ongoing).toBe(true);
+  const close = vi.spyOn(persistentNotices, 'close');
   notice.action.onClick();
-  expect(localStorage.getItem(notice.key)).toBe('1');
-  localStorage.removeItem(notice.key);
+  expect(close).toHaveBeenCalledExactlyOnceWith(notice.key);
+  close.mockRestore();
 });

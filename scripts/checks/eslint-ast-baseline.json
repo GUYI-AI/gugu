@@ -321,11 +321,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/agents/qwen-upgrade-sign-in.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
     "count": 1
   },

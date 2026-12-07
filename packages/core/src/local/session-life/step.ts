@@ -52,9 +52,16 @@ function hasStartableRow(hold: Hold | null, q: PendingView): boolean {
   return hold?.reason !== 'sign-out' && !awaitsPerson(hold) && afterBarrier(q, hold?.barrier ?? null)
 }
 
-/** A failure only the person resolves: no input starts the session again on its own (hydrate, settle, deliver). */
+/** A failure only the person resolves: nothing starts the session again on its own (hydrate, settle, an outage ending). */
 function awaitsPerson(hold: Hold | null): boolean {
   return hold?.reason === 'start-failed' && hold.awaitsPerson === true
+}
+
+/** New input starts it again (StartFailedHold.recheckOnInput). Holds persisted before that field only name the cause. */
+function recheckOnInput(hold: Hold | null): boolean {
+  if (hold?.reason !== 'start-failed') return false
+  const { name, data } = hold.cause
+  return hold.recheckOnInput === true || name === 'ProviderSessionMissing' || (typeof data === 'string' && data.includes('"type":"provider_session_missing"'))
 }
 
 /** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
@@ -241,7 +248,7 @@ function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEv
 function stepFailed(state: Extract<Life, { kind: 'failed' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
     case 'deliver': case 'start': {
-      if (event.k === 'deliver' && awaitsPerson(state.hold)) return unchanged(state)
+      if (event.k === 'deliver' && awaitsPerson(state.hold) && !recheckOnInput(state.hold)) return unchanged(state)
       const told = state.hold.reason === 'start-failed' ? state.hold.barrier : null
       return start(ctx, true, told, residueTeardown(state))
     }
@@ -262,7 +269,8 @@ function startFailed(state: Extract<Life, { kind: 'starting' }>, event: Extract<
   const untold = q.queued.filter(seq => state.told === null || seq > state.told)
   return [seal({ kind: 'stopping', gen: state.gen, have: state.progress.have,
     destination: { kind: 'held', hold: { reason: 'start-failed', barrier: maxSeq(q), stage: state.progress.at, cause,
-      ...(event.k === 'stage-fail' && event.awaitsPerson ? { awaitsPerson: true as const } : {}) } } }),
+      ...(event.k === 'stage-fail' && event.awaitsPerson ? { awaitsPerson: true as const } : {}),
+      ...(event.k === 'stage-fail' && event.recheckOnInput ? { recheckOnInput: true as const } : {}) } } }),
   [{ e: 'abort', gen: state.gen }, { e: 'teardown', gen: state.gen, have: state.progress.have },
     ...(untold.length ? [{ e: 'report-failure' as const, seqs: untold, cause }] : [])]]
 }

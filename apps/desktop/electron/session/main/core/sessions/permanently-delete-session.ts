@@ -253,7 +253,9 @@ async function dropManagedNativeRecords(provider: string | null, providerSession
     }
     for (const entry of entries) {
       const relative = path.posix.join(top, entry.split(path.sep).join('/'));
-      if (home.historySession(relative)?.id === wanted) matched.push(relative);
+      const session = home.historySession(relative);
+      // Matched by the id Gugu records, as the carry matches it (`providerSessionId` when it is not `id`).
+      if (session && (session.providerSessionId ?? session.id) === wanted) matched.push(relative);
     }
   }
   const removed: string[] = [];
