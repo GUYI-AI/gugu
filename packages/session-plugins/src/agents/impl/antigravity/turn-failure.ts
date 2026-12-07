@@ -1,3 +1,5 @@
+import { antigravityNoticeFailure } from './notice-failure';
+
 /**
  * Antigravity 把失败的回合报成「正常结束」—— 认出它(#6335)。
  *
@@ -11,6 +13,8 @@
  *  · 浏览器:`browser_subagent.py` 的 `Browser automation could not start …`
  *  · 断线:`_send_connection_lost_message` 的 `Agent connection was lost and could not be re-established: …`
  *
+ * 新 `agy acp` 1.5.x 改了说法:失败是一块自成一段的 `\n⚠ …\n` 回复,再照常 `end_turn`(见 ./notice-failure.ts)。
+ *
  * 更糟的一类连这句都没有:执行器在回合开头就失败(例:会话存档里的 id 与请求对不上),Python 那层只把
  * 执行器 stderr 记一行 `harness stderr: Agent run failed: …`,回合 `end_turn`、零输出(2026-09-24 实测)。
  */
@@ -23,6 +27,9 @@ const AGENT_MESSAGE_FAILURES = [
 ];
 
 export function antigravityFailureFromAgentMessage(text: string): string | null {
+  // `agy acp` 1.5.x: its own framed notices (./notice-failure.ts) — read on the raw chunk, the framing is the signal.
+  const notice = antigravityNoticeFailure(text);
+  if (notice) return notice;
   const trimmed = text.trim();
   return AGENT_MESSAGE_FAILURES.some((pattern) => pattern.test(trimmed)) ? trimmed : null;
 }
