@@ -1428,10 +1428,6 @@ html[data-gugu-dragging] :is(webview, iframe) {
 .session-tab-bar[data-strip-narrow] [data-slot="session-machine-status"] :is(.gg-conn-subject, .gg-conn-detail) {
   display: none;
 }
-/* 再窄到页签保不住「图标加一个字」(session-machine-status.tsx data-compact):只留圆点;状态字仍给读屏、悬停看得到。 */
-[data-slot="session-machine-status"][data-compact] :is(.gg-conn-subject, .gg-conn-sep, .gg-conn-detail) {
-  display: none;
-}
 [data-slot="session-machine-status"][data-compact] .gg-conn-word {
   position: absolute;
   width: 1px;

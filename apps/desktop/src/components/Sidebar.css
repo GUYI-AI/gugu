@@ -105,11 +105,6 @@
     animation: gg-rail-wag 0.5s ease-in-out;
   }
 
-  /* 通讯录:后面那个人从前面那人身后滑出来(晚 .1s)。 */
-  .gg-sidebar-item[data-rail='contacts']:hover .gg-rail-back {
-    animation: gg-rail-peek 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s both;
-  }
-
   /* App:拎出来的那一块往缺口里插一下再回去(装上一个 App)。 */
   .gg-sidebar-item[data-rail='apps']:hover .gg-rail-piece {
     animation: gg-rail-slot 0.6s ease-in-out;
@@ -121,14 +116,6 @@
   }
   .gg-sidebar-item[data-rail='settings']:hover svg {
     rotate: 180deg;
-  }
-
-  /* 钉着的 App:轻轻晃一下,像拿起来掂一掂;拖着排序时不晃。 */
-  .gg-sidebar-dock .gg-sidebar-item:hover .gg-sidebar-app-icon {
-    animation: gg-rail-jiggle 0.5s ease-in-out;
-  }
-  .gg-sidebar-dock [data-dragging] .gg-sidebar-item:hover .gg-sidebar-app-icon {
-    animation: none;
   }
 }
 
@@ -202,76 +189,6 @@
 .gg-sidebar-launch-icon {
   width: var(--icon-lg);
   height: var(--icon-lg);
-}
-
-.gg-sidebar-launch-item .gg-menu-item-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.gg-sidebar-launch-running {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-inline-start: auto;
-  border-radius: var(--radius-capsule);
-  background: var(--menu-icon);
-}
-
-/* #5111 账号菜单。弹层宽度写死 —— 名称/邮箱都可能任意长,不钉死的话弹层会被撑到
-   collisionPadding 的上限,然后被 overflow:hidden 齐口切掉(owner 截图里就是这样)。
-   钉死宽度 + 两行各自省略号,长短账号一个样。 */
-.gg-sidebar-profile-menu {
-  width: 248px;
-  max-width: calc(100vw - 24px);
-  overflow: hidden;
-  user-select: none;
-}
-
-/* 身份头:左对齐一行(头像 + 名称/邮箱两行),与下面的菜单行同一种读法。 */
-.gg-sidebar-profile-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-/* 和栏上那枚同一个形状:圆角方块(40px 配 10px ⇒ 32px 配 8px),❌ 栏上方、菜单里圆,同一张脸两种轮廓(原型同此)。 */
-.gg-sidebar-profile-head img,
-.gg-sidebar-profile-head [data-avatar-matte] {
-  border-radius: var(--radius-control) !important;
-}
-
-/* 头像不参与收缩,可收的只有身份列 —— 否则长邮箱会把 32px 的头像也压扁。 */
-.gg-sidebar-profile-head > :not(.gg-sidebar-profile-identity) {
-  flex: 0 0 auto;
-}
-
-.gg-sidebar-profile-identity {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.gg-sidebar-profile-name,
-.gg-sidebar-profile-email {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gg-sidebar-profile-name {
-  color: var(--menu-fg);
-  font-size: var(--font-body);
-  font-weight: var(--font-weight-semibold);
-}
-
-.gg-sidebar-profile-email {
-  color: var(--menu-icon);
-  font-size: var(--font-caption);
 }
 
 /* 分隔线要与弹层等宽 ⇒ 弹层内距归零、行的 4px 内距下放到这一块;两处内距同样只能写 inline(见上)。 */
