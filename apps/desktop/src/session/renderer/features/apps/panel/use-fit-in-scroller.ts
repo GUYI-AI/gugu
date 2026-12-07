@@ -8,8 +8,10 @@ import { useLayoutEffect } from 'react';
  * viewport's, so `100vh` arithmetic overshoots it on a tall window and its bottom (the expert's「Use this expert」)
  * falls outside.
  *
- * Its start is read off its parent, since it may already be stuck. It is refit when the window resizes: the scroller is
- * as tall as the modal, and the modal is sized from the viewport, so nothing else changes it.
+ * Its start is read off its parent, since it may already be stuck. It is refit when the window resizes (the scroller is
+ * as tall as the modal, and the modal is sized from the viewport) and when the page scrolls: what stands above the
+ * column can still change height after the first fit (the Marketplace's tabs row settled 2px taller), and a stale start
+ * moves the column when it sticks.
  */
 export function useFitInScroller(target: () => HTMLElement | null, scroller: () => HTMLElement | null, active: boolean) {
   useLayoutEffect(() => {
@@ -24,7 +26,11 @@ export function useFitInScroller(target: () => HTMLElement | null, scroller: () 
     fit();
     const view = column.ownerDocument.defaultView;
     view?.addEventListener('resize', fit);
-    return () => view?.removeEventListener('resize', fit);
+    page.addEventListener('scroll', fit, { passive: true });
+    return () => {
+      view?.removeEventListener('resize', fit);
+      page.removeEventListener('scroll', fit);
+    };
   }, [active]);
 }
 
