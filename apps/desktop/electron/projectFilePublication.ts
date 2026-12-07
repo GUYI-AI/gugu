@@ -62,8 +62,9 @@ export function createProjectFilePublisher(deps: {
     if (!row?.id) throw new Error('The attachments folder was not found')
     return row.id
   }
-  const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
-    { message, next }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown> } | null> => {
+  type Published = Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown> }
+  /** A copy of the file in this device's store, hashed: its publication's arguments, and what follows once it is published. */
+  const prepareFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string, { message, next }: ProjectFilePublishOptions) => {
     const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
     const root = canonicalPath(await deps.store())
@@ -74,7 +75,7 @@ export function createProjectFilePublisher(deps: {
     // A new file sent with its message goes where every attachment goes (the attachments service puts an uploaded one
     // there too): the attachments folder, made when the chat has none yet.
     const parent = parentId ?? (message && !next ? await attachmentsFolderOf(chatId, actor) : null)
-    const receipt = await deps.rpc('file_device_publish', {
+    const args = {
       p_item: next?.itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
       p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: size,
       p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parent,
@@ -83,45 +84,71 @@ export function createProjectFilePublisher(deps: {
       // The device store has no project root.
       p_root: null,
       ...(message && { p_message: message }),
-    }) as { item_id: string; message?: Record<string, unknown> }
-    const sent = receipt.message
-    if (message && !sent) throw new Error('Project attachment was not committed')
-    const result = await deps.rpc('workspace_get_as', { p_item_id: receipt.item_id, p_as_user_id: actor })
-    const row = (Array.isArray(result) ? result[0] : result) as NonNullable<Awaited<ReturnType<Publisher>>>
-    if (!row || JSON.stringify(await deps.identity()) !== JSON.stringify(identity)) throw new Error('File publication account changed')
-    const revision: FileRevision = { source: 'local', item_id: row.id, chat_id: row.chat_id, file_name: row.filename,
-      content_type: row.content_type, size_bytes: size, sha256, host_account_id: identity.accountId, host_device_id: identity.deviceId, host_project_id: DEVICE_STORE, relative_path: path,
-      workspace: { path: row.path, parent_id: row.parent_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, source_message_ids: row.source_message_ids ?? [] } }
-    await rememberProjectFile(revision, identity.accountId, deps.env)
-    // An image is read at a glance, often when this machine is off: its preview goes up with it.
-    if (file.contentType.startsWith('image/') && deps.preview) {
-      void openAsBlob(file.path).then(original => deps.preview!(original, file.contentType, sha256))
-        .catch((error: unknown) => createLogger('project-file').warn({ item: row.id, error: String(error) }, 'image preview offer failed'))
     }
-    return { ...row, ...(sent && { message: sent }) }
+    const finish = async (sent?: Record<string, unknown>): Promise<Published> => {
+      if (message && !sent) throw new Error('Project attachment was not committed')
+      const result = await deps.rpc('workspace_get_as', { p_item_id: args.p_item, p_as_user_id: actor })
+      const row = (Array.isArray(result) ? result[0] : result) as NonNullable<Awaited<ReturnType<Publisher>>>
+      if (!row || JSON.stringify(await deps.identity()) !== JSON.stringify(identity)) throw new Error('File publication account changed')
+      const revision: FileRevision = { source: 'local', item_id: row.id, chat_id: row.chat_id, file_name: row.filename,
+        content_type: row.content_type, size_bytes: size, sha256, host_account_id: identity.accountId, host_device_id: identity.deviceId, host_project_id: DEVICE_STORE, relative_path: path,
+        workspace: { path: row.path, parent_id: row.parent_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, source_message_ids: row.source_message_ids ?? [] } }
+      await rememberProjectFile(revision, identity.accountId, deps.env)
+      // An image is read at a glance, often when this machine is off: its preview goes up with it.
+      if (file.contentType.startsWith('image/') && deps.preview) {
+        void openAsBlob(file.path).then(original => deps.preview!(original, file.contentType, sha256))
+          .catch((error: unknown) => createLogger('project-file').warn({ item: row.id, error: String(error) }, 'image preview offer failed'))
+      }
+      return { ...row, ...(sent && { message: sent }) }
+    }
+    return { args, finish }
   }
-  // Pasted and App uploads use a private temp file, so a supplied title never resolves to a project path.
-  const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
-    options: ProjectFilePublishOptions = {}) => {
-    if (await deps.uploads()) return null
+  /**
+   * gugu#4903 Files published with their messages are one send: their messages are written together (the server's
+   * chat.attachment_send, the entry every file send goes through), so a reader receives the send at once.
+   */
+  const sendPrepared = async (prepared: Awaited<ReturnType<typeof prepareFile>>[]): Promise<Published[]> => {
+    const rows = await deps.rpc('attachment_send', { p_files: prepared.map(file => ({ op: 'publish', ...file.args })), p_texts: {} }) as Record<string, unknown>[] | null
+    return await Promise.all(prepared.map((file, index) => file.finish(rows?.[index])))
+  }
+  const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string, options: ProjectFilePublishOptions): Promise<Published> => {
+    const prepared = await prepareFile(chatId, file, parentId, actor, options)
+    if (options.message) return (await sendPrepared([prepared]))[0]!
+    await deps.rpc('file_device_publish', prepared.args)
+    return await prepared.finish()
+  }
+  /**
+   * A file as a path on this computer for as long as `use` runs. A pasted file, or an App's upload (its bytes, no path —
+   * an agent's new text, the new content it wrote), has no original to point at: its bytes are parked in a private temp
+   * file, imported like any external selection, never read as a project path named by its title.
+   */
+  const onDisk = async <T>(upload: AppUpload | SelectedProjectFile, use: (file: SelectedProjectFile) => Promise<T>): Promise<T> => {
     const file: SelectedProjectFile = 'bytes' in upload
       ? { name: upload.name, path: '', size: upload.bytes.byteLength, contentType: upload.contentType, data: upload.bytes }
       : upload
-    if (!file.data) return publishFile(chatId, file, parentId, actor, options)
+    if (!file.data) return use(file)
     if (file.path || file.data.byteLength !== file.size) throw new Error('Pasted file does not match its bytes')
-    /**
-     * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the new content it wrote), has no
-     * original to point at: park its bytes in a private temp file and import that like any external selection. Never read
-     * as a project path named by its title.
-     */
     const { data, ...selected } = file, bytes = new Uint8Array(data)
     const directory = await mkdtemp(join(tmpdir(), 'gugu-pasted-'))
     try {
       const path = await requireAgentFileAccess(join(directory, sanitizeRemoteFileName(file.name)))
       await writeFile(path, bytes, { mode: 0o600 })
-      return await publishFile(chatId, { ...selected, path }, parentId, actor, options)
+      return await use({ ...selected, path })
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
+  const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
+    options: ProjectFilePublishOptions = {}) => {
+    if (await deps.uploads()) return null
+    return await onDisk(upload, file => publishFile(chatId, file, parentId, actor, options))
+  }
+  /** Several files sent at once with their messages (one send); null when this device uploads what it sends. */
+  const send = async (chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], actor: string): Promise<Published[] | null> => {
+    if (await deps.uploads()) return null
+    const prepared: Awaited<ReturnType<typeof prepareFile>>[] = []
+    const next = async (index: number): Promise<Published[]> => index === files.length ? await sendPrepared(prepared)
+      : await onDisk(files[index]!.file, async file => { prepared.push(await prepareFile(chatId, file, null, actor, { message: files[index]!.message })); return await next(index + 1) })
+    return await next(0)
+  }
   /** Before a file is chosen to go up (the composer plans its send): this device keeps what it sends. */
-  return Object.assign(publish, { async local() { return !await deps.uploads() } })
+  return Object.assign(publish, { send, async local() { return !await deps.uploads() } })
 }

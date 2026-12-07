@@ -27,12 +27,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     if (args.file_path !== undefined) throw new Error('message_send: give files, or file_path for one file; not both')
     if (files.length < 2 || files.length > SEND_GROUP_MAX_FILES) throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file_path`)
     const group = { id: stableId(stableId('phone-message', agent.agentUserId, job.id, callId), 'group'), size: files.length }
-    const sent = []
-    for (const [index, file] of files.entries()) {
-      const last = index === files.length - 1
-      const { files: _files, ...shared } = args
-      sent.push(JSON.parse((await sendFile({ ...shared, ...file, text: last ? args.text : undefined, sendGroup: group })).content[0].text))
-    }
+    const { files: _files, ...shared } = args
+    // One send: every file placed, then their messages written together (the chat receives the send at once).
+    const sent = await sendFile.group(files.map((file, index) => ({ ...shared, ...file, text: index === files.length - 1 ? args.text : undefined, sendGroup: group })))
     const { message_id, chat_id } = sent.at(-1)
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, message_id, chat_id, files: sent.map(({ message_id, file_name, file }) => ({ message_id, file_name, file })) }) }], details: { message_id, chat_id } }
   }
