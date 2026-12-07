@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@shared/lib/base64';
 const SCREENSHOT_MAX_EDGE = 2000;
 const SCREENSHOT_TARGET_BYTES = 300 * 1024;
 type ScreenshotQuality = 'compressed' | 'original';
@@ -7,11 +8,7 @@ const previews = new WeakMap<File, Promise<string>>();
 export function screenshotPreview(file: File): Promise<string> {
   let preview = previews.get(file);
   if (!preview) {
-    preview = file.arrayBuffer().then(bytes => {
-      let binary = '';
-      for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
-      return `data:${file.type};base64,${btoa(binary)}`;
-    });
+    preview = file.arrayBuffer().then(bytes => `data:${file.type};base64,${bytesToBase64(new Uint8Array(bytes))}`);
     previews.set(file, preview);
   }
   return preview;

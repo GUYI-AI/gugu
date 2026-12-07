@@ -64,7 +64,7 @@ export async function readAntigravityCloudQuota(ctx: AgentAuthContext): Promise<
 }
 
 /** `retrieveUserQuotaSummary` → windows in the vendor's group order; every group keeps its name, a bucket without a fraction is skipped. */
-export function windowsFromQuotaSummary(response: unknown): SubscriptionUsageWindow[] {
+function windowsFromQuotaSummary(response: unknown): SubscriptionUsageWindow[] {
   const groups = (response as { groups?: unknown } | null)?.groups;
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((group: { displayName?: unknown; buckets?: unknown }) => (Array.isArray(group?.buckets) ? group.buckets : [])

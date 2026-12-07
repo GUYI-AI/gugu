@@ -18,7 +18,7 @@ export const ANTIGRAVITY_GOOGLE_LOGIN_METHOD_ID = 'google';
 export const ANTIGRAVITY_OAUTH_PERSONAL = 'oauth-personal';
 
 /** 配置根 —— `$GEMINI_HOME`(实测日志「Gemini home resolved to … (from $GEMINI_HOME)」),默认 `~/.gemini`。 */
-export const ANTIGRAVITY_HOME_ENV = 'GEMINI_HOME';
+const ANTIGRAVITY_HOME_ENV = 'GEMINI_HOME';
 /** home 相对:`~/.gemini/antigravity-acp/…`。与 agy CLI 的 `~/.gemini/antigravity-cli/` 不是同一处。 */
 const ACP_DIR = '.gemini/antigravity-acp';
 const ANTIGRAVITY_ACP_SETTINGS_PATH = `${ACP_DIR}/settings.json`;

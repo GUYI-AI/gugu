@@ -122,7 +122,7 @@ export async function readSkillFolder(folder: string, refused: string[]): Promis
 const KEY_LIKE_SEGMENT = /^(?=.*\d)(?=.*[a-zA-Z])[A-Za-z0-9_-]{24,}$/;
 
 /** A remote https address without user, query or fragment; null when it cannot be carried without a key. */
-export function serverAddress(raw: string): string | null {
+function serverAddress(raw: string): string | null {
   let url: URL;
   try { url = new URL(raw); } catch { return null; }
   if (url.protocol !== 'https:') return null;

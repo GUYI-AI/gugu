@@ -92,7 +92,7 @@ const STORED_VALUE_STAMP = '0'
 type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
-export type ChatProjectionLedgerEntry = {
+type ChatProjectionLedgerEntry = {
   trigger: string[]
   revisions: [string, string]
   keysDirty: number
@@ -171,7 +171,7 @@ const CHAT_SCOPED_EVENTS = [
  * 投影认领的 event。⚠️ presence 不在其中:在线状态的属主是 agentPresenceStore,
  * `ChatItem` 里也没有在线字段 —— 投影再拉一遍就是第二个属主(spec I7 反过来也成立)。
  */
-export const PROJECTED_REVISION_EVENTS = [
+const PROJECTED_REVISION_EVENTS = [
   ...CHAT_SCOPED_EVENTS, 'agent_changed', 'friendship_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
@@ -1014,7 +1014,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
  * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
  * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
  */
-export async function previewValues(
+async function previewValues(
   rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
 ): Promise<Array<PreviewValue | null>> {
   // No time = no visible message: no preview (❌ String(null) as a date — the list assembler parses it).

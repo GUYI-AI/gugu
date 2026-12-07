@@ -5,7 +5,7 @@ export const GENERATE_IMAGE_TOOL = 'generate_image'
 export const IMAGE_ROUTE = '/v1/images/generations'
 export const IMAGE_EDIT_ROUTE = '/v1/images/edits'
 
-export const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
+const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
 /** The fields this tool sets on every request itself: the price is estimated for them, so options cannot change them. */
 export const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
 

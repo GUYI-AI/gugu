@@ -196,10 +196,9 @@ type Injection = { messageId?: string; keys?: string[] } & Pick<AgentInboxInject
 function makeDeps(
   cloud: FakeCloud,
   overrides: Partial<AgentInboxReaderDeps> = {},
-): { deps: AgentInboxReaderDeps; injections: Injection[]; wakes: string[]; outcomes: Array<{ ok: boolean }> } {
+): { deps: AgentInboxReaderDeps; injections: Injection[]; wakes: string[] } {
   const injections: Injection[] = []
   const wakes: string[] = []
-  const outcomes: Array<{ ok: boolean }> = []
   const deps: AgentInboxReaderDeps = {
     accessToken: 'owner-token',
     inject: async (input) => {
@@ -209,10 +208,9 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
-    onOutcome: (outcome) => { outcomes.push({ ok: outcome.ok }) },
     ...overrides,
   }
-  return { deps, injections, wakes, outcomes }
+  return { deps, injections, wakes }
 }
 
 /** P-E4 的段级断言:每条消息在合并输入里保有**自己**的 msg id 段(<gugu_delivery … msg="msg:<id>" …>)。 */
@@ -923,13 +921,12 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'a row with an already typed id' })
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-000000000010', seq: 3, senderUserId: HUMAN, senderType: 'human', content: 'after' })
     const disclosed: unknown[] = []
-    const { deps, injections, outcomes } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
+    const { deps, injections } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
 
     await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow()
     expect(injections.map((injection) => injection.messageId)).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-000000000010'])
     expect(cloud.markReadCalls.map(item => item.messageId)).toEqual(injections.map(item => item.messageId))
     expect(disclosed).toEqual([expect.objectContaining({ reason: 'deliveryRejected', key: expect.stringMatching(/^delivery-rejected:/) })])
-    expect(outcomes.some((outcome) => !outcome.ok)).toBe(true)
     // The unread failed source is already terminal locally: it does not fail later deliveries.
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0 })
     expect(disclosed).toHaveLength(1)
@@ -1203,16 +1200,15 @@ describe('P-E2 推进时机窗口(只落已裁决的 after 支)', () => {
     // advanceCursor 收到即停,云端游标保持原位)。
     const kill = new Error('SIGKILL between inject and advance')
     const disclosures: Array<{ chatId: string; key: string; reason: string }> = []
-    const { deps: crashDeps, injections: firstInjections, outcomes } = makeDeps(cloud, {
+    const { deps: crashDeps, injections: firstInjections } = makeDeps(cloud, {
       markRead: async () => { throw kill },
       postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, key: input.key, reason: input.reason }) },
     })
     await expect(pullAgentInbox(AGENT, crashDeps)).rejects.toThrow('SIGKILL between inject and advance')
     expect(firstInjections).toHaveLength(1)
     expect(cloud.watermark('00000000-0000-4000-8000-000000000003', AGENT)).toBe(0)
-    // The agent has the message: a read receipt that did not land is never said in the chat, nor counted as its failure.
+    // The agent has the message: a read receipt that did not land is never said in the chat.
     expect(disclosures).toEqual([])
-    expect(outcomes).toEqual([])
     // 重启 → 重拉 → 重注入:同一稳定 id 第二次出现(重是显形的),消息没有丢。
     resetAgentInboxReaderStateForTests()
     const { deps, injections } = makeDeps(cloud)
@@ -1478,7 +1474,7 @@ describe('三态判决与失败面', () => {
     const cloud = seed()
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000003', id: '10000000-0000-4000-8000-000000000010', seq: 2, senderUserId: HUMAN, senderType: 'human', content: 'boom' })
     const disclosures: Array<{ chatId: string; key: string; reason: string }> = []
-    const { deps, outcomes } = makeTerminalDeps(cloud, {
+    const { deps } = makeTerminalDeps(cloud, {
       inject: async () => { throw new Error('provider exploded') },
       postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, key: input.key, reason: input.reason }) },
     })
@@ -1488,7 +1484,6 @@ describe('三态判决与失败面', () => {
     expect(disclosures[0]!.chatId).toBe('00000000-0000-4000-8000-000000000003')
     // #7103 owner 10-11:这一行给对话里所有人看 ⇒ 只带原因,❌ 内部编号、❌ 上游原文;没受理是咕咕这边的错。
     expect(disclosures.every(item => item.reason === 'deliveryRejected' && item.key.startsWith('delivery-rejected:'))).toBe(true)
-    expect(outcomes).toEqual([{ ok: false }, { ok: false }])
   })
 
   it('失败按 agent 独立结清;同一 agent 不再重投已失败来源', async () => {
@@ -1710,11 +1705,6 @@ describe('三态判决与失败面', () => {
   })
 
 })
-
-// @@@5856 「must-reply 违约判定」那一组随**老 active 档**一起删了:两档之后留下的 active 是
-// 「叫得醒它,回不回它自己判断」,对它判「该回没回」判出来的全是假违约,而那盏灯喂的是
-// recordDeliverOutcome(异常计数)。判据没了对象,测试跟着走,❌ 不留一组永远绿的空壳。
-
 
 describe('#6036 unread scan pagination', () => {
   // 资格判断在 RPC 里(#6077):不该交给这个 agent 的行根本不回来,「一页被不相干的行占满」在 reader
@@ -2001,13 +1991,12 @@ describe('partial batch admission', () => {
     const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockRejectedValueOnce(refused)
     const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(busy)
     const postDisclosure = vi.fn<NonNullable<AgentInboxReaderDeps['postDisclosure']>>()
-    const { deps, outcomes } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
 
     await expect(pullAgentInbox(AGENT, deps)).rejects.toBe(busy)
     expect(inject).toHaveBeenCalledOnce()
     expect(recordFailure).toHaveBeenCalledWith(expect.objectContaining({ agentUserId: AGENT }), refused)
     expect(postDisclosure).not.toHaveBeenCalled()
-    expect(outcomes).toEqual([])
     expect(cloud.markReadCalls).toEqual([])
   })
 

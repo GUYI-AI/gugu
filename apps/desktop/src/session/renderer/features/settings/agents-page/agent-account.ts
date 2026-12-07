@@ -161,7 +161,7 @@ export function agentSignsInOnly(
 }
 
 /** The ways the connection panel offers, in its order; empty = no panel. */
-export function agentAccessMethods(
+function agentAccessMethods(
   agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
 ): Array<'account' | 'api-key'> {
   if (!agent) return [];

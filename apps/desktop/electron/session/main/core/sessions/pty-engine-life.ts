@@ -15,10 +15,6 @@ export function releasePtyEngine(sessionId: string): void {
   claimed.delete(sessionId);
 }
 
-export function lifeRunsPtyEngine(sessionId: string): boolean {
-  return claimed.has(sessionId);
-}
-
 export function onPtyEngineExit(sessionId: string, cb: (exit: PtyEngineExit) => void): () => void {
   const listeners = claimed.get(sessionId);
   if (!listeners) throw new Error(`terminal engine ${sessionId} is not run by session-life`);

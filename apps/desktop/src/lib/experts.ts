@@ -39,7 +39,7 @@ export type Expert = {
 }
 
 /** What a person reads of an expert, the part that has a text per UI language. */
-export type ExpertTexts = Pick<Expert, 'name' | 'profession' | 'description' | 'tags' | 'quickPrompts' | 'summary'>
+type ExpertTexts = Pick<Expert, 'name' | 'profession' | 'description' | 'tags' | 'quickPrompts' | 'summary'>
 
 export type ExpertCatalog = {
   experts: Expert[]

@@ -64,8 +64,8 @@ vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: 
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
   holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
-vi.mock('@/lib/voice/voice-access', async original => ({
-  ...(await original<typeof import('@/lib/voice/voice-access')>()),
+vi.mock('@/lib/voice/voice-models', async original => ({
+  ...(await original<typeof import('@/lib/voice/voice-models')>()),
   createGatewayVoiceAccess: () => ({
     connect: async () => ({ socket: new CreationVoiceSocket(), model: 'gpt-live-transcribe', release: vi.fn() }),
     dispose: vi.fn(),

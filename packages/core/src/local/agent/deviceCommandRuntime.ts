@@ -341,8 +341,6 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   commandCreatedAt?: string
   // @@@1379 thread bootstrap — host 注入:取某 thread 历史(时间正序),给「首进 thread」注入上下文 seed。
   fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
-  /** 读者传给灯(#2175)的注入结局;缺省不记。 */
-  recordDeliverOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Test seam: override the reader (unit tests drive the pull deterministically). */
   pullInbox?: (agentUserId: string, deps: AgentInboxReaderDeps) => Promise<AgentInboxPullResult>
   /** Test seam: extra reader deps overrides (fetchUnread/markRead/…). */
@@ -649,7 +647,6 @@ export async function handleAgentDeliverDeviceCommand(
     fetchThreadMessages: options.fetchThreadMessages,
     resolveGuguIds: options.resolveGuguIds,
     markDeliveredRead: options.markDeliveredRead,
-    recordDeliverOutcome: options.recordDeliverOutcome,
     overrides: options.readerDeps,
   })
   try {
@@ -708,7 +705,6 @@ export function agentInboxDepsFromBridge(input: {
     accessToken: string | undefined,
   ) => Promise<Map<string, GuguIdentity>>
   markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
-  recordDeliverOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
   appSource?: string
@@ -746,7 +742,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(input.markDeliveredRead
       ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
-    ...(input.recordDeliverOutcome ? { onOutcome: input.recordDeliverOutcome } : {}),
     ...input.overrides,
   }
 }
