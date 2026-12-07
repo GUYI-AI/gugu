@@ -260,3 +260,38 @@ it('a snapshot has every consumer read again once, before the operations that fo
   expect(order.slice(order.indexOf('resync'))).toEqual(['resync', 'op:2501', 'op:2502'])
   expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
 })
+
+// Coming back restarts a consumer's backoff too, not only the drain's: a consumer that failed while offline used to sit
+// out its 1–30 s delay after the network was back.
+it('resume retries a consumer waiting in its backoff at once', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  let served = false
+  const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
+    syncSince: async () => {
+      const operations = served ? [] : [{ revision: '1', event: 'chat_changed', payload: { chat_id: 'c' } }]
+      served = true
+      return { operations, hasMore: false }
+    },
+    head: async () => '1',
+    subscribeWake: () => () => {},
+    resnapshot: vi.fn(),
+  })
+  onTestFinished(() => coordinator.stop())
+  const listener = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+  coordinator.subscribe('chat_changed', listener, () => {})
+
+  coordinator.start()
+  await coordinator.whenIdle().catch(() => {})
+  expect(listener).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(listener).toHaveBeenCalledTimes(1)
+
+  coordinator.resume()
+  await vi.advanceTimersByTimeAsync(0)
+  await coordinator.whenIdle()
+  expect(listener).toHaveBeenCalledTimes(2)
+  expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
+})
