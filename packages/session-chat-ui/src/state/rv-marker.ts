@@ -29,11 +29,11 @@ export const SAID_LOOK: Record<SaidState, 'sending' | 'delivered' | 'failed'> = 
  * The marker of a person's message, or null for anything else. Its id is what the person sent, the same before and
  * after the record's copy takes its place: a delivery's source message ids, else the composer's client id.
  */
-export function saidMarker(item: Pick<ChatMessage, 'id' | 'role' | 'text' | 'sendStatus' | '_meta'>): RvMarker | null {
+export function saidMarker(item: Pick<ChatMessage, 'id' | 'role' | 'text' | 'sendStatus' | '_meta' | 'guguDelivery'>): RvMarker | null {
   if (item.role !== 'user') return null;
   // A delivery is a person's only when a person sent it: an agent's, or one whose sender only the host's roster could
-  // tell, is another kind of element (not marked yet).
-  const segments = readDeliveryEnvelope(item.text)?.segments ?? [];
+  // tell, is another kind of element (not marked yet). A card the page split out of a batch carries its own segment.
+  const segments = item.guguDelivery?.segments ?? readDeliveryEnvelope(item.text)?.segments ?? [];
   const people = segments.filter((segment) => segment.facts?.fromType === 'human' && segment.facts.messageId);
   if (segments.length && !people.length && !segments.some((segment) => !segment.facts)) return null;
   const clientId = typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : undefined;
