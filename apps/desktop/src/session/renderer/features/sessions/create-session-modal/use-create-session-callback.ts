@@ -108,7 +108,7 @@ async function sendFirstMessage(message: PendingMessage, input: InitialSessionSt
   const folderChatId = pending.length
     ? birthChatId ?? (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId
     : undefined;
-  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(message.projectId), sessionId: message.sessionId, text: message.text,
+  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(message.projectId), sessionId: message.sessionId, text: message.text, queued: false,
     id: creationMessageId({ id: message.sessionId, initialMessageId: undefined }, 0), ...(folderChatId ? { folderChatId } : {}) });
   for (const { id } of pending) input.dropAttachment(id);
   taken();

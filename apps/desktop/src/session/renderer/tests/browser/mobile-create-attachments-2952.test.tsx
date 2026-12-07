@@ -296,7 +296,7 @@ it('replaces only the chosen draft image and places the edited File on first sen
     await send()
     await until('first turn sent', () => fixture.created.mock.calls.length === 1)
     expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second), id: `${created.conversationId}:creation:0` })
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second), queued: false, id: `${created.conversationId}:creation:0` })
   } finally {
     unregister()
   }
@@ -316,7 +316,7 @@ it('a first turn with files: the session is made with none, then the turn is sen
   await send()
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), id: `${created.conversationId}:creation:0` })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
@@ -334,7 +334,7 @@ it('in a group, files with no words: the agent is born in that group, so they go
   await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
   expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
   expect(fixture.chat).not.toHaveBeenCalled()
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), id: `${created.conversationId}:creation:0` })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.

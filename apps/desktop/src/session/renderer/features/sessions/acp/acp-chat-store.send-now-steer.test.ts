@@ -108,8 +108,8 @@ it('retries a rejected input through the real outbox, preserving another message
   installed = installSessionInputOutbox({ storage, send: async () => {
     if (refuse) throw new SessionInputAdmissionError('refused', 'rejected');
   } });
-  const a = await enqueueSessionInput({ deviceId: null, sessionId: store.runtimeSessionId, text: 'same words' });
-  const b = await enqueueSessionInput({ deviceId: null, sessionId: store.runtimeSessionId, text: 'same words' });
+  const a = await enqueueSessionInput({ deviceId: null, sessionId: store.runtimeSessionId, text: 'same words', queued: false });
+  const b = await enqueueSessionInput({ deviceId: null, sessionId: store.runtimeSessionId, text: 'same words', queued: false });
   await settleOutbox();
   const write = vi.spyOn(storage, 'write').mockRejectedValue(new Error('storage unavailable'));
   store.retryPendingInput(a.id); store.retryPendingInput(b.id);

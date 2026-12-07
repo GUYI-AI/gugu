@@ -192,12 +192,13 @@ export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => 
 }
 
 /**
- * One session's inputs go in their lane's order; `queued` says only where its copy is drawn until its host holds it.
+ * One session's inputs go in their lane's order; `queued` says only where its copy is drawn until its host holds it: the
+ * queue above the composer (sent while the agent worked) or the transcript (`false`), every caller says which.
  * `id`: the message's id when it already has one (a new session's first message: `creationMessageId`). `folderChatId`:
  * where its held files go, when they were held before that was known.
  */
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId'>
-  & { id?: string; folderChatId?: string }): Promise<SessionInput> {
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'baseline' | 'afterTurnId'>
+  & { queued: boolean; id?: string; folderChatId?: string }): Promise<SessionInput> {
   const { id, folderChatId: given, ...send } = target
   return write(async () => {
     beforeEnqueue(send)

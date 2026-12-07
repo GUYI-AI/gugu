@@ -132,7 +132,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
   if (!folderChatId) throw new Error('The agent chat of this session is not available')
   const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
   // The new session's first message, under the id the opened session draws it by.
-  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked),
+  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked), queued: false,
     id: creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent

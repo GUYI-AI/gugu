@@ -88,7 +88,7 @@ describe('native input shell lifecycle', () => {
     const message = 'Native personal-message device is unavailable'
     scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message, admission: 'uncertain' } })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'personal-task', text: 'keep this input' })
+    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'personal-task', text: 'keep this input', queued: false })
     await vi.waitFor(() => expect(core!.outbox.get(input.id)?.state).toBe('waiting'))
     for (let count = 0; count < 3; count += 1) await act(kick)
     expect(notices.show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -113,7 +113,7 @@ describe('native input shell lifecycle', () => {
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     let id: string | undefined
     await act(async () => {
-      id = (await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'legacy-task', text: 'keep recovering' })).id
+      id = (await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'legacy-task', text: 'keep recovering', queued: false })).id
       await vi.waitFor(async () => expect(rows()[0]?.failure).toBeDefined())
     })
     await act(async () => { await kick() })
@@ -133,7 +133,7 @@ describe('native input shell lifecycle', () => {
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     let inputId: string | undefined
     await act(async () => {
-      const input = await enqueueSessionInput({ deviceId, sessionId: 'deleted-task', text: 'keep this text for me' })
+      const input = await enqueueSessionInput({ deviceId, sessionId: 'deleted-task', text: 'keep this text for me', queued: false })
       inputId = input.id
       await vi.waitFor(async () => expect(rows()[0]?.failure).toBeDefined())
     })
@@ -171,15 +171,15 @@ describe('native input shell lifecycle', () => {
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     const caption = 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: caption })
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'following text' })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: caption, queued: false })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'following text', queued: false })
       await kick()
     })
     expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual([caption, 'following text'])
     expect(rows()).toEqual([])
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION - 1 } }]
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'after host upgrade' }); await kick() })
+    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'after host upgrade', queued: false }); await kick() })
     expect(scope.send.mock.calls[2][0].text).toBe('after host upgrade')
   })
 
@@ -191,8 +191,8 @@ describe('native input shell lifecycle', () => {
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     const caption = 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: caption })
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'following text' })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: caption, queued: false })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'following text', queued: false })
       await kick()
     })
     expect(scope.send).not.toHaveBeenCalled()
@@ -208,8 +208,8 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string; text: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)' })
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'following text' })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', queued: false })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'following text', queued: false })
     })
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION } }]
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'expired-task', nativeInputVersion: 2 } as never] })
@@ -225,7 +225,7 @@ describe('native input shell lifecycle', () => {
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'attachment-failure', nativeInputVersion: 2 } as never] })
     scope.send.mockResolvedValue({ ok: false, error: { message: '2 件附件没取到，请重试' } })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="attachment-failure" waitingForConnection={false} /></>)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-failure', text: 'read the files' }) })
+    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-failure', text: 'read the files', queued: false }) })
     await vi.waitFor(async () => expect(rows()[0]).toMatchObject({ failure: { code: 'send-failed', message: '2 件附件没取到，请重试' } }))
     expect(scope.send).toHaveBeenCalledWith(expect.objectContaining({ text: 'read the files' }))
     expect(rows()[0]?.text).toBe('read the files')
@@ -240,12 +240,12 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'annotated', nativeInputVersion: 2 } as never] })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'host-a', sessionId: 'annotated', text: 'apply', annotations })).rejects.toThrow('Update the task host to send comments') })
+    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'host-a', sessionId: 'annotated', text: 'apply', annotations, queued: false })).rejects.toThrow('Update the task host to send comments') })
     expect(rows()).toEqual([])
     expect(scope.send).not.toHaveBeenCalled()
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION, task_annotations: 1 } as never }]
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'annotated', text: 'apply', annotations }); await kick() })
+    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'annotated', text: 'apply', annotations, queued: false }); await kick() })
     expect(scope.send).toHaveBeenCalledTimes(1)
     expect(scope.send.mock.calls[0][0]).toMatchObject({ text: 'apply', annotations })
   })
@@ -255,7 +255,7 @@ describe('native input shell lifecycle', () => {
     scope.phones = [{ device_id: 'phone-ios', is_online: true, capabilities: { host_kind: 'phone', remote_protocol: 18 } }]
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'Comment:\nMake it red' }]
-    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'phone-ios', sessionId: 'ios-task', text: 'apply', annotations })).rejects.toThrow('Update the task host to send comments') })
+    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'phone-ios', sessionId: 'ios-task', text: 'apply', annotations, queued: false })).rejects.toThrow('Update the task host to send comments') })
     expect(rows()).toEqual([])
     expect(scope.send).not.toHaveBeenCalled()
     scope.phones = []
@@ -266,7 +266,7 @@ describe('native input shell lifecycle', () => {
     scope.devices = [{ device_id: 'this-computer', is_online: false, is_current_device: true, capabilities: {} } as never]
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'this-computer', sessionId: 'session-own', text: 'Only reply OK' }) })
+    await act(async () => { await enqueueSessionInput({ deviceId: 'this-computer', sessionId: 'session-own', text: 'Only reply OK', queued: false }) })
     await vi.waitFor(() => expect(scope.send).toHaveBeenCalledTimes(1))
     expect(scope.machines).toEqual([null])
   })
@@ -282,8 +282,8 @@ describe('native input shell lifecycle', () => {
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'session-a', nativeInputVersion: 1 } as never] })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="session-a" waitingForConnection={false} /></>)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'First inserted input' })
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'Second inserted input' })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'First inserted input', queued: false })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'Second inserted input', queued: false })
     })
     await vi.waitFor(() => expect(scope.send).toHaveBeenCalledTimes(1))
     expect(harness.container.querySelector('[data-native-input-queue]')).toBeNull()
@@ -293,7 +293,7 @@ describe('native input shell lifecycle', () => {
     await act(async () => { acknowledge({ ok: true, value: { accepted: 'queued', clientMessageId: currentId } }) })
   })
 
-  it('previews only the caption and file name while preserving the complete quote for one native delivery', async () => {
+  it('keeps the complete quote for one native delivery, sent once the host is back; the queue band never draws a sent input', async () => {
     signIn('account-quoted')
     const source = { kind: 'session' as const, sessionId: '135e6cc4-30a6-4ba3-9ffb-46719ba71dc0', itemId: 'turn:s34:message:4c3f357d-efcc-4000-8000-000000000001' }
     const body = '手机排队原话\n@[tri29-file.txt](/Users/test/Documents/tri29-file.txt)'
@@ -305,14 +305,10 @@ describe('native input shell lifecycle', () => {
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'session-a', nativeInputVersion: 1 } as never] })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="session-a" waitingForConnection /></>)
     let input!: Awaited<ReturnType<typeof enqueueSessionInput>>
-    await act(async () => { input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text }) })
-    await vi.waitFor(() => expect(harness.container.querySelector('[data-native-input-id] .whitespace-pre-wrap')?.textContent).toBe('手机排队原话\ntri29-file.txt'))
-    expect(harness.container.innerHTML).not.toContain('gugu-session://')
-    expect(harness.container.innerHTML).not.toContain(source.sessionId)
-    expect(harness.container.innerHTML).not.toContain(source.itemId)
-    expect(harness.container.innerHTML).not.toContain('/Users/')
-    // The host is offline: the input waits for it (and says so), it is not sent.
-    await vi.waitFor(() => expect(harness.container.querySelector('[data-send-state="waiting"]')).not.toBeNull())
+    await act(async () => { input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text, queued: false }) })
+    // The host is offline: the input waits for it, unsent; the conversation draws its copy (one owner), the band nothing.
+    await vi.waitFor(() => expect(state().rows.find(row => row.id === input.id)?.failure).toBeDefined())
+    expect(harness.container.querySelector('[data-native-input-id]')).toBeNull()
     expect(scope.send).not.toHaveBeenCalled()
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="session-a" waitingForConnection={false} /></>)
@@ -331,7 +327,7 @@ describe('native input shell lifecycle', () => {
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'session-a', nativeInputVersion: 1 } as never] })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="session-a" waitingForConnection /></>)
     let input!: Awaited<ReturnType<typeof enqueueSessionInput>>
-    await act(async () => { input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'offline original' }) })
+    await act(async () => { input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'session-a', text: 'offline original', queued: true }) })
     await vi.waitFor(() => expect(harness.container.textContent).toContain('offline original'))
     expect(scope.send).not.toHaveBeenCalled()
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
