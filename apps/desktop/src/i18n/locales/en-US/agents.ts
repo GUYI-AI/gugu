@@ -9,92 +9,15 @@ export default {
     "saving": "Saving…"
   },
   "create": {
-    "action": {
-      "cancel": "Cancel this creation",
-      "cancelling": "Cancelling…",
-      "continue": "Continue starting",
-      "create": "Create Agent",
-      "creating": "Creating",
-      "retrySame": "Retry same Agent"
-    },
-    "chooseAnother": "Choose another",
-    "chooseType": "Choose an Agent type",
-    "close": "Close",
     "composer": {
-      "addAttachment": "Add attachment",
-      "attachmentPreview": "Attachment",
-      "attachmentPreviewTruncated": "This file is large. Only the beginning is shown.",
-      "attachmentPreviewUnavailable": "No preview is available for this attachment.",
-      "created": "{{name}} was created and received your message",
-      "device": "Choose device",
-      "deviceRequired": "Choose an online device",
-      "project": "Choose folder",
-      "projectRequired": "Choose the folder where this Agent will work",
-      "prompt": "Message the Agent…",
-      "provider": "Agent",
-      "providerLocked": "Creating with {{name}}",
-      "removeAttachment": "Remove {{name}}",
-      "searchProviders": "Search agents",
-      "send": "Send message",
-      "signedOut": "Your session expired. Sign in again before creating an Agent.",
-      "viewAttachment": "View {{name}}"
+      "project": "Choose folder"
     },
-    "defaults": {
-      "devicesFailed": "Could not load devices. Try again.",
-      "readFailed": "Could not read the device and folder you used last time. Select them again.",
-      "saveFailed": "Could not save this choice. You may need to select it again next time."
-    },
-    "devices": {
-      "connecting": "Connecting…",
-      "wakeFailed": "Could not connect to your Gugu: ",
-      "creditsExhausted": "Out of credits, so your Gugu has paused handling messages.",
-      "loadFailed": "Could not load devices",
-      "loading": "Loading devices...",
-      "local": "This device",
-      "noneBody": "{{tool}} needs to run on your computer. Start Gugu on that device and retry.",
-      "noneTitle": "No online device can run this Agent.",
-      "offline": "Offline",
-      "offlineDays": "Offline for {{count}} days",
-      "offlineDays_one": "Offline for {{count}} day",
-      "offlineDays_other": "Offline for {{count}} days",
-      "offlineToday": "Offline today",
-      "online": "Online · Ready",
-      "title": "Run on"
-    },
-    "error": {
-      "cancellationPending": "Agent creation is still being cancelled. These steps have not finished yet: {{steps}}. Stay on this page until it does.",
-      "cancellationPhase": "Cancelling Agent creation ({{phase}})",
-      "cancelledWithWarning": "Agent creation was cancelled, but these steps did not finish: {{steps}}. The reason is recorded in the log. You can attach it to your feedback.",
-      "missingCompletedRecord": "The Agent was created, but its result cannot be opened. Try again.",
-      "missingRecord": "This Agent creation can no longer be found. Start a new one.",
-      "startFailed": "Agent failed to start. You can retry the same Agent.",
-      "stillStarting": "Agent is still starting. Stay on this page to view its progress.",
-      "toolUnavailable": "No engine is available for “{{tool}}”, so the Agent cannot be created"
-    },
-    "failure": {
-      "cloudGeneric": "An error prevented this Agent from being created in the cloud",
-      "cloudTimeout": "The cloud did not respond in time, so this Agent could not start",
-      "deviceGeneric": "An error on the device prevented this Agent from being created",
-      "deviceOffline": "The device went offline, so this Agent could not start",
-      "deviceTimeout": "The device did not respond in time, so this Agent could not start"
-    },
-    "focus": "Specific focus (optional)",
-    "focusExpanded": "Focus",
-    "focusPlaceholder": "Example: research competitors and deliver a comparison table plus a one-page brief; domestic market, past year only",
-    "genericStorageError": "This Agent could not be saved right now. Try again later.",
-    "memory": "Inherit {{tool}} memory",
-    "memoryUnavailable": "This platform cannot read the selected local memory",
-    "mobileBack": "Back to agents",
     "remoteFolders": {
       "connecting": "Connecting to the remote host… {{seconds}}s",
       "empty": "This folder is empty",
       "error": {
-        "emptyResponse": "The remote host returned an empty response",
         "invalidPath": "The path is invalid",
-        "notDirectory": "This path is not a folder",
-        "notFound": "The folder does not exist",
         "pathBlocked": "Security policy prevents access to this folder",
-        "permissionDenied": "You do not have permission to access this folder",
         "timeout": "The remote folder service did not respond. Confirm the host is online and running the latest Gugu version, then retry.",
         "unauthorized": "Access is not authorized",
         "unknown": "Unknown error",
@@ -136,28 +59,7 @@ export default {
       "broadHome": "This is your home folder; the agent could change everything in it. Pick a specific folder instead.",
       "broadUseAnyway": "Use it anyway",
       "broadPickAnother": "Pick another"
-    },
-    "title": "Create agent",
-    "toolCategory": "AI tools",
-    "toolDescription": {
-      "claude-code": "AI coding assistant from Anthropic",
-      "codex": "AI coding assistant from OpenAI",
-      "gemini": "AI coding assistant from Google",
-      "hermes": "Self-learning AI Agent from Nous Research",
-      "openclaw": "Open-source AI coding assistant",
-      "opencode": "Open-source AI coding assistant from SST"
     }
-  },
-  "presets": {
-    "close": "Close",
-    "empty": "No templates available",
-    "noMatch": "No matching templates",
-    "search": "Search template names or tags…",
-    "summary": "{{count}} templates",
-    "summary_one": "{{count}} template",
-    "summary_other": "{{count}} templates",
-    "title": "Agent templates",
-    "use": "Use"
   },
   "runtime": {
     "groupMine": "Mine",
@@ -209,15 +111,10 @@ export default {
       "retryApply": "Retry switch",
       "retryCatalog": "Retry",
       "retired": "{{model}} (no longer offered)",
-      "deviceCatalogUnavailable": "Cannot read subscription models from the runtime device right now.",
       "deviceSubscriptionMissing": "The runtime device is not signed in to this model account.",
       "billed": "Provided by Gugu, billed in credits, and subject to platform quota windows.",
-      "custom": "Your own model (Agent configuration)",
       "label": "Runtime model",
-      "notLocal": "This Agent is not running on the current device",
       "own": "Uses this Agent’s configured model and secret without consuming credits.",
-      "provided": "Models provided by Gugu",
-      "unavailable": "Current selection (unavailable)",
       "membersOnlyHint": "Gugu {{model}} needs a membership.",
       "membersOnlyAction": "Get membership",
       "applying": "Requesting the device to switch…",
@@ -230,7 +127,6 @@ export default {
       "applyFailed": "The device could not apply this selection. Reason:",
       "pendingOnDevice": "Saved. It takes effect once the device running this Agent is online.",
       "noDevice": "This Agent is not bound to a runtime device, so the model selection cannot take effect.",
-      "catalogUnavailable": "Gugu's models are unavailable. Use the Agent's own model for now.",
       "noPlatformForEngine": "This Agent’s engine cannot use models provided by Gugu; it keeps its own configuration.",
       "liveSessionHint": "If this agent is running: it switches in place when it can; otherwise the agent is reopened, interrupting the reply in progress. Switching between Gugu-provided and own models may start a new engine session for some engines; the conversation history in Gugu is kept either way."
     },
@@ -265,7 +161,6 @@ export default {
     "share": {
       "copied": "Copied",
       "copy": "Copy",
-      "copyFailed": "Copy failed. Select and copy the link above manually.",
       "enable": "Enable external sharing",
       "enableFailed": "Could not enable external sharing",
       "enabling": "Enabling…",

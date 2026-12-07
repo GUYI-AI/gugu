@@ -10,7 +10,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
 import { menuButtonRowClassName, menuRowCheckClassName, menuRowLabelClassName } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -194,7 +194,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
         </div>
         <div className="flex justify-end border-t border-border p-3">
           <Button disabled={selectedRows.length === 0} onClick={start} data-testid="market-detail-install-selected">
-            {installing && selectedRows.length === 0 && <Spinner size="sm" />}
+            {installing && selectedRows.length === 0 && <LoadingIndicator size="inline" />}
             {submitLabel ?? translate('apps.installAction')}
           </Button>
         </div>
@@ -210,7 +210,7 @@ function DeviceLine({ row, checked, onCheck }: { row: PickerRow; checked: boolea
       <ButtonPrimitive role="checkbox" aria-checked={checked} aria-label={row.name} disabled={row.state !== 'available'}
         className={menuButtonRowClassName} onClick={() => onCheck(!checked)}>
         <span className={`${menuRowLabelClassName} truncate`} title={row.name}>{row.name}</span>
-        <span className="text-right text-xs text-[var(--menu-icon)]" title={row.hint}>{row.state === 'working' ? <Spinner size="sm" /> : row.detail}</span>
+        <span className="text-right text-xs text-[var(--menu-icon)]" title={row.hint}>{row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail}</span>
         <Check size={16} aria-hidden className={checked ? menuRowCheckClassName : `${menuRowCheckClassName} invisible`} />
       </ButtonPrimitive>
     </li>
