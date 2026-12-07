@@ -307,6 +307,13 @@ type InstallAnswer = {
   tabs?: { tab_kind: string; chat_files?: string[]; chat_file?: string }[]
 }
 
+/** An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name, in its
+ * `.appdata/<id>` folder. */
+const chatFileOf = (tabs: NonNullable<InstallAnswer['tabs']>, appId: string | undefined) => {
+  const name = tabs.find((candidate) => candidate.chat_file)?.chat_file
+  return name ? { name, folder: appId ? appDataFolder(appId) : undefined } : undefined
+}
+
 /** F40 A local file to publish or F102 an existing chat file. */
 type InstallData = { file_path: string; file_name?: string } | { file: string }
 
@@ -361,10 +368,8 @@ async function groupDataFile(
     tab = claiming
   } else {
     // Its name is its format, the App's claim included: the file on this computer is named for it (poll.vote.json).
-    // An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name, in
-    // its `.appdata/<id>` folder.
-    const named = tabs.find((candidate) => candidate.chat_file)?.chat_file
-    const name = named ?? (data.file_name?.trim() || basename(data.file_path))
+    const named = chatFileOf(tabs, installed.id)
+    const name = named?.name ?? (data.file_name?.trim() || basename(data.file_path))
     const claiming = tabs.find((candidate) => candidate.chat_files!.some((claim) => claimTakes(claim, name)))
     if (!claiming) {
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
@@ -372,8 +377,7 @@ async function groupDataFile(
     }
     tab = claiming
     try {
-      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named ?? data.file_name,
-        ...(named && installed.id ? { folder: appDataFolder(installed.id) } : {}) })
+      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named?.name ?? data.file_name, folder: named?.folder })
     } catch (error) {
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }
