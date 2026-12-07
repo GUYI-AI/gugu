@@ -1352,11 +1352,14 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 .mk-rail-button { display: none; }
 
 /* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
-   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's. */
+   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's.
+   An App's page with the market list beside it (.mk-browse[data-browsing]) folds the rail at any width: the list already
+   stands where the rail would, and the two columns together leave the content too narrow for the list. */
 @container market-shell (width < 1008px) {
   .mk-shell-search { width: 200px; }
 }
-@container market-shell (width < 888px) {
+.mk-shell:has(.mk-browse[data-browsing]) { --mk-rail-folded: 1; }
+@container market-shell (width < 888px) or style(--mk-rail-folded: 1) {
   /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
      child, so making the column relative never governed it. */
   .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
