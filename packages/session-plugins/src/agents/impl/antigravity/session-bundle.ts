@@ -25,13 +25,14 @@ import { sessionContextPrompt } from '../../helpers/session-bundle';
 import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 /**
- * 本文件每一格的读数底座:2026-09-23 MBP 对 Google 官方 ACP 服务 `agy_acp_server` 1.1.1
+ * 聊天面板腿多数格的读数底座(历史):2026-09-23 MBP 对已退役的 Google ACP 服务 `agy_acp_server` 1.1.1
  * (ACP 注册表 `antigravity-acp`,initialize 自报 `agentInfo.version = agy_acp_server_1.1.1`)
  * 的真机探针 —— 隔离 `$GEMINI_HOME`(一次性目录)+ 本地假 Gemini 线端点
  * (`GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:<port>`)+ 本地假 MCP server,零真实推理、零 Google 账号。
- * 形状照 gemini(#4655)那一份:每格带变异或行为对照。
+ * 形状照 gemini(#4655)那一份:每格带变异或行为对照。聊天面板腿现在跑 `agy acp`;没在它上面重量的格,
+ * 证据仍写明是旧服务上量的,❌ 当成 `agy acp` 的读数。
  */
-const ANTIGRAVITY_ACP_VERSION = '1.1.1';
+const RETIRED_ACP_SERVER = 'agy_acp_server 1.1.1 (retired; not re-measured on agy acp)';
 
 /**
  * 自治档:聊天面板腿的只读 / 编辑经 ACP `session/set_mode` 在运行期下发;完全访问是启动参数
@@ -72,7 +73,7 @@ function launchArgs(bundle: SessionCapabilityBundle): string[] {
 const platformModelUnnameable: Degradation = {
   code: 'unsupported-channel',
   reason:
-    `agy_acp_server ${ANTIGRAVITY_ACP_VERSION} only accepts model ids from its own catalog (set_config_option / `
+    `${RETIRED_ACP_SERVER} only accepts model ids from its own catalog (set_config_option / `
     + 'set_model with any other id → -32602 "not available for the current authentication method"), ignores '
     + 'GEMINI_MODEL, and selects the API-key auth method only via settings.json auth.type or ACP authenticate '
     + '(which persists auth.type into $GEMINI_HOME). A Gugu platform alias cannot be named on this leg.',
@@ -80,7 +81,7 @@ const platformModelUnnameable: Degradation = {
 
 const noExtension: Degradation = {
   code: 'unverified',
-  reason: `agy_acp_server ${ANTIGRAVITY_ACP_VERSION} extension/plugin delivery has not been measured.`,
+  reason: `${RETIRED_ACP_SERVER}: extension/plugin delivery has not been measured.`,
 };
 
 /**
