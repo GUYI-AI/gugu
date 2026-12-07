@@ -28,8 +28,9 @@ import { ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
 import { compressPhoto } from './compressPhoto'
+import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Camera, Image, Paperclip } from '@/lib/icons'
+import { Camera, Check, Image, Paperclip } from '@/lib/icons'
 import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
@@ -104,14 +105,28 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  // 照片 / 拍摄先原样进附件区,压完按 id 换成压缩件:这期间发送、删除、切会话都找不到这个 id,换不到别处去。
+  // 「原图」是选图那一步(附件面板)的一个勾选,管这份草稿里所有照片;没有照片时记住勾选,给下一张用。
+  const [originalPick, setOriginalPick] = useState(false)
+  const draftPhotos = attachments.filter((item) => item.photo)
+  const sendOriginal = draftPhotos.length ? draftPhotos.every((item) => item.file === item.photo!.original) : originalPick
+  const sendOriginalRef = useRef(sendOriginal)
+  sendOriginalRef.current = sendOriginal
+  const toggleOriginal = () => {
+    const next = !sendOriginal
+    setOriginalPick(next)
+    setAttachments((pending) => pending.map((item) => item.photo ? { ...item, file: next ? item.photo.original : item.photo.compressed } : item))
+  }
+  // 照片 / 拍摄先原样进附件区,压完按 id 记下压缩件,按此刻的「原图」勾选决定发哪一份:
+  // 这期间发送、删除、切会话都找不到这个 id,换不到别处去。
+  const keepCompressed = useCallback((id: string, file: File) => {
+    void compressPhoto(file).then((compressed) => {
+      if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file
+        ? { ...item, file: sendOriginalRef.current ? file : compressed, photo: { original: file, compressed } } : item))
+    })
+  }, [setAttachments])
   const enqueuePhotos = useCallback((files: File[], recentPhotoId?: string) => {
-    for (const { file, id } of enqueueFiles(files, recentPhotoId)) {
-      void compressPhoto(file).then((compressed) => {
-        if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, file: compressed, photo: { original: file, compressed } } : item))
-      })
-    }
-  }, [enqueueFiles, setAttachments])
+    for (const { file, id } of enqueueFiles(files, recentPhotoId)) keepCompressed(id, file)
+  }, [enqueueFiles, keepCompressed])
   // 编辑过的图换掉原来那一枚:同一个 id、同一个位置,原图不留。原来是照片(带压缩件)的,编辑后照样压一次。
   // 查看器开在更早的一次渲染里,所以按 id 取此刻的那一枚(照片可能已经压完换了文件)。
   const currentAttachments = useRef(attachments)
@@ -123,7 +138,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     setAttachments((pending) => pending.map((item) => item.id === id
       ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
-    if (previous.photo) void compressPhoto(file).then((compressed) => { if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file ? { ...item, file: compressed, photo: { original: file, compressed } } : item)) })
+    if (previous.photo) keepCompressed(id, file)
   }
 
   useEffect(() => registerComposerFocusTarget(() => inputRef.current), [])
@@ -160,7 +175,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     id: attachment.id, name: attachment.file.name, kind: attachment.kind === 'image' ? 'image' : 'file',
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
-    imageQuality: attachment.photo && (attachment.file === attachment.photo.compressed ? 'compressed' : 'original'),
     readOnly: attachment.readOnly === true,
   }))
   const onMentionInsert = (item: MentionItem) => {
@@ -201,7 +215,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueFiles} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
-          onAttachmentQualityChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id && item.photo ? { ...item, file: item.file === item.photo.compressed ? item.photo.original : item.photo.compressed } : item))}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
@@ -225,6 +238,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               revokeAttachmentPreviewUrls(removed)
               setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
             }} />}
+          <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={sendOriginal} data-testid="chat-composer-attach-original" onClick={toggleOriginal}>
+            <span className="gg-phone-attach-original-mark" aria-hidden>{sendOriginal && <Check />}</span>
+            {t('composer.originalPhotos')}
+          </Button>
         </PhoneAttachPanel>}
       </div>
     </MessageProvider>

@@ -536,6 +536,7 @@ export default {
     "file": "文件",
     "photos": "照片",
     "recentPhotos": "最近照片",
+    "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
     "camera": "拍摄",
     "memberType": {
