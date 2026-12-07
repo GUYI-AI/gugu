@@ -23,6 +23,7 @@ import { buildInitialSession } from './build-create-session-params';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 import { firstTurnTransportOf } from './first-turn-transport';
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
@@ -96,19 +97,19 @@ async function folderFileTarget(chatId: () => Promise<string>) {
 
 /**
  * The first turn sent as the session's first input, once the session exists: it goes out as every other input does (the
- * outbox, to the host's queue). Its files go with it as a task page's do (`holdTurnFile`): drawn from here from the first
- * frame, put in the agent's folder as it goes (`agentFolderChat`: the group it is born in — known here before any list
- * names the new session — else its private chat), their links after the words. Once it is queued its chips leave the
- * composer (`taken`); the outbox shows and sends again whatever its host does not take.
+ * outbox, to the host's queue), as the message the page already draws (`creationMessageId`). Its files were held when it
+ * was submitted (`holdTurnFile`) and its words link them, so the page draws them from the first frame; they go into the
+ * agent's folder as it is sent (`agentFolderChat`: the group it is born in — known here before any list names the new
+ * session — else its private chat). Once it is queued its chips leave the composer (`taken`); the outbox shows and sends
+ * again whatever its host does not take.
  */
 async function sendFirstMessage(message: PendingMessage, input: InitialSessionState, birthChatId: string | undefined, taken: () => void): Promise<void> {
   const pending = input.pendingAttachmentFiles();
-  let text = message.text;
-  if (pending.length) {
-    const folderChatId = birthChatId ?? (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId;
-    text = withFileLinkLines(message.text, await Promise.all(pending.map(({ file }) => holdTurnFile(file, { folderChatId }))));
-  }
-  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(message.projectId), sessionId: message.sessionId, text });
+  const folderChatId = pending.length
+    ? birthChatId ?? (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId
+    : undefined;
+  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(message.projectId), sessionId: message.sessionId, text: message.text,
+    id: creationMessageId({ id: message.sessionId, initialMessageId: undefined }, 0), ...(folderChatId ? { folderChatId } : {}) });
   for (const { id } of pending) input.dropAttachment(id);
   taken();
 }
@@ -330,19 +331,23 @@ export function useCreateSessionCallback({
     // 权限档不在这里分面:聊天页那一面的**默认**已经由 useInitialSessionState 解析进
     // `input.permissionMode`,所以 composer 上显示的就是落库的(@@@5597-draft-decides)。
     const sessionId = crypto.randomUUID();
-    const baseSession = buildInitialSession(input, {
+    /**
+     * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
+     * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): its files are held
+     * here now and its words link them, so the page that opens draws them at once; it is sent once the session exists
+     * (`sendFirstMessage`).
+     */
+    const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
+    const firstWords = filesAfterCreation
+      ? withFileLinkLines(input.prompt.trim(), input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {})))
+      : input.prompt;
+    const baseSession = buildInitialSession({ ...input, prompt: firstWords }, {
       startupOrigin: 'session-page',
       id: sessionId,
     });
     if (!baseSession) { finishSubmission(submission, true); setIsCreating(false); return; }
     const deviceId = machineRegistry.machineOf(selectedProjectId);
     const destination = { projectId: selectedProjectId, sessionId };
-    /**
-     * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
-     * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): it is sent once the
-     * session exists (`sendFirstMessage`), its files with it.
-     */
-    const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
     const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
     const prepareTurn = () => {
       // The card's files are linked after the words (`fileLinkLines`).
@@ -386,7 +391,7 @@ export function useCreateSessionCallback({
         ? {
             ...destination,
             prompt: submittedPrompt,
-            text,
+            text: filesAfterCreation ? firstWords : text,
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -514,10 +519,10 @@ export function useCreateSessionCallback({
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
     if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
-    // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files are still in the
-    // composer (its send was not taken) takes them again; otherwise keep the live draft for retainNewerInput on success.
+    // A retry is not recovery: retain this failure episode until the send succeeds. Its files were held when it was
+    // submitted and its words link them, so it never takes the draft again: the live draft stays for retainNewerInput.
     const retry = pendingMessage();
-    if (retry) { createSessionNow([], initialSession.attachments.length ? takeDraftSubmission(draft, initialSession) : undefined); return; }
+    if (retry) { createSessionNow([]); return; }
     if (draft) draft.setFailedCreationInput(null);
     else failedCreationRef.current = null;
     setDeliveryError(null);

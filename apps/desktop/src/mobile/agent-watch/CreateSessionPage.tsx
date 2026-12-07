@@ -1,3 +1,4 @@
+import { creationMessageId } from '@shared/core/sessions/session-life'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -130,7 +131,9 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
   const folderChatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!folderChatId) throw new Error('The agent chat of this session is not available')
   const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
-  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked) })
+  // The new session's first message, under the id the opened session draws it by.
+  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked),
+    id: creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }

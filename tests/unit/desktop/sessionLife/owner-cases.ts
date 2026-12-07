@@ -19,7 +19,7 @@ const seq = (value: number) => value as Seq;
 const EXIT: ExitFact = { processExited: true, cause: { name: 'Lost', message: 'adapter exited' }, code: 1, signal: null };
 
 function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrowsOnce?: boolean; markReadFailsOnce?: boolean;
-  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean } = {}) {
+  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean; agentStaysBusy?: boolean } = {}) {
   const records = new Map<string, { owner: string | null; hold: Hold | null; archived: boolean }>();
   const rows = new Map<Seq, PendingRow>();
   const settled = new Set<Seq>();
@@ -56,7 +56,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       const existing = [...rows.values()].find(row => row.sessionId === input.sessionId && row.message.id === input.messageId);
       if (existing) return { inserted: false, seq: existing.seq, state: existing.state };
       const s = seq(++counter);
-      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text }, sources: [], turn: input.turn ?? { kind: 'prompt' } });
+      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text, ...(input.delivery ? { delivery: input.delivery } : {}) }, sources: [], turn: input.turn ?? { kind: 'prompt' } });
       return { inserted: true, seq: s, state: 'queued' };
     },
     commit(id, effects) {
@@ -99,7 +99,10 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           if (options.rejectDispatch) return { result: 'rejected-before-admission', cause: { name: 'Refused', message: 'not admitted' } };
           if (throwOnce) { throwOnce = false; throw new Error('worker RPC failed'); }
           if (lostTimes > 0) { lostTimes -= 1; return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'gone' } }; }
-          return options.delayReceipt ? receipt.promise : { result: 'accepted', nativeReceiptId: row.message.id }; },
+          if (options.delayReceipt) return receipt.promise;
+          // The agent finishes what it took at once and is idle again, unless the case keeps it working.
+          if (!options.agentStaysBusy) for (const idle of agentCallbacks) idle(false);
+          return { result: 'accepted', nativeReceiptId: row.message.id }; },
         async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) { options.holdTeardownOf.entered?.(); await options.holdTeardownOf.until; } if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
         onAgent(_have, cb) { agentCallbacks.push(cb); return () => {}; },
@@ -147,6 +150,16 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(stopped, false); assert.ok(r.active.size > 0); assert.equal(r.removed.includes('f'), false);
     held.resolve(); await closing;
     assert.equal(r.active.size, 0); assert.equal(r.removed.includes('f'), true);
+  } },
+  { name: 'the person\'s own message sent while the agent works waits above the composer, whatever row kind its path writes', async run() {
+    const r = rig({ agentStaysBusy: true }); r.session(); await r.owner.signIn('A');
+    r.send(); await r.owner.quiescent('s');
+    // The agent took the first message and works on it: what the person sends now waits; an agent's queued delivery does not.
+    for (const kind of ['ordinary', 'session-direct'] as const) r.owner.enqueue({ sessionId: 's', messageId: `typed-${kind}`, text: kind, kind, delivery: { queue: true, origin: 'manual' } });
+    r.owner.enqueue({ sessionId: 's', messageId: 'from-an-agent', text: 'queued by an agent', kind: 'session-direct', delivery: { queue: true } });
+    await r.owner.quiescent('s');
+    assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary', 'typed-session-direct']);
+    await r.owner.signOut();
   } },
   { name: 'a thrown dispatch leaves the outcome unknown without inventing a process exit', async run() {
     const r = rig({ dispatchThrowsOnce: true }); r.session(); await r.owner.signIn('A');

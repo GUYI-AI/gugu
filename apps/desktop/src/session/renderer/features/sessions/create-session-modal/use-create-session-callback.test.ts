@@ -158,7 +158,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     mocks.createSession.mockImplementation(async (_params: unknown, options?: { onOptimistic?: () => void }) => { options?.onOptimistic?.(); });
     mocks.localSendMessage.mockResolvedValue({ id: 'local-id' });
-    mocks.holdTurnFile.mockResolvedValue(folderFile);
+    mocks.holdTurnFile.mockReturnValue(folderFile);
     mocks.start.mockResolvedValue({ ok: true });
     mocks.viewKind.mockReturnValue('ready');
     mocks.installAgent.mockResolvedValue({ success: true });
@@ -322,11 +322,13 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => latest?.handleCreateSession());
     const initial = mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession;
     expect(initial).not.toHaveProperty('initialQueue');
-    expect(initial.origin).toEqual({ kind: 'create', firstUtterance: 'make one task' });
-    expect(heldFor()).toEqual({ folderChatId: 'agent-dm' });
+    // Held when it is submitted, so the opened session draws its picture at once: its words link it from the start.
+    expect(initial.origin).toEqual({ kind: 'create', firstUtterance: `make one task\n\n${fileLine}` });
+    expect(heldFor()).toEqual({});
     expect(initialSession.placeAttachments).not.toHaveBeenCalled();
     expect(mocks.ensureAddress).toHaveBeenCalledWith({ projectId: 'project-1', sessionId: initial.id });
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: `make one task\n\n${fileLine}` }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: `make one task\n\n${fileLine}`,
+      id: `${initial.id}:creation:0`, folderChatId: 'agent-dm' }));
     expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
     expect(latest?.deliveryError).toBeNull();
@@ -339,7 +341,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(heldFor()).toEqual({ folderChatId: 'chat-group-1' });
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}`, folderChatId: 'chat-group-1' }));
   });
 
   it('a first turn the outbox does not take keeps its files; sending again sends it into the same session', async () => {
@@ -478,8 +480,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     try {
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession).not.toHaveProperty('initialPrompt');
-      expect(heldFor()).toEqual({ folderChatId: 'agent-dm' });
-      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+      expect(heldFor()).toEqual({});
+      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}`, folderChatId: 'agent-dm' }));
       expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
   });

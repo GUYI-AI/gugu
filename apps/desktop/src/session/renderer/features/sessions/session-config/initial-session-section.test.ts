@@ -92,7 +92,7 @@ const mocks = vi.hoisted(() => ({
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
   placeFolderFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name })),
   /** A first turn's files go with it (`holdTurnFile`): put in the folder as it is sent, ❌ before. */
-  holdTurnFile: vi.fn(async (file: File, _where: unknown) => ({ itemId: `item-${file.name}`, name: file.name })),
+  holdTurnFile: vi.fn((file: File, _where: unknown) => ({ itemId: `item-${file.name}`, name: file.name })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -1136,9 +1136,10 @@ describe('useInitialSessionState', () => {
     await act(async () => latestCreation?.handleCreateSession());
     await act(async () => pending.resolve());
     expect(mocks.placeFolderFile).not.toHaveBeenCalled();
-    expect(mocks.holdTurnFile.mock.calls.map(([file, where]) => [file, where])).toEqual([[first, { folderChatId: expect.any(String) }], [second, { folderChatId: expect.any(String) }]]);
+    // Held when submitted (its agent's folder is named when it is sent), so the opened session draws them at once.
+    expect(mocks.holdTurnFile.mock.calls.map(([file, where]) => [file, where])).toEqual([[first, {}], [second, {}]]);
     expect(mocks.sendMessage).toHaveBeenCalledOnce();
-    expect(mocks.sendMessage.mock.calls[0]?.[0].text).toBe(`two files\n\n${bothFiles}`);
+    expect(mocks.sendMessage.mock.calls[0]?.[0]).toMatchObject({ text: `two files\n\n${bothFiles}`, folderChatId: expect.any(String) });
   });
 
   it('a card whose second file did not go into the chat places only that one on the next send', async () => {

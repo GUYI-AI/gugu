@@ -40,22 +40,23 @@ type HeldFile = NonNullable<SessionInput['heldFiles']>[number]
 const unclaimed = new Map<string, HeldFile & { folderChatId?: string }>()
 
 /**
- * Holds a file a turn sends (sentFileCopies, the chat's own) and answers the link its words carry: drawn from here from
- * the first frame, the picture at its own size, until its write is settled and a while after. One already in the folder
- * is held under its folder file's id; any other under a fresh one, and its send puts it in `folderChatId`'s folder first.
+ * Holds a file a turn sends (sentFileCopies, the chat's own) and answers, at once, the link its words carry: drawn from
+ * here from the first frame (the picture's size follows once it is read), until its write is settled and a while after.
+ * One already in the folder is held under its folder file's id; any other under a fresh one, and its send puts it in its
+ * agent's folder first (`folderChatId`, here or given when its words are sent).
  */
-export async function holdTurnFile(file: File, where: { inFolder: LinkedFolderFile } | { folderChatId: string }): Promise<LinkedFolderFile> {
+export function holdTurnFile(file: File, where: { inFolder: LinkedFolderFile } | { folderChatId?: string }): LinkedFolderFile {
   const linked = 'inFolder' in where ? where.inFolder : { itemId: crypto.randomUUID(), name: file.name || 'file' }
-  await holdLocalCopy(linked.itemId, file)
-  unclaimed.set(linked.itemId, { id: linked.itemId, name: linked.name, ...('inFolder' in where ? { inFolder: true as const } : { folderChatId: where.folderChatId }) })
+  holdLocalCopy(linked.itemId, file)
+  unclaimed.set(linked.itemId, { id: linked.itemId, name: linked.name,
+    ...('inFolder' in where ? { inFolder: true as const } : where.folderChatId ? { folderChatId: where.folderChatId } : {}) })
   return linked
 }
 
-async function holdLocalCopy(id: string, file: Blob): Promise<void> {
-  const size = file.type.startsWith('image/') ? await imageSize(file) : undefined
-  if (size) rememberPictureSize(filePictureKey({ itemId: id }), size)
+function holdLocalCopy(id: string, file: Blob): void {
   const preview = acquireFilePreview(file)
-  holdSentFile(id, file, preview.url, size, preview.release)
+  holdSentFile(id, file, preview.url, undefined, preview.release)
+  if (file.type.startsWith('image/')) void imageSize(file).then(size => { if (size) rememberPictureSize(filePictureKey({ itemId: id }), size) })
 }
 
 /** Put in the folder this run: a send tried again does not put the same file in twice. */
@@ -77,7 +78,7 @@ async function placeHeldFiles(item: OutboxItem<SessionSend>): Promise<OutboxItem
       if (!folderChatId) throw new OutboxRejected('Session input has files and no folder')
       const { placeFolderFile } = await import('../../files/attachmentsEndpoint')
       const put = await placeFolderFile(bytes instanceof File ? bytes : new File([bytes], held.name, { type: bytes.type }), { chatId: folderChatId, owner: item.accountId })
-      await holdLocalCopy(put.itemId, bytes)
+      holdLocalCopy(put.itemId, bytes)
       placed.set(held.id, put)
       file = put
     }
@@ -190,16 +191,23 @@ export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => 
   return () => { if (beforeEnqueue === check) beforeEnqueue = () => {} }
 }
 
-/** One session's inputs go in their lane's order; `queued` says only where its copy is drawn until its host holds it. */
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId'>): Promise<SessionInput> {
+/**
+ * One session's inputs go in their lane's order; `queued` says only where its copy is drawn until its host holds it.
+ * `id`: the message's id when it already has one (a new session's first message: `creationMessageId`). `folderChatId`:
+ * where its held files go, when they were held before that was known.
+ */
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId'>
+  & { id?: string; folderChatId?: string }): Promise<SessionInput> {
+  const { id, folderChatId: given, ...send } = target
   return write(async () => {
-    beforeEnqueue(target)
+    beforeEnqueue(send)
     // The held files its words link are its own from here (`holdTurnFile`).
-    const claimed = [...unclaimed.values()].filter(({ id }) => target.text.includes(groupFileLink(id)))
+    const claimed = [...unclaimed.values()].filter(({ id: held }) => send.text.includes(groupFileLink(held)))
     const heldFiles = claimed.map(({ folderChatId: _folder, ...file }) => file)
-    const folderChatId = claimed.find(file => file.folderChatId)?.folderChatId
-    const item = await outbox().enqueue<SessionSend>(SESSION_INPUT, { ...target, ...(heldFiles.length ? { heldFiles } : {}), ...(folderChatId ? { folderChatId } : {}), createdAt: Date.now() })
-    for (const { id } of heldFiles) unclaimed.delete(id)
+    const folderChatId = claimed.find(file => file.folderChatId)?.folderChatId ?? (heldFiles.some(file => !file.inFolder) ? given : undefined)
+    const item = await outbox().enqueue<SessionSend>(SESSION_INPUT, { ...send, ...(heldFiles.length ? { heldFiles } : {}), ...(folderChatId ? { folderChatId } : {}), createdAt: Date.now() },
+      id ? { id } : undefined)
+    for (const file of heldFiles) unclaimed.delete(file.id)
     publishRows()
     return inputOf(item)
   })

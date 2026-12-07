@@ -454,7 +454,8 @@ export class SessionLife {
   /** The person's message sent while the agent works, or behind messages already waiting, waits in the queue above the
    * composer (not inserted: that one goes now). Read here, at the moment the host takes it. */
   private waiting(input: EnqueuePending): EnqueuePending {
-    if (input.kind !== 'ordinary' || !input.delivery?.queue || input.delivery.steerIfBusy) return input;
+    // The person's own message, whatever row kind its path writes (a side fork's `ordinary`, a session's `session-direct`).
+    if (input.delivery?.origin !== 'manual' || input.delivery.steerIfBusy) return input;
     const life = this.entries.get(input.sessionId)?.life;
     const working = life?.kind === 'ready' && (life.agent === 'busy' || life.admission.kind === 'awaiting');
     const behind = this.ports.store(input.sessionId).unaccepted(input.sessionId).some(row => row.state === 'queued' && row.message.delivery?.waits);
