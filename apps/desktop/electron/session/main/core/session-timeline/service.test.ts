@@ -40,6 +40,9 @@ type Row = {
   config?: unknown;
 };
 
+/** A cursor the host does not know: its first push to such a subscriber is the whole snapshot. */
+const UNKNOWN = { epoch: 'unknown', seq: 0 };
+
 const state = vi.hoisted(() => ({
   rows: [] as Array<{ session: Record<string, unknown>; project: Record<string, unknown> }>,
   /** 项目表里的本机项目(含还没有会话的)。 */
@@ -802,7 +805,7 @@ describe('session timeline service', () => {
     const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
       .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
     const events: Array<{ result: TimelineAfterResult }> = [];
-    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never))).toMatchObject({ ok: true });
     // Not queued yet (and never, when the launch fails before it: spec session-always-openable): the stand-in shows it.
     expect(userTexts(events.at(-1)!.result)).toEqual(['hi']);
@@ -1403,7 +1406,7 @@ describe('session timeline service', () => {
     state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
     const events: Array<{ result: TimelineAfterResult }> = [];
     const statuses: unknown[] = [];
-    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never), (status) => statuses.push(status))).toMatchObject({ ok: true });
     // Subscribed at once, to the stand-in: the first push is its snapshot, the first message.
     expect(events).toHaveLength(1);
@@ -1434,7 +1437,7 @@ describe('session timeline service', () => {
     });
     state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'idle', config: { type: 'acp', firstUtterance: 'hi' } })];
     const events: Array<{ result: TimelineAfterResult }> = [];
-    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never))).toMatchObject({ ok: true });
     // Nothing ran yet: the stand-in says the first message.
     expect(events[0]!.result).toMatchObject({ ok: false, snapshot: { turns: [{ items: [{ role: 'user', text: 'hi' }] }] } });
@@ -1464,7 +1467,7 @@ describe('session timeline service', () => {
         ...(reported ? { nativeRecord: { providerSessionId: 'sess-1', path: file } } : {}) } })];
       const events: Array<{ result: TimelineAfterResult }> = [];
       const statuses: Array<{ error?: { code: string } }> = [];
-      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
         (event) => events.push(event as never), (status) => statuses.push(status as never))).toMatchObject({ ok: true });
       return { dir, file, opened, events, statuses };
     };

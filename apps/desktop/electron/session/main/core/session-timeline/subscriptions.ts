@@ -125,7 +125,7 @@ export async function subscribe(
     const attachment = { entry, cursor: cursor ?? entry.timeline.getCursor() };
     let unsubscribeTimeline: () => void;
     try {
-      unsubscribeTimeline = entry.timeline.subscribe(cursor ?? (input.recordEvents ? { epoch: 'initial-record', seq: 0 } : null), (result) => {
+      unsubscribeTimeline = entry.timeline.subscribe(cursor, (result) => {
         if (stopped) return;
         attachment.cursor = result.ok ? result.batch.cursor : result.snapshot.cursor;
         emit({ subscriptionId, result: nativePublicationResult(input.conversationId, result) });
