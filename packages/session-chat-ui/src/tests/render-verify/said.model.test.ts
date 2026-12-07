@@ -1,0 +1,186 @@
+/**
+ * Render-verify v2, state layer: the `said` element (something a person sent) judged by the model (model/said-model.ts)
+ * on α (model/alpha.ts) against the evidence (model/evidence.ts), through the code the session page runs.
+ *
+ * Truth is what the page is given: the record read so far, read by the product timeline (createSessionTimeline), and
+ * the host's queue (`LifeView`). The host lists a row while it is queued or dispatching and drops it once the agent took
+ * it (session-pending.ts `unaccepted`); fast-check picks how the host's steps interleave with the record's reads. Each
+ * update goes through the host's projection (`projectSessionPendingDeliveries`, fed its own last result) and the page's
+ * (`projectPendingMessages` with one cache across updates, `withContinuedActiveTurn`, `activeTurnWithInputs`), as
+ * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3.
+ *
+ * RV_RECORD=<path> writes the moves the run walked (edge, count, first example) for review into the edge table.
+ * Rules in REPORT print their first finding and stay green until reproduced in the product.
+ */
+import fc from 'fast-check';
+// The timeline's reducer writes with Immer patches: session-core registers the plugin for its own tests here.
+import '../../../../session-core/vitest.setup';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { TranscriptTurn } from '@session-chat/model';
+import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
+import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
+import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
+import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
+import { decodeRecord, FIXTURES, handFedSource, isReset, RECORDS, runSettings, timelineOptions, type DecodedRecord } from '../../../../session-core/tooling/render-verify/record-ops';
+import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/agents/pendingSessionDeliveries';
+import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
+import { alphaFromTurns, type Element } from './model/alpha';
+import { claudeEvidence, type SaidFact } from './model/evidence';
+import { EDGES, equivalence, judge, moves, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
+
+/** Rules whose findings are reported, not failed: each waits on a reproduction in the product (see the PR body). */
+const REPORT = new Set((process.env.RV_REPORT ?? 'queue-order,taken-only-live').split(',').filter(Boolean));
+
+type Row = 'none' | 'queued' | 'dispatching' | 'gone';
+const NEXT: Record<Row, Row | null> = { none: 'queued', queued: 'dispatching', dispatching: 'gone', gone: null };
+const ORDER: readonly Row[] = ['none', 'queued', 'dispatching', 'gone'];
+
+/** A fact placed in the decoded stream: the op that carries its line, and the reset that drops it if a rewind does. */
+type Placed = SaidFact & { from: number; at: number; droppedAt: number };
+/** A delivery the host sends: one source id, its envelope as the host holds it. */
+type Sent = { fact: Placed; text: string; sentAt: number };
+
+function place(record: DecodedRecord): { facts: Placed[]; sent: Sent[] } {
+  const rows = record.lines.map((line) => JSON.parse(line) as { uuid?: string; timestamp?: string; message?: { content?: unknown }; attachment?: { prompt?: unknown } });
+  const facts = claudeEvidence(record.lines).flatMap((fact) => {
+    // Its line is in once its last entry is: the reader can draw one line's parts from separate entries (#4661).
+    const holds = (i: number) => { const op = record.ops[i]!; return !isReset(op) && !!fact.uuid && op.key.includes(fact.uuid); };
+    const first = record.ops.findIndex((_, i) => holds(i));
+    if (first < 0) return [];
+    const nextReset = record.ops.findIndex((op, i) => i > first && isReset(op));
+    let at = first;
+    for (let i = first; i < (nextReset < 0 ? record.ops.length : nextReset); i += 1) if (holds(i)) at = i;
+    const reset = record.ops.findIndex((op, i) => i > at && isReset(op));
+    return [{ ...fact, from: first, at, droppedAt: fact.rewound ? (reset < 0 ? Infinity : reset) : Infinity }];
+  });
+  const sent = facts.filter((fact) => !fact.id.startsWith('typed:')).map((fact) => {
+    const raw = JSON.stringify(rows[fact.line]);
+    const envelope = JSON.parse(`"${new RegExp(`<gugu_delivery\\b[^>]*msg=\\\\"msg:${fact.id}\\\\"[\\s\\S]*?<\\/gugu_delivery>`).exec(raw)![0]}"`) as string;
+    return { fact, text: envelope, sentAt: Date.parse(rows[fact.line]!.timestamp ?? '') - 1_000 };
+  });
+  return { facts, sent };
+}
+
+const hostView = (sent: readonly Sent[], rows: readonly Row[]): LifeView => {
+  const items = sent.flatMap((s, i) => rows[i] === 'queued' || rows[i] === 'dispatching'
+    ? [{ seq: i + 1, messageId: s.fact.id, preview: s.fact.words, text: s.text, kind: 'inbox-batch', state: rows[i], failure: null, sentAt: s.sentAt }] : []);
+  return { sessionId: 'rv', version: 1, kind: 'ready', stage: null, pending: { count: items.length, items }, hold: null, failure: null,
+    lastExit: null, processExited: false, nativeSession: null } as unknown as LifeView;
+};
+
+function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: PendingMessageProjectionCache): Element[] {
+  const { settled, active } = splitActiveTurn(turns as TranscriptTurn[], undefined);
+  const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, incoming, cache));
+  const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
+  return alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]);
+}
+
+/** Moves walked across the whole run (recording mode). */
+const walked = new Map<Move, { count: number; example: string }>();
+const findings = new Map<string, string>();
+afterAll(() => {
+  if (process.env.RV_RECORD) writeFileSync(process.env.RV_RECORD, JSON.stringify({ moves: Object.fromEntries(walked), findings: Object.fromEntries(findings) }, null, 2));
+  for (const [rule, detail] of findings) console.warn(`[render-verify report] ${rule}: ${detail}`);
+});
+
+type Model = { read: number; rows: Row[] };
+type Real = {
+  name: string; record: DecodedRecord; facts: Placed[]; sent: Sent[];
+  push: (ops: DecodedRecord['ops']) => void;
+  timeline: Awaited<ReturnType<typeof createSessionTimeline>>;
+  previous: PendingPrompt[]; cache: PendingMessageProjectionCache; shown: Element[];
+};
+
+async function update(m: Model, r: Real): Promise<void> {
+  const turns = r.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  const view = hostView(r.sent, m.rows);
+  r.previous = projectSessionPendingDeliveries(r.previous, view, turns);
+  const live = draw(turns, r.previous, r.cache);
+  const opened = await createSessionTimeline(handFedSource(r.record.locator, r.record.ops.slice(0, m.read)).source, timelineOptions('claude'));
+  const openedTurns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  opened.dispose();
+  const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap());
+  const host = new Map<string, HostRow>(r.sent.flatMap((s, i) => m.rows[i] === 'none' ? [] : [[s.fact.id, m.rows[i] as HostRow]]));
+  const truth: Truth = { record: r.facts.filter((f) => f.from < m.read).map((f) => ({ ...f, rewound: m.read > f.droppedAt, partial: f.at >= m.read })), host };
+  const where = `${r.name}: host ${m.rows.join('/') || '-'}, record ${m.read}/${r.record.ops.length}`;
+  const found: Violation[] = [...judge(live, truth), ...recordOrder(live, truth), ...queueOrder(live, truth),
+    // A taken element's only evidence is the host's past row, which a page opened now never had: reported apart.
+    ...equivalence(live.filter((e) => e.state !== 'taken'), cold)];
+  for (const e of live) if (e.state === 'taken') found.push({ layer: 3, rule: 'taken-only-live', detail: `${e.id} shown live as taken, absent from a page opened now` });
+  for (const { id, move, was } of moves(r.shown, live)) {
+    const rewound = !!was && truth.record.some((f) => f.rewound && shows(was, f));
+    const seen = walked.get(move) ?? { count: 0, example: where };
+    walked.set(move, { ...seen, count: seen.count + 1 });
+    if (!EDGES.has(move) || (move === 'echoed→absent' && !rewound)) found.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
+  }
+  r.shown = live;
+  for (const v of found) {
+    if (REPORT.has(v.rule)) { if (!findings.has(v.rule)) findings.set(v.rule, `${v.detail}; ${where}`); continue; }
+    throw new Error(`layer ${v.layer} ${v.rule}: ${v.detail}; ${where}`);
+  }
+}
+
+const readable = (m: Model, sent: readonly Sent[], total: number) =>
+  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' || m.rows[i] === 'queued' ? [s.fact.at] : []))) - m.read;
+
+class Read implements fc.AsyncCommand<Model, Real> {
+  constructor(readonly n: number) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    let n = Math.min(this.n, readable(m, r.sent, r.record.ops.length));
+    if (n <= 0) return;
+    while (r.record.glued.has(m.read + n) && m.read + n < r.record.ops.length) n += 1;
+    r.push(r.record.ops.slice(m.read, m.read + n));
+    m.read += n;
+    await update(m, r);
+  }
+  toString = () => `read(${this.n})`;
+}
+
+class Host implements fc.AsyncCommand<Model, Real> {
+  constructor(readonly d: number) {}
+  // The host works its queue in order: no row gets ahead of the one before it.
+  check = (m: Readonly<Model>) => this.d < m.rows.length && NEXT[m.rows[this.d]!] !== null
+    && (this.d === 0 || ORDER.indexOf(m.rows[this.d - 1]!) > ORDER.indexOf(m.rows[this.d]!));
+  async run(m: Model, r: Real) {
+    m.rows[this.d] = NEXT[m.rows[this.d]!]!;
+    await update(m, r);
+  }
+  toString = () => `host#${this.d}`;
+}
+
+const CORPUS = [
+  ...['claude-fancy-crowd.jsonl', 'claude-fancy-question.jsonl', 'claude-fancy-rewind.jsonl', 'claude-merged-delivery-4661.jsonl'].map((n) => join(RECORDS, n)),
+  ...['claude-session.jsonl', 'claude-steered-session.jsonl', 'claude-rewound-session.jsonl', 'claude-revert-resend.jsonl', 'claude-revert-noresend.jsonl', 'claude-final-fragments.jsonl'].map((n) => join(FIXTURES, n)),
+];
+
+describe('render-verify v2 state layer: said', () => {
+  for (const path of CORPUS) {
+    const name = path.split('/').at(-1)!;
+    it(name, { timeout: 120_000 }, async () => {
+      const record = await decodeRecord('claude', path, name);
+      const { facts, sent } = place(record);
+      expect(facts.length, 'E found nothing a person said').toBeGreaterThan(0);
+      await fc.assert(fc.asyncProperty(
+        fc.commands([
+          fc.integer({ min: 1, max: 6 }).map((n) => new Read(n)),
+          ...(sent.length ? [fc.nat({ max: sent.length - 1 }).map((d) => new Host(d))] : []),
+        ], { maxCommands: 40 }),
+        async (commands) => {
+          const fed = handFedSource(record.locator);
+          const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
+          try {
+            const real: Real = { name, record, facts, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [] };
+            const model: Model = { read: 0, rows: sent.map(() => 'none') };
+            await fc.asyncModelRun(() => ({ model, real }), commands);
+            // Then everything lands: the host sends the rest, the record is read to its end.
+            for (let i = 0; i < sent.length; i += 1) while (model.rows[i] !== 'gone') await new Host(i).run(model, real);
+            await new Read(record.ops.length).run(model, real);
+          } finally { timeline.dispose(); }
+        },
+      ), runSettings(100));
+    });
+  }
+});

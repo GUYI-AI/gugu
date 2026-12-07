@@ -96,5 +96,8 @@
   },
   "optionalDependencies": {
     "fsevents": "2.3.3"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

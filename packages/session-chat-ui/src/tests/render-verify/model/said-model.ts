@@ -1,0 +1,124 @@
+/**
+ * M — the model of one element kind, `said` (something a person sent), judged on α against the truth.
+ *
+ * Truth: what the record holds (E facts read so far), and the host's rows (its queue and receipts). Default red: an
+ * element state no evidence allows, a fact no element shows, or a move the edge table does not hold is a violation.
+ *
+ * Layer 1 (skeleton): permission (each state needs its evidence), obligation (each fact is shown, once), one element per
+ * id, and moves only along recorded edges. Layer 2 (geometry) is judged in the browser on the same elements; layer 3
+ * (equivalence and accounting) compares α of the live page with α of a page opened on the same truth.
+ */
+import type { SaidState } from '@session-chat/state/rv-marker';
+import type { Element } from './alpha';
+import type { SaidFact } from './evidence';
+
+export type HostRow = 'queued' | 'dispatching' | 'gone' | 'failed' | 'unknown';
+export type Truth = {
+  /** Facts whose line the page has been given; `partial`: only some of the line's entries yet (it may be shown, not owed). */
+  record: readonly (SaidFact & { partial?: boolean })[];
+  /** The host's rows by source id, in its queue order; `gone`: the host settled it as taken and no longer lists it. */
+  host: ReadonlyMap<string, HostRow>;
+};
+export type Violation = { layer: 1 | 3; rule: string; detail: string };
+
+const ids = (e: Element) => e.id.split(',');
+/** The element that shows a fact: by source id, or typed words by the same words. */
+export const shows = (e: Element, fact: SaidFact) => ids(e).includes(fact.id) || (fact.id.startsWith('typed:') && e.text.slice(0, 24) === fact.words);
+
+/** Which states each piece of evidence allows (permission). */
+function allowed(e: Element, truth: Truth): boolean {
+  const rows = ids(e).map((id) => truth.host.get(id));
+  const recorded = truth.record.some((fact) => !fact.rewound && shows(e, fact));
+  const by: Record<SaidState, boolean> = {
+    sending: rows.some((row) => row === 'queued' || row === 'dispatching'),
+    // Taken: the host let it go as taken and the record has no copy yet. Its only evidence is the host's past row.
+    taken: !recorded && rows.some((row) => row === 'gone'),
+    echoed: recorded,
+    'echoed-unknown': recorded && rows.some((row) => row === 'unknown'),
+    failed: !recorded && rows.some((row) => row === 'failed' || row === 'unknown'),
+  };
+  return by[e.state];
+}
+
+export function judge(elements: readonly Element[], truth: Truth): Violation[] {
+  const out: Violation[] = [];
+  const seen = new Set<string>();
+  for (const e of elements) {
+    if (seen.has(e.id)) out.push({ layer: 1, rule: 'one-per-id', detail: `${e.id} drawn twice` });
+    seen.add(e.id);
+    if (!allowed(e, truth)) out.push({ layer: 1, rule: 'permission', detail: `${e.id} is ${e.state} without evidence ("${e.text.slice(0, 24)}"; the record holds ${truth.record.map((f) => f.words).join(' | ') || 'nothing'})` });
+  }
+  // The same words typed twice are two facts and two elements: count by what identifies them.
+  const owed = new Map<string, { fact: SaidFact; n: number }>();
+  for (const fact of truth.record) {
+    if (fact.rewound || fact.partial) continue;
+    const key = fact.id.startsWith('typed:') ? `words:${fact.words}` : fact.id;
+    owed.set(key, { fact, n: (owed.get(key)?.n ?? 0) + 1 });
+  }
+  for (const { fact, n } of owed.values()) {
+    const shown = elements.filter((e) => shows(e, fact)).length;
+    if (shown !== n) out.push({ layer: 1, rule: 'obligation', detail: `"${fact.words}" (${fact.id}, line ${fact.line}) owed ${n}, shown ${shown}; on the page: ${elements.map((e) => e.text.slice(0, 24)).join(' | ')}` });
+  }
+  for (const [id, row] of truth.host) {
+    if (row !== 'queued' && row !== 'dispatching') continue;
+    const n = elements.filter((e) => ids(e).includes(id)).length;
+    if (n !== 1) out.push({ layer: 1, rule: 'obligation', detail: `host row ${id} (${row}) shown ${n} times` });
+  }
+  return out;
+}
+
+/** Layer 3, accounting: the elements that show the record's facts are in the record's order. */
+export function recordOrder(elements: readonly Element[], truth: Truth): Violation[] {
+  const facts = truth.record.filter((fact) => !fact.rewound);
+  const lines = elements.flatMap((e) => facts.filter((fact) => shows(e, fact)).map((fact) => fact.line));
+  const back = lines.findIndex((line, i) => i > 0 && line < lines[i - 1]!);
+  return back < 0 ? [] : [{ layer: 3, rule: 'record-order', detail: `drawn lines ${lines.join(',')}` }];
+}
+
+/** Layer 3, accounting: what only the host holds is in the host's queue order. */
+export function queueOrder(elements: readonly Element[], truth: Truth): Violation[] {
+  const queue = [...truth.host.keys()];
+  const held = elements.filter((e) => !truth.record.some((fact) => shows(e, fact))).flatMap((e) => ids(e).filter((id) => truth.host.has(id)));
+  const at = held.map((id) => queue.indexOf(id));
+  const back = at.findIndex((q, i) => i > 0 && q < at[i - 1]!);
+  return back < 0 ? [] : [{ layer: 3, rule: 'queue-order', detail: `drawn ${held.join(' | ')}, queued ${queue.join(' | ')}` }];
+}
+
+/** Layer 3, equivalence: the live page's α equals α of a page opened now on the same truth (state, content, order). */
+export function equivalence(live: readonly Element[], cold: readonly Element[]): Violation[] {
+  // Which elements, in which state, with which words; their order is the accounting rules' to judge.
+  const key = (e: Element) => `${e.id}:${e.state}:${e.hash}`;
+  const a = live.map(key).sort().join('\n'), b = cold.map(key).sort().join('\n');
+  return a === b ? [] : [{ layer: 3, rule: 'equivalence', detail: `live ${live.map(key).join(' | ')}\n  cold ${cold.map(key).join(' | ')}` }];
+}
+
+/** One move of an element between two updates; `absent` is not drawn. */
+export type Move = `${SaidState | 'absent'}→${SaidState | 'absent'}`;
+
+/** Moves by what was sent (a source id; one message can carry several), else by the element's own id. */
+export function moves(before: readonly Element[], after: readonly Element[]): { id: string; move: Move; was?: Element }[] {
+  const holder = (list: readonly Element[], id: string) => list.find((e) => ids(e).includes(id));
+  const all = new Set([...before, ...after].flatMap(ids));
+  return [...all].flatMap((id) => {
+    const was = holder(before, id), now = holder(after, id);
+    const from = was?.state ?? 'absent', to = now?.state ?? 'absent';
+    return from === to ? [] : [{ id, move: `${from}→${to}` as Move, was }];
+  });
+}
+
+/**
+ * The edge table: the moves recording mode (RV_RECORD) walked on dev over the corpus, each reviewed. Staying put is not
+ * a move; a move not listed here is a violation (default red). `echoed→absent` is legal only when a rewind dropped the
+ * line (checked by the driver). Not walked yet, so not legal yet: absent→taken (a page that opens on a taken message
+ * cannot know it), sending→failed, failed→sending (the corpus has no failed receipt).
+ *
+ *   absent→sending   1800   the host queued it
+ *   sending→taken    1725   the host let it go as taken, the record has no copy yet (#4855)
+ *   taken→echoed     1571   the record's copy arrived
+ *   sending→echoed     75   the record's copy arrived while the host still held it
+ *   absent→echoed    6560   read from the record
+ *   echoed→absent    1006   a rewind dropped its line
+ */
+export const EDGES: ReadonlySet<Move> = new Set<Move>([
+  'absent→sending', 'sending→taken', 'taken→echoed', 'sending→echoed', 'absent→echoed', 'echoed→absent',
+]);
