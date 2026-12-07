@@ -213,8 +213,6 @@ export default {
   },
   "inviteAgent": {
     "alreadyInGroup": "{{names}} 已在这个智能体的小群里。",
-    "clearSearch": "清除联系人搜索",
-    "dialogLabel": "邀请使用智能体",
     "empty": "暂无可邀请的联系人",
     "failedFor": "无法邀请 {{names}}。",
     "invitationNote": "{{owner}} 把 {{agent}} 分享给你。",
@@ -223,7 +221,6 @@ export default {
     "processing": "处理中",
     "rejected": "{{names}} 拒绝过这个智能体的邀请。",
     "searchPlaceholder": "搜索联系人",
-    "selectAtLeastOne": "至少选择一名联系人",
     "selectedCount": "已选 {{count}} 人",
     "selectedCount_one": "已选 {{count}} 人",
     "selectedCount_other": "已选 {{count}} 人",
