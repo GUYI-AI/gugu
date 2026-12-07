@@ -928,8 +928,6 @@ export default {
         "existing": "放进已有的群…",
         "existingTitle": "选一个群",
         "alone": "各自放在侧栏",
-        "search": "搜索群",
-        "noMatch": "没有匹配的群",
         "failed": "没能建群，请再试一次"
       },
       "importAll": "全部导入",

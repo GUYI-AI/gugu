@@ -947,8 +947,6 @@ export default {
         "existing": "Add to an existing group…",
         "existingTitle": "Pick a group",
         "alone": "Keep each in the sidebar",
-        "search": "Search groups",
-        "noMatch": "No group matches",
         "failed": "Couldn't create the group. Try again."
       },
       "importAll": "Import all",
