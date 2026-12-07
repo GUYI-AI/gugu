@@ -102,7 +102,7 @@ function PromptRowActions({
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/context-row:opacity-100 group-focus-within/context-row:opacity-100">
+    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-row-kbd-focus:opacity-100">
       <Button
         variant="ghost"
         size="icon-xs"
@@ -145,7 +145,7 @@ function ActionItemRow({
       );
     case 'prompt':
       return (
-        <div className="group/context-row flex w-full min-w-0 items-center gap-2">
+        <div className="group/row flex w-full min-w-0 items-center gap-2">
           <ActionItemBaseRow
             icon={<TextInitial className="size-3.5 shrink-0" />}
             label={action.prompt.title}
