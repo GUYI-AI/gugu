@@ -15,7 +15,7 @@ import { ModalRenderer } from '@renderer/lib/modal/modal-renderer';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 
-const { retry, resend, discard } = vi.hoisted(() => ({ retry: vi.fn(async () => {}),
+const { retry, resend, discard, start } = vi.hoisted(() => ({ retry: vi.fn(async () => {}), start: vi.fn(async () => {}),
   resend: vi.fn(async (_sessionId: string, _messageId: string, _options?: NativeInputRetryOptions): Promise<NativeInputRetryResult> => ({ kind: 'done' })),
   discard: vi.fn(async () => {}) }));
 const hostLife = vi.hoisted(() => ({ view: null as LifeView | null }));
@@ -24,7 +24,7 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), retrySessionInputs: retry }));
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } });
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard } }) }));
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard, lifeStart: start } }) }));
 
 // A timeline that has had its first snapshot: until then an unknown receipt is not placed.
 const loaded = () => ({ ...emptyAgentWatchTimeline(), cursor: { epoch: 'e', seq: 0 } });
@@ -37,6 +37,7 @@ afterEach(async () => {
   resend.mockReset();
   resend.mockResolvedValue({ kind: 'done' });
   discard.mockClear();
+  start.mockClear();
   hostLife.view = null;
   hostHistory.read.mockReset();
   await i18n.changeLanguage('en-US');
@@ -274,4 +275,32 @@ it.each([
   if (confirmed) expect(resend).toHaveBeenNthCalledWith(2, 'phone-task', 'tail-input', { allowConfirmation: true, confirmation: 'phone-row-consent' });
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
   expect(send).not.toHaveBeenCalled(); expect(retry).not.toHaveBeenCalled(); expect(discard).not.toHaveBeenCalled();
+});
+
+// The desktop's 「继续」 (turn-outcome: a cancelled turn not interrupted for a message), with the desktop's two meanings.
+it.each([true, false])('continues a stopped message by starting its host, else a stopped turn by sending the continue prompt (held: %s)', async held => {
+  await page.viewport(390, 844);
+  hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: held ? 'user-stop' : null, failure: null, lastExit: null, nativeSession: null,
+    pending: held ? { count: 1, items: [{ seq: 1, messageId: 'held', kind: 'session-direct', text: 'held words', preview: 'held words', state: 'queued', failure: null }] } : { count: 0, items: [] } };
+  const send = vi.fn(async () => {});
+  const timeline = loaded();
+  if (!held) timeline.turns = [{ id: 'stopped-turn', seq: 0, initiator: 'user', items: [{ kind: 'message', id: 'stopped-turn:user', seq: 0, role: 'user', text: 'earlier work' }],
+    outcome: { kind: 'cancelled', reason: 'cancelled' } }] as never;
+  harness = createReactHarness();
+  harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
+  const go = () => [...harness.container.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Continue');
+  await until('the stopped row offers Continue', () => !!go());
+  await userEvent.click(go()!);
+  if (held) {
+    await until('the held message goes now', () => start.mock.calls.length === 1);
+    expect(start).toHaveBeenCalledWith('phone-task');
+    expect(send).not.toHaveBeenCalled();
+  } else {
+    await until('the stopped turn asks the agent to go on', () => send.mock.calls.length === 1);
+    expect(send).toHaveBeenCalledWith('Continue from where you stopped.');
+    expect(start).not.toHaveBeenCalled();
+  }
 });
