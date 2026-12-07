@@ -28,7 +28,7 @@ describe('a Kiro 3.8.2 MCP call', () => {
     const client = withServerTitledMcpIdentity(() => ({ sessionEvent: ({ event }) => { seen.push(event); } }) as AcpClient)(null as never);
     // As kiro-cli 3.8.2 reports a file send (mac1, 2026-12-07): the call, then its result in an update.
     client.sessionEvent({ sessionId: 's', event: decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 't2', title: '@gugu/message_send', kind: 'other', status: 'in_progress',
-      rawInput: { chat_id: 'c', text: 'notes', file_path: '/tmp/notes.txt' }, _meta: { kiro: { serverName: 'gugu' } } }) });
+      rawInput: { chat_id: 'c', text: 'notes', file_path: '/work/notes.txt' }, _meta: { kiro: { serverName: 'gugu' } } }) });
     client.sessionEvent({ sessionId: 's', event: decodeSessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed', rawOutput: { response: receipt, imageBase64Urls: [], message: receipt } }) });
     const parser = new AcpTranscriptParser({ sessionId: 's' });
     for (const event of seen) parser.pushEvent(guguToolEvent(event, mcpToolNamesOn(provider.capabilities.mcp, 'acp')));
