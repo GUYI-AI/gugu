@@ -158,7 +158,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_list_models',
-    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it.',
+    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. Video and image generation models are not listed here: use media_models.',
     schema: z.object({
       harness: z.string().describe('Canonical harness id from session_list_harnesses. Omit it (or pass an empty string) to inspect the harness running this session.').optional(),
       transport: z.enum(['acp', 'pty']).describe('The shape the child would run as, because the Gugu-provided group is decided per harness AND per shape. Omit it to ask about this session\'s own shape — the same default session_spawn uses, so an omitted transport here matches an omitted transport there.').optional(),
@@ -310,7 +310,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: chat_id, transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,

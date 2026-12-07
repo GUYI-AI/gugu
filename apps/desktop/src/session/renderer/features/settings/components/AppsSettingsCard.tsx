@@ -58,6 +58,7 @@ import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
+import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller';
 import type { AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/apps/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page';
@@ -70,6 +71,7 @@ import '@renderer/features/apps/panel/app-store.css';
 import { Button } from '@renderer/lib/ui/button';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
+import { MarketShell } from '@renderer/features/apps/panel/market-rail';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
   localizedManifestText,
@@ -189,12 +191,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', execute: () => searchRef.current?.focus() }],
   });
 
-  const scroller = () => {
-    let node = rootRef.current?.parentElement ?? null;
-    // 这一页所在那扇窗自己的 getComputedStyle(单独成窗时不是主窗那一个)。
-    while (node && !/(auto|scroll)/.test(node.ownerDocument.defaultView?.getComputedStyle(node).overflowY ?? '')) node = node.parentElement;
-    return node;
-  };
+  const scroller = () => scrollingAncestor(rootRef.current);
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);
@@ -947,7 +944,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     <SearchInput
       ref={searchRef}
       type="search"
-      containerClassName="w-[180px] min-w-0 [@container(max-width:600px)]:w-32"
+      containerClassName="w-full min-w-0"
       placeholder={searchPlaceholder}
       aria-label={searchPlaceholder}
       value={query}
@@ -955,50 +952,48 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     />
   );
 
-  const toolbar = (
-    <div className="mk-bar mk-market-header">
-      <ToggleGroup
-        className="gap-6 overflow-visible border-none bg-transparent"
-        aria-label={translate('apps.tabMarket')}
-        value={[tab]}
-        onValueChange={([value]) => {
-          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
-        }}
-      >
-        <ToggleGroupItem value="agents" data-testid="apps-section-agents">
-          <SquareTerminal className="size-4" aria-hidden />
-          {translate('apps.tabAgents')}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="market" data-testid="apps-section-market">
-          <LayoutGrid className="size-4" aria-hidden />
-          {translate('apps.tabApps')}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="connectors" data-testid="apps-section-connectors">
-          <Plug className="size-4" aria-hidden />
-          {translate('apps.tabConnectors')}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="skills" data-testid="apps-section-skills">
-          <BookOpen className="size-4" aria-hidden />
-          {translate('apps.tabSkills')}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="experts" data-testid="apps-section-experts">
-          <UserRound className="size-4" aria-hidden />
-          {translate('apps.tabExperts')}
-        </ToggleGroupItem>
-      </ToggleGroup>
-      <div className="mk-market-actions">
-        {(tab === 'experts' || (!installedPlace && tab !== 'skills' && (!detail || browsing))) && search}
-        {/* Skills have no market: the section is what is on the device (and its projects). */}
-        {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
-          value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
-          <ToggleGroupItem value="market" data-testid="apps-open-market">{translate('apps.tabMarket')}</ToggleGroupItem>
-          <ToggleGroupItem value="installed" data-testid="apps-open-installed">{translate('apps.tabInstalled')}</ToggleGroupItem>
-        </ToggleGroup>}
-        {tab === 'connectors' && !detail && <AddConnectorButton />}
-        {tab === 'skills' && <AddSkillButton />}
-      </div>
-    </div>
+  const tabs = (
+    <ToggleGroup
+      className="gap-6 overflow-visible border-none bg-transparent"
+      aria-label={translate('apps.tabMarket')}
+      value={[tab]}
+      onValueChange={([value]) => {
+        if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
+      }}
+    >
+      <ToggleGroupItem value="agents" data-testid="apps-section-agents">
+        <SquareTerminal className="size-4" aria-hidden />
+        {translate('apps.tabAgents')}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="market" data-testid="apps-section-market">
+        <LayoutGrid className="size-4" aria-hidden />
+        {translate('apps.tabApps')}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="connectors" data-testid="apps-section-connectors">
+        <Plug className="size-4" aria-hidden />
+        {translate('apps.tabConnectors')}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="skills" data-testid="apps-section-skills">
+        <BookOpen className="size-4" aria-hidden />
+        {translate('apps.tabSkills')}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="experts" data-testid="apps-section-experts">
+        <UserRound className="size-4" aria-hidden />
+        {translate('apps.tabExperts')}
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
+  // An App's own page (its settings, its market page on its own) keeps the tabs row only: the page has its way back.
+  const tabsRow = <div className="mk-bar mk-market-header">{tabs}</div>;
+  // Skills have no market: the section is what is on the device (and its projects), and the switch's place stays empty.
+  const scope = tab === 'skills' ? undefined : (
+    <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
+      value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
+      <ToggleGroupItem value="market" data-testid="apps-open-market">{translate('apps.tabMarket')}</ToggleGroupItem>
+      <ToggleGroupItem value="installed" data-testid="apps-open-installed">{translate('apps.tabInstalled')}</ToggleGroupItem>
+    </ToggleGroup>
+  );
+  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' ? <AddSkillButton /> : undefined;
 
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
@@ -1056,7 +1051,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   if (detail?.page === 'market' && !browsing) {
     return (
       <div className="mk" data-testid="apps-product" ref={rootRef}>
-        {toolbar}
+        {tabsRow}
         {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} noHeading />}
         <div className="pt-10 pb-14">{productPage(detail)}</div>
       </div>
@@ -1069,7 +1064,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   if (detail?.page === 'manage' && managed && apps && !revoked) {
     return (
       <div className="mk" data-testid="apps-manage" ref={rootRef}>
-        {!detail.fromApp && toolbar}
+        {!detail.fromApp && tabsRow}
         {revokedReading.state === 'error' ? (
           <div className="mk-status" role="alert">
             <CircleAlert className="size-4 shrink-0" />
@@ -1093,7 +1088,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     const hiddenTabs = apps.hiddenTabsOf(managed.id);
     return (
       <div className="mk" data-testid="apps-manage" ref={rootRef}>
-        {!detail.fromApp && toolbar}
+        {!detail.fromApp && tabsRow}
         {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
         <AppManagePage
           key={managed.id}
@@ -1165,89 +1160,93 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
-      {toolbar}
-      <fieldset disabled={!!notice?.readOnly} className="contents">
-        {listing && installedPage}
+      <MarketShell tabs={tabs} scope={scope} add={add}
+        scopeLabel={tab === 'skills' ? undefined : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
+        // The Installed page and Skills put their own search here (InstalledItems); Experts search the page's list on both sides.
+        search={tab === 'experts' || (!installedPlace && tab !== 'skills') ? search : undefined}>
+        <fieldset disabled={!!notice?.readOnly} className="contents">
+          {listing && installedPage}
 
-        {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
+          {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
 
-        {shownTab === 'experts' && (
-          <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
-        )}
+          {shownTab === 'experts' && (
+            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+          )}
 
-        {shownTab === 'agents' && (
-          <div className="pb-14" data-testid="agent-market-panel">
-            {machineOffline ? (
-              <div className="mk-status" role="status">{translate('apps.marketOfflineUnreachable')}</div>
-            ) : (
-              <AgentMarketContent
-                query={query}
-                category={agentCategory}
-                onCategoryChange={setAgentCategory}
-                onOpenAgentDetail={openMarketAgentDetail}
-              />
-            )}
-          </div>
-        )}
-
-        {shownTab === 'market' && (
-          <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
-            <div className="mk-browse-list">
-              {/* 那台机器此刻连不上:清单问不了(问了只会挂满超时),照实说,❌ 一直转骨架。 */}
-              {/* 那台机器连不上时只有这一句:下面读清单的几种结果(转圈、出错、连不上下载站)都不画,❌ 两条「连不上」叠在一起。 */}
+          {shownTab === 'agents' && (
+            <div className="pb-14" data-testid="agent-market-panel">
               {machineOffline ? (
-                <div className="mk-status" role="status" data-testid="app-market-offline">
-                  <span>{translate('apps.marketOfflineUnreachable')}</span>
-                </div>
-              ) : null}
-              {!machineOffline && appShelf.status === 'loading' && (
-                <div className="mk-sec">
-                  <ShelfSkeleton label={translate('apps.loading')} />
-                </div>
+                <div className="mk-status" role="status">{translate('apps.marketOfflineUnreachable')}</div>
+              ) : (
+                <AgentMarketContent
+                  query={query}
+                  category={agentCategory}
+                  onCategoryChange={setAgentCategory}
+                  onOpenAgentDetail={openMarketAgentDetail}
+                />
               )}
+            </div>
+          )}
 
-              {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
-                <div className="mk-status" role="alert">
-                  <CircleAlert className="size-4 shrink-0" />
-                  <span className="min-w-0">{translate('apps.marketUnavailable')}</span>
-                  <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
-                    {translate('apps.retry')}
-                  </Button>
-                </div>
-              )}
-
-              {!machineOffline &&
-                appShelf.status === 'ready' &&
-                (appShelf.errorKind ? (
-                  // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
-                  // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
+          {shownTab === 'market' && (
+            <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
+              <div className="mk-browse-list">
+                {/* 那台机器此刻连不上:清单问不了(问了只会挂满超时),照实说,❌ 一直转骨架。 */}
+                {/* 那台机器连不上时只有这一句:下面读清单的几种结果(转圈、出错、连不上下载站)都不画,❌ 两条「连不上」叠在一起。 */}
+                {machineOffline ? (
                   <div className="mk-status" role="status" data-testid="app-market-offline">
                     <span>{translate('apps.marketOfflineUnreachable')}</span>
+                  </div>
+                ) : null}
+                {!machineOffline && appShelf.status === 'loading' && (
+                  <div className="mk-sec">
+                    <ShelfSkeleton label={translate('apps.loading')} />
+                  </div>
+                )}
+
+                {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
+                  <div className="mk-status" role="alert">
+                    <CircleAlert className="size-4 shrink-0" />
+                    <span className="min-w-0">{translate('apps.marketUnavailable')}</span>
                     <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
                       {translate('apps.retry')}
                     </Button>
                   </div>
-                ) : (
-                  <DesktopAppMarket
-                    shelf={appShelf}
-                    scores={rankingReading.state === 'value' ? rankingReading.value : null}
-                    query={appShelf.query}
-                    category={chip}
-                    onCategoryChange={setChip}
-                    installedIds={installedById ? new Set(installedById.keys()) : undefined}
-                    onOpen={openShelfDetail}
-                    resourceOf={resourceOf}
-                    sentinelRef={sentinelRef}
-                    stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
-                    selectedId={browsing?.subject.manifest.id}
-                  />
-                ))}
-            </div>
-            {browsing && <div className="mk-browse-page" data-testid="apps-product">{productPage(browsing)}</div>}
-          </div>
-        )}
+                )}
 
-      </fieldset>
+                {!machineOffline &&
+                  appShelf.status === 'ready' &&
+                  (appShelf.errorKind ? (
+                    // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
+                    // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
+                    <div className="mk-status" role="status" data-testid="app-market-offline">
+                      <span>{translate('apps.marketOfflineUnreachable')}</span>
+                      <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
+                        {translate('apps.retry')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <DesktopAppMarket
+                      shelf={appShelf}
+                      scores={rankingReading.state === 'value' ? rankingReading.value : null}
+                      query={appShelf.query}
+                      category={chip}
+                      onCategoryChange={setChip}
+                      installedIds={installedById ? new Set(installedById.keys()) : undefined}
+                      onOpen={openShelfDetail}
+                      resourceOf={resourceOf}
+                      sentinelRef={sentinelRef}
+                      stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
+                      selectedId={browsing?.subject.manifest.id}
+                    />
+                  ))}
+              </div>
+              {browsing && <div className="mk-browse-page" data-testid="apps-product">{productPage(browsing)}</div>}
+            </div>
+          )}
+
+        </fieldset>
+      </MarketShell>
       {shown && marketDetail && (
         <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} />
       )}

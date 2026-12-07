@@ -58,8 +58,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   return (
     <>
       <div className="contents">
-        <PageLayout wide>
-          <PageContent className="max-w-none px-0">
+        <PageLayout wide fill>
+          <PageContent className="flex max-w-none flex-col px-0">
             <AppOperationsContext.Provider value={operations}>
               <LibraryHostProvider value={marketHost} key={marketHost.key}>
                 <AppsLibraryPage

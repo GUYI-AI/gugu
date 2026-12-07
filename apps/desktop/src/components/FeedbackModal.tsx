@@ -176,7 +176,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
     <div style={fieldLabel}>
       {t('feedback.screenshots')}
-      <span style={{ fontWeight: 400, color: 'var(--faint-fg)' }}>
+      <span style={{ fontWeight: 400, color: 'var(--muted-fg)' }}>
         {shots.length > 0
           ? t('feedback.screenshotsAdded', { count: shots.length })
           : t('feedback.screenshotsOptional')}
@@ -269,7 +269,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         ) : (
         <>
         <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
-        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{context.summary}</div>}
+        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
@@ -283,7 +283,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
               placeholder={t('feedback.descriptionPlaceholder')}
               style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
-            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--faint-fg)' }}>
+            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>

@@ -70,6 +70,8 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
         // 首尾页拖出界只留本地回弹,❌ 链到页面根上触发浏览器的前进/后退手势。
         overscrollBehaviorX: 'contain',
         scrollbarWidth: 'none',
+        // Its pages' own layers stay under the tab bar that follows it in the document (phone-look.css).
+        isolation: 'isolate',
       } : CONTENTS}
     >
       {tabs.map((tab) => {

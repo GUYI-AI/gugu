@@ -53,7 +53,7 @@ const TRANSPORTED_BLOCKS = new Set(['diff', 'terminal']);
 export const HELD_PREVIEW_CHARS = 300;
 const HELD_FIELDS: ReadonlySet<string> = new Set(['outputText', 'rawOutput']);
 /** Gugu's own calls whose answer the conversation view reads: a send's receipt, what a tab opened, and a wrapped call. */
-const READ_WHEN_FOLDED = /(?:^|__)(?:message_send|message_send_file|message_send_as_owner|widget_send|session_message|session_open_in_tab|catalog_call)$/;
+const READ_WHEN_FOLDED: ReadonlySet<string> = new Set(['message_send', 'message_send_file', 'message_send_as_owner', 'widget_send', 'session_message', 'session_open_in_tab', 'catalog_call']);
 
 /**
  * Whether the conversation view does without a call's output. Not when it reads or shows it: a call that did not
@@ -70,10 +70,10 @@ function plainCall(node: ToolNode, unwrap: boolean): boolean {
   if (node.kind === 'patch-tool-call' || node.kind === 'create-plan-tool-call'
     || node.kind === 'spawn-subagent-tool-call' || node.kind === 'subagent-done-tool-call') return false;
   if (isQuestionOrPlanToolName(toolCallName(node))) return false;
-  if (!(node.kind === 'mcp-tool-call' && isGuguServer(node.server) && READ_WHEN_FOLDED.test(node.tool))) return true;
+  if (!(node.kind === 'mcp-tool-call' && isGuguServer(node.server) && READ_WHEN_FOLDED.has(node.tool))) return true;
   // A wrapped call is what it wraps (a folded page looks; a lean page keeps every wrapped call whole).
   const inner = unwrap ? catalogCall(node.tool, node.rawInput)?.tool : undefined;
-  return inner !== undefined && !READ_WHEN_FOLDED.test(inner);
+  return inner !== undefined && !READ_WHEN_FOLDED.has(inner);
 }
 
 /**
@@ -128,7 +128,7 @@ export const HELD_BODY_CHARS = 120;
 const ROSTER_UNREAD_FIELDS = ['rawInput', 'rawOutput', 'outputText', 'content', 'contentBlocks', 'locations', 'terminalId', '_meta'] as const;
 /** The strings a stub keeps: what tells calls apart and where they hang. Numbers and flags are kept as they are. */
 const STUB_STRINGS: ReadonlySet<string> = new Set(['kind', 'id', 'toolCallId', 'status', 'server', 'tool', 'parentToolCallId', 'segmentId']);
-const PLAIN_SEND = /(?:^|__)(?:message_send|session_message)$/;
+const PLAIN_SEND: ReadonlySet<string> = new Set(['message_send', 'session_message']);
 
 /** What a folded page knows of itself: who its envelopes prove an agent, which sub-agents it shows ended, and the turn at hand. */
 type PageFacts = { agents: ReadonlySet<string>; ended: ReadonlySet<string>; turn?: TranscriptTurn };
@@ -169,7 +169,7 @@ function stubOf(node: Readonly<ToolNode>, limit: number, row: boolean, facts?: P
 
 /** Cut a confirmed send to agents to its opening, or return the original call. */
 function foldedSend(node: ToolNode, facts: PageFacts): ToolNode {
-  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.test(node.tool)) return node;
+  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.has(node.tool)) return node;
   const to = sendAddressesOf(node, facts.turn);
   if (!to?.confirmed || !to.recipients?.length || !to.recipients.every(address => facts.agents.has(address))) return node;
   try {

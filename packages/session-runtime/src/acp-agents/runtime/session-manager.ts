@@ -1141,7 +1141,10 @@ export class SessionManager implements InboundRouter {
         `Session '${input.sessionId}' lost its ACP adapter: ${record.loss.message}; reconnect before sending`
       );
     }
-    return ok(record.cell.promptDetached(input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined));
+    return ok(record.cell.promptDetached(input.prompt, {
+      ...(input.steerIfBusy ? { steerIfBusy: true } : {}),
+      ...(input.noQueue ? { noQueue: true } : {}),
+    }));
   }
 
   async queuePrompt(input: SendPromptInput): Promise<Result<{ queued: boolean }, AcpQueuePromptError>> {

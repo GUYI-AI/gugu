@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 
 import type { RecordBoundary, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
-import { asRecord, boundaryEntry, type SessionRecordSourceOptions, toolCallStart, toolCallResult, toolKindTable } from './shared';
+import { asRecord, boundaryEntry, parseJson, type SessionRecordSourceOptions, toolCallStart, toolCallResult, toolKindTable } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
 
 
@@ -153,7 +153,8 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
 
     if (row.role === 'tool') {
       if (row.tool_call_id) {
-        push(toolCallResult(row.tool_call_id, 'completed', text ? { text } : {}));
+        const output = toolOutput(row.tool_name, text);
+        push(toolCallResult(row.tool_call_id, 'completed', output ? { text: output } : {}));
       }
       this.openTurn = { rowId: row.id, kind: 'tool' };
       return out;
@@ -214,6 +215,22 @@ function contentText(content: string | null): string {
     .map((part: unknown) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
     .filter(Boolean)
     .join('\n');
+}
+
+/** Hermes's wrapper around a high-risk tool's text (`mcp_*`, `browser_*`, web): a fixed one-line preamble, then the text. */
+const UNTRUSTED_BLOCK = /<untrusted_tool_result source="[^"]*">\n[^\n]*\n\n([\s\S]*?)\n<\/untrusted_tool_result>/g;
+
+/**
+ * A tool's own result from the row Hermes wrote for its model. Hermes wraps a high-risk tool's text in
+ * `<untrusted_tool_result …>` (`agent/tool_dispatch_helpers.py` `_maybe_wrap_untrusted`; the text inside has any such
+ * token defanged, so a block cannot end early), and renders an MCP tool's result as `{"result": <text>, …}`
+ * (`tools/mcp/handlers.py` `_render_call_tool_result`). Readers expect the tool's own words, as every other harness
+ * records them (a send's receipt is `sent (id=…)`), so both layers come off here.
+ */
+function toolOutput(toolName: string | null, text: string): string {
+  const unwrapped = text.replace(UNTRUSTED_BLOCK, '$1');
+  const rendered = toolName?.startsWith('mcp_') ? parseJson(unwrapped)?.result : undefined;
+  return typeof rendered === 'string' ? rendered : unwrapped;
 }
 
 /** OpenAI 形状的 `tool_calls`(`[{id, function:{name, arguments}}]`,arguments 是 JSON 字符串)。 */

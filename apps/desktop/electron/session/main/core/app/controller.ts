@@ -5,6 +5,7 @@ import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
+import { fileHandlers, openFileWith } from './file-handlers';
 import { appService } from './service';
 
 export const appController = createRPCController({
@@ -98,6 +99,18 @@ export const appController = createRPCController({
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {
+    log.warn('[fileHandlers] the system could not list programs for a file', { error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }),
+  openFileWith: async (args: { path: string; handler: string }) => {
+    try {
+      await openFileWith(args);
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };

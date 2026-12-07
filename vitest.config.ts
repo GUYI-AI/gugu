@@ -120,6 +120,11 @@ const alias = [
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   },
   { find: '@', replacement: fileURLToPath(new URL('./apps/desktop/src', import.meta.url)) },
+  // Pi modules the phone runtime reuses but Pi does not export: the same name build-mobile-agent.mjs bundles.
+  {
+    find: '@earendil-works/pi-coding-agent/exif-orientation',
+    replacement: fileURLToPath(new URL('./apps/mobile/node_modules/@earendil-works/pi-coding-agent/dist/utils/exif-orientation.js', import.meta.url)),
+  },
   // lottie 只声明在 apps/desktop/package.json ⇒ 从 `tests/**` 用裸说明符**解析不到**它
   // (实撞:Cannot find package 'lottie-web/build/player/lottie_light')。而 vitest 是按
   // **解析后的模块 id** 匹配 mock 的 ⇒ 写在仓根 setup 里的 `vi.mock('lottie-web/…')` 会注册在
@@ -204,6 +209,8 @@ export default defineConfig({
   resolve: { alias },
   // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
   define: {
+    // Tests render the desktop renderer (the default GUGU_TARGET).
+    __GUGU_TARGET__: JSON.stringify('electron'),
     __GUGU_MARKET_URL__: JSON.stringify(
       (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
     ),

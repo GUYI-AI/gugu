@@ -65,9 +65,10 @@ function brandOf(provider: SubscriptionUsageProvider | 'antigravity') {
   return provider === 'antigravity' ? 'Antigravity' : provider === 'claude' ? 'Claude' : 'ChatGPT'
 }
 
-// The binding group supplies each compact limit; the popup keeps every vendor group and reset time.
+// Antigravity meters each vendor group apart: one bar per window length, from the group with the least left; the popup
+// keeps every group and reset time.
 function compactWindowsOf(provider: SubscriptionUsageProvider | 'antigravity', windows: SubscriptionUsageWindow[]) {
-  return provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
+  return provider === 'antigravity' ? [300, 10_080].map(minutes => subscriptionWindow(windows, minutes))
     .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
 }
 
