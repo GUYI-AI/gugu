@@ -15,8 +15,8 @@ export type TranscriptAccessCode = (typeof TRANSCRIPT_ACCESS_CODES)[number]
 /**
  * 读 transcript 失败的带码错误。
  *
- * - `message` = `<码>:<文件名>`（沿用 `gugu-models:<原因>` 那种把码放进 message 的写法）：本机 IPC 与
- *   预览线程都只把 message 递过去，自定义属性到不了渲染层，所以码必须在 message 里。
+ * - `message` = `<码>:<文件名>`（沿用 `gugu-models:<原因>` 那种把码放进 message 的写法）：预览线程只把
+ *   message 递过去，所以码必须在 message 里（本机 IPC 连字段一起带过去，见 @@@ipc-error）。
  * - 完整路径**只**放在 `filePath` 上给日志用，❌ 不拼进 message —— 它会原样出现在用户界面里。
  */
 export class TranscriptAccessError extends Error {

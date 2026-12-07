@@ -71,7 +71,7 @@ describe('a file sent with a session turn', () => {
   it('a publisher failure is said, not turned into an upload', async () => {
     vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
     io.invoke.mockRejectedValue(new Error('disk full'))
-    await expect(placeFolderFile(binary, to)).rejects.toThrow('attachmentView.fileUnavailable')
+    await expect(placeFolderFile(binary, to)).rejects.toThrow('disk full')
     expect(io.upload).not.toHaveBeenCalled()
   })
 })

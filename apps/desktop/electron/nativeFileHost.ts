@@ -1,4 +1,5 @@
 import { handleIpc } from '@gugu/core/shared/ipcError'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { createReadStream } from 'node:fs'
 import { chmod, mkdir, rename, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -8,7 +9,6 @@ import { createFileSink } from './fileSnapshot'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
-import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { FileIntegrityError, fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision, type FileStageCommand } from '@gugu/core/shared/fileResolver'
 
 type NativeFileHostDependencies = {
@@ -442,21 +442,14 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
   handleIpc(ipc, 'files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
     try { return await host.publish(scope(event), row) } catch (error) {
       warn(error)
-      // A folder rule's refusal keeps its code and the statement that refused (DETAIL) across the IPC boundary, which
-      // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
+      // A folder rule's refusal is the refusal an upload gets (code and the statement that refused, DETAIL): the sender is
+      // told what the rule says. It reaches the page as an AttachmentsError (@@@ipc-error).
       const { hint, details } = error as { hint?: unknown; details?: unknown }
-      if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
+      if (hint === 'workspace_rule_denied') throw new AttachmentsError('publish', 400, hint, (error as Error).message, typeof details === 'string' ? details : undefined)
       throw error
     }
   })
-  handleIpc(ipc, 'attachments:declare', async (event, row: AttachmentDeclareRequest) => {
-    try { return await host.attachment(scope(event), { ...row, op: 'declare' }) } catch (error) {
-      // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
-      // rule's does on publish: the sender is told why this file did not go.
-      if (!(error instanceof AttachmentsError)) throw error
-      return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details } }
-    }
-  })
+  handleIpc(ipc, 'attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
   handleIpc(ipc, 'attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   handleIpc(ipc, 'attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   handleIpc(ipc, 'files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,

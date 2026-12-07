@@ -116,10 +116,8 @@ const MAX_FAILURE_LINE_LENGTH = 280;
 /** 拒绝方原话的那一句(`errorSentence` 后的第一行):保留它说的事,去掉路径、profile、令牌与栈。 */
 export function safeFailureLine(message: string): string {
   // These host-authored failures contain a repair path, not settings or provider output.
-  if (assistantFileFailure(message)) return message.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^Error:\s*/, '');
-  const said = message
-    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
-    .replace(/^Error:\s*/, '');
+  if (assistantFileFailure(message)) return message.replace(/^Error:\s*/, '');
+  const said = message.replace(/^Error:\s*/, '');
   if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('sessionError.hostUnavailable');
   // A structured payload (a ZodError's issues JSON) opens with a bare `[`: say its first issue, not the bracket.
   const firstLine = errorSentence(said)

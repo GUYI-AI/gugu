@@ -50,7 +50,7 @@ it.each([
   ['zh-CN', '会话在复制期间发生变化，请刷新来源后重新导入。'],
 ])('shows the coded RPC failure in the real settings queue notification (%s)', async (locale, expected) => {
   await i18n.changeLanguage(locale)
-  api.importCodexTasks.mockRejectedValue(new Error("Error invoking remote method 'sessionImport.importCodexTasks': Error: codex-import-copy-changed:"))
+  api.importCodexTasks.mockRejectedValue(new Error('codex-import-copy-changed:'))
   const provider = withCodexTaskImport(base)
   await provider.scan(null)
   const before = importJobs.getSnapshot()[0]?.id

@@ -5,6 +5,9 @@ import { FileReadRevokedError } from '@gugu/core/shared/fileResolver'
 import { IpcError, carryError, fromIpc, handleIpc, throughIpc } from '@gugu/core/shared/ipcError'
 import { IPC_ERROR, unwrapInPreload } from '@gugu/core/shared/ipcEnvelope'
 import { electronBridge } from '../../../../apps/desktop/src/platform/electronBridge'
+import { failureOf } from '../../../../apps/desktop/src/lib/outbox/core'
+import { folderRuleSendRefusal } from '../../../../apps/desktop/src/lib/files/folderRuleRefusal'
+import { serverDenial } from '../../../../apps/desktop/src/lib/account/userFacingError'
 
 // @@@ipc-error: Electron gives a page only the message of an error a main-process handler throws (measured on Electron 45
 // with contextIsolation: no name, code, status or cause, through invoke and again through contextBridge). Plain data
@@ -93,5 +96,20 @@ describe('an invoke handler\'s error crosses to the page whole', () => {
   it('makes a preload\'s own invoke fail with the message instead of resolving to the envelope', () => {
     expect(() => unwrapInPreload({ [IPC_ERROR]: carryError(new Error('handler broke')) })).toThrow('handler broke')
     expect(unwrapInPreload({ ok: true })).toEqual({ ok: true })
+  })
+
+  // What reads the error in the page judges it by its fields: before, all of them saw a bare message.
+  it('lets the outbox and the send notice tell a server refusal from no answer', async () => {
+    const refusal = channel(() => { throw Object.assign(new Error('new row violates row-level security policy'), { code: '42501', status: 403 }) })
+    expect(failureOf(await fromIpc(refusal()).catch((thrown: unknown) => thrown))).toMatchObject({ reason: 'rejected' })
+    const offline = channel(() => { throw new TypeError('fetch failed') })
+    expect(failureOf(await fromIpc(offline()).catch((thrown: unknown) => thrown))).toMatchObject({ reason: 'unreachable' })
+    const denied = channel(() => { throw Object.assign(new Error('not friends'), { code: 'P0001', hint: 'dm_friendship_required' }) })
+    expect(serverDenial(await fromIpc(denied()).catch((thrown: unknown) => thrown))).toBe('dm_friendship_required')
+  })
+
+  it('says what a folder rule said when it refuses a published file', async () => {
+    const rule = channel(() => { throw new AttachmentsError('publish', 400, 'workspace_rule_denied', 'denied by rule', JSON.stringify({ message: 'no videos here' })) })
+    expect(folderRuleSendRefusal(await fromIpc(rule()).catch((thrown: unknown) => thrown))).toContain('no videos here')
   })
 })

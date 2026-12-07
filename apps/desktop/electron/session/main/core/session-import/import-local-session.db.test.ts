@@ -40,20 +40,20 @@ vi.mock('./host-source', () => ({
 }));
 
 import { bindLocalSession, importLocalSession } from './import-local-session';
+import { carryError, rebuildError } from '@gugu/core/shared/ipcError';
 import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
 import { localizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
 
 /**
- * 这条错到用户界面上说的那句:本机 IPC 的外壳 + 渲染层按当前语言查词条(真词条表,{name}/{reason} 插值)。
+ * 这条错到用户界面上说的那句:经本机 IPC 的错误信封(@@@ipc-error)回到渲染层,再按当前语言查词条(真词条表,{name}/{reason} 插值)。
  * 用它断言「界面上有本地化的原因」,而不是只看主进程抛了什么码。
  */
 function uiSays(error: Error, locale: 'en' | 'zh'): string {
   const catalog = (locale === 'en' ? enUSSessionWorkflowMessages : zhCNSessionWorkflowMessages) as Record<string, string>;
   const translate = ((key: string, values?: Record<string, unknown>) =>
     (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? ''))) as never;
-  const wrapped = new Error(`Error invoking remote method 'sessionImport.importLocalSession': Error: ${error.message}`);
-  return localizeImportError(humanizeRpcError(wrapped, 'unknown'), translate);
+  return localizeImportError(humanizeRpcError(rebuildError(carryError(error)), 'unknown'), translate);
 }
 
 const CLAUDE_SESSION = '11111111-2222-3333-4444-555555555555';

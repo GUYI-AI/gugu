@@ -22,7 +22,7 @@ const CONVERSATION_FAILURES = {
 type ServerDenial = keyof typeof CONVERSATION_FAILURES
 const isServerDenial = (value: unknown): value is ServerDenial => typeof value === 'string' && Object.hasOwn(CONVERSATION_FAILURES, value)
 
-/** Recognize only the server's stable denials, including persisted attachment/IPC wrappers; null: none of them. */
+/** Recognize only the server's stable denials, by field or in a persisted message's first line; null: none of them. */
 export function serverDenial(error: unknown): ServerDenial | null {
   if (typeof error === 'object' && error !== null) {
     const value = error as { code?: unknown; hint?: unknown; reason?: unknown }
@@ -30,7 +30,6 @@ export function serverDenial(error: unknown): ServerDenial | null {
     if (named) return named
   }
   const line = String((error as Error)?.message ?? error)
-    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '').split(/\r?\n/, 1)[0]!.trim()
     .replace(/^attachments\/[a-z-]+:\s*/, '')
     .replace(/^Native personal-message publication failed:\s*/, '')

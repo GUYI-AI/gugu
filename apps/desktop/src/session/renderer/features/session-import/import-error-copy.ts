@@ -32,13 +32,6 @@ const IMPORT_ERROR_COPY = {
 } as const satisfies Record<ImportErrorCode, SessionMessageLookupKey>;
 
 /**
- * 本机 IPC 回到渲染层的 message 带着自定义错误的类名(真 Electron 实测:
- * `Error invoking remote method 'x': TranscriptAccessError: <码>:<名字>`),
- * `humanizeRpcError` 只剥外壳和 `Error:`,类名这一层在这里剥,否则码对不上、整句当原始诊断露出来。
- */
-const ERROR_NAME_PREFIX = /^(?:[A-Za-z]*Error:\s*)+/;
-
-/**
  * 主进程报的是原因码（`<码>:<文件名>`）→ 按当前语言说人话，名字只是文件名 / 文件夹名，完整路径从不进界面。
  * 认不出的 message（别的错、老版本机器发来的整句）原样返回，由调用方照旧当「原始诊断」说。
  */
@@ -48,7 +41,7 @@ export function localizeImportError(message: string, translate: Translate): stri
 
 /** Settings can use their generic failure label for unknown diagnostics instead of exposing raw paths. */
 export function tryLocalizeImportError(message: string, translate: Translate): string | null {
-  const info = parseImportError(message.replace(ERROR_NAME_PREFIX, ''));
+  const info = parseImportError(message);
   if (!info) return null;
   return translate(IMPORT_ERROR_COPY[info.code], {
     name: info.name || translate('sessionImport.error.unnamedFile'),

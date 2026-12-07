@@ -1,3 +1,4 @@
+import { carryError, rebuildError } from '@gugu/core/shared/ipcError';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import type { LocalSessionRow } from '@shared/core/session-import/session-import';
@@ -156,7 +157,7 @@ describe('#6264 导入会话按机器切换', () => {
     expect(text).not.toContain('unknown_method');
   });
 
-  it('其余失败:没问到(无业务码)说连不上那台机器;那台机器的人话原样说;本机剥掉 IPC 的壳', () => {
+  it('其余失败:没问到(无业务码)说连不上那台机器;那台机器的人话原样说;本机的错原句说', () => {
     expect(describeImportFailure(new Error('Device RPC timed out after 12000ms'), { isLocal: false }, 'd22', 'list', translate)).toBe(
       'sessionImport.remoteUnreachable(device=d22)'
     );
@@ -168,7 +169,7 @@ describe('#6264 导入会话按机器切换', () => {
     ).toBe('目录已经不在了：/w');
     expect(
       describeImportFailure(
-        new Error("Error invoking remote method 'sessionImport.listLocalSessions': Error: 读不到索引"),
+        rebuildError(carryError(new Error('读不到索引'))),
         { isLocal: true },
         '本地',
         'list',
@@ -178,13 +179,13 @@ describe('#6264 导入会话按机器切换', () => {
   });
 
   it('本机原因码按词条说(只带文件名),预览/导入各套各的前缀;认不出的整句仍原样', () => {
-    // 真 Electron 45 实测:自定义错误的类名也会出现在 message 里(`TranscriptAccessError: <码>:<名字>`)。
-    const wrapped = (message: string) => new Error(`Error invoking remote method 'sessionImport.previewLocalSession': ${message}`);
-    expect(describeImportFailure(wrapped('TranscriptAccessError: transcript-unreadable:imp-8.jsonl'), { isLocal: true }, '本地', 'preview', translate)).toBe(
+    // 主进程的错经错误信封回来(@@@ipc-error):message 就是它抛的那句 `<码>:<名字>`,类名在 name 上。
+    const wrapped = (message: string, name = 'Error') => rebuildError(carryError(Object.assign(new Error(message), { name })));
+    expect(describeImportFailure(wrapped('transcript-unreadable:imp-8.jsonl', 'TranscriptAccessError'), { isLocal: true }, '本地', 'preview', translate)).toBe(
       'sessionImport.previewFailed(error=sessionImport.error.transcriptUnreadable(name=imp-8.jsonl))'
     );
     // 导入:前缀由调用方的 importFailed 套,这里只给那一句。
-    expect(describeImportFailure(wrapped('Error: session-no-cwd:'), { isLocal: true }, '本地', 'import', translate)).toBe(
+    expect(describeImportFailure(wrapped('session-no-cwd:'), { isLocal: true }, '本地', 'import', translate)).toBe(
       'sessionImport.error.sessionNoCwd(name=sessionImport.error.unnamedFile)'
     );
     // 别的机器(版本够新)报同一种码:同样按词条说,❌ 当原始诊断。

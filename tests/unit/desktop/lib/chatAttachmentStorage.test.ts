@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { commitPreparedChatAttachment, prepareChatAttachment } from '@/lib/files/attachmentsEndpoint'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { IPC_ERROR } from '@gugu/core/shared/ipcEnvelope'
+import { carryError } from '@gugu/core/shared/ipcError'
 
 const io = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -80,9 +83,11 @@ describe('a composer attachment goes where the sending device keeps what it send
     io.keeps.value = false
     const invoke = io.invoke.getMockImplementation()!
     io.invoke.mockImplementation(async (channel: string, args: never) => channel === 'attachments:declare'
-      ? { refused: { route: 'upload', status: 413, code: 'too_large', message: 'File exceeds configured upload size of 268435456 bytes' } }
+      ? { [IPC_ERROR]: carryError(new AttachmentsError('upload', 413, 'too_large', 'File exceeds configured upload size of 268435456 bytes')) }
       : invoke(channel, args))
-    await expect(prepareChatAttachment(endpoint, file, scope)).rejects.toMatchObject({ route: 'upload', status: 413, code: 'too_large' })
+    const refusal = prepareChatAttachment(endpoint, file, scope)
+    await expect(refusal).rejects.toBeInstanceOf(AttachmentsError)
+    await expect(refusal).rejects.toMatchObject({ route: 'upload', status: 413, code: 'too_large' })
   })
 
   it('a whisper carries its bytes without asking the setting', async () => {
@@ -93,7 +98,7 @@ describe('a composer attachment goes where the sending device keeps what it send
 
   it('a setting that cannot be read fails the send loudly', async () => {
     io.invoke.mockRejectedValueOnce(new Error('settings unreachable'))
-    await expect(prepareChatAttachment(endpoint, file, scope)).rejects.toThrow('attachmentView.fileUnavailable')
+    await expect(prepareChatAttachment(endpoint, file, scope)).rejects.toThrow('settings unreachable')
     expect(io.invoke).not.toHaveBeenCalledWith('attachments:declare', expect.anything())
   })
 

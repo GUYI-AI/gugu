@@ -761,7 +761,7 @@ describe('Save sends', () => {
 describe('after Save', () => {
   it.each([
     ['Add a new connection to change this API address', 'Agents still use this address; add a new configuration instead.'],
-    ["Error invoking remote method 'agent-config': Error: The custom model no longer exists", 'This configuration was removed; add it again.'],
+    ['The custom model no longer exists', 'This configuration was removed; add it again.'],
     ['An API key is required on this device', 'Enter the API key first.'],
     ['API key is unavailable on this device', 'Enter the API key first.'],
     ['disk full', 'Not saved; try again.'],

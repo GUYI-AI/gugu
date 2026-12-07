@@ -14,9 +14,9 @@ export class AssistantFileError extends Error {
   }
 }
 
-/** The same sentence survives Electron's Error serialization and the unified failure outlet. */
+/** The same sentence, as main threw it (@@@ipc-error) or as the unified failure outlet writes it. */
 export function assistantFileFailure(message: string): { path: string; operation: AssistantFileOperation } | null {
-  const text = message.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^Error:\s*/, '')
+  const text = message.replace(/^Error:\s*/, '')
   if (!text.startsWith('Assistant file ')) return null
   for (const operation of Object.keys(remedies) as AssistantFileOperation[]) {
     const suffix = remedies[operation]

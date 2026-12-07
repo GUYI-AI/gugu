@@ -2,7 +2,7 @@ import { electronBridge } from '@/platform/electronBridge'
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
-import { AttachmentsError, commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { beginAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
@@ -10,7 +10,6 @@ import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/att
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { rendererLogger } from '../log'
-import { i18n } from '../../i18n'
 import { pathOfFile } from '../fileOnDisk'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a session turn's file) offers this preview.
@@ -25,23 +24,12 @@ export { attachmentsEndpoint }
  * stay on this device. A whisper always carries its bytes.
  */
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
-async function publishNative(args: Record<string, unknown>) {
-  let answer: unknown
-  try { answer = await electronBridge()!.invoke('files:publish', args) }
-  catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
-  // A folder rule refused the file: the same refusal an upload gets, so the sender reads what the rule says.
-  const refused = (answer as { refused?: { code: string; message: string; details?: string } } | null)?.refused
-  if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
-  return answer
-}
-type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string }
-/** The main process answers a server's refusal as data (an IPC error keeps only its message): thrown here as it was there. */
-function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
-  if (answer && typeof answer === 'object' && 'refused' in answer) {
-    const { route, status, code, message, details } = answer.refused
-    throw new AttachmentsError(route, status, code, message, details)
-  }
-  return answer as T
+/**
+ * Main's error arrives as itself (@@@ipc-error): a folder rule's refusal as an AttachmentsError, the server's own with its
+ * code and status. The outbox (refused or unreachable) and the send notice judge it from there.
+ */
+function publishNative(args: Record<string, unknown>): Promise<unknown> {
+  return electronBridge()!.invoke('files:publish', args)
 }
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
@@ -53,8 +41,8 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   let declared: DeclaredAttachment
   try {
     declared = native
-      ? refusedOrAnswer(await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
-        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment | { refused: NativeRefusal })
+      ? await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment
       : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }

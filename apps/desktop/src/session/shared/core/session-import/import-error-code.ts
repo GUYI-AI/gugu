@@ -5,8 +5,8 @@
  * 界面按码查中英文案（`sessionImport.error.*`）。**完整路径不进 message** —— 它会原样出现在用户界面里，
  * 只写日志。
  *
- * 码放进 message 而不是错误对象的属性：本机 IPC 与预览线程都只递 message，属性到不了渲染层
- * （沿用 `gugu-models:<原因>` 同一种写法）。
+ * 码放进 message 而不是错误对象的属性：预览线程只递 message，属性到不了渲染层（本机 IPC 连字段一起带过去，
+ * 见 @@@ipc-error）。沿用 `gugu-models:<原因>` 同一种写法。
  */
 export const IMPORT_ERROR_CODES = [
   // core 的 TRANSCRIPT_ACCESS_CODES（单测核对这四条没漂）

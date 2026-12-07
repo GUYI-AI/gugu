@@ -550,9 +550,9 @@ describe('会话历史(按目录分节)核心合同', () => {
     ['en-US', 'Failed to read: imp-8.jsonl is missing or cannot be read'],
   ] as const)('预览读不到文件(%s):按界面语言说人话,只带文件名,❌ 硬编码中文或完整路径(#3447)', async (locale, sentence) => {
     setLocalePreference(locale);
-    // 主进程只递原因码 + 文件名(完整路径只进它的日志);本机 IPC 再套外壳和类名(真 Electron 45 实测的整句)。
+    // 主进程只递原因码 + 文件名(完整路径只进它的日志);经错误信封回来时 message 就是这一句,类名在 name 上(@@@ipc-error)。
     mocks.previewLocalSession.mockRejectedValue(
-      new Error("Error invoking remote method 'sessionImport.previewLocalSession': TranscriptAccessError: transcript-unreadable:imp-8.jsonl")
+      Object.assign(new Error('transcript-unreadable:imp-8.jsonl'), { name: 'TranscriptAccessError' })
     );
     render();
     await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
@@ -570,10 +570,8 @@ describe('会话历史(按目录分节)核心合同', () => {
     ['en-US', 'Import failed: The folder webapp could not be opened: Gugu does not have permission to read it'],
   ] as const)('导入时文件夹读不了(%s):界面说「文件夹 X 无法作为项目打开：<本地化原因>」,❌ 完整路径或原始报错(#3447)', async (locale, sentence) => {
     setLocalePreference(locale);
-    // 主进程抛 `<码>:<文件夹名>`,本机 IPC 再套外壳(完整目录与原始 EACCES 只进它的日志)。
-    mocks.importLocalSession.mockRejectedValue(
-      new Error("Error invoking remote method 'sessionImport.importLocalSession': Error: project-permission-denied:webapp")
-    );
+    // 主进程抛 `<码>:<文件夹名>`,经错误信封原句回来(完整目录与原始 EACCES 只进它的日志)。
+    mocks.importLocalSession.mockRejectedValue(new Error('project-permission-denied:webapp'));
     render();
     await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
     // 第三行是 not-imported:它的动作是「导入」。

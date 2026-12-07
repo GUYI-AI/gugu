@@ -1,5 +1,6 @@
 import { AttachmentsError } from '../cloud/attachmentsApi'
-import { FileReadRevokedError } from './fileResolver'
+import { FileReadRevokedError, MissingFileObjectError } from './fileResolver'
+import { FileIntegrityError } from './fileRevision'
 import { IPC_ERROR, isIpcErrorEnvelope, type CarriedError } from './ipcEnvelope'
 
 /**
@@ -30,7 +31,7 @@ export function handleIpc<E>(ipc: Registrar<E>, channel: string, handler: Handle
 }
 
 /** Errors pages tell apart by class: they arrive as that class. Any other error arrives as an IpcError with its fields. */
-const CROSSING = { AttachmentsError, FileReadRevokedError } as const
+const CROSSING = { AttachmentsError, FileReadRevokedError, MissingFileObjectError, FileIntegrityError } as const
 type CrossingKind = keyof typeof CROSSING
 
 /** The error as data: its name, message, own plain fields (code, status, reason, …) and, one level down, its cause. */

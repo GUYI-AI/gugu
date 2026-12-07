@@ -79,7 +79,7 @@ afterEach(() => {
 describe('SessionStartFailedView — the model needs a membership', () => {
   const failure: SessionStartupFailure = {
     sessionId: 'session-1',
-    message: "Error invoking remote method 'pty:start': Error: gugu-models:membership-required",
+    message: "gugu-models:membership-required",
     retrying: false,
     runtimeUpgrade: null,
   };
@@ -126,7 +126,7 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     const onRetry = vi.fn();
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: "Error invoking remote method 'pty:start': Error: gugu-models:service-unavailable" }}
+        failure={{ ...failure, message: "gugu-models:service-unavailable" }}
         onRetry={onRetry}
         providerId="codex"
         onSwitchModel={() => {}}
@@ -183,7 +183,7 @@ describe('SessionStartFailedView — signed out of Gugu', () => {
     const onRetry = vi.fn();
     await render(
       <SessionStartFailedView
-        failure={{ sessionId: 'session-1', message: "Error invoking remote method 'pty:start': Error: gugu-models:signed-out", retrying: false, runtimeUpgrade: null }}
+        failure={{ sessionId: 'session-1', message: "gugu-models:signed-out", retrying: false, runtimeUpgrade: null }}
         onRetry={onRetry}
         providerId="codex"
       />
@@ -201,7 +201,7 @@ describe('SessionStartFailedView — signed out of Gugu', () => {
 describe('SessionStartFailedView — the model is no longer sold (#7103)', () => {
   const failure: SessionStartupFailure = {
     sessionId: 'session-1',
-    message: "Error invoking remote method 'pty:start': Error: gugu-models:model-unavailable",
+    message: "gugu-models:model-unavailable",
     retrying: false,
     runtimeUpgrade: null,
   };
