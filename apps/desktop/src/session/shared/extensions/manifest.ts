@@ -284,11 +284,12 @@ const tabContributionSchema = z.strictObject({
   opensFiles: opensFilesSchema.optional(),
   /**
    * API 14 (owner 10-24: one App's one resource is one tab): the file this tab shows when the App is opened in a chat — a
-   * name at the top of that chat's folder (`"协作看板.board.json"`), one of this tab's `opensFiles.chat` claims. The host
+   * name (`"协作看板.board.json"`) kept in that chat's hidden `.appdata/<App id>/` folder (owner 12-07), one of this tab's
+   * `opensFiles.chat` claims; a chat from before keeps it elsewhere by that name, and opening moves it in. The host
    * finds it before any of the App runs, made empty the first time (`{}` for JSON, which the App fills): so the App opened
    * from the chat and that file opened from the folder are one tab. Without it, the App in a chat is its own page.
    */
-  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name at the top of the chat folder, without folders' }).optional(),
+  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name, without folders (it is kept in the chat folder\'s .appdata/<App id>/)' }).optional(),
   /**
    * API 16 (owner 10-26): how wide (px) this tab's page is beside a chat or a task's conversation — a form of rows about 360,
    * a list about 480. The host gives it that much, at most half, until the person drags the divider. None: the page is the

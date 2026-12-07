@@ -362,7 +362,7 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
 
 - \`ctx.file\`: no capability. The host picked your claim (\`opensFiles\`, e.g. \`{"chat":[".vote.json"]}\`, most
   specific wins) or "open with". Session claims: \`"session"\`.
-- \`"chatFile": "x.board.json"\` (API 14): in chat, \`ctx.file\` is this top-level file, initially \`{}\`: fill it.
+- \`"chatFile": "x.board.json"\` (API 14): in chat, \`ctx.file\` is that file in the chat's hidden \`.appdata/<App id>/\` (made there as \`{}\`): fill it.
 - \`"sideWidth": 480\` (API 16): chat-side tab width in px; default: half.
 - A name claims one file (\`"session":["TODO.md"]\`); suffixes: your own format. Preserve unknown data.
   Changing course, remove your topics/files or ask. Session files in search-skipped folders hear disk changes on write only.
