@@ -111,11 +111,12 @@ export const agentScheduledTaskService = {
     const patch: Record<string, unknown> = { enabled, updated_at: new Date().toISOString() }
     if (enabled) {
       // 重新启用：从现在起算下一次，避免 next_run_at 停在过去导致一上来就猛触发。
-      const { data } = await identityDb
+      const { data, error } = await identityDb
         .from('agent_scheduled_tasks')
         .select('interval_seconds')
         .eq('id', id)
         .maybeSingle()
+      if (error) throw new Error(error.message)
       const interval = (data as { interval_seconds?: number | null } | null)?.interval_seconds
       if (interval) patch.next_run_at = new Date(serverNow() + interval * 1000).toISOString()
     }
