@@ -15,7 +15,7 @@ import { appCheckTargetError } from '../../src/session/shared/extensions/app-too
 import { APP_TOOL_DEFS, isAppCheckAvailable } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
-import { claimTakes } from '../../src/session/shared/extensions/file-openers'
+import { appDataFolder, claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
@@ -361,7 +361,8 @@ async function groupDataFile(
     tab = claiming
   } else {
     // Its name is its format, the App's claim included: the file on this computer is named for it (poll.vote.json).
-    // An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name.
+    // An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name, in
+    // its `.appdata/<id>` folder.
     const named = tabs.find((candidate) => candidate.chat_file)?.chat_file
     const name = named ?? (data.file_name?.trim() || basename(data.file_path))
     const claiming = tabs.find((candidate) => candidate.chat_files!.some((claim) => claimTakes(claim, name)))
@@ -371,7 +372,8 @@ async function groupDataFile(
     }
     tab = claiming
     try {
-      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named ?? data.file_name })
+      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named ?? data.file_name,
+        ...(named && installed.id ? { folder: appDataFolder(installed.id) } : {}) })
     } catch (error) {
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }

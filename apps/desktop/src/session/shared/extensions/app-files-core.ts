@@ -42,7 +42,7 @@ import {
   type SyncRevokeReason,
   type PreparedChatFile,
 } from './app-runtime-protocol';
-import { fileOpenersFor } from './file-openers';
+import { appDataFolder, fileOpenersFor } from './file-openers';
 import type { ExtensionManifest } from './manifest';
 import { displayNameOf } from './file-openers';
 import { readUserSettingsConfig, updateUserSettingsConfig, type VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
@@ -1409,11 +1409,11 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
 }
 
 /**
- * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) wherever it
- * is in the folder, as the file's opener takes any file of that name for the App's state; the first one made when there
- * are more (a later one of that name is a copy, or one made while it sat elsewhere). Made empty at the top for the person
- * the first time (`{}` for JSON, a JSON file holding an object; the App fills it; two making it at once both open the
- * first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
+ * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) in its
+ * `.appdata/<App id>` folder, made empty there for the person the first time (`{}` for JSON, a JSON file holding an
+ * object; the App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens
+ * (摩擦单 F51). A chat from before `.appdata` keeps that file elsewhere, by its name: the first one made of that name is
+ * moved in (a later one is a copy, or an empty one an older build made while it sat in a subfolder), and said.
  */
 async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
   const { platform } = runtime;
@@ -1424,15 +1424,22 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const candidate = fileOpenersFor(name, [manifest], 'chat').find((opener) => opener.tabKind === `${manifest.id}.${tab.name}`);
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
-  const named = async () => {
-    const rows = (await itemsNamed(token, chatId, name, userId)).filter((row) => row.kind !== 'folder')
-      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
-    if (rows.length > 1) platform.warn('Several files have the name an App keeps its chat data in; opening the first made', { app: manifest.id, chat: chatId, name, opened: rows[0]!.id, others: rows.slice(1).map((row) => row.id) });
-    return rows;
-  };
-  const row = await madeOnce(token, name, userId, named, () =>
-    insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: null }, userId));
+  const folder = appDataFolder(manifest.id);
+  const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
+  const row = (await inFolder()).find((item) => item.kind !== 'folder') ?? await movedIn(runtime, token, chatId, manifest.id, name, userId)
+    ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
+      content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
+}
+
+/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder. */
+async function movedIn(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string): Promise<ItemRow | null> {
+  // Another App's `.appdata` folder keeps its own file of that name.
+  const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
+  if (!first) return null;
+  runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
+  return agentRow(token, 'workspace_move_as', { p_item_id: first.id, p_as_user_id: actor, p_folder: appDataFolder(appId), p_name: null });
 }
 
 /** `folder` (子文件夹): the folder it goes in, made all the way down when it is not there; not given, the top. */

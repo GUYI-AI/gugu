@@ -328,26 +328,32 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     expect(new Set(listed.map((entry) => entry.id)).size).toBe(1201)
   })
 
-  it('an App opened in a chat opens its chatFile where it is, a subfolder included, the first made of several; only a chat without one gets an empty one at the top', async () => {
+  it('an App opened in a chat keeps its chatFile in .appdata/<App id>: an older chat\'s first-made file of that name is moved in and said; a new chat gets {} there', async () => {
     const w = await world()
     const { files } = agentFiles(w)
     const manifest = { id: 'board', contributes: { tabs: [{ name: 'main', title: 'Board', chatFile: 'x.board.json', opensFiles: { chat: ['.board.json'] } }] } } as never
-    const opened = (chatId: string) => files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, chatId, manifest) as Promise<{ open: { itemId: string } }>
-    const moved = await files.create(w.group, { name: 'x.board.json', content: '{"cards":3}', folder: 'Other files' })
-    expect((await opened(w.group)).open.itemId).toBe(moved.id)
-    expect((await db.query('SELECT id FROM chat.workspace_items WHERE chat_id = $1 AND filename = $2', [w.group, 'x.board.json'])).rows).toEqual([{ id: moved.id }])
-
-    // A chat an older build already gave an empty one at the top: the first one made is still the App's.
+    const opened = (chatId: string, as = files) => (as.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, chatId, manifest) as Promise<{ open: { itemId: string } }>)
+      .then((answer) => answer.open.itemId)
+    const pathOf = async (id: string) => (await db.query<{ path: string }>('SELECT chat.workspace_path_of($1) AS path', [id])).rows[0]?.path
+    // An older chat: the data in a subfolder, and a later empty one an older build made at the top.
+    const data = await files.create(w.group, { name: 'x.board.json', content: '{"cards":3}', folder: 'Other files' })
     const later = await files.create(w.group, { name: 'x.board.json', content: '{}' })
     await db.query('RESET role')
     await db.query("UPDATE chat.workspace_items SET created_at = now() + interval '1 minute' WHERE id = $1", [later.id])
     warned.length = 0
-    expect((await opened(w.group)).open.itemId).toBe(moved.id)
-    expect(warned).toEqual([[expect.any(String), expect.objectContaining({ opened: moved.id, others: [later.id] })]])
+    expect(await opened(w.group)).toBe(data.id)
+    expect(await pathOf(data.id)).toBe('.appdata/board/x.board.json')
+    expect(warned).toEqual([[expect.any(String), expect.objectContaining({ moved: data.id, from: 'Other files/x.board.json', others: [later.id] })]])
+    // Opened again: that file where it now is, nothing moved.
+    warned.length = 0
+    expect(await opened(w.group)).toBe(data.id)
+    expect(warned).toEqual([])
+    expect(await pathOf(later.id)).toBe('x.board.json')
 
     const empty = await world()
-    const made = (await agentFiles(empty).files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, empty.group, manifest) as { open: { itemId: string } }).open.itemId
-    expect((await db.query('SELECT parent_id, inline_text FROM chat.workspace_items WHERE id = $1', [made])).rows).toEqual([{ parent_id: null, inline_text: '{}' }])
+    const made = await opened(empty.group, agentFiles(empty).files)
+    expect(await pathOf(made)).toBe('.appdata/board/x.board.json')
+    expect((await db.query('SELECT inline_text FROM chat.workspace_items WHERE id = $1', [made])).rows).toEqual([{ inline_text: '{}' }])
   })
 
   it('*_as 按 uuid 查行:不是 uuid 的串与不存在同一句话;get_as 仍带正文给已发出的 MCP,其余只回元数据', async () => {

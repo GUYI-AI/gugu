@@ -35,8 +35,8 @@ const STRINGS = {
     new: '新建',
     newDoc: '新建文档',
     newName: '新文档.md',
-    showAppData: '显示应用数据',
-    hideAppData: '隐藏应用数据',
+    showAppData: '显示隐藏文件',
+    hideAppData: '不显示隐藏文件',
     newFolder: '新建文件夹',
     newFolderName: '新建文件夹',
     newFile: '新建文件',
@@ -297,8 +297,8 @@ const STRINGS = {
     new: 'New',
     newDoc: 'New document',
     newName: 'Untitled.md',
-    showAppData: 'Show App data',
-    hideAppData: 'Hide App data',
+    showAppData: 'Show hidden files',
+    hideAppData: 'Hide hidden files',
     newFolder: 'New folder',
     newFolderName: 'New folder',
     newFile: 'New file',
@@ -1170,8 +1170,12 @@ function relativeTime(iso) {
 const changedAt = (entry) => entry.updatedAt ?? entry.createdAt
 
 const isFolder = (entry) => entry.type === 'folder'
-// App data is what an App's tab names as its chatFile (entry.appState, from its declaration); a file claimed by suffix is a person's.
-const visibleEntry = (entry) => state.showAppData || !entry.appState
+// Hidden until 「显示隐藏文件」: a name starting with a dot, or inside such a folder (.appdata, where Apps keep their data;
+// .git), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
+// its declaration). A file claimed by suffix is a person's.
+// A working copy's path is where it is on the machine, so only a chat file's path is read for the folders above it.
+const hiddenName = (entry) => (entry.name ?? '').startsWith('.') || (!inCopy(entry) && (entry.path ?? '').split('/').some((part) => part.startsWith('.')))
+const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hiddenName(entry))
 
 async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
@@ -1184,7 +1188,7 @@ async function folderContextMenu(x, y) {
   if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
 }
 
-// A chat folder's own menu, on its empty space: whether App data shows, and the folder's rules.
+// A chat folder's own menu, on its empty space: whether hidden files show, and the folder's rules.
 async function chatFolderMenu(x, y, chat) {
   const show = !state.showAppData
   try {
@@ -1925,7 +1929,8 @@ async function showMoveDialog(entry) {
   const off = new Set(isFolder(entry) ? [entry.id, ...under(entry.id).map((e) => e.id)] : [])
   const rows = []
   const add = (folderId, depth) => {
-    for (const folder of inside(folderId).filter(isFolder).sort(folderOrder)) {
+    // A hidden folder is a place to move to only while hidden files are shown, as it is in the list.
+    for (const folder of inside(folderId).filter(isFolder).filter(visibleEntry).sort(folderOrder)) {
       if (off.has(folder.id)) continue
       rows.push({ id: folder.id, name: shownName(folder), depth })
       add(folder.id, depth + 1)

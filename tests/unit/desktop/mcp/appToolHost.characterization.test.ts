@@ -83,7 +83,7 @@ describe('host-side App actions', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('makes the data file under the name the App opens in a chat (chatFile), whatever the file is called', async () => {
+  it('makes the data file under the name the App opens in a chat (chatFile), whatever the file is called, in its .appdata folder', async () => {
     const action = { action: 'install', chat_id: 'storage-chat', market: 'jianghu', data: { file_path: '/fixture/save.jianghu.json', file_name: 'journey.jianghu.json' } }
     const installed = { installed: true, id: 'jianghu', tabs: [{ tab_kind: 'jianghu.main' }, { tab_kind: 'jianghu.world', chat_files: ['.jianghu.json'], chat_file: '西游.jianghu.json' }] }
     const packed = { file_path: '/fixture/jianghu.guguext', file_name: 'jianghu.guguext', sha256: 'fixture' }
@@ -92,6 +92,6 @@ describe('host-side App actions', () => {
     chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
 
     await runAppAction(action, context, run, undefined)
-    expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json' })
+    expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
   })
 })

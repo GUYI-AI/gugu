@@ -1005,7 +1005,7 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
  * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
  * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
  */
-export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
+export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId, folder }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
@@ -1017,10 +1017,10 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   }
   const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
   const name = resolveUploadName(args)
-  // An App's data file is at the top (子文件夹): looked for there only, by the name as the database keeps names (`p_exact`:
-  // its own rule, case not counted) — never worked out here.
+  // An App's data file is in `folder` (its `.appdata/<id>` for an App that names its chat file; else the top): looked for
+  // there only, by the name as the database keeps names (`p_exact`: its own rule, case not counted) — never worked out here.
   const [same] = await workspaceRpcRows(deps, 'workspace_list_as', {
-    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: '', p_exact: true, p_offset: 0, p_limit: 1,
+    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: folder ?? '', p_exact: true, p_offset: 0, p_limit: 1,
   }, 'app_install')
   if (same) return { item: summarizeWorkspaceItem(same), link: workspaceFileLink(same), reused: true }
   const { size } = await uploadTarget('app_install', args)
@@ -1028,7 +1028,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
     : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await putFile(args, deps, { chatId: chat, label: 'app_install' })
+  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
