@@ -289,8 +289,8 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
   const attention = presentationAttention(presentation);
   const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
   const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
-  const foldedRunning = expanded ? 0 : running;
-  const runningPresentation = selfRuns ? presentation : foldedRunning > 0 ? treeSummary?.active[0]?.presentation ?? null : null;
+  const folded = foldedRunning(treeSummary, expanded);
+  const runningPresentation = selfRuns ? presentation : folded?.presentation ?? null;
   const lines: string[] = [];
   if (attention && presentation) lines.push(translate(`agentStatus.${presentation.label}`));
   const total = treeSummary?.total ?? 0;
@@ -303,9 +303,9 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
-    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={foldedRunning || undefined}>
+    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>
       <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
-      {foldedRunning > 0 ? <span>{foldedRunning}</span> : null}
+      {folded ? <span>{folded.count}</span> : null}
     </span>;
   } else if (statusUnavailable) {
     const label = translate('sidebar.statusUnavailable');
@@ -315,6 +315,14 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <SidebarScheduleMark digest={restSchedule} emphasized={doneUnread} />;
   }
   return { glyph, lines };
+}
+
+/** The running sub-agents the row's mark stands for: only while it is folded, when their own rows are hidden. */
+function foldedRunning(summary: SessionBranchSummary | undefined, expanded: boolean): { count: number; presentation: AgentStatusPresentation } | null {
+  const active = summary?.active ?? [];
+  const [first] = active;
+  if (expanded || !first) return null;
+  return { count: active.reduce((sum, state) => sum + state.count, 0), presentation: first.presentation };
 }
 
 /**
