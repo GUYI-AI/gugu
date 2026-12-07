@@ -107,7 +107,7 @@ function editForm(fields: Record<string, unknown>, image: GeneratedImage): FormD
   form.append('n', '1')
   form.append('response_format', 'b64_json')
   form.append('output_format', 'png')
-  form.append('image', new Blob([image.bytes], { type: image.contentType }), `image.${image.contentType.split('/')[1]}`)
+  form.append('image', new Blob([new Uint8Array(image.bytes)], { type: image.contentType }), `image.${image.contentType.split('/')[1]}`)
   return form
 }
 
