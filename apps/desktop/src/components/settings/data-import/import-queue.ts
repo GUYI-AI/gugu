@@ -1,3 +1,4 @@
+import type { BirthGroup } from '@shared/core/sessions/create-session'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
 import type { TFunction } from 'i18next'
 import { importSourceCounts, importedSourceHistory } from './import-replicas'
@@ -10,7 +11,7 @@ import { currentCategoryResults } from './environment-import-view'
 
 type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
 export type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
-export type ImportTarget = { devices: readonly ImportDevice[]; provider: ImportProvider; automatic?: boolean; seen?: Readonly<Record<string, string>> }
+export type ImportTarget = { devices: readonly ImportDevice[]; provider: ImportProvider; automatic?: boolean; seen?: Readonly<Record<string, string>>; group?: BirthGroup }
 type JobResult = { imported: ImportedEntry[]; entities: ImportedEntity[]; details: ImportOutcome[]; attempts: Record<string, string>; existing: number; failed: number }
 export type ImportJob = ImportTarget & {
   id: string
@@ -112,7 +113,7 @@ async function runNext(): Promise<void> {
           deviceTotal = actualTotal
           deviceDone = done
           publish(entry, { done: processed + done, total, preparation })
-        }, controller.signal)
+        }, controller.signal, job.group)
         result.imported.push(...read.imported.map((session) => ({
           ...session, deviceId: device.deviceId, deviceName: device.deviceName,
         })))

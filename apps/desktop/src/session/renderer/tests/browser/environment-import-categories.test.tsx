@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   jobs: [] as ImportJob[], enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
+  createGroup: vi.fn(async (name: string) => ({ chat_id: `group:${name}` })),
   listIcons: vi.fn(async () => ({
     codex: { kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] },
   })),
@@ -50,6 +51,8 @@ vi.mock('@/components/settings/data-import/import-sync-preferences', () => ({
   },
 }))
 vi.mock('@/components/settings/data-import/import-sync', () => ({ syncImports: vi.fn() }))
+vi.mock('@/lib/chat', () => ({ chatService: { createGroupChat: state.createGroup } }))
+vi.mock('@/store/auth', async load => ({ ...await load<typeof import('@/store/auth')>(), useAuth: () => ({ user: { id: 'fixture' } }) }))
 
 /** Source rows draw agent icons, which read through react-query. */
 let queryClient: QueryClient
@@ -86,6 +89,13 @@ afterEach(async () => {
   }
 })
 
+/** The group prompt (ImportGroupPicker) before agents are imported: one of its rows by its text. */
+async function answerGroupPrompt(text: string) {
+  await expect.poll(() => document.querySelector('[data-testid="import-group-picker"]')).toBeTruthy()
+  const row = [...document.querySelectorAll<HTMLElement>('[data-testid="import-group-picker"] [data-pick-row]')].find(one => one.textContent?.includes(text))!
+  await clickElement(row)
+}
+
 /** The source row's own 「全部导入」. */
 const importAll = () => [...harness.container.querySelectorAll<HTMLButtonElement>('.gg-import-source button')].find(button => button.textContent === '全部导入')!
 
@@ -113,7 +123,15 @@ it('renders all four real category rows and queues only the selected category or
   expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('skills')
   state.enqueue.mockClear()
   await clickElement(importAll())
-  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual([...ENVIRONMENT_IMPORT_CATEGORIES])
+  // Tasks make agents: nothing is queued before the person says which group they go into.
+  expect(document.querySelector('[data-testid="import-group-picker"] h3')?.textContent).toBe('把 1 个 ChatGPT agent 放进哪个群')
+  expect(state.enqueue).not.toHaveBeenCalled()
+  await answerGroupPrompt('新建群：ChatGPT 导入')
+  await expect.poll(() => state.enqueue.mock.calls.length).toBe(4)
+  expect(state.createGroup).toHaveBeenCalledWith('ChatGPT 导入', 'fixture', [])
+  expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group?.chatId ?? null])).toEqual([
+    ['tasks', 'group:ChatGPT 导入'], ['configuration', null], ['skills', null], ['connectors', null],
+  ])
   expect(harness.container.textContent).not.toContain('·')
   await document.fonts.ready
   await page.screenshot({ path: '../../../../../../../test-results/environment-import-categories-zh.png', element: harness.container })
@@ -193,7 +211,8 @@ it('queues the four existing categories before opening model confirmation and ne
   const rows = [...harness.container.querySelectorAll('.gg-import-row')];
   expect(rows.at(-1)?.textContent).toContain('模型配置2');
   await clickElement(importAll());
-  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual([...ENVIRONMENT_IMPORT_CATEGORIES]);
+  await answerGroupPrompt('不放进群');
+  expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group ?? null])).toEqual(ENVIRONMENT_IMPORT_CATEGORIES.map(category => [category, null]));
   expect(open).not.toHaveBeenCalled();
   state.jobs = state.jobs.map(job => ({ ...job, state: 'finished', finishedAt: Date.now() }));
   await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={state.jobs} modelImports={modelImports} />));
