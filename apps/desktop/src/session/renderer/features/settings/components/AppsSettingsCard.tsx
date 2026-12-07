@@ -6,7 +6,7 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
 import { expertChoices } from '@renderer/features/sessions/expert-choice';
@@ -72,7 +72,7 @@ import '@renderer/features/apps/panel/app-store.css';
 import { Button } from '@renderer/lib/ui/button';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
-import { MarketShell } from '@renderer/features/apps/panel/market-rail';
+import { MarketRailList, MarketRailRow, MarketShell } from '@renderer/features/apps/panel/market-rail';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
   localizedManifestText,
@@ -987,13 +987,17 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
   // An App's own page (its settings, its market page on its own) keeps the tabs row only: the page has its way back.
   const tabsRow = <div className="mk-bar mk-market-header">{tabs}</div>;
-  // Skills have no market: the section is what is on the device (and its projects), and the switch's place stays empty.
+  // Market and Installed are the rail's first rows. Skills have no market: the section is what is on the device (and its
+  // projects), so its rail starts with the devices.
   const scope = tab === 'skills' ? undefined : (
-    <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
-      value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
-      <ToggleGroupItem value="market" data-testid="apps-open-market">{translate('apps.tabMarket')}</ToggleGroupItem>
-      <ToggleGroupItem value="installed" data-testid="apps-open-installed">{translate('apps.tabInstalled')}</ToggleGroupItem>
-    </ToggleGroup>
+    <MarketRailList label={translate('apps.tabMarket')}>
+      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+        {translate('apps.tabMarket')}
+      </MarketRailRow>
+      <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
+        {translate('apps.tabInstalled')}
+      </MarketRailRow>
+    </MarketRailList>
   );
   const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' ? <AddSkillButton /> : undefined;
 

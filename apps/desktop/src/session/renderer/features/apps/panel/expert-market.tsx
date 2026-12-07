@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, CircleAlert, Search, X } from '@/lib/icons';
+import { Check, CircleAlert, Search, UserRound, Users, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
@@ -9,7 +9,6 @@ import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
 import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
@@ -76,13 +75,14 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
     <div className="flex min-h-[480px] items-start gap-6 pb-14" data-testid="expert-market-panel">
       {/* What narrows this section: its kinds and categories, in the rail where every section puts them. */}
       <MarketShellSlot slot="rail">
-        <div className="mk-rail-kinds">
-          <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.infoCategory')}
-            value={[kind]} onValueChange={([value]) => { if (value === 'expert' || value === 'team') pickKind(value); }}>
-            <ToggleGroupItem value="expert" data-testid="expert-market-kind-expert">{translate('expert.tabExperts')}</ToggleGroupItem>
-            <ToggleGroupItem value="team" data-testid="expert-market-kind-team">{translate('expert.tabTeams')}</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+        <MarketRailList label={translate('apps.infoCategory')}>
+          <MarketRailRow selected={kind === 'expert'} onSelect={() => pickKind('expert')} icon={UserRound} testId="expert-market-kind-expert">
+            {translate('expert.tabExperts')}
+          </MarketRailRow>
+          <MarketRailRow selected={kind === 'team'} onSelect={() => pickKind('team')} icon={Users} testId="expert-market-kind-team">
+            {translate('expert.tabTeams')}
+          </MarketRailRow>
+        </MarketRailList>
         <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId="expert-market-categories">
           {(['all', ...EXPERT_CATEGORIES] as const).map((value) => {
             const count = shown.of(kind, value).length;
