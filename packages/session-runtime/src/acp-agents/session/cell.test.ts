@@ -1617,6 +1617,32 @@ describe('SessionCell permissions', () => {
     ).resolves.toEqual({ outcome: { outcome: 'selected', optionId: 'allow-always' } });
   });
 
+  describe('a launch-argument tier (atLaunch)', () => {
+    const modeMap = { 'read-only': { id: 'default' }, edit: { id: 'accept-edits' }, 'full-access': { id: 'skip', atLaunch: true as const } };
+    const launched = (mode: 'edit' | 'full-access') => makeCell(new FakeAcpAgent(), {
+      autoApprovePermissions: mode === 'full-access', permissionModeMap: modeMap, launchedPermissionMode: mode,
+    }).cell;
+
+    it('is offered beside the reported modes and shown selected while it is on', () => {
+      const on = launched('full-access');
+      expect(on.config.modeOptions).toMatchObject({ selected: 'skip', available: [{ id: 'skip' }] });
+      expect(launched('edit').config.modeOptions?.available.map((mode) => mode.id)).toEqual(['skip']);
+    });
+
+    it('restarts the session to enter it or leave it, and sends the agent nothing', async () => {
+      const off = launched('edit');
+      await expect(off.setMode('skip')).resolves.toEqual({ success: true, data: { status: 'restart_required', requestedValue: 'skip', channel: 'reload-session' } });
+      const on = launched('full-access');
+      await expect(on.setMode('accept-edits')).resolves.toMatchObject({ success: true, data: { status: 'restart_required' } });
+    });
+
+    it('answers nothing for the person: the agent grants itself, what it still asks is theirs', async () => {
+      const on = launched('full-access');
+      void on.requestPermission(decodePermissionRequest(shellRequest('tool-launch', ['allow_once', 'reject_once'])));
+      expect(on.sessionState.pendingPermissions).toHaveLength(1);
+    });
+  });
+
   it('never answers a question or plan approval on the user\'s behalf, even in full access', async () => {
     const { cell } = makeCell(new FakeAcpAgent(), { autoApprovePermissions: true });
     void cell.requestPermission(decodePermissionRequest({

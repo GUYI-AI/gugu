@@ -113,7 +113,7 @@ import {
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
 import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
-import { classifyProviderPermissionMode, type TurnAnnotation } from '@gugu/session-core/acp/client';
+import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
 import { fastModeHint } from '../session-config/fast-mode-hint';
@@ -674,11 +674,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const [reloading, setReloading] = useState(false);
 
   /**
-   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了)回 `restart_required`
-   * 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。
-   * 其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
+   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档
+   * (`atLaunch`,agy 的完全访问)的家,回 `restart_required` 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:
+   * 说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
    */
-  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session';
+  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session'
+    || launchPermissionTier(providerPermissionModeMap) !== undefined;
   const handleModeChange = useCallback(
     (modeId: string) => {
       void store.setMode(modeId).then((outcome) => {

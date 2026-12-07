@@ -34,16 +34,21 @@ import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session
 const ANTIGRAVITY_ACP_VERSION = '1.1.1';
 
 /**
- * 自治档不走物化:聊天面板腿经 ACP `session/set_mode` 在运行期下发,终端腿由 `buildCommand` 按同一张档位表
- * 落成 argv(`--dangerously-skip-permissions` / `--mode accept-edits`;只读不在终端腿),
+ * 自治档:聊天面板腿的只读 / 编辑经 ACP `session/set_mode` 在运行期下发;完全访问是启动参数
+ * `--dangerously-skip-permissions`(`atLaunch`,聊天面板腿由 `launchArgs` 带上,终端腿由 `buildCommand`),
  * 见 `capabilities.autoApprove.modes` 与 index.ts。
  */
 const autonomyViaAcpModes: Degradation = {
   code: 'unverified',
   reason:
-    'Antigravity autonomy is delivered at runtime through ACP session/set_mode (chat leg) and the buildCommand '
-    + 'permission argv (terminal leg) from the autoApprove.modes ladder, not through session materialization.',
+    'Antigravity read-only and edit are set at runtime through ACP session/set_mode (chat leg); full access is the '
+    + 'launch argument --dangerously-skip-permissions (both legs), from the autoApprove.modes ladder.',
 };
+
+/** 完全访问只有启动参数这一个形态(`ANTIGRAVITY_PERMISSION_MODES` 的 `atLaunch`)。 */
+function launchArgs(bundle: SessionCapabilityBundle): string[] {
+  return bundle.autonomy?.permissionMode === 'full-access' ? ['--dangerously-skip-permissions'] : [];
+}
 
 /**
  * 咕咕的平台模型**点不了名** —— 这是量出来的终局,不是「还没查」。三条读数(2026-09-23):
@@ -362,6 +367,15 @@ export const antigravitySessionBundleDescriptor = {
       + 'variable to `true`」;取证 2026-09-24',
   },
   surfaces: ANTIGRAVITY_SESSION_TUI_ENABLED ? ['acp', 'tui'] : ['acp'],
+  /**
+   * `agy acp` 与它在聊天面板腿上用到的东西从 1.5.0 起才有(二进制里的 changelog:`agy acp` 子命令、第二条
+   * `session/prompt` 插话、default / accept-edits / plan 三档、按会话的模型与思考深度、`session/resume`)。
+   * 更旧的 agy 起不来这条腿 ⇒ 说版本太低并挡住启动,❌ 退回别的程序。`agy --version` 只打一行版本号(1.5.25 实测)。
+   */
+  runtimeCompatibility: {
+    acp: { kind: 'semver-supported-floor', supportedFloor: '1.5.0', versionArgs: ['--version'] },
+    tui: { kind: 'semver-supported-floor', supportedFloor: '1.5.0', versionArgs: ['--version'] },
+  },
   sessionpage: {
     /**
      * 与 gemini 的 `acp` 同声明:身份走通用 provisioning(咕咕的 MCP 到得了,通道见 `units.mcp`),
@@ -735,7 +749,7 @@ export function materializeAntigravitySessionBundle(
   const mcpServers = sessionMcpProtocolServers({ ...bundle, mcpServers: sessionOnly }, 'Antigravity');
   const prompt = sessionContextPrompt(bundle.promptBlocks);
   return {
-    argsAppend: [],
+    argsAppend: launchArgs(bundle),
     env: { ...env, ...(mcp?.env ?? {}) },
     // Who the agent is and its groups' rules: agy has no SessionStart hook, so the host read them at this open
     // (`SESSION_CONTEXT_AT_OPEN`) and they sit in the system prompt, where a compaction keeps them.

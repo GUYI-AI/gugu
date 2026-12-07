@@ -45,6 +45,7 @@ import type {
 import {
   acpErr,
   isAutoApproveIntent,
+  resolveSessionPermissionMode,
   isProviderSessionMissingError,
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
@@ -1859,6 +1860,7 @@ export class SessionManager implements InboundRouter {
       ...this.cellTurnFailure(input.providerId),
       // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
       autoApprovePermissions: isAutoApproveIntent(input),
+      launchedPermissionMode: resolveSessionPermissionMode(input),
       ...(provider?.capabilities.autoApprove.kind === 'supported'
         && provider.capabilities.autoApprove.modes
         ? { permissionModeMap: provider.capabilities.autoApprove.modes }

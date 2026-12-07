@@ -85,6 +85,12 @@ describe('antigravity chat leg MCP delivery', () => {
       .toEqual(['gugu-mcp', 'browser-use-gugu']);
   });
 
+  it('full access is the launch argument; no other tier adds one', () => {
+    const at = (permissionMode: 'full-access' | 'edit') => materializeAntigravitySessionBundle(acp, { ...bundle(), autonomy: { permissionMode } }).argsAppend;
+    expect(at('full-access')).toEqual(['--dangerously-skip-permissions']);
+    expect(at('edit')).toEqual([]);
+  });
+
   it('a session without Gugu\'s own server has nothing to wait for', () => {
     const result = materializeAntigravitySessionBundle(acp, { ...bundle(), mcpServers: [] });
     expect(result.promptAwaitsGuguTools).toBeUndefined();

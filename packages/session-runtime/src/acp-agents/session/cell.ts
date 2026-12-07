@@ -27,6 +27,7 @@ import type {
   PromptInput,
   QueuedPrompt,
   QueuedPromptEdit,
+  GuguPermissionMode,
   SessionConfigState,
   SessionState,
   SessionUsage,
@@ -41,6 +42,7 @@ import {
   AcpTranscriptParser,
   acpErr,
   classifyProviderPermissionMode,
+  launchPermissionTier,
   permissionModeSupportsBillingRoute,
   createToolCallItem,
   makeToolId,
@@ -163,6 +165,9 @@ export class SessionCell {
    * 这时作答这一步正是咕咕替它兑现这一档的地方。
    */
   private autoApprovePermissions: boolean;
+  /** The provider's launch-argument tier (`atLaunch`), and whether this process was started with it. */
+  private readonly launchTier: { mode: GuguPermissionMode; id: string } | undefined;
+  private readonly launchedInTier: boolean;
   private _acpSessionId: string;
   private _agent: SessionCellDeps['agent'];
   private acceptsImagePrompts: boolean;
@@ -276,7 +281,10 @@ export class SessionCell {
 
   constructor(private readonly deps: SessionCellDeps) {
     this._acpSessionId = deps.acpSessionId;
-    this.autoApprovePermissions = deps.autoApprovePermissions === true;
+    this.launchTier = launchPermissionTier(deps.permissionModeMap);
+    this.launchedInTier = this.launchTier !== undefined && deps.launchedPermissionMode === this.launchTier.mode;
+    // In a launch tier the agent grants everything itself; what it still asks is a question for the person.
+    this.autoApprovePermissions = deps.autoApprovePermissions === true && !this.launchedInTier;
     this._agent = deps.agent;
     this.acceptsImagePrompts = deps.acceptsImagePrompts === true;
     this.canRevert = revertAvailable(deps.revert, undefined);
@@ -373,11 +381,12 @@ export class SessionCell {
   get config(): SessionConfigState {
     // 转录里推不出「这家收不收图」——那是连接期 initialize 报的,所以在这里合进去。
     const config = this.transcript.config;
+    const modeOptions = this.withLaunchTier(config.modeOptions);
     return {
       ...config,
-      modeOptions: config.modeOptions ? {
-        ...config.modeOptions,
-        available: config.modeOptions.available.filter(mode => this.canUsePermissionMode(mode.id)),
+      modeOptions: modeOptions ? {
+        ...modeOptions,
+        available: modeOptions.available.filter(mode => this.canUsePermissionMode(mode.id)),
       } : null,
       acceptsImagePrompts: this.acceptsImagePrompts,
       canRevert: this.canRevert,
@@ -1210,6 +1219,10 @@ export class SessionCell {
     if (!this.canUsePermissionMode(modeId)) {
       return acpErr.setModeFailed({ name: 'PermissionModeUnavailable', message: 'This permission tier is unavailable for the session billing route' });
     }
+    // Entering or leaving a launch tier changes the process's arguments: the session restarts in the new tier.
+    if (!opts?.startupOnly && this.launchTier && (modeId === this.launchTier.id || this.launchedInTier)) {
+      return ok({ status: 'restart_required', requestedValue: modeId, channel: 'reload-session' });
+    }
     const configId = this.transcript.config.modeOptions?.configId ?? null;
     return this.enqueueSetting(
       'permission',
@@ -1596,7 +1609,7 @@ export class SessionCell {
       sessionId: this.sessionId,
       turnSequence: this.promptSequence,
       model: config.modelOptions?.selected ?? null,
-      permissionMode: config.modeOptions?.selected ?? null,
+      permissionMode: this.config.modeOptions?.selected ?? null,
       effort: config.efforts?.selected ?? null,
       providerSessionId: this.acpSessionId,
       requestId: crypto.randomUUID(),
@@ -2888,6 +2901,18 @@ export class SessionCell {
    */
   hasConfigTarget(dimension: ConfigDimension): boolean {
     return this.configIdForDimension(dimension) !== null;
+  }
+
+  /** The launch tier is no mode the agent reports: offer it beside them, and show it selected while it is on. */
+  private withLaunchTier(options: SessionConfigState['modeOptions']): SessionConfigState['modeOptions'] {
+    const tier = this.launchTier;
+    if (!tier) return options;
+    const reported = options?.available ?? [];
+    return {
+      configId: options?.configId ?? null,
+      selected: this.launchedInTier ? tier.id : options?.selected ?? null,
+      available: reported.some((mode) => mode.id === tier.id) ? reported : [...reported, { id: tier.id, name: tier.id }],
+    };
   }
 
   private canUsePermissionMode(modeId: string): boolean {
