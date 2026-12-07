@@ -314,18 +314,19 @@ describe('inner sidebar', () => {
     sidebarStore.expandedSessionIds.delete('member-only');
   });
 
-  it('the 「From other groups」 title row takes the section-title rules of 「My agents」: one left edge, one type size and weight', async () => {
+  it('the 「From other groups」 sub-title sits below 「My agents」 in the hierarchy: same left edge, not the section-title type (owner 12-07)', async () => {
     openChat('group');
     await render();
-    // jsdom lays nothing out, so the check is that both title rows are what the column's title rules select.
+    // jsdom lays nothing out, so the check is which of the column's rules select each title row.
     const css = readFileSync(join(process.cwd(), 'apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-head.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
     const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
     const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
     for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
       expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
-      expect(joined.matches(selectorOf(declaration)), `From other groups title: ${declaration}`).toBe(true);
+      expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
     }
+    expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {
