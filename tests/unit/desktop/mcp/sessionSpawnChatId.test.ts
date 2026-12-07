@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // (resolveOwnerGroupOf): a UUID of another group, or of no chat, used to spawn an agent that then joined nothing.
 const calls: Array<Record<string, unknown>> = []
 vi.mock('@gugu/core', () => ({ listAgents: async () => [], updateAgent: async () => {} }))
-vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: async () => null }))
+vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@main/core/sessionpage/sessionpage-session-agent')>(),
+  localAgentForSession: async () => null,
+}))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   makeChatClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
