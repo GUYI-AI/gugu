@@ -16,6 +16,8 @@ export type Element = {
   text: string;
   hash: string;
   box?: { top: number; height: number; left: number; width: number };
+  /** DOM only: the row that draws it (a status line under the bubble is part of what the reader sees move). */
+  row?: { top: number; height: number };
   /** DOM only: how many times one part of it is drawn (a head and a body row are two parts of one drawing). */
   drawn?: number;
   parts?: string[];
@@ -46,12 +48,13 @@ export function alphaFromDom(host: HTMLElement): Element[] {
     // The card inside a conversation message carries the same marker: that is one place, not two.
     if (node.parentElement?.closest(`[data-rv-id="${CSS.escape(id)}"]`)) continue;
     const r = node.getBoundingClientRect();
+    const row = (node.closest<HTMLElement>('[data-row-kind]') ?? node).getBoundingClientRect();
     // The message's own words: its text root, else the card's accessible note (the card adds UI text around them).
     const words = node.querySelector('[data-conversation-text]')?.textContent ?? node.querySelector('[role="note"]')?.getAttribute('aria-label');
     const text = squash(words ?? node.textContent ?? '');
     const known = byId.get(id);
     if (!known) {
-      byId.set(id, { kind: 'said', id, state: node.dataset.rvState as SaidState, text, hash: fnv(text), box: { top: r.top, height: r.height, left: r.left, width: r.width }, drawn: 1, parts: [node.dataset.conversationPart ?? 'whole'] });
+      byId.set(id, { kind: 'said', id, state: node.dataset.rvState as SaidState, text, hash: fnv(text), box: { top: r.top, height: r.height, left: r.left, width: r.width }, row: { top: row.top, height: row.height }, drawn: 1, parts: [node.dataset.conversationPart ?? 'whole'] });
       continue;
     }
     const part = node.dataset.conversationPart ?? 'whole';

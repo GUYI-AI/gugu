@@ -4,7 +4,7 @@
  *
  * Every painted frame, judged against the truth the last step handed over (record lines read so far, the host's rows):
  *   layer 1 — each state has its evidence (permission); one element per id; a state change is a recorded edge.
- *   layer 2 — boxes of said elements never overlap; when an element changes state it keeps its place and height.
+ *   layer 2 — said elements never overlap; when an element changes state its row keeps its place and height.
  *   layer 3 — the two collection points agree: what the DOM shows is what the row list says (state per source id).
  * A finding counts only once it outlasts LATE_FRAMES painted frames (the page may draw a step a few frames late).
  * Output: .report/said-browser.json; fails on any finding unless RV_REPORT_ONLY is set.
@@ -17,7 +17,7 @@ import { LATE_FRAMES } from './rules';
 import { recordScenario, runScenario, TIMINGS, type Folded, type FrameWatch } from './driver';
 import { alphaFromDom, alphaFromTurns, type Element } from './model/alpha';
 import { claudeEvidence } from './model/evidence';
-import { EDGES, judge, moves, type HostRow, type Truth } from './model/said-model';
+import { EDGES, REWIND, judge, moves, shows, type HostRow, type Truth } from './model/said-model';
 
 const folded = import.meta.glob('./.folded/*.json', { eager: true, import: 'default' }) as unknown as Record<string, Folded>;
 const reportOnly = !!import.meta.env.VITE_RV_REPORT_ONLY;
@@ -52,7 +52,10 @@ function watcher(scenario: string, lines: string[]) {
     for (const v of judge(now, truth)) if (v.rule !== 'obligation') seen.push({ layer: 1, rule: v.rule, detail: v.detail });
     for (const e of now) if ((e.drawn ?? 1) > 1) seen.push({ layer: 1, rule: 'one-per-id', detail: `${e.id} drawn ${e.drawn} times` });
     // Elements scroll in and out of the rendered window: only moves between two drawn states are judged.
-    for (const { id, move } of moves(before, now)) if (!move.includes('absent') && !EDGES.has(move)) seen.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
+    for (const { id, move, was } of moves(before, now)) {
+      if (move.includes('absent') || EDGES.has(move) && !(REWIND.has(move) && !(was && truth.record.some((f) => f.rewound && shows(was, f))))) continue;
+      seen.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
+    }
     // Layer 2: no two said boxes overlap; a state change keeps the element's place in the content and its height.
     const scroller = [...host.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
       .sort((a, b) => b.clientHeight - a.clientHeight)[0];
@@ -64,7 +67,7 @@ function watcher(scenario: string, lines: string[]) {
         seen.push({ layer: 2, rule: 'overlap', detail: `${drawn[i]!.id} and ${drawn[j]!.id}` });
       }
     }
-    const tops = new Map(drawn.map((e) => [e.id, { top: e.box!.top + offset, height: e.box!.height }]));
+    const tops = new Map(drawn.map((e) => [e.id, { top: e.row!.top + offset, height: e.row!.height }]));
     const was = new Map(before.map((e) => [e.id, e.state]));
     for (const e of drawn) {
       const prior = beforeTop.get(e.id);

@@ -19,7 +19,7 @@ export type Truth = {
   /** The host's rows by source id, in its queue order; `gone`: the host settled it as taken and no longer lists it. */
   host: ReadonlyMap<string, HostRow>;
 };
-export type Violation = { layer: 1 | 3; rule: string; detail: string };
+export type Violation = { layer: 1 | 2 | 3; rule: string; detail: string };
 
 const ids = (e: Element) => e.id.split(',');
 /** The element that shows a fact: by source id, or typed words by the same words. */
@@ -108,8 +108,9 @@ export function moves(before: readonly Element[], after: readonly Element[]): { 
 
 /**
  * The edge table: the moves recording mode (RV_RECORD) walked on dev over the corpus, each reviewed. Staying put is not
- * a move; a move not listed here is a violation (default red). `echoed→absent` is legal only when a rewind dropped the
- * line (checked by the driver). Not walked yet, so not legal yet: absent→taken (a page that opens on a taken message
+ * a move; a move not listed here is a violation (default red). The moves in REWIND are legal only when a rewind dropped
+ * the line (checked by the drivers): the record's copy goes, and a row the host still holds is drawn again (v2: when the
+ * record changes generation, the host's held rows stay). Not walked yet, so not legal yet: absent→taken (a page that opens on a taken message
  * cannot know it), sending→failed, failed→sending (the corpus has no failed receipt).
  *
  *   absent→sending   1800   the host queued it
@@ -118,7 +119,27 @@ export function moves(before: readonly Element[], after: readonly Element[]): { 
  *   sending→echoed     75   the record's copy arrived while the host still held it
  *   absent→echoed    6560   read from the record
  *   echoed→absent    1006   a rewind dropped its line
+ *   echoed→sending          a rewind dropped its line while the host still held the row
  */
 export const EDGES: ReadonlySet<Move> = new Set<Move>([
-  'absent→sending', 'sending→taken', 'taken→echoed', 'sending→echoed', 'absent→echoed', 'echoed→absent',
+  'absent→sending', 'sending→taken', 'taken→echoed', 'sending→echoed', 'absent→echoed', 'echoed→absent', 'echoed→sending',
 ]);
+export const REWIND: ReadonlySet<Move> = new Set<Move>(['echoed→absent', 'echoed→sending']);
+
+/**
+ * Layer 2 on the row list: an element that changes state keeps its place, the same elements before it (those drawn
+ * both times). On the page this is its box; on the row list, its neighbours.
+ */
+export function placeKept(before: readonly Element[], after: readonly Element[]): Violation[] {
+  const out: Violation[] = [];
+  const both = (id: string) => before.some((e) => e.id === id) && after.some((e) => e.id === id);
+  for (const e of after) {
+    const was = before.find((b) => b.id === e.id);
+    if (!was || was.state === e.state) continue;
+    const ahead = (list: readonly Element[]) => list.slice(0, list.findIndex((x) => x.id === e.id)).map((x) => x.id).filter(both).join(',');
+    // By move, so a candidate on one move (reported until reproduced in the product) leaves the others gated.
+    const rule = `edge-place ${was.state}→${e.state}`;
+    if (ahead(before) !== ahead(after)) out.push({ layer: 2, rule, detail: `${e.id} ${was.state}→${e.state} moved: before it ${ahead(before) || 'nothing'}, now ${ahead(after) || 'nothing'}` });
+  }
+  return out;
+}

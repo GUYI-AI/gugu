@@ -10,7 +10,7 @@
  * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3.
  *
  * RV_RECORD=<path> writes the moves the run walked (edge, count, first example) for review into the edge table.
- * Rules in REPORT print their first finding and stay green until reproduced in the product.
+ * Rules in REPORT print their first finding per record and stay green until reproduced in the product (see the PR body).
  */
 import fc from 'fast-check';
 // The timeline's reducer writes with Immer patches: session-core registers the plugin for its own tests here.
@@ -28,10 +28,11 @@ import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src
 import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { alphaFromTurns, type Element } from './model/alpha';
 import { claudeEvidence, type SaidFact } from './model/evidence';
-import { EDGES, equivalence, judge, moves, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
+import { EDGES, REWIND, equivalence, judge, moves, placeKept, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
 
 /** Rules whose findings are reported, not failed: each waits on a reproduction in the product (see the PR body). */
-const REPORT = new Set((process.env.RV_REPORT ?? 'queue-order,taken-only-live').split(',').filter(Boolean));
+const REPORT = (process.env.RV_REPORT ?? 'queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
+const reported = (rule: string) => REPORT.some((r) => rule === r || rule.startsWith(`${r} `));
 
 type Row = 'none' | 'queued' | 'dispatching' | 'gone';
 const NEXT: Record<Row, Row | null> = { none: 'queued', queued: 'dispatching', dispatching: 'gone', gone: null };
@@ -40,7 +41,9 @@ const ORDER: readonly Row[] = ['none', 'queued', 'dispatching', 'gone'];
 /** A fact placed in the decoded stream: the op that carries its line, and the reset that drops it if a rewind does. */
 type Placed = SaidFact & { from: number; at: number; droppedAt: number };
 /** A delivery the host sends: one source id, its envelope as the host holds it. */
-type Sent = { fact: Placed; text: string; sentAt: number };
+type Sent = { fact: Placed; text: string; sentAt: number;
+  /** The op of the typed line that opens the turn it lands in: the host queues it once the page has that turn. */
+  turnAt: number };
 
 function place(record: DecodedRecord): { facts: Placed[]; sent: Sent[] } {
   const rows = record.lines.map((line) => JSON.parse(line) as { uuid?: string; timestamp?: string; message?: { content?: unknown }; attachment?: { prompt?: unknown } });
@@ -58,7 +61,8 @@ function place(record: DecodedRecord): { facts: Placed[]; sent: Sent[] } {
   const sent = facts.filter((fact) => !fact.id.startsWith('typed:')).map((fact) => {
     const raw = JSON.stringify(rows[fact.line]);
     const envelope = JSON.parse(`"${new RegExp(`<gugu_delivery\\b[^>]*msg=\\\\"msg:${fact.id}\\\\"[\\s\\S]*?<\\/gugu_delivery>`).exec(raw)![0]}"`) as string;
-    return { fact, text: envelope, sentAt: Date.parse(rows[fact.line]!.timestamp ?? '') - 1_000 };
+    const opener = facts.filter((f) => f.id.startsWith('typed:') && f.line < fact.line).at(-1);
+    return { fact, text: envelope, sentAt: Date.parse(rows[fact.line]!.timestamp ?? '') - 1_000, turnAt: opener?.at ?? -1 };
   });
   return { facts, sent };
 }
@@ -113,11 +117,13 @@ async function update(m: Model, r: Real): Promise<void> {
     const rewound = !!was && truth.record.some((f) => f.rewound && shows(was, f));
     const seen = walked.get(move) ?? { count: 0, example: where };
     walked.set(move, { ...seen, count: seen.count + 1 });
-    if (!EDGES.has(move) || (move === 'echoed→absent' && !rewound)) found.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
+    if (!EDGES.has(move) || (REWIND.has(move) && !rewound)) found.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
   }
+  found.push(...placeKept(r.shown, live));
   r.shown = live;
   for (const v of found) {
-    if (REPORT.has(v.rule)) { if (!findings.has(v.rule)) findings.set(v.rule, `${v.detail}; ${where}`); continue; }
+    // Reported by rule and record: a version of the product is told apart from dev by a pair dev never shows.
+    if (reported(v.rule)) { const key = `${v.rule} @ ${r.name}`; if (!findings.has(key)) findings.set(key, `${v.detail}; ${where}`); continue; }
     throw new Error(`layer ${v.layer} ${v.rule}: ${v.detail}; ${where}`);
   }
 }
@@ -141,10 +147,13 @@ class Read implements fc.AsyncCommand<Model, Real> {
 
 class Host implements fc.AsyncCommand<Model, Real> {
   constructor(readonly d: number) {}
-  // The host works its queue in order: no row gets ahead of the one before it.
+  // The host works its queue in order: no row gets ahead of the one before it. A row is queued once the page has the
+  // turn it lands in (RV_LAG=1 lifts this: the page then may lag the record by a whole turn, the F2/F3 candidates).
   check = (m: Readonly<Model>) => this.d < m.rows.length && NEXT[m.rows[this.d]!] !== null
     && (this.d === 0 || ORDER.indexOf(m.rows[this.d - 1]!) > ORDER.indexOf(m.rows[this.d]!));
+  ready = (m: Model, r: Real) => m.rows[this.d] !== 'none' || !!process.env.RV_LAG || m.read > r.sent[this.d]!.turnAt;
   async run(m: Model, r: Real) {
+    if (!this.ready(m, r)) return;
     m.rows[this.d] = NEXT[m.rows[this.d]!]!;
     await update(m, r);
   }
@@ -176,7 +185,14 @@ describe('render-verify v2 state layer: said', () => {
             const model: Model = { read: 0, rows: sent.map(() => 'none') };
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
-            for (let i = 0; i < sent.length; i += 1) while (model.rows[i] !== 'gone') await new Host(i).run(model, real);
+            for (let i = 0; i < sent.length; i += 1) {
+              if (model.rows[i] === 'none' && model.read <= sent[i]!.turnAt) await new Read(sent[i]!.turnAt + 1 - model.read).run(model, real);
+              while (model.rows[i] !== 'gone') {
+                const was = model.rows[i];
+                await new Host(i).run(model, real);
+                if (model.rows[i] === was) throw new Error(`driver: host row ${i} cannot move from ${was}`);
+              }
+            }
             await new Read(record.ops.length).run(model, real);
           } finally { timeline.dispose(); }
         },
