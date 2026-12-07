@@ -28,7 +28,10 @@ export interface SessionAppPageNative {
 }
 type RecordOfPage = {
   id: string; owner: number; extensionId: string; sessionId: string; watchId: string;
-  native: SessionAppPageNative; closed: boolean; active: number; lifetime: AbortController;
+  native: SessionAppPageNative; closed: boolean; lifetime: AbortController;
+  /** Commands running on the page, and the Agent's tool calls that have used it and are still running: the page is
+   * active (operated, not throttled) while either is non-empty — for the whole call, ❌ only between its commands. */
+  active: number; calls: Set<AbortSignal>; shownActive: boolean;
   access: ReturnType<typeof openAppProgramAccess>;
   hear(event: SessionAppPageEvent): void;
   listen(): void;
@@ -127,7 +130,7 @@ export class SessionAppPages {
       }
       const page: RecordOfPage = {
         id: randomUUID(), owner: caller.pageId, extensionId: caller.extensionId, sessionId: from.sessionId,
-        watchId: args.watchId, native, access, closed: false, active: 0, lifetime: new AbortController(),
+        watchId: args.watchId, native, access, closed: false, active: 0, calls: new Set(), shownActive: false, lifetime: new AbortController(),
         hear: event => caller.hear({ type: 'taskPage', event }), off: () => {}, listen: () => {},
       };
       admitted = page;
@@ -193,15 +196,27 @@ export class SessionAppPages {
     // a tools App does not lend native local-file authority with it.
     if (args.method === 'DOM.setFileInputFiles') throw new Error('Task page tools cannot attach local files');
     page.active++;
+    const call = caller.signal;
+    if (call && !call.aborted && !page.calls.has(call)) {
+      page.calls.add(call);
+      call.addEventListener('abort', () => { page.calls.delete(call); this.syncActive(page); }, { once: true });
+    }
     try {
       page.listen();
-      page.native.setActive(true);
+      this.syncActive(page);
       return await page.native.protocol.send(args.method, args.params as Record<string, unknown> | undefined,
         args.sessionId as string | undefined, caller.signal);
     } finally {
       page.active--;
-      if (!page.closed && page.active === 0) page.native.setActive(false);
+      this.syncActive(page);
     }
+  }
+
+  private syncActive(page: RecordOfPage): void {
+    const active = page.active > 0 || page.calls.size > 0;
+    if (page.closed || active === page.shownActive) return;
+    page.shownActive = active;
+    page.native.setActive(active);
   }
 
   async maintain(caller: BridgeCaller, args: Record<string, unknown>): Promise<unknown> {

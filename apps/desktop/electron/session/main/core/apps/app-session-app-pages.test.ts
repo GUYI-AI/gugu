@@ -25,7 +25,7 @@ function setup(closePage?: () => Promise<void>) {
   const call = new AbortController();
   const caller = { kind: 'program', pageId: 7, extensionId: 'browser-use', callingSession: 'session', signal: call.signal,
     hear: () => {} } as unknown as BridgeCaller;
-  return { pages, caller, call, order };
+  return { pages, caller, call, order, native };
 }
 
 describe('task page release', () => {
@@ -60,5 +60,17 @@ describe('task page release', () => {
     const { pages, caller } = setup();
     const { id } = await pages.acquire(caller, { watchId: 'w' });
     await expect(pages.release(caller, id, true)).rejects.toThrow('This host cannot close a task page');
+  });
+});
+
+describe('task page activity', () => {
+  it('keeps the page active for the whole tool call that used it, not only while a command runs', async () => {
+    const { pages, caller, call, native } = setup();
+    const { id } = await pages.acquire(caller, { watchId: 'w' });
+    await pages.send(caller, { id, method: 'Page.navigate', params: { url: 'https://example.org/' } });
+    await pages.send(caller, { id, method: 'Runtime.evaluate', params: { expression: '1' } });
+    expect(native.setActive.mock.calls).toEqual([[true]]);
+    call.abort(new Error('call ended'));
+    expect(native.setActive.mock.calls).toEqual([[true], [false]]);
   });
 });

@@ -232,8 +232,10 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const sessionPartition = session?.partition;
   // The Agent bar at the bottom of the page, while an Agent holds it; ask on coming on screen (an event may have been missed).
   useAgentBrowserStateSync(sessionBrowserId ?? '', visible && isRegistered && !!sessionBrowserId, page?.element?.ownerDocument.defaultView ?? window);
-  const agentHolds = !!sessionBrowserId && agentBrowserState(sessionBrowserId) !== 'idle';
   const agentStore = session ? sessionRegistry.get(session.sessionId)?.sessions.get(session.sessionId) : undefined;
+  // Only during the Agent's turn: an App may keep its lease after the turn, when there is nothing to pause or continue.
+  const agentTurn = agentStore?.status === 'working' || agentStore?.status === 'needs_user';
+  const agentHolds = !!sessionBrowserId && agentTurn && agentBrowserState(sessionBrowserId) !== 'idle';
   const agentName = useShownAgentName({ name: agentStore?.data.title ?? '', agentType: agentStore?.data.providerId,
     createdAt: agentStore?.data.createdAt }) || translate('browser.assistantNameFallback');
   // 起始页 = 这张网页是空白页。❌ 再加「没在加载」:新页签挂网页时会先载一次 about:blank,那几十毫秒里起始页一撤,

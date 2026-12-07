@@ -70,8 +70,11 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
     root.addEventListener('focusin', focus); root.addEventListener('session-tool-activation', tool);
     return () => { root.removeEventListener('focusin', focus); root.removeEventListener('session-tool-activation', tool); };
   }, [surface, shown, live.conversation]);
+  // The page's own tab on screen already shows it: a small window over the chat would show the same page twice.
+  const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind) : null;
+  const tabShown = !!sourceTab && sourceTabShown(layout, sourceTab.kind);
   return <div data-live-window-chat={chatTabId} className="contents">
-    {live.visible && live.source && live.presentation && <DesktopLiveWindow
+    {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow
       source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}
   </div>;
 });
@@ -85,4 +88,12 @@ function showSourceTab(layout: PaneLayoutStore, chatTabId: string, tab: { kind: 
     if (found.paneId) layout.setActiveGroup(found.paneId);
     found.pane.setActiveTab(found.candidate.tabId);
   } else if (tab.kind !== 'browser') layout.open(tab.kind, tab.args, { from: chatTabId, intent: 'beside', activate: true });
+}
+
+/** A tab of this kind is the active tab of a pane on screen (beside the chat, or in its own window). */
+function sourceTabShown(layout: PaneLayoutStore, kind: string): boolean {
+  const active = (pane: { resolvedTabs: readonly { kind: string; isActive: boolean }[] }) =>
+    pane.resolvedTabs.some(tab => tab.kind === kind && tab.isActive);
+  return layout.groups.some(group => layout.isPaneShown(group.paneId) && active(group.pane))
+    || [...layout.windowPanes.values()].some(({ pane }) => active(pane));
 }
