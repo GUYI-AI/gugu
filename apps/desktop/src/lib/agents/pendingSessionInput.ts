@@ -30,10 +30,18 @@ function senderFields(input: SessionInput) {
     ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
 }
 
-function senderPrompt(input: SessionInput): PendingPrompt {
-  return { ...senderFields(input), held: true, delivery: input.undelivered && input.failure ? { state: 'failed', retryable: true, reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(input.failure) }
-      : input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' },
+/** The sender's own copy, wherever it is drawn: refused by its host it needs the person; anything else is still being
+ * sent, again on its own after a failure or once its host is back (undelivered too), with the reason to read. */
+export function senderInputDelivery(input: SessionInput): NonNullable<PendingPrompt['delivery']> {
+  if (input.admission === 'rejected') {
+    const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
+    return { state: 'failed', retryable: true, reason, error: reason }
   }
+  return input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' }
+}
+
+function senderPrompt(input: SessionInput): PendingPrompt {
+  return { ...senderFields(input), held: true, delivery: senderInputDelivery(input) }
 }
 
 /** The sender's copy of one ordinary input, until the host holds it: from then on its host row is its one owner
@@ -57,9 +65,7 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */
 export function projectRejectedSessionInputs(sender: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
   return sender.filter(input => input.admission === 'rejected').flatMap(input => {
-    const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
-    const prompt: PendingPrompt = { ...senderFields(input), held: true, senderRejected: true,
-      delivery: { state: 'failed', retryable: true, reason, error: reason } }
+    const prompt: PendingPrompt = { ...senderFields(input), held: true, senderRejected: true, delivery: senderInputDelivery(input) }
     return pendingPromptLanded(prompt, turns) ? [] : [prompt]
   })
 }

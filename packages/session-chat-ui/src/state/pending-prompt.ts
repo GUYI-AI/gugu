@@ -4,7 +4,7 @@
  * 转录(ChatRoot)与对话左缘的时间线都把它当成一轮来画,所以「它长什么样」只在这里定一次 ——
  * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
  */
-import type { ChatAttachment, ChatItem, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatAttachment, ChatItem, InputSendStatus, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import type { ToolNode } from '@gugu/session-core/acp/client';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
 import { deliverySourceIds as sourceMessageIds } from '@gugu/core/local/agent/deliveryIdentity';
@@ -25,7 +25,7 @@ export type PendingPrompt = {
   /** Its session is still starting (the lifecycle's own state): the live line says so instead of the working label. */
   starting?: TurnProcessItem['starting'];
   /** Ordinary sender custody, kept here until this exact input is visible in the transcript. */
-  delivery?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+  delivery?: InputSendStatus;
   /** Existing user identities cannot acknowledge this input when older history is loaded. */
   baselineMessageIds?: readonly string[];
   afterTurnId?: string;
@@ -122,13 +122,24 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
   }
 }
 
+/**
+ * What a person sees of an input's delivery: only whether they must act now (owner: sending, delivered, failed).
+ * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
+ * its own, and draws one ring whatever the reason.
+ */
+export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
+  if (!status) return null;
+  if (status.state === 'failed' || status.state === 'unknown') return 'failed';
+  return status.state === 'accepted' ? 'delivered' : 'sending';
+}
+
 /** The host settled this input as failed or unknown: it did not reach the agent, so no run of the agent contains it. */
 export function endedDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
 }
 
 /** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
-export function takenDelivery(input: PendingPrompt): boolean {
+function takenDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'accepted' && !input.stopped;
 }
 

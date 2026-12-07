@@ -2380,7 +2380,7 @@ describe('session timeline service', () => {
  * 手机点开附件卡(#7193):机器只读这条会话**真的**打开过的文件,依据是宿主记下的那一份(sessions/session-outputs.ts)。
  * 判据喂记录 + 临时文件;阴控是同一个目录里、记录里没有的文件 —— 必须被拒。
  */
-const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
 
 describe('readOpenedFile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'opened-file-'));
@@ -2416,6 +2416,19 @@ describe('readOpenedFile', () => {
     expect(result.ok && Buffer.from(result.value.data, 'base64').toString('utf8')).toBe('<h1>汇报</h1>');
     expect(await service.readOpenedFile({ conversationId: 'conv-2', path: report, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
     expect(await service.readOpenedFile({ conversationId: 'conv-1', path: other, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
+  });
+
+  it('a picture the agent saved in the file store and opened is read though no working copy holds it; its neighbour is not', async () => {
+    const store = join(dir, 'gugu-home', 'file-store', 'bac4eb');
+    mkdirSync(store, { recursive: true });
+    const picture = join(store, 'image-bac4ebf54d60.jpeg');
+    const neighbour = join(store, 'image-0000000000aa.jpeg');
+    writeFileSync(picture, 'jpeg');
+    writeFileSync(neighbour, 'jpeg');
+    openedOutputs.set('conv-1', [{ kind: 'file', path: picture }]);
+    const result = await service.readOpenedFile({ conversationId: 'conv-1', path: picture, offset: 0, length: 1024 });
+    expect(result.ok && Buffer.from(result.value.data, 'base64').toString('utf8')).toBe('jpeg');
+    expect(await service.readOpenedFile({ conversationId: 'conv-1', path: neighbour, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
   });
 
   it('打开过、后来被删了:如实说文件不在了', async () => {

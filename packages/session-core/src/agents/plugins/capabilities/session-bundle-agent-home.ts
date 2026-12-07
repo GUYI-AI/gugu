@@ -146,7 +146,7 @@ export interface ShellEnv {
   denied?: readonly string[];
 }
 
-export interface AgentConfigRootCarryExclusion {
+interface AgentConfigRootCarryExclusion {
   /** Stream existing session histories during upgrade. */
   upgradeHistory?: boolean;
   /** 相对**配置根**的路径(如 `bin`、`cache`、`mcp.json`)。❌ 绝对路径、❌ `..`。 */
@@ -160,7 +160,7 @@ export interface AgentConfigRootCarryExclusion {
   evidence: string;
 }
 
-export interface AgentConfigRootSeedFile {
+interface AgentConfigRootSeedFile {
   /** 相对**配置根**的路径(如 `.skip-migration-from-kimi-cli`)。❌ 绝对路径、❌ `..`。 */
   path: string;
   /** 文件内容。存在性本身就是信号时给空串。 */

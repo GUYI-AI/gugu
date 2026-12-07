@@ -1,7 +1,6 @@
 export default {
   "device": "设备",
   "allDevices": "全部设备",
-  "chooseDevice": "请先选择一台设备，再连接此应用。",
   "platform": "平台",
   "accounts": "账号",
   "disconnect": "断开连接",
@@ -174,29 +173,6 @@ export default {
     }
   },
   "machine": {
-    "stale": "这份资料尚未更新到当前版本。",
-    "applicationFailed": "{{domain}}「{{resource}}」未能应用。",
-    "changed": "这项内容已被修改，请重新打开后编辑。",
-    "authorizationUnavailable": "这次授权未能开始：执行环境暂时不可用。",
-    "accessFailed": "暂时无法验证这份资料的访问权限。",
-    "identityFailed": "暂时无法确定这位助理的资料归属。",
-    "invalidResource": "这项资料的名称或内容不符合要求。",
-    "tooLarge": "这份资料超过了保存上限。",
-    "unprepared": "尚未整理",
-    "readTimedOut": "读取该内容超时，系统将继续读取。",
-    "collectionFailed": "无法读取该资料，系统将自动重试。",
-    "openFailed": "无法打开{{name}}的资料目录",
-    "readFailed": "读取失败：{{message}}",
     "retry": "重试"
-  },
-  "resourceKinds": {
-    "memory": "记忆",
-    "personality": "性格约定",
-    "files": "资料",
-    "skills": "技能",
-    "schedules": "定时任务",
-    "integrations": "应用",
-    "voice-notes": "语音笔记",
-    "tasks": "任务"
   }
 } as const;

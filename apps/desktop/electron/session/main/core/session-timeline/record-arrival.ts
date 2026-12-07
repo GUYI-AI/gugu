@@ -24,14 +24,14 @@ export type RecordArrivalEnd =
   | { kind: 'failed'; error: Error }
   | { kind: 'stopped'; reason: 'session' | 'reset' };
 
-export const RECORD_WAIT_WINDOW_MS = 45_000;
+const RECORD_WAIT_WINDOW_MS = 45_000;
 export const MAX_WATCHES = 64;
 /**
  * How long after a watch is taken it is surely watching. On macOS a folder watch is an FSEvents stream, started after
  * `watch()` returns, and a change made before it starts is never reported (12-05, mac1 at load 60, a folder made that
  * long after `watch()`, 30 trials each: missed 24 at 0 ms, 7 at 10 ms, none from 20 ms on).
  */
-export const WATCH_TAKES_HOLD_MS = 250;
+const WATCH_TAKES_HOLD_MS = 250;
 
 type Waiter = (end: RecordArrivalEnd) => void;
 type Wait = { file: string; waiters: Set<Waiter>; watches: Map<string, FSWatcher>; timer: ReturnType<typeof setTimeout> };

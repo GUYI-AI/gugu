@@ -62,7 +62,7 @@ import { EngineIcon } from '@/components/AgentHarnessIdentity'
 import { engineLabel } from '@/lib/usage/engineLabel'
 import { useQueuedSessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput'
 import { localQueuedInputs } from './local-queued-inputs'
-import type { SessionInput } from '@/lib/sessionInput'
+import { hostHeadRow, type SessionInput } from '@/lib/sessionInput'
 import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput'
 import { projectPhonePendingInputs } from './phone-pending-inputs'
 import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
@@ -177,7 +177,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, pendingSends, projectedInputs, senderInputs })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
+    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, sendTarget },
   )
   const composer = renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
@@ -543,7 +543,7 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
+  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, sendTarget }: {
     received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
     openFile: SessionOutputs['openFile']
@@ -552,6 +552,7 @@ function useSessionTranscriptCommands(
     localClient: ReturnType<typeof sessionTimelineClient> | null
     setDismissals: (update: (previous: number) => number) => void
     setBackgroundError: (value: string | null) => void
+    sendTarget: RefObject<SessionSendTarget>
   },
 ) {
   const rejectedInputCommands = useRejectedSessionInputCommands(sessionId)
@@ -585,11 +586,17 @@ function useSessionTranscriptCommands(
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },
     ...outputHandlers, conversationAgentName: () => agentName, onStop, onHeldShown,
+    // The desktop's 「继续」 (acp-chat-panel): a message stopped before it went just goes now; else a new prompt goes on.
+    onContinueTurn: () => {
+      const head = lifeView.current ? hostHeadRow(lifeView.current) : undefined
+      if (head?.stopped) void runNativeInputAction(sessionId, head.messageId, local ? null : deviceId, () => machineRpc(deviceId, local).sessions.lifeStart(sessionId))
+      else void sendTarget.current.onSend(translateSessionMessage('transcript.continueTurnPrompt')).catch(() => undefined)
+    },
     onStopBackgroundTask: ({ stopId }) => {
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
+  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, sendTarget])
   return commands
 }
 

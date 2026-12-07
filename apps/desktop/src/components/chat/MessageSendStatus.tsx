@@ -38,9 +38,6 @@ function MessageTransportStatus({ state, messageId, reason, retryable = true }: 
   // #2581 A send of several files: what failed is the failed files, and only they are resent or dropped.
   const album = useMessageAlbum(messageId)
 
-  if (state === 'unknown') return <span data-send-state="unknown" title={t('message.sendStatus.unknownHint')}
-    className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('message.sendStatus.unknown')}</span>
-
   // The message's own transport only: its files' bytes going up are drawn on the files (owner 11-15), never here.
   if (state === 'sending') return <MessageSendingIndicator label={t('message.sendStatus.sending')} title={t('message.sendStatus.sending')} />
 

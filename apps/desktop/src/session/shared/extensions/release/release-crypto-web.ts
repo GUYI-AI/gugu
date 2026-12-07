@@ -47,7 +47,7 @@ export function verify(algorithm: unknown, data: Uint8Array, key: WebPublicKey, 
   catch { return false }
 }
 
-/** Not available in the page: the client hashes with WebCrypto (release-trust.ts `sha256Hex`). */
+/** Not available in the page: the page hashes with WebCrypto. */
 export function createHash(): never {
   throw new Error('createHash is not available in the page bundle')
 }

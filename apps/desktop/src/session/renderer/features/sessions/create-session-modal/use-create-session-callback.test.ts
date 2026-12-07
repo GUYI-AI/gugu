@@ -203,7 +203,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
   it.each([
     [{ type: 'no-install-command', id: 'codex' }, 'agentsPage.errNoInstallCommand codex'],
     [{ type: 'unsupported-host', message: 'No installer here' }, 'agentsPage.errUnsupportedHost'],
-    [{ type: 'command-failed', message: 'Managed installation failed.', cause: 'Failed to install http:gugu-codex@1: Permission denied (os error 13)', output: `ERROR Failed to install http:gugu-codex@1: Permission denied (os error 13)\n${'extra diagnostic output\n'.repeat(500)}`, stage: 'install' }, 'Permission denied (os error 13)'],
+    [{ type: 'command-failed', message: 'Managed installation failed.', cause: 'Failed to install http:gugu-codex@1: Permission denied (os error 13)', output: `ERROR Failed to install http:gugu-codex@1: Permission denied (os error 13)\n${'extra diagnostic output\n'.repeat(500)}`, stage: 'install' }, 'agentsPage.errCommandFailed'],
   ] as const)('a failed remote install leaves its reason in deliveryError without creating or clearing the draft: %j', async (error, reason) => {
     const chips = [{ id: 'kept-chip' }] as never;
     initialSession.attachments = chips;

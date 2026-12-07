@@ -20,23 +20,19 @@ import '@gugu/session-ui/styles/base.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
-/**
- * agy 1.5's catalog: one model per family plus a separate thinking-depth option (`thinking_level`), filed outside
- * `thought_level`. Shaped from agy 1.5.24's own strings (see `antigravity/index.ts`, `effort.configId`); the real
- * `session/new` JSON has not been read from a signed-in session yet.
- */
+/** agy 1.5's catalog: one model per family plus a separate thinking-depth option, as a signed-in agy 1.5.25 reports it. */
 const AGY_CONFIG = [
   {
     id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'gemini-4-hydrogen',
     options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }, { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }],
   },
   {
-    id: 'thinking_level', name: 'Thinking level', category: 'model_config', type: 'select', currentValue: 'high',
-    options: ['low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value, name: value })),
+    id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: 'high',
+    options: ['low', 'medium', 'high', 'xhigh'].map(value => ({ value, name: value })),
   },
 ] as unknown as SessionConfigOption[];
 /** What the Antigravity plugin declares as its depth option (`liveSettings.effort.configId`). */
-const DECLARED_DEPTH_ID = 'thinking_level';
+const DECLARED_DEPTH_ID = 'thought_level';
 const MODEL_MENU = '[data-slot="combobox-content"]';
 const detail = () => document.querySelector<HTMLElement>('[data-slot="composer-model-detail"]');
 
@@ -90,7 +86,7 @@ it.each(['light', 'dark'] as const)('offers agy 1.5\'s depth option in the Antig
     const box = thinking.getBoundingClientRect();
     expect(box.right, 'the detail card is inside the window').toBeLessThanOrEqual(window.innerWidth);
     await page.elementLocator(thinking).hover();
-    const levels = ['低', '中', '高', '超高', '极致'];
+    const levels = ['低', '中', '高', '超高'];
     for (const name of levels) await expect.element(page.getByRole('button', { name, exact: true })).toBeVisible();
     await expect.element(page.getByRole('button', { name: '高', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const card = detail()!.closest('[data-hover-card]')!;

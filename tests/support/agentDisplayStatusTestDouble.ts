@@ -22,7 +22,6 @@ const fakePayload: AgentPresencePayload = {
   deviceId: null,
   deviceStatus: 'online',
   hostRuntimeCapability: null,
-  consecutiveDeliverFailures: 0,
   updatedAt: '2026-07-20T00:00:00.000Z',
 }
 
