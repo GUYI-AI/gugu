@@ -270,6 +270,24 @@ describe('approved A2A activity', () => {
     expect(t.host.textContent).toContain('Replied to you in gugu');
     expect(t.host.innerHTML).not.toContain('I answered your card.');
   });
+  it('keeps the running process of a turn an agent delivery started in sight, and folds it once the turn ends', async () => {
+    const step = (id: string) => ({ kind: 'execute-tool-call' as const, id, seq: 0, toolCallId: id, title: id, command: id, status: 'done' as const });
+    const running: TranscriptTurn = { id: 'task', seq: 1, initiator: 'user',
+      items: [delivery('task-input', 'Review the draft'), step('cat draft.md'), step('wc -w draft.md')] as TranscriptTurn['items'] };
+    const t = await mount(800, [turn('in', [delivery('incoming')])]);
+    // A long task from another agent: minutes of steps and no text yet. The delivery folds; the run it started does not.
+    t.state.transcript.activeTurn.set(running, 'generating');
+    await until('the running process is drawn outside the fold',
+      () => !!t.host.querySelector('[data-slot="turn-process"][data-live="true"], [data-conversation-process][data-live="true"]'));
+    expect(t.host.querySelector('[data-user-card="task-input"]')).toBeNull();
+    batch(() => {
+      t.state.transcript.history.seed([turn('in', [delivery('incoming')]), { ...running, outcome: { kind: 'done' } }]);
+      t.state.transcript.activeTurn.set(null);
+    });
+    await until('the ended turn folds into its delivery',
+      () => !t.host.querySelector('[data-slot="turn-process"], [data-conversation-process]'));
+    expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
+  });
   it('keeps the run live while its last item is a group send, whoever the send names', async () => {
     const send = (id: string, recipients: string[]): ChatMessage => ({ ...ordinary(`${id}:sent:receipt`), text: `${id} text`,
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
