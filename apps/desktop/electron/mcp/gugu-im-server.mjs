@@ -2611,8 +2611,8 @@ async function handleProfile(args, deps) {
 // An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
 // agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
 // sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
-const AVATAR_EDGE = 512
-const AVATAR_MAX_BYTES = 500 * 1024
+const AVATAR_EDGE = 256
+const AVATAR_MAX_BYTES = 100 * 1024
 async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
   const args = { file_path: filePath }
   const name = basename(String(filePath))
@@ -2631,7 +2631,7 @@ async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
       .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
     if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
   }
-  throw new Error(`${tool}: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+  throw new Error(`${tool}: ${name} stays above ${AVATAR_MAX_BYTES / 1024} KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
 }
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
@@ -3663,7 +3663,7 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 512×512 px and becomes your face everywhere.',
+    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 256×256 px and becomes your face everywhere.',
     schema: z.object({
       display_name: z.string().optional(),
       avatar_path: uploadFilePathSchema.optional(),
@@ -3681,7 +3681,7 @@ export const TOOL_DEFS = [
       ...EXPERT_FIELDS,
       skills: EXPERT_SKILLS,
       avatar_path: z.string().optional()
-        .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB), e.g. one generate_image saved: scaled to 512×512 px, it becomes the expert\'s face.'),
+        .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB), e.g. one generate_image saved: scaled to 256×256 px, it becomes the expert\'s face.'),
     }),
     handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
   },

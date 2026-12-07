@@ -34,7 +34,7 @@ Concrete actions and checks, not adjectives. Do not repeat the name, tags or qui
 ## Face (optional)
 Give the expert a face when you save it: draw one with generate_image in an illustrated style (its role and look taken
 from the body, a plain background whose colour suits its category) and pass the saved file as avatar_path; it is scaled
-to 512×512 px. Without one, the expert keeps a drawn default.
+to 256×256 px. Without one, the expert keeps a drawn default.
 
 ## Skills (optional)
 Give an expert a skill only for know-how it needs now and then, not every turn (a checklist, a format spec, a long

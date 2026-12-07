@@ -2392,7 +2392,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         ...(restRpc ? { restRpc } : {}),
         scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
           scales.push({ contentType, ...options })
-          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 512, height: 512 }
+          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 256, height: 256 }
         },
       }
       const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }), { trackRequest: passThrough, ...injected })
@@ -2405,12 +2405,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return client
     }
 
-    test('a 1024 px PNG is scaled to 512 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
+    test('a 1024 px PNG is scaled to 256 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
       const { h, uploads, removes, scales, server } = avatarServer()
       const client = await clientOf(server)
       const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()), bio: 'new bio' } })
       expect(text(result)).toBe('profile updated (bio, avatar)')
-      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 512, type: 'image/webp', quality: 0.9 }])
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
       expect(uploads).toHaveLength(1)
       expect(uploads[0][0]).toBe('avatars')
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
@@ -2455,7 +2455,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar_path: fixtureFile('expert.png', png1024()),
       } })
       expect(JSON.parse(text(result))).toEqual({ expert_id: 'e-1' })
-      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 512, type: 'image/webp', quality: 0.9 }])
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
       expect(uploads).toHaveLength(1)
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.expert-e-1-[0-9a-f-]{36}\\.webp$`))
       expect(rpcs.map(([name]) => name)).toEqual(['save_expert', 'set_expert_avatar'])
