@@ -607,7 +607,7 @@ function modelArgs(
       providerId: CODEX_PLATFORM_PROVIDER_ID,
       providerName: 'Gugu 平台额度',
       baseUrl: model.platformProvider.baseUrl,
-      // #6921 令牌能调 codex 写死的出图模型 ⇒ 打开它自己的出图工具(ACP 腿同一个函数,见 index.ts)。
+      // #6921 起步模型在搜索路由上 ⇒ 打开联网搜索(ACP 腿同一个函数,见 index.ts)。
       ...(model.platformCallableRoutes ? { callableRoutes: model.platformCallableRoutes } : {}),
       ...(model.model ? { model: model.model } : {}),
     }));

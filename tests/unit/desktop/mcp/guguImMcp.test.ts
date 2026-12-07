@@ -2377,7 +2377,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return bytes
     }
     const PREVIOUS = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.agent-1-old.webp`
-    function avatarServer(restRpc?: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>) {
+    function avatarServer(restRpc?: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>, refuseUpload = false) {
       const h = harness()
       const uploads: Array<[string, string, string]> = []
       const removes: Array<[string, string]> = []
@@ -2387,7 +2387,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         ...h.deps,
         restGet: async (path: string) => path.startsWith('users?id=eq.agent-1&select=avatar') ? [row] : h.deps.restGet(path),
         restPatch: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body } },
-        uploadPublicObject: async (bucket: string, path: string, file: File) => { uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
+        uploadPublicObject: async (bucket: string, path: string, file: File) => { if (refuseUpload) throw new Error('upload refused'); uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
         removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
         ...(restRpc ? { restRpc } : {}),
         scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
@@ -2461,6 +2461,18 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(rpcs.map(([name]) => name)).toEqual(['save_expert', 'set_expert_avatar'])
       expect(rpcs[1][1]).toEqual({ p_expert_id: 'e-1', p_avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` })
       expect(removes).toEqual([['avatars', `${OWNER}.expert-e-1-old.webp`]])
+      await client.close()
+    })
+
+    test('expert_save whose picture fails to go up names the expert already saved, so a retry does not make a second one', async () => {
+      const { server } = avatarServer(async (name) => name === 'save_expert' ? 'e-1' : null, true)
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert e-1 was saved, but its picture was not \(upload refused\)\. Call expert_save again with expert_id e-1/)
       await client.close()
     })
 

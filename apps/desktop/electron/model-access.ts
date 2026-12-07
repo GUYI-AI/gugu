@@ -450,7 +450,7 @@ const accessLog = createLogger('model-access')
  * 服务端报的「路由 → 能调的模型」。与 `switchableModels` 同一条纪律:形状不对的**逐条丢掉**,❌ 整单抛 ——
  * 这一项只决定 harness 要不要多开一个内置工具,而抛出去会让一条本来跑得动的会话开不起来。
  * 整项缺席(老服务端)⇒ 空表,不出声;**在场却丢了东西**就记一笔 —— 否则服务端契约坏掉与「老服务端」
- * 在产品面上一模一样(出图工具不在),而排查要从界面一路挖到 edge function。
+ * 在产品面上一模一样(generate_image 与联网搜索不在),而排查要从界面一路挖到 edge function。
  */
 /** 服务端 `membership_locked`:签发与续期同一个形状,坏值丢掉。 */
 function membershipLockedAliases(value: unknown): string[] {

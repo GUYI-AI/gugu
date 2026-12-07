@@ -4,7 +4,7 @@ import { citeRecipientIds } from '../../../../apps/desktop/src/lib/files/citedFi
 
 const { rpc, logError, single } = vi.hoisted(() => ({ rpc: vi.fn(), logError: vi.fn(), single: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { rpc } }))
-vi.mock('../../../../apps/desktop/src/lib/log', async (original) => ({ ...await original<object>(), rendererLogger: () => ({ error: logError }) }))
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ error: logError }) }))
 
 const fileId = '213f2846-dc28-4bba-8566-21da62b2d731'
 const citation = groupFileLink(fileId)
@@ -24,8 +24,8 @@ it('reads each cited file once and addresses its creator and last editor among t
 })
 
 it('reports a refused file read, with what the database said, and leaves the recipients empty', async () => {
-  // supabase-js returns a PostgREST error as a plain object: logged by its fields, never as [object Object].
+  // supabase-js returns a PostgREST error as a plain object: it goes to the log as it is, so its fields reach the line.
   single.mockResolvedValue({ data: null, error: { message: 'permission denied for function workspace_get_as', code: '42501', details: null, hint: null } })
   await expect(citeRecipientIds('chat', citation, 'sender', ['creator'])).resolves.toEqual([])
-  expect(logError).toHaveBeenCalledWith({ chatId: 'chat', error: { message: 'permission denied for function workspace_get_as', code: '42501' } }, 'cited file editors unreadable')
+  expect(logError).toHaveBeenCalledWith({ chatId: 'chat', error: { message: 'permission denied for function workspace_get_as', code: '42501', details: null, hint: null } }, 'cited file editors unreadable')
 })

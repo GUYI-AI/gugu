@@ -22,7 +22,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { removeDevice: test.remove } }))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({ subscribeAuthenticatedRealtimeChannel: test.subscribe, unsubscribeAuthenticatedRealtimeChannel: async () => {} }))
-vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }), loggedError: String }))
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: {
   deviceInfo: test.deviceInfo,

@@ -1,5 +1,5 @@
 import { FILE_LINK_IN_TEXT, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
-import { loggedError, rendererLogger } from '../log'
+import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
 
 type FileMakers = { created_by: string | null; updated_by: string | null }
@@ -21,7 +21,7 @@ async function citedFileEditorIds(text: string, actorId: string): Promise<string
  */
 export async function citeRecipientIds(chatId: string, text: string, senderId: string, memberIds: readonly string[]): Promise<string[]> {
   const editors = await citedFileEditorIds(text, senderId).catch((error: unknown) => {
-    rendererLogger('chat/send').error({ chatId, error: loggedError(error) }, 'cited file editors unreadable')
+    rendererLogger('chat/send').error({ chatId, error }, 'cited file editors unreadable')
     return []
   })
   return editors.filter((id) => id !== senderId && memberIds.includes(id))
