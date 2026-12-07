@@ -836,7 +836,12 @@ export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A
   const k = args ? model.key(...args) : null
   // `read: false`: show what is there (a snapshot, another reader's value) without asking yet.
   const canRead = !!k && options.read !== false && (definition.scope === DEVICE || current.live)
-  const query = { ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }
+  const hash = k ? hashKey(k) : null
+  // @@@stable-query-options - one options object per entry: react-query compares them shallowly on every render, and a
+  // new key array or retry closure each render notifies the whole cache once per redraw of every reader (gugu-dev#2315).
+  // Everything in them is a function of the key, the model, or the entry's own state read when called.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's hash names the entry
+  const query = useMemo(() => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
   const result = useQuery(query, queryClient) as UseQueryResult<V>
   // The same reading while nothing in it changed: a render that memoizes on it (a catalog built from it) is not redone
   // on every redraw of its component.
@@ -870,9 +875,11 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
   const definition = definitions.get(model.name)!
   const canRead = definition.scope === DEVICE || current.live
   const keys = argsList.map((args) => model.key(...args))
-  const results = useQueries({
-    queries: keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })),
-  }, queryClient) as UseQueryResult<V>[]
+  const hashes = keys.map((k) => (k ? hashKey(k) : '')).join('\n')
+  // @@@stable-query-options, per row.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys' hashes name the entries
+  const queries = useMemo(() => keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })), [model, hashes, canRead])
+  const results = useQueries({ queries }, queryClient) as UseQueryResult<V>[]
   return results.map((result, index) => (keys[index] ? readingOf(result, keys[index]!) : UNKNOWN))
 }
 
