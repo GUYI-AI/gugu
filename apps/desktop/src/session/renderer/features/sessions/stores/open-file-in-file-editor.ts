@@ -25,7 +25,6 @@ import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { prepareBackgroundBrowserPage } from '../../live-window/background-browser-page';
 import { opensInImageViewer } from '@/lib/imageViewer';
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
 import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
@@ -507,7 +506,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true };
+  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -555,7 +554,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true },
+  request: { browserId?: string; createIfMissing: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -571,7 +570,6 @@ async function acquireBrowserPage(
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;
-  if (!chosen && request.mapped) return prepareBackgroundBrowserPage(view, url, request, signal);
   if (!chosen) {
     if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
     view.showPage(url, { reload: false, beside: true, activate: false });

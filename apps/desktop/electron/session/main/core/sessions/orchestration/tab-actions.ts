@@ -228,7 +228,7 @@ export async function openSessionBrowserPane(
       sessionId: target.sessionId,
       url: normalized,
       intent: 'pinned',
-      acquire: { browserId, createIfMissing: url !== undefined, deadline: Date.now() + 9_000, mapped: true },
+      acquire: { browserId, createIfMissing: url !== undefined, deadline: Date.now() + 9_000 },
     });
   }, signal).catch((error: unknown) => {
     if (acquisitionId) events.emit(sessionCancelBrowserAcquireChannel, { requestId: acquisitionId });

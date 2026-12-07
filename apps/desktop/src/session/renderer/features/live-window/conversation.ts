@@ -52,8 +52,8 @@ export class LiveWindowConversation {
     if (this.operating === value || this.disposed) return;
     this.operating = value;
     this.publish();
-    if (value && this.context.shown) { void this.refresh(); this.startPictures(); }
-    else for (const picture of this.pictures.values()) this.freeze(picture);
+    // A turn ending does not end the picture: the person keeps watching and using it.
+    if (value && this.context.shown) void this.refresh();
   }
   setVisible(holder: string, shown: boolean): void {
     if (this.disposed) return;
@@ -130,7 +130,7 @@ export class LiveWindowConversation {
     this.model.observe(this.context, sources);
   }
   private startPictures(): void {
-    if (!this.context.shown || !this.operating || this.context.connected === false || this.disposed || this.model.getSnapshot().presentation?.mode === 'closed') return;
+    if (!this.context.shown || this.context.connected === false || this.disposed || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
       if (!picture.present || !displayed.has(picture.source.id) || picture.view || picture.opening) continue;
@@ -175,7 +175,7 @@ export class LiveWindowConversation {
         }); } catch (error) { next.remove(); throw error; }
         const view = { ...mounted, close: async () => { try { await mounted.close(); } finally { next.remove(); } } };
         if (this.disposed || !picture.present || this.pictures.get(picture.source.id) !== picture) { await view.close(); return; }
-        if (epoch !== picture.epoch || !this.context.shown || !this.operating) {
+        if (epoch !== picture.epoch || !this.context.shown) {
           if (painted) { picture.frozenView = view; await view.freeze(); }
           else await view.close();
           return;
@@ -183,7 +183,7 @@ export class LiveWindowConversation {
         picture.view = view; this.inputState();
         if (closedDuringOpen && epoch === picture.epoch) void this.refresh();
       })().catch((error: unknown) => { if (!this.disposed && epoch === picture.epoch) this.report(error); }).finally(() => { picture.opening = null;
-        if (!this.disposed && this.context.shown && this.operating && picture.present && epoch !== picture.epoch) this.startPictures();
+        if (!this.disposed && this.context.shown && picture.present && epoch !== picture.epoch) this.startPictures();
       });
     }
   }
@@ -198,8 +198,7 @@ export class LiveWindowConversation {
       if (!displayed.has(picture.source.id) && (picture.view || picture.opening)) this.freeze(picture);
     }
     this.startPictures();
-    const interactive = snapshot.visible && snapshot.operating && (state?.mode === 'enlarged'
-      || state?.mode === 'tabbed' && state.selectedTab === 'screen');
+    const interactive = snapshot.visible && snapshot.connected && state?.mode === 'enlarged';
     for (const picture of this.pictures.values()) picture.view?.setInteractive(interactive && snapshot.source?.id === picture.source.id);
   }
   private freeze(picture: Picture): void {

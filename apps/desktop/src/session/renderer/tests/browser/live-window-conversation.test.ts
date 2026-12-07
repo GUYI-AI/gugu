@@ -69,39 +69,17 @@ describe('live conversation picture lifetime', () => {
     expect(s.watched.mock.calls[1]![0].watchId).not.toBe(first);
     expect(s.report).not.toHaveBeenCalled();
   });
-  it('hides the desktop window and clears its running state when the real turn ends', async () => {
+  it('keeps the desktop window, its live picture and its input after the agent turn ends', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.current.picture('page')?.querySelector('img') ?? null).not.toBeNull());
     document.body.append(s.current.picture('page')!); await s.paint(1);
-    const image = s.current.picture('page')!.querySelector('img')!;
-    const last = image.src;
     s.current.setOperating(false);
-    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalled());
-    expect(s.current.model.getSnapshot()).toMatchObject({ operating: false, visible: false, presentation: { mode: 'closed' } });
-    expect(image.src).toBe(last); expect(image.isConnected).toBe(true);
-    expect(s.current.picture('page')!.querySelector('textarea')!.disabled).toBe(true);
-    s.current.dispose(); expect(image.isConnected).toBe(false); expect(s.report).not.toHaveBeenCalled();
-  });
-  it('keeps the last Computer frame when a resumed watch ends before painting and the picture moves into a tab', async () => {
-    const s = setup({ ...source, type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1' });
-    s.current.setOperating(true); s.current.setVisible('chat', true);
-    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
-    const picture = s.current.picture('page')!; document.body.append(picture);
-    await s.paint(1); const last = picture.querySelector('img')!.src;
-    s.current.setOperating(false);
-    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
-    s.current.setOperating(true);
-    s.current.model.dispatch({ type: 'toggle-window' });
-    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
-    s.current.setOperating(false);
-    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(2));
-    s.current.model.dispatch({ type: 'toggle-window' });
-    s.current.model.dispatch({ type: 'enlarge' }); s.current.model.dispatch({ type: 'show-tab' });
-    expect(s.current.model.getSnapshot().presentation?.mode).toBe('tabbed');
-    const tab = document.createElement('div'); document.body.append(tab); tab.append(picture);
-    expect(picture.querySelector('img')!.src === last).toBe(true);
-    expect(picture.querySelectorAll('img')).toHaveLength(1);
-    expect(picture.querySelector('textarea')!.disabled).toBe(true);
+    await s.current.refresh();
+    expect(s.current.model.getSnapshot()).toMatchObject({ operating: false, visible: true, presentation: { mode: 'floating' } });
+    expect(s.unwatch).not.toHaveBeenCalled();
+    s.current.model.dispatch({ type: 'enlarge' });
+    await vi.waitFor(() => expect(s.current.picture('page')!.querySelector('textarea')!.disabled).toBe(false));
+    await s.paint(2);
     expect(s.report).not.toHaveBeenCalled();
   });
   it('replaces a frozen Computer picture only when the resumed watch has painted its new frame', async () => {
@@ -110,10 +88,9 @@ describe('live conversation picture lifetime', () => {
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
     const picture = s.current.picture('page')!; document.body.append(picture);
     await s.paint(1); const last = picture.querySelector('img')!.src;
-    s.current.setOperating(false);
+    s.current.setVisible('chat', false);
     await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
-    s.current.setOperating(true);
-    s.current.model.dispatch({ type: 'toggle-window' });
+    s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
     expect(picture.querySelector('img')!.src === last).toBe(true);
     await s.paint(2);
@@ -121,19 +98,17 @@ describe('live conversation picture lifetime', () => {
     expect(picture.querySelector('img')!.src === last).toBe(false);
     expect(s.report).not.toHaveBeenCalled();
   });
-  it('stops only the closed source watch when the other desktop screen tab remains open', async () => {
+  it('leaving the small window for the source tab ends its watches until a tool row shows it again', async () => {
     const s = setup();
     vi.mocked(s.transport.list).mockResolvedValue([source, { ...source, id: 'computer', type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1' }]);
     s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
     s.current.model.dispatch({ type: 'show-tab' });
-    s.current.model.dispatch({ type: 'close-tab', sourceId: 'page' });
-    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
-    expect(s.current.model.getSnapshot().sources.map(item => item.id)).toEqual(['computer']);
-    await s.current.refresh();
-    expect(s.watched).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(2));
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: false, presentation: { mode: 'closed' } });
+    expect(s.current.model.getSnapshot().sources.map(item => item.id)).toEqual(['page', 'computer']);
     s.current.model.dispatch({ type: 'show-from-tool', kind: 'browser' });
-    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(4));
     expect(s.report).not.toHaveBeenCalled();
   });
   it('reconciles a closed browser stream before the surrounding agent turn ends', async () => {

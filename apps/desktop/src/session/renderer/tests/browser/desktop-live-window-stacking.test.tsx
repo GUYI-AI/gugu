@@ -14,7 +14,7 @@ vi.mock('@renderer/lib/machine-routing', async (importOriginal) => ({ ...await i
 vi.mock('../../features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: 'agent' }) } }));
 vi.mock('../../features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { connectionState: () => 'connected' } }));
 vi.mock('../../features/live-window/desktop-context', () => ({ bindDesktopLiveWindowActivity: () => {} }));
-vi.mock('../../features/live-window/desktop-transport', () => ({ desktopLiveWindowTransport: () => ({}) }));
+vi.mock('../../features/live-window/desktop-transport', () => ({ desktopLiveWindowTransport: () => ({}), desktopSourceTab: () => ({ kind: 'browser', args: {} }) }));
 vi.mock('../../features/live-window/use-live-window-conversation', () => ({
   liveWindowConversationKey: () => 'chat',
   useLiveWindowConversation: () => {

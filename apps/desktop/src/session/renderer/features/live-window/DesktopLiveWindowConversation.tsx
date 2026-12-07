@@ -3,13 +3,13 @@ import { observer } from 'mobx-react-lite';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { usePaneContext } from '../tabs/pane-context';
 import { usePaneLayoutContext } from '../tabs/pane-layout-context';
+import type { PaneLayoutStore } from '../tabs/pane-layout-store';
 import type { SessionTabContext } from '../tabs/core/session-tab-context';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings';
-import { desktopLiveWindowTransport } from './desktop-transport';
-import { liveWindowConversationKey, useLiveWindowConversation } from './use-live-window-conversation';
-import type { LiveWindowContext } from './types';
-import { screenTabsOf, syncScreenTabs } from './screen-tabs';
+import { desktopLiveWindowTransport, desktopSourceTab } from './desktop-transport';
+import { useLiveWindowConversation } from './use-live-window-conversation';
+import type { LiveWindowAction, LiveWindowContext } from './types';
 import { DesktopLiveWindow } from './DesktopLiveWindow';
 import { bindDesktopLiveWindowActivity } from './desktop-context';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
@@ -32,24 +32,22 @@ export const DesktopLiveWindowConversation = observer(function DesktopLiveWindow
 const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projectId, shown, surface }: {
   chatTabId: string; sessionId: string; projectId: string; shown: boolean; surface: RefObject<HTMLDivElement | null>;
 }) {
-  const { pane } = usePaneContext(), layout = usePaneLayoutContext();
+  const layout = usePaneLayoutContext();
   const pageShown = useContext(SurfaceShownContext);
   const machine = machineRegistry.machineOf(projectId);
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId ?? sessionId;
   const context: LiveWindowContext = { conversationId: sessionId, deviceId: machine ?? 'local', sessionId, agentId,
     privateAgentChat: true, shown: shown && pageShown };
-  const key = liveWindowConversationKey(context);
-  const screenShown = screenTabsOf(layout, key).some(({ tab }) => tab.isActive);
-  context.shown = (shown || screenShown) && pageShown;
   const transport = useMemo(() => desktopLiveWindowTransport(machine), [machine]);
   // The lifetime-bound host observer remains authoritative when another tab evicts this chat's React view.
   const connected = !machine || remoteHostsStore.connectionState(machine) === 'connected';
   const live = useLiveWindowConversation({ context, platform: 'desktop', connected, transport });
   useEffect(() => { bindDesktopLiveWindowActivity(live.conversation); }, [live.conversation]);
-  const mode = live.presentation?.mode;
-  useEffect(() => { if (shown) live.dispatch({ type: 'select-tab', tab: 'chat' }); }, [shown, live.conversation]);
-  useEffect(() => { syncScreenTabs(layout, { pane, tabId: chatTabId }, key, live.presentation, live.sources); },
-    [live.presentation, live.sources, pane, layout, key, chatTabId]);
+  const dispatch = (action: LiveWindowAction) => {
+    const kind = live.source?.kind;
+    live.dispatch(action);
+    if ((action.type === 'show-tab' || action.type === 'close-small') && kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind));
+  };
   useEffect(() => {
     const root = surface.current;
     if (!root) return;
@@ -73,7 +71,18 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
     return () => { root.removeEventListener('focusin', focus); root.removeEventListener('session-tool-activation', tool); };
   }, [surface, shown, live.conversation]);
   return <div data-live-window-chat={chatTabId} className="contents">
-    {live.visible && live.source && live.presentation && mode !== 'tabbed' && <DesktopLiveWindow
-      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={live.dispatch} />}
+    {live.visible && live.source && live.presentation && <DesktopLiveWindow
+      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}
   </div>;
 });
+
+/** Bring the source's own tab forward; a Computer or remote page tab the person closed opens again beside the chat. */
+function showSourceTab(layout: PaneLayoutStore, chatTabId: string, tab: { kind: string; args: Record<string, unknown> }): void {
+  const found = [...layout.groups.map(group => ({ ...group, paneId: group.paneId as string | null })),
+    ...[...layout.windowPanes.values()].map(({ pane }) => ({ pane, paneId: null }))]
+    .flatMap(({ pane, paneId }) => pane.resolvedTabs.filter(candidate => candidate.kind === tab.kind).map(candidate => ({ pane, paneId, candidate })))[0];
+  if (found) {
+    if (found.paneId) layout.setActiveGroup(found.paneId);
+    found.pane.setActiveTab(found.candidate.tabId);
+  } else if (tab.kind !== 'browser') layout.open(tab.kind, tab.args, { from: chatTabId, intent: 'beside', activate: true });
+}

@@ -1,6 +1,7 @@
 import { events, rpc } from '@renderer/lib/ipc';
 import { liveWindowPacketChannel, liveWindowPageStateChannel, liveWindowSourcesChannel } from '@shared/events/liveWindowEvents';
 import type { LiveWindowTransport } from './transport';
+import type { LiveWindowKind } from './types';
 import { liveWindowDescriptors, viewerOnly } from './transport';
 import { deviceLiveWindowTransport } from './device-transport';
 import { rendererLogger } from '@/lib/log';
@@ -38,4 +39,13 @@ export function desktopLiveWindowTransport(deviceId: string | null): LiveWindowT
       };
     },
   };
+}
+
+/**
+ * The tab beside the conversation that is a desktop source itself. On this computer Browser Use's page is a real browser
+ * tab; a task on another machine has no page here, so its page is that machine's task-page tab. Computer Use is its App tab.
+ */
+export function desktopSourceTab(deviceId: string | null, sessionId: string, kind: LiveWindowKind): { kind: string; args: Record<string, unknown> } {
+  if (kind === 'computer') return { kind: 'computer-use.preview', args: {} };
+  return deviceId ? { kind: 'task-page', args: { deviceId, sessionId } } : { kind: 'browser', args: {} };
 }
