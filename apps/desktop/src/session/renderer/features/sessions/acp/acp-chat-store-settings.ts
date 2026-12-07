@@ -16,7 +16,7 @@ import { describeFailureCause } from './acp-chat-store-helpers';
  * with its MobX annotation, so actions and `this` are what they were.
  */
 type SettingsHost = Pick<AcpChatStore,
-  | 'session' | 'sessionId' | 'runtimeSessionId' | 'runtimeView' | 'starting' | 'startupChoice' | 'detachedPermissionTier'
+  | 'session' | 'sessionId' | 'runtimeSessionId' | 'runtimeView' | 'starting' | 'startupChoice' | 'detachedPermissionTier' | 'stoppedWithRecord'
   | 'pendingPermissionMode' | 'modelSettingError' | '_modelSettingRecovery' | '_permissionModeRequestId'
   | '_requireSession' | '_toastError'>;
 type LiveSettingOutcome = Awaited<ReturnType<AcpChatStore['setModel']>>;
@@ -212,6 +212,11 @@ export async function setEffort(store: SettingsHost, effort: string): Promise<Li
       await recordLiveSetting(store, { dimension: 'effort', value: outcome.effectiveValue });
     }
     return outcome;
+  }
+  // A stopped session records its next level without starting a process; the start arms it (as for permission).
+  if (store.stoppedWithRecord) {
+    await recordLiveSetting(store, { dimension: 'effort', value: effort });
+    return null;
   }
   const session = store._requireSession('acpFailure.changeSetting');
   if (!session) return null;
