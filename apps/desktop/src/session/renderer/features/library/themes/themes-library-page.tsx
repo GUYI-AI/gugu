@@ -50,19 +50,19 @@ function ThemeThumb({ colors }: { colors: ThemeSwatch }) {
     '--t-ground': groundCss(colors.ground), '--t-bg': colors.bg, '--t-card': colors.card,
     '--t-fg': colors.fg, '--t-muted-fg': colors.mutedFg, '--t-live': colors.live,
   } as CSSProperties;
-  const line = 'block h-1.5 rounded-full';
+  const line = 'block h-2 rounded-full';
   return (
     <div className="flex min-w-0 flex-1 [background:var(--t-ground)]" style={vars}>
-      <div className="flex w-[30%] flex-col gap-1.5 px-1.5 py-2.5">
+      <div className="flex w-[30%] flex-col gap-2 px-1 py-2">
         <span className="h-3 rounded-[3px] bg-[color-mix(in_oklab,var(--t-live)_28%,transparent)]" />
         {[0, 1, 2].map((i) => <span key={i} className={cn(line, 'w-4/5 bg-[color-mix(in_oklab,var(--t-fg)_14%,transparent)]')} />)}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 bg-[var(--t-bg)] p-2">
-        <div className="flex w-4/5 flex-col gap-1 self-start rounded-md bg-[color-mix(in_oklab,var(--t-bg),var(--t-fg)_7%)] p-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 bg-[var(--t-bg)] p-2">
+        <div className="flex w-4/5 flex-col gap-1 self-start rounded-md bg-[color-mix(in_oklab,var(--t-bg),var(--t-fg)_7%)] p-1">
           <span className={cn(line, 'w-full bg-[var(--t-fg)]')} />
           <span className={cn(line, 'w-1/2 bg-[var(--t-muted-fg)]')} />
         </div>
-        <div className="w-3/5 self-end rounded-md bg-[color-mix(in_oklab,var(--t-live)_18%,var(--t-bg))] p-1.5">
+        <div className="w-3/5 self-end rounded-md bg-[color-mix(in_oklab,var(--t-live)_18%,var(--t-bg))] p-1">
           <span className={cn(line, 'w-full bg-[var(--t-live)]')} />
         </div>
         <div className="mt-auto flex h-4 items-center justify-end rounded-[5px] bg-[var(--t-card)] px-1 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--t-fg)_12%,transparent)]">
@@ -78,8 +78,8 @@ function AccentDots({ ansi }: { ansi: ThemeSwatch['ansi'] }) {
   const dots = ACCENTS.map((name) => ansi[name]).filter((value): value is string => Boolean(value));
   if (!dots.length) return null;
   return (
-    <span aria-hidden className="flex shrink-0 -space-x-0.5">
-      {dots.map((value, i) => <span key={i} className="size-2.5 rounded-full ring-1 ring-background-1" style={{ background: value }} />)}
+    <span aria-hidden className="flex shrink-0 -space-x-1">
+      {dots.map((value, i) => <span key={i} className="size-3 rounded-full ring-1 ring-background-1" style={{ background: value }} />)}
     </span>
   );
 }
@@ -118,19 +118,19 @@ function ThemeCard({
         aria-pressed={selected}
         title={credit}
         className={cn(
-          'flex w-full flex-col gap-2 rounded-lg border border-border bg-background-1 p-1.5 text-left text-foreground transition-colors hover:state-hover-layer active:state-press-layer',
+          'flex w-full flex-col gap-2 rounded-lg border border-border bg-background-1 p-2 text-left text-foreground transition-colors hover:state-hover-layer active:state-press-layer',
           selected && 'border-[var(--live)] shadow-[0_0_0_1px_var(--live)]'
         )}
       >
         <div aria-hidden className="flex h-24 overflow-hidden rounded-md shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--fg)_8%,transparent)]">
           {shown.map((mode) => <ThemeThumb key={mode} colors={swatches[mode]!} />)}
         </div>
-        <div className="flex items-start gap-2 px-1 pb-0.5">
+        <div className="flex items-start gap-2 px-1">
           <span className="min-w-0 flex-1 text-sm leading-5 font-medium break-words">
             {name}
-            {kind !== 'dual' && <span className="ml-1.5 text-xs font-normal text-foreground-muted">{translate(`themes.mode.${kind}`)}</span>}
+            {kind !== 'dual' && <span className="ml-2 text-xs font-normal text-foreground-muted">{translate(`themes.mode.${kind}`)}</span>}
           </span>
-          <span className="flex h-5 items-center gap-1.5">
+          <span className="flex h-5 items-center gap-2">
             <AccentDots ansi={swatches[dotsMode]?.ansi ?? {}} />
             {selected && <Check aria-hidden className="size-4 text-[var(--live)]" />}
           </span>
