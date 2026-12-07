@@ -36,6 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
+import { MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { Spinner } from '@renderer/lib/ui/spinner';
 import type { SessionMessageKey, SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -169,6 +170,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     (id) => remoteHostsStore.connectionState(id) === 'reconnecting'
   );
   const labelOf = (machine: string) => choices.find((choice) => choice.id === machine)?.label ?? machine;
+  const machineSearch = useMenuSearch(choices, (choice) => choice.label);
   /** 机器筛选:null = 全部机器。选的那台不在名下了 = 回到全部。 */
   const [pickedMachine, setPickedMachine] = useState<string | null>(null);
   const filterChoice = choices.find((choice) => choice.id === pickedMachine) ?? null;
@@ -885,7 +887,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={(open) => { if (!open) machineSearch.search?.onChange(''); }}>
               <DropdownMenuTrigger
                 render={
                   <Button
@@ -902,7 +904,8 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </span>
                 <ChevronDown className="size-4 text-foreground-muted" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-48 whitespace-nowrap">
+              <DropdownMenuContent align="end" className={`min-w-48 whitespace-nowrap ${searchableMenuClassName}`}>
+                {machineSearch.search ? <MenuSearch {...machineSearch.search} /> : null}
                 <DropdownMenuRadioGroup
                   value={machineFilter ?? ''}
                   onValueChange={(value: string) => setPickedMachine(value ? value : null)}
@@ -910,7 +913,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                   <DropdownMenuRadioItem value="" data-testid="session-history-machine-all">
                     {translate('sessionHistory.machineAll')}
                   </DropdownMenuRadioItem>
-                  {choices.map((choice) => (
+                  {machineSearch.shown.map((choice) => (
                     <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}>
                       <span className="min-w-0 truncate">{choice.label}</span>
                       {!choice.isLocal && !choice.isOnline ? (

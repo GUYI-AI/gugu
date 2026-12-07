@@ -569,8 +569,8 @@ function createNext({ newlyAsked, asks }: ReturnType<typeof installPlan>): strin
 function tabKinds(manifest: ExtensionManifest) {
   return manifest.contributes.tabs.map((tab) => {
     const chatFiles = claimedSuffixes(tab, 'chat');
-    // F40 The chat files a tab opens: what app_install { data } names the chat's data file after.
-    return { name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name), ...(chatFiles.length > 0 ? { chat_files: [...chatFiles] } : {}) };
+    // F40 The chat files a tab opens, and the one it names for a chat (`chatFile`): what app_install { data } names the chat's data file after.
+    return { name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name), ...(chatFiles.length > 0 ? { chat_files: [...chatFiles] } : {}), ...(tab.chatFile ? { chat_file: tab.chatFile } : {}) };
   });
 }
 

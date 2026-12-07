@@ -2,7 +2,8 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronLeft, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
+import { MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
@@ -170,16 +171,22 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
         <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} title={label} />}>
           <ChevronDown className="size-3.5" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
-          {entries.map((entry) => (
-            <DropdownMenuItem key={entry.tabId} onClick={() => onPick(entry.tabId)}>
-              <span className={cn('min-w-0 flex-1 truncate', entry.isActive && 'text-foreground')}>{entry.label}</span>
-            </DropdownMenuItem>
-          ))}
+        <DropdownMenuContent align="end" className={`w-56 ${searchableMenuClassName}`}>
+          <TabOverflowRows entries={entries} onPick={onPick} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
   );
+}
+
+function TabOverflowRows({ entries, onPick }: { entries: StripTabEntry[]; onPick: (tabId: string) => void }) {
+  const { search, shown } = useMenuSearch(entries, (entry) => entry.label);
+  return <>
+    {search && <MenuSearch {...search} />}
+    {shown.map((entry) => (
+      <MenuItem key={entry.tabId} checked={entry.isActive} onClick={() => onPick(entry.tabId)}>{entry.label}</MenuItem>
+    ))}
+  </>;
 }
 
 /**
