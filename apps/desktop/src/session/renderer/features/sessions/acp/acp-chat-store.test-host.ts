@@ -92,15 +92,6 @@ export function hostTimeline(initial: TranscriptTurn[] = []) {
         return this.read().then((next) => { turns = next; seq += 1; return { ok: true, value: snapshot() }; });
       }
       if (channel === 'sessionTimeline.sessionAfter') return answer({ ok: false, reset: 'epoch_changed', snapshot: snapshot() });
-      const input = args[0] as { recordEvents?: boolean; subscriptionId: string } | undefined;
-      if (channel === 'sessionTimeline.sessionSubscribe' && input?.recordEvents) {
-        void (this.read ? this.read() : Promise.resolve(turns)).then(next => {
-          turns = next; seq++;
-          subscribers.get(`session-timeline:push.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
-            result: { ok: false, reset: 'epoch_changed', snapshot: snapshot() } });
-        }).catch(error => subscribers.get(`session-record:status.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
-          error: { code: (error as { code?: string })?.code ?? 'record_unreadable', message: String(error) } }));
-      }
       if (channel === 'sessionTimeline.sessionUnsubscribe') return Promise.resolve(null);
       return answer(null);
     },

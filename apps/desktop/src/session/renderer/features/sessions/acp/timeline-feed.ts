@@ -1,63 +1,25 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
-import type { SessionpageSessionEvent } from '@gugu/session-core/session-record/contract';
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
-import { FOLDED } from '@/components/session-watch/folded-pages';
+import { hostTimeline } from '@/components/session-watch/host-timeline';
 import { sessionStreamKey, sessionStreams, type SessionStreamState } from '@/components/session-watch/timeline-cache';
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream';
-import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
-import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
-import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@renderer/lib/machine-clients';
-import { value, type TimelineFeed } from './acp-timeline-feed';
 
 /** The stream's failure with its code: an unreachable machine stays a lost line the page reopens on (acp-load-error). */
 function streamError(stream: SessionStreamState): Error {
   return Object.assign(new Error(stream.error ?? 'timeline unavailable'), stream.errorCode ? { code: stream.errorCode } : {});
 }
 
-/** That machine's timeline through this window's line to it (`rpcOn`), trimmed for the wire (`transport-trim`). */
-function machineTimeline(machine: string): TimelineStreamClient {
-  const host = rpcOn(machine).sessionTimeline;
-  return {
-    pages: { older: 100, lean: FOLDED },
-    keeps: true,
-    fetchSnapshot: (_device, conversationId, limit, lean) => value(host.sessionSnapshot({ conversationId, limit, trim: true, lean })),
-    fetchOlder: (_device, conversationId, beforeTurnId, limit, lean) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, trim: true, lean })),
-    fetchAfter: (_device, conversationId, cursor, lean) => value(host.sessionAfter({ conversationId, cursor, trim: true, terminalPatch: true, lean })),
-    subscribeSession: (_device, conversationId, subscriptionId, cursor, lean) =>
-      value(host.sessionSubscribe({ conversationId, subscriptionId, cursor, trim: true, terminalPatch: true, lean })),
-    unsubscribeSession: (_device, subscriptionId) => host.sessionUnsubscribe({ subscriptionId }),
-    subscribeSessionEvents: (_device, id, receive) => onMachineEvent<SessionpageSessionEvent>(machine,
-      { name: `${sessionpageSessionTimelineChannel.name}.${id}` }, (event) => receive(event.result)),
-    // Open again = that machine dropped this window's subscriptions with the old line: the stream subscribes again.
-    // A handoff (the tunnel coming up after the cloud) replaces the window too, though the line never reads as down:
-    // the new window is a reconnect (`onMachineReconnected`), ❌ only a change of `machineLinkState`.
-    onLinkChange: (_device, changed) => {
-      let open = machineLinkState(machine) === 'open';
-      const stopLost = subscribeMachineLink(machine, () => {
-        const now = machineLinkState(machine) === 'open';
-        if (now === open) return;
-        open = now;
-        if (!now) changed(false);
-      });
-      const stopBack = onMachineReconnected(machine, () => {
-        open = true;
-        changed(true);
-      });
-      return () => {
-        stopLost();
-        stopBack();
-      };
-    },
-  };
-}
+/** The stream key of a session on this computer as its own page reads it: whole pages, no kept copy. */
+const THIS_COMPUTER = 'this-computer';
 
 /**
- * The session page's history of a task on another machine: the session stream of that machine's session, the one the
- * page it opened on before its workspace was ready (and the phone) fills (`followSessionStream`). One copy per session:
- * when this page takes over from that one it continues from what that one held, ❌ reads the first page again. Pages
- * come folded (`folded-pages`); the stream re-subscribes after a lost line and reads a snapshot after a reset.
+ * A session page's history: the session's timeline, the one fold of its record (with the Gugu journal and the running
+ * turn of its runtime) that every reader of a session uses, read through the session's stream (`followSessionStream`)
+ * from the host it lives on — this computer's (`machine` null) or another machine's. Nothing here knows whether the
+ * session runs, which agent it is, or how its pages come: the line says that (`hostTimeline`). The stream holds one
+ * copy per session; it subscribes again after a lost line and reads a snapshot after a reset.
  */
-export class RemoteTimelineFeed implements TimelineFeed {
+export class TimelineFeed {
   private readonly key: { deviceId: string; sessionId: string };
   private readonly client: TimelineStreamClient;
   private reader: ReturnType<typeof followSessionStream> | null = null;
@@ -67,13 +29,13 @@ export class RemoteTimelineFeed implements TimelineFeed {
 
   constructor(
     sessionId: string,
-    deviceId: string,
+    machine: string | null,
     private readonly changed: () => void,
-    /** The stream could not read that machine's timeline (after its own retries). */
+    /** The stream could not read the timeline (after its own retries). */
     private readonly failed: (error: unknown) => void,
   ) {
-    this.key = { deviceId, sessionId };
-    this.client = machineTimeline(deviceId);
+    this.key = { deviceId: machine ?? THIS_COMPUTER, sessionId };
+    this.client = hostTimeline(machine);
   }
 
   private get stream(): SessionStreamState | undefined {

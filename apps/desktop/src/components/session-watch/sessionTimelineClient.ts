@@ -1,26 +1,12 @@
 import type { SessionpageTimelineClient } from '@/components/session-watch/use-timeline-session'
 import * as remote from '@/components/session-watch/sessionpage-rpc'
-import { rpcOn, events } from '@/session/renderer/lib/ipc'
-import { sessionpageSessionTimelineChannel } from '@/session/shared/core/session-timeline/sessionTimelineEvents'
+import { rpcOn } from '@/session/renderer/lib/ipc'
+import { hostTimeline, value } from './host-timeline'
 
-async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>): Promise<T> {
-  const next = await result
-  if (!next.ok) throw Object.assign(new Error(next.error.message), { code: next.error.code })
-  return next.value
-}
-
-// Reuse the existing timeline consumer, including cursor recovery and unsubscribe ownership.
-// It never asks for folded pages (`lean`): nothing crosses a link here, so there is nothing to save by leaving out.
+// A session of this computer through the timeline consumer every page shares, cursor recovery and unsubscribe
+// ownership included. Its pages are the ones the session's own page reads (`hostTimeline`).
 const local: SessionpageTimelineClient = {
-  pages: { first: 30 },
-  keeps: true,
-  fetchSnapshot: (_, sessionId, limit) => value(rpcOn(null).sessionTimeline.sessionSnapshot({ conversationId: sessionId, limit, trim: true })),
-  fetchAfter: (_, sessionId, cursor) => value(rpcOn(null).sessionTimeline.sessionAfter({ conversationId: sessionId, cursor, trim: true, terminalPatch: true })),
-  fetchOlder: (_, sessionId, beforeTurnId, limit) => value(rpcOn(null).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true })),
-  subscribeSession: (_, sessionId, subscriptionId, cursor) => value(rpcOn(null).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim: true, terminalPatch: true })),
-  unsubscribeSession: (_, subscriptionId) => rpcOn(null).sessionTimeline.sessionUnsubscribe({ subscriptionId }),
-  subscribeSessionEvents: (_, id, receive) => events.on(sessionpageSessionTimelineChannel, (event) => receive(event.result), id),
-  onLinkChange: () => () => undefined,
+  ...hostTimeline(null),
   sendSessionText: (_, sessionId, text) => value(rpcOn(null).sessionTimeline.sessionSend({ conversationId: sessionId, text })),
   cancelSessionTurn: (_, sessionId) => value(rpcOn(null).sessionTimeline.sessionCancel({ conversationId: sessionId })),
   respondToSettlement: (_, input) => value(rpcOn(null).sessionTimeline.sessionRespond(input)),
