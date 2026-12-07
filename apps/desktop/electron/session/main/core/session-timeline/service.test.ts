@@ -188,6 +188,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
     const declared = id === 'claude';
     return {
       capabilities: {
+        mcp: { kind: 'none' },
         // hermes 声明了权限档表(impl/hermes/permission-modes.ts 的 HERMES_PERMISSION_MODES 同形);别的家在这里都没声明。
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }
@@ -1418,6 +1419,32 @@ describe('session timeline service', () => {
     expect(events.at(-1)?.result).toMatchObject({ ok: true });
     service.unsubscribe('sub-1');
     expect(opened.get('thread-1')!.timeline.listenerCount()).toBe(0);
+  });
+
+  it('a session whose agent keeps no record gugu reads is read from its journal the moment its first turn runs', async () => {
+    // Antigravity: gugu's journal is its record, and the first turn reaches the journal only when it ends.
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async ({ locator, journal }) => {
+      expect(locator).toBeNull();
+      expect(journal?.providerSessionId).toBe('conv-1');
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'idle', config: { type: 'acp', firstUtterance: 'hi' } })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+      (event) => events.push(event as never))).toMatchObject({ ok: true });
+    // Nothing ran yet: the stand-in says the first message.
+    expect(events[0]!.result).toMatchObject({ ok: false, snapshot: { turns: [{ items: [{ role: 'user', text: 'hi' }] }] } });
+    expect(opened).toHaveLength(0);
+
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'working', config: { type: 'acp', firstUtterance: 'hi' } })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { lastInteractedAt: '2026-12-07T05:45:00Z' } });
+    // The running turn is drawn from the journal's timeline, which takes the live turn; a stand-in takes none.
+    await awaitFact('the journal timeline attached', () => opened[0]?.timeline.listenerCount() === 1 || undefined);
+    service.unsubscribe('sub-1');
   });
 
   describe('a record its agent has not written yet (@@@record-arrival)', () => {

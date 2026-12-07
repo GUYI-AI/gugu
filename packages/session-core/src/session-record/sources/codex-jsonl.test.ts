@@ -20,7 +20,7 @@ import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
 import { readRecordImage } from './record-images';
-import { sentMessageOf } from '../sent-message';
+import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
 
@@ -786,7 +786,7 @@ describe('codex rollout 记录源', () => {
       const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
       expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
-      expect(sentMessageOf(tools[1]!)).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
+      expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
     });
 
     // 复核 10f3ea946c:同一批图别存两份(rawOutput 一份、images 一份 —— 真记录里存档 6.7 → 13.4 MB)。

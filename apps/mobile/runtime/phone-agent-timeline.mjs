@@ -2,6 +2,7 @@ import { readdir, stat, realpath } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
 import { createPiJsonlSource } from '../../../packages/session-core/src/session-record/sources/pi-jsonl.ts'
 import { createSessionTimeline } from '../../../packages/session-core/src/session-record/timeline.ts'
+import { PHONE_TOOL_NAMES } from '../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../packages/session-core/src/session-record/transport-trim.ts'
 import { createPhoneLiveProjection } from './phone-agent-live.mjs'
 import { phoneInputIdentity } from './phone-input-identity.mjs'
@@ -115,7 +116,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       if (changed.length) sink.onEntries(changed)
     }
     return {
-      locator: { harness: 'pi', providerSessionId: path ?? agent.sessionId, roots: [directoryOf(agent)] },
+      locator: { harness: 'pi', providerSessionId: path ?? agent.sessionId, roots: [directoryOf(agent)], toolNames: PHONE_TOOL_NAMES },
       async start(events) {
         sink = events; starting = true
         if (path) {

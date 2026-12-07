@@ -75,3 +75,11 @@ export function trimmedValue(value: string | undefined): string | undefined {
 export function positiveWindow(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
+
+/**
+ * Whether this model takes image input: a platform model's contract `input_image` on its entry of the switchable set.
+ * Models of the user's own connections carry no contract and are not declared to take images.
+ */
+export function platformModelAcceptsImages(model: Pick<SessionModelCapability, 'platformModels'>, id: string): boolean {
+  return model.platformModels?.some((entry) => entry.id === id && entry.inputImage === true) ?? false;
+}
