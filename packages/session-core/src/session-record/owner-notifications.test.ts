@@ -45,3 +45,17 @@ it('joins a notification at its time without moving the turn\'s own items that c
   const projected = projectOwnerNotifications([notice], turn);
   expect(projected.activeTurn!.items.map(item => item.id)).toEqual(['input', 'send', notice.items[0]!.id, 'later']);
 });
+
+it('a turn whose items all carry clocks reads as before: the notification lands by time among them', () => {
+  // Codex and Claude Code stamp every item; there the order is the clock order, as a full sort by clock gave.
+  const timed: TranscriptTurn = { id: 'runtime', seq: 0, initiator: 'user', startedAt: 90, items: [
+    { kind: 'message', id: 'input', seq: 0, role: 'user', text: 'Send it, then wait', at: 100 },
+    { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send', server: 'gugu', tool: 'message_send', status: 'done', startedAt: 250 } as unknown as TranscriptTurn['items'][number],
+    { kind: 'message', id: 'later', seq: 2, role: 'assistant', text: 'Waiting', at: 400 },
+  ] };
+  const projected = projectOwnerNotifications([notice], timed);
+  expect(projected.activeTurn!.items.map(item => item.id)).toEqual(['input', 'send', notice.items[0]!.id, 'later']);
+  const clock = (item: TranscriptTurn['items'][number]) => ('at' in item ? item.at : undefined) ?? ('startedAt' in item ? (item as { startedAt?: number }).startedAt : undefined) ?? 0;
+  const sorted = [...timed.items, notice.items[0]!].sort((a, b) => clock(a) - clock(b)).map(item => item.id);
+  expect(projected.activeTurn!.items.map(item => item.id)).toEqual(sorted);
+});
