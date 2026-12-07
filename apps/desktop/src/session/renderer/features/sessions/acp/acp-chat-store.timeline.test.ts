@@ -150,3 +150,22 @@ it('puts an owner notification made by the running turn into that turn', async (
   expect(committedIds(store)).toEqual(['a']);
   expect(store.chatState.transcript.state.activeTurnSnapshot?.items.map((item) => item.id)).toEqual(['runtime-1:m', 'owner-notify:r:m']);
 });
+
+it("keeps a running turn starting, for the composer too, until its agent's lifecycle works (gugu-dev#2316)", async () => {
+  // The runtime's turn (`activeTurnId`) opens before its lifecycle moves to working: for those frames the turn is drawn
+  // running, but only the lifecycle says whether the agent works.
+  const opening = turn('runtime-1', 1, 'go');
+  const { store, internal } = await opened([done(turn('a', 0, 'one')), opening], runtime('runtime-1'));
+  let lifecycle = 'ready';
+  internal.session = { sessionState: { current: () => ({ activeTurnId: 'runtime-1', lifecycle, pendingPermissions: [] }) } } as never;
+  host.show([done(turn('a', 0, 'one')), opening], runtime('runtime-1'));
+  expect(runningId(store)).toBe('runtime-1');
+  expect(store.affordances.isWorking).toBe(true);
+  lifecycle = 'working';
+  expect(store.affordances.isWorking).toBe(true);
+  // A turn the agent answered in is not starting again when its lifecycle settles before the turn closes.
+  const answered: TranscriptTurn = { ...opening, items: [...opening.items, { kind: 'message', id: 'runtime-1:r', seq: 1, role: 'assistant', text: 'ok', at: 150 }] };
+  lifecycle = 'ready';
+  host.show([done(turn('a', 0, 'one')), answered], runtime('runtime-1'));
+  expect(store.affordances.isWorking).toBe(false);
+});

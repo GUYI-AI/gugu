@@ -180,6 +180,7 @@ export class AcpChatStore {
   private _lifeRetriedVersion = 0;
   private _unwatchLife: (() => void) | null = null;
   private _unwatchLifeHead: (() => void) | null = null;
+  private _unwatchTurnStarting: (() => void) | null = null;
   private _unwatchSenderInputs: (() => void) | null = null;
   /** Opened on a stopped session: nothing to attach to until it runs again. */
   private _attachWhenReady = false;
@@ -347,7 +348,7 @@ export class AcpChatStore {
       this.commands.map((command) => command.name)
     );
 
-    makeObservable<this, '_timelineRunningTurn' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
       _senderInputs: observable.ref,
       _timelineRunningTurn: observable.ref,
       _bootstrapped: observable,
@@ -372,6 +373,7 @@ export class AcpChatStore {
       loadError: computed,
       _bootstrapsInFlight: observable,
       starting: computed,
+      _nextTurnStart: computed,
       startupChoice: observable.ref,
       messageCount: observable,
       transcriptRevision: observable,
@@ -738,7 +740,7 @@ export class AcpChatStore {
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
     const agentWorking = agentIsWorking(state);
     const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const startingDrawn = this._isStartDrawn(state, deliveryState);
+    const startingDrawn = !!this._nextTurnStart;
     return {
       isWorking: agentWorking || startingDrawn || deliveryState === 'sending' || deliveryState === 'receiving' || deliveryState === 'accepted',
       isBusy: state?.isGenerating ?? false,
@@ -748,15 +750,29 @@ export class AcpChatStore {
     };
   }
 
-  // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session. A failed
-  // start never disables it: sending is how a person starts it again, e.g. once the missing engine is installed.
-  // Starting with its message drawn is running: the composer stops it (`stop` asks the host), as in any turn.
-  private _isStartDrawn(
-    state: SessionState | undefined,
-    deliveryState: NonNullable<PendingPrompt['delivery']>['state'] | undefined,
-  ): boolean {
-    return !!startPhase(sessionLifeView(this.runtimeSessionId))
-      || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
+  /**
+   * @@@next-turn-start - the one answer to "is the next turn still starting", read by its live line (the inputs' `starting`
+   * and the turn's, `setTurnStarting`) and by the composer (`isWorking`, `canCancel`) alike (gugu-dev#2316). The host's
+   * start phase says which step; past it, the turn drawn next (this page's own input, a row the host holds, or a running
+   * turn with only the person's words) is starting until this page sees its agent's lifecycle work: before this page holds
+   * the host's session at all (a new session's host has not taken its input yet; the host is up but this page has not
+   * attached), and between ready and working. ❌ 「执行中」 over an idle composer in those frames. A failed, stopping,
+   * archived or held session says so itself; a turn the agent answered in is never starting again. A host without a life
+   * view leaves only the lifecycle and the turn to say it. Starting with its message drawn is running: the composer stops
+   * it (`stop` asks the host), as in any turn.
+   */
+  private get _nextTurnStart(): PendingPrompt['starting'] {
+    const view = sessionLifeView(this.runtimeSessionId);
+    const phase = startPhase(view);
+    if (phase || (view && (view.hold !== null || (view.kind !== 'dormant' && view.kind !== 'ready')))) return phase;
+    const state = this.session?.sessionState.current();
+    if (state && state.lifecycle !== 'ready' && state.lifecycle !== 'starting' && state.lifecycle !== 'replaying') return undefined;
+    const head = view?.resumes ? 'restoring' : 'starting';
+    const turn = this.runningTurn;
+    if (turn) return turn.items.every(item => item.kind === 'message' && item.role === 'user') ? head : undefined;
+    const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
+    const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
+    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? head : undefined;
   }
 
   /**
@@ -828,7 +844,7 @@ export class AcpChatStore {
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
-    const starting = startPhase(view);
+    const starting = this._nextTurnStart;
     const head = view ? hostHeadRow(view) : undefined;
     const stopped = head?.stopped ? { id: head.messageId } : null;
     // A row drawn as its stopped or failed turn (`_drawQueuedTurns`) has that turn as its one owner.
@@ -910,9 +926,9 @@ export class AcpChatStore {
     if (shown && view?.pending.items.some(item => item.messageId === shown.id)) { session.setPendingPrompt(null); this._syncMessageCount(); }
     else if (drawn && shown?.id === drawn) {
       // Not held yet: its turn is on its way to this page, and takes it over when it lands (no empty frame between).
-      session.setPendingPrompt({ ...shown, starting: undefined, held: false });
+      const next = { ...shown, starting: this._nextTurnStart, held: false };
+      if (!isDeepEqual(shown, next)) session.setPendingPrompt(next);
     }
-    if (drawn) this.transcriptPendingId = null;
     // An accepted row whose turn already finished before this page saw it: history has it, nothing will take it over.
     const landed = session.state.pendingPrompt;
     if (landed && !landed.held && landed.sentAt !== undefined
@@ -920,6 +936,8 @@ export class AcpChatStore {
       session.setPendingPrompt(null);
       this._syncMessageCount();
     }
+    // Drawn here until its turn or its host row takes it over.
+    if (drawn && session.state.pendingPrompt?.id !== drawn) this.transcriptPendingId = null;
   }
 
   /** A row came on screen from behind a fold of a turn another machine sent folded: read that turn whole (`folded-pages`). */
@@ -1079,9 +1097,11 @@ export class AcpChatStore {
       this._syncMessageCount();
     }, { fireImmediately: true });
     // Loaded or reconciled history replaces what is drawn from the queue: redraw it.
-    this._unwatchLifeHead = reaction(() => [sessionLifeView(this.runtimeSessionId), this.transcriptRevision, this.historyLoading] as const,
+    this._unwatchLifeHead = reaction(() => [sessionLifeView(this.runtimeSessionId), this.transcriptRevision, this.historyLoading, this._nextTurnStart] as const,
       ([view]) => this._drawLifeHead(view), { fireImmediately: true });
     this._unwatchSenderInputs = subscribeSessionInputs(() => this._drawLifeHead(sessionLifeView(this.runtimeSessionId)));
+    this._unwatchTurnStarting = reaction(() => this._nextTurnStart,
+      (starting) => this.chatState.session.setTurnStarting(starting ?? null), { fireImmediately: true });
     void this._open();
   }
 
@@ -1420,6 +1440,8 @@ export class AcpChatStore {
     this._unwatchLife = null;
     this._unwatchLifeHead?.();
     this._unwatchLifeHead = null;
+    this._unwatchTurnStarting?.();
+    this._unwatchTurnStarting = null;
     this._unwatchSenderInputs?.();
     this._unwatchSenderInputs = null;
     this._setParkWatch(null);

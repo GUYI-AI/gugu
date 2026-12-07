@@ -45,8 +45,10 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     terminalSnapshot: (terminalId: string) => state.session.state.terminalSnapshot(terminalId),
     // 这条会话此刻的状态 —— 只有 active 档会读它(flatten 在那一档的末尾发出这一行)。
     condition: () => state.session.state.condition,
-    // Whichever copy draws the next turn (the sender's, or its host row once the host holds it) carries the start phase.
-    pendingStarting: () => state.session.state.pendingPrompt?.starting ?? state.session.state.pendingMessages.find(input => input.starting)?.starting,
+    // Whichever copy draws the next turn (the sender's, or its host row once the host holds it) carries the start phase;
+    // once the turn holds it, the host's own word for the next turn says it (`setTurnStarting`).
+    pendingStarting: () => state.session.state.pendingPrompt?.starting ?? state.session.state.pendingMessages.find(input => input.starting)?.starting
+      ?? state.session.state.turnStarting ?? undefined,
     backgroundTasks: () => {
       const sessions = state.session.state.backgroundTasks;
       if (sessions.commands.length === 0 && sessions.subagents.length === 0) return null;
