@@ -576,6 +576,7 @@ it('decides each carried session on its primary file: add, extend an earlier cop
   await ensureAgentHome(home);
   await mkdir(join(home.configRoot, 'sessions'), { recursive: true });
   await writeFile(join(home.configRoot, 'sessions/grown.jsonl'), 'line1\n');
+  await writeFile(join(home.configRoot, 'sessions/grown.meta'), 'earlier meta');
   await writeFile(join(home.configRoot, 'sessions/forked.jsonl'), 'gugu line\n');
   const paths = ['fresh', 'grown', 'forked'].flatMap((id) => [`sessions/${id}.jsonl`, `sessions/${id}.meta`]);
   const result = await appendAgentHomeHistory(home, paths, { signal: new AbortController().signal, validate: async () => {}, extend: true });
@@ -583,16 +584,18 @@ it('decides each carried session on its primary file: add, extend an earlier cop
   expect(await managed('sessions/fresh.jsonl')).toBe('a');
   expect(await managed('sessions/grown.jsonl')).toBe('line1\nline2\n');
   expect(await managed('sessions/forked.jsonl')).toBe('gugu line\n');
+  expect(await managed('sessions/grown.meta')).toBe('person grown');
   expect(await managed('sessions/forked.meta')).toBeNull();
-  expect(result.extended).toEqual(['sessions/grown.jsonl']);
+  expect(result.extended).toEqual(['sessions/grown.jsonl', 'sessions/grown.meta']);
   expect(result.preserved).toEqual(expect.arrayContaining(['sessions/forked.jsonl', 'sessions/forked.meta']));
   expect(await readFile(join(home.userConfigRoot, 'sessions/forked.jsonl'), 'utf8')).toBe('person line\n');
 });
 
-it('references the declared sign-in instead of copying it, and keeps a store Gugu already has', async () => {
+it('references the declared sign-in, copies only declared keys, and never writes the person\'s root', async () => {
   const { home, source } = await fixture([], '.test', { signIn: {
-    link: ['.env', 'credentials/', 'oauth/'], keys: [{ path: 'settings.json', keys: ['security'] }], evidence: 'Fixture sign-in.' } });
-  await source('.env', 'API_KEY=fixture');
+    link: ['credentials/', 'oauth/'], keys: [{ path: '.env', keys: ['*_KEY'] }, { path: 'settings.json', keys: ['security'] }],
+    evidence: 'Fixture sign-in.' } });
+  await source('.env', 'PROVIDER_API_KEY=fixture\nQWEN_HOME=/elsewhere\n');
   await source('credentials/token.json', '{"token":"fixture"}');
   await source('settings.json', '{"security":{"auth":{"selectedType":"key"}},"theme":"person"}');
   await ensureAgentHome(home);
@@ -600,11 +603,14 @@ it('references the declared sign-in instead of copying it, and keeps a store Gug
   await mkdir(join(home.configRoot, 'oauth'), { recursive: true });
   await writeFile(join(home.configRoot, 'oauth/own.json'), 'Gugu sign-in');
   await writeFile(join(home.configRoot, 'settings.json'), '{"theme":"gugu"}');
-  await referenceSignIn(home);
-  expect(await fs.readlink(join(home.configRoot, '.env'))).toBe(join(home.userConfigRoot, '.env'));
+  expect(await referenceSignIn(home)).toBe('reference');
   expect(await fs.readlink(join(home.configRoot, 'credentials'))).toBe(join(home.userConfigRoot, 'credentials'));
   expect(await readFile(join(home.configRoot, 'oauth/own.json'), 'utf8')).toBe('Gugu sign-in');
+  await expect(fs.lstat(join(home.userConfigRoot, 'oauth'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(home.configRoot, '.env'), 'utf8')).toBe('PROVIDER_API_KEY="fixture"\n');
   expect(JSON.parse(await readFile(join(home.configRoot, 'settings.json'), 'utf8'))).toEqual({ theme: 'gugu', security: { auth: { selectedType: 'key' } } });
-  await referenceSignIn(home);
-  expect(await fs.readlink(join(home.configRoot, '.env'))).toBe(join(home.userConfigRoot, '.env'));
+  expect(await referenceSignIn(home)).toBe('reference');
+  // A credential store the declaration does not bring (here the fixture's secret-store) means signing in again.
+  await source('secret-store/token', 'private');
+  expect(await referenceSignIn(home)).toBe('relogin');
 });

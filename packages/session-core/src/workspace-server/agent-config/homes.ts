@@ -13,8 +13,6 @@ export const agentHomeScanSchema = z.object({
   providerId: z.string(), name: z.string(), userRoot: z.string(), sourceReadable: z.boolean(),
   importedAt: z.string().nullable(), needsImport: z.boolean(), sourceUpdated: z.boolean(),
   migration: z.boolean(),
-  /** The harness declares what "Sign-in" references (`configRoot.signIn`); the import page offers the box. */
-  offersSignIn: z.boolean().optional(),
   migrationPreparation: z.object({ phase: z.enum(['preparing', 'copying', 'history']), startedAt: z.number(), attempt: z.number() }).optional(),
   nativeHistory: z.object({ removed: z.number(), pending: z.number(), retained: z.number(), unowned: z.number() }).optional(),
   historyImport: historyImportSchema.optional(),

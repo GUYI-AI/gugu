@@ -199,8 +199,14 @@ export const codexSessionBundleDescriptor = {
     historyClosure: async (root: string, ids: { has(id: string): boolean }, signal?: AbortSignal) => {
       const inventory = await scanNativeRollouts(root, signal), extra = new Set<string>();
       for (const id of new Set(inventory.filter((file) => ids.has(file.meta.id)).map((file) => file.meta.id))) {
-        // A missing fork base leaves that thread's closure to what is there; the rest is still carried.
-        const closure = (() => { try { return nativeHistoryClosure(id, inventory); } catch { return nativeHistoryClosure(id, inventory, [], false); } })();
+        // A fork base that is no longer there leaves that thread with what is there; the rest is still carried.
+        const closure = (() => {
+          try { return nativeHistoryClosure(id, inventory); }
+          catch (error) {
+            if ((error as Error).message !== 'Referenced history prefix is missing') throw error;
+            return nativeHistoryClosure(id, inventory, [], false);
+          }
+        })();
         for (const member of closure.members) extra.add(member.toLowerCase());
         for (const file of closure.files) extra.add(file.rolloutId.toLowerCase());
       }

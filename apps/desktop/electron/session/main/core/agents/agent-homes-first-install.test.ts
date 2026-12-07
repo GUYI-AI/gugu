@@ -175,6 +175,19 @@ it('carries Gugu\'s own chats once, by their recorded ids, after an import that 
   expect(state.append).toHaveBeenCalledTimes(2);
 });
 
+it('still carries Gugu\'s chats when the upgrade import fails, and reports the import failure', async () => {
+  state.kv.set('inventory', { codex: false, claude: true });
+  state.recorded = ['thread-a'];
+  state.planHistory.mockResolvedValue({ paths: ['thread-a/record.jsonl'], issues: [], skipped: [], sessions: 1, sessionBytes: 5 });
+  state.append.mockResolvedValue({ added: ['thread-a/record.jsonl'], preserved: [], extended: [] });
+  state.importHome.mockRejectedValue(new Error('import failed'));
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.append).toHaveBeenCalledTimes(1);
+  expect(state.report).toHaveBeenCalled();
+});
+
 it('routes an explicit repeated CLI import through revision-checked reimport instead of first-import no-op', async () => {
   state.markers.set('codex', { importedAt: 'fixture', files: {}, groups: ['settings'] });
   state.diff.mockResolvedValue({ entries: [{ id: 'config', path: 'config', group: 'settings', state: 'userChanged', revision: 'snapshot-revision' }], issues: [] });

@@ -67,7 +67,8 @@ export interface AgentConfigRoot {
   /**
    * What the upgrade brings of the person's own sign-in, by reference, never as a copied credential: `link` files or
    * directories (a trailing `/`) of their root are linked into Gugu's, so a token refresh by either side is seen by both;
-   * `keys` copies the named top-level keys of a JSON file (pointers such as which account is signed in).
+   * `keys` copies the named top-level keys of a JSON or dotenv file (API keys, pointers such as which account is signed
+   * in) when Gugu's file lacks them; `*_KEY` names every key with that suffix.
    */
   signIn?: { link?: readonly string[]; keys?: readonly { path: string; keys: readonly string[] }[]; evidence: string };
   /**

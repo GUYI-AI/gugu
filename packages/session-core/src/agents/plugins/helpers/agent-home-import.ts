@@ -3,6 +3,7 @@ import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
+import { parseEnv } from 'node:util';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomeGroupId, AgentHomeImportPath } from '../capabilities/session-bundle';
@@ -28,7 +29,7 @@ const FILE_LIMIT = 50 * 1024 * 1024;
 export class AgentHomeNotImported extends Error {
   readonly code = AGENT_HOME_NOT_IMPORTED;
   constructor(readonly providerId: string, options?: ErrorOptions) {
-    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions.`, options);
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with gugu-server agent-home import ${providerId}.`, options);
     this.name = 'AgentHomeNotImported';
   }
 }
@@ -779,37 +780,59 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
 
 
 /**
- * Brings the person's own sign-in by reference (`configRoot.signIn`), never as a copied credential. A declared store
- * (trailing `/`: a directory, created in their root when they have none yet, so the harness saves into theirs) is
- * linked; an empty directory the harness made in Gugu's root gives way, anything else there is Gugu's and is kept.
- * Declared pointer keys are copied into Gugu's file of the same name.
+ * Brings the person's own sign-in into Gugu's root as the harness declares it (`configRoot.signIn`), and says what came
+ * of it: `reference` when everything the person signed in with is now usable in Gugu, `relogin` when one of their
+ * credential stores (`credentialPaths`) was not brought, nothing when they have no sign-in to bring.
+ * - `link`: a store of theirs is linked (a trailing `/`: a directory), never copied, so a token refresh on either side
+ *   is seen by both. Only what exists in their root is linked; an empty directory the harness made in Gugu's root gives
+ *   way, anything else there is Gugu's and is kept. Their root is never written.
+ * - `keys`: named top-level keys of a JSON or dotenv file are copied when Gugu's file does not have them yet.
  */
-export async function referenceSignIn(home: ResolvedAgentHome): Promise<void> {
+export async function referenceSignIn(home: ResolvedAgentHome): Promise<'reference' | 'relogin' | undefined> {
+  const exists = (path: string) => disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
+  // covered: a store of theirs that Gugu's root now has what it needs from; brought: something actually came over.
+  const covered: string[] = [];
+  let brought = false;
   for (const declared of home.signIn?.link ?? []) {
-    const directory = declared.endsWith('/'), path = localPath(declared.replace(/\/$/, ''));
-    const from = join(home.userConfigRoot, path), to = join(home.configRoot, path);
+    const directory = declared.endsWith('/'), path = declared.replace(/\/$/, '');
+    const from = join(home.userConfigRoot, localPath(path)), to = join(home.configRoot, localPath(path));
+    if (!await exists(from)) continue;
     const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
-    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) continue;
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) { covered.push(path); brought = true; continue; }
     if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) continue;
-    if (!directory && !await disk.lstat(from).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; })) continue;
     if (existing) await disk.rmdir(to);
-    if (directory) await disk.mkdir(from, { recursive: true, mode: 0o700 });
     await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
     await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
+    covered.push(path); brought = true;
   }
   for (const { path, keys } of home.signIn?.keys ?? []) {
-    const read = (root: string) => disk.readFile(join(root, localPath(path))).then((bytes) => parseDocument(bytes, path), (error: unknown) => {
-      if (missing(error)) return null; throw error;
-    });
+    const dotenv = basename(path).startsWith('.env');
+    const read = (root: string) => disk.readFile(join(root, localPath(path))).then(
+      (bytes) => dotenv ? { ...parseEnv(bytes.toString('utf8')) } as Record<string, unknown> : parseDocument(bytes, path),
+      (error: unknown) => { if (missing(error)) return null; throw error; });
     const source = await read(home.userConfigRoot);
-    if (!source || !keys.some((key) => Object.hasOwn(source, key))) continue;
+    // `*_KEY` names every key ending in `_KEY`.
+    const wanted = Object.keys(source ?? {}).filter((key) => source![key] !== ''
+      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+    if (!source) continue;
+    if (!wanted.length) { covered.push(path); continue; }
     const next = { ...await read(home.configRoot) };
-    for (const key of keys) if (Object.hasOwn(source, key)) next[key] = source[key];
+    for (const key of wanted) if (!Object.hasOwn(next, key)) next[key] = source[key];
     const target = join(home.configRoot, localPath(path)), temporary = `${target}.gugu-${randomUUID()}`;
     await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await disk.writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    await disk.writeFile(temporary, dotenv
+      ? Object.entries(next).map(([key, value]) => `${key}=${JSON.stringify(String(value))}\n`).join('')
+      : `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
     await disk.rename(temporary, target);
+    brought = true;
+    // A key Gugu's file already had with another value was kept: that sign-in is not the person's.
+    if (wanted.every((key) => next[key] === source[key])) covered.push(path);
   }
+  const isCovered = (path: string) => covered.some((item) => path === item || path.startsWith(`${item}/`));
+  for (const path of home.credentialPaths) {
+    if (!isCovered(path) && await exists(join(home.userConfigRoot, localPath(path)))) return 'relogin';
+  }
+  return brought ? 'reference' : undefined;
 }
 
 /** Stream resumable transcripts separately from the configuration-file budget. */

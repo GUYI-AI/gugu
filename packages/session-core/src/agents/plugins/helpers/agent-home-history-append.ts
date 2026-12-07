@@ -89,9 +89,10 @@ export async function appendAgentHomeHistory(
       const action = decision.get(session.id) ?? 'add';
       if (action === 'keep') { preserved.push(path); continue; }
       await directory(home.shadowHome, dirname(target));
-      if (action === 'extend' && session.primary) {
-        // Checked again just before the rename: a harness that wrote to Gugu's copy meanwhile keeps its writes.
-        if (!(await startsWith(source, target))) { preserved.push(path); continue; }
+      if (action === 'extend') {
+        // Checked again just before the rename: a harness that wrote to Gugu's copy meanwhile keeps its writes. The
+        // session's other files are the same earlier state in Gugu's root, so they follow the primary.
+        if (session.primary && !(await startsWith(source, target))) { preserved.push(path); continue; }
         await disk.rename(source, target);
         extended.push(path);
         continue;

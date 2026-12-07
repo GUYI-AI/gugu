@@ -47,8 +47,13 @@ export const qwenSessionBundleDescriptor = {
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
-    signIn: { link: ['.env'], keys: [{ path: 'settings.json', keys: ['security'] }],
-      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey); it never writes .env. API keys do not rotate.' },
+    signIn: {
+      keys: [
+        { path: '.env', keys: ['*_KEY', '*_TOKEN', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_MODEL', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'GEMINI_MODEL', 'GOOGLE_MODEL', 'QWEN_MODEL', 'QWEN_DEFAULT_AUTH_TYPE'] },
+        { path: 'settings.json', keys: ['security'] },
+      ],
+      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey). API keys do not rotate, so they are copied; the rest of .env (runtime overrides such as QWEN_HOME) is not. OAuth credentials rotate under a per-home lock: a person signed in that way signs in again.',
+    },
     importGroups: [
       { id: 'settings', paths: [{
         path: 'settings.json',

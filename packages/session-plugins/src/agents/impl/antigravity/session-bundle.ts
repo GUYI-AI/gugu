@@ -309,7 +309,9 @@ export const antigravitySessionBundleDescriptor = {
     // The .db decides for the whole chat: its -wal is never paired with another root's .db.
     historySession: (path: string) => {
       const match = /^antigravity-(?:acp|cli)\/(conversations|brain)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.db|\/|\.|-|$)/i.exec(path);
-      return match ? { id: match[2]!.toLowerCase(), primary: match[1] === 'conversations' && /\.db$/.test(path) } : null;
+      // The ACP and terminal stores are separate chats even under one id: decided apart, matched by the recorded id.
+      const id = match?.[2]!.toLowerCase();
+      return match ? { id: `${path.split('/')[0]}:${id}`, providerSessionId: id, primary: match[1] === 'conversations' && /\.db$/.test(path) } : null;
     },
     // The shared root contains several products; derived IDE artifacts and conversations are not configuration.
     carryExclusions: [

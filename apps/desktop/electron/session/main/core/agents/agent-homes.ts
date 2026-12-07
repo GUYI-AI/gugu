@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
+  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -131,12 +131,16 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
   if (!pending) {
     migrationPreparation.set(providerId, { phase: 'preparing', startedAt: Date.now(), attempt: 1 });
     pending = (async () => {
+      // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
+      let importFailure: unknown;
       if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
         migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
-        await admitAutomaticImports(providers);
-        await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups));
+        await admitAutomaticImports(providers)
+          .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))
+          .catch((error: unknown) => { importFailure = error; });
       }
       await carryGuguChats(home);
+      if (importFailure) throw importFailure;
     })().catch(async (error: unknown) => {
       if (migrationAbort.signal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
@@ -179,7 +183,8 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
     const own = new Set(recorded.map((id) => id.toLowerCase()));
     const ids = { has: (id: string) => own.has(id.toLowerCase()) };
     const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
-    const plan = await planAgentHomeHistory(home, AGENT_HISTORY_LIMIT, { sessionIds: selection, includeShared: false });
+    // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
+    const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
     const result = plan.paths.length
       ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
       : { added: [], preserved: [], extended: [] };
@@ -237,6 +242,7 @@ async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: 
   return scanImportedAgentHome(home, providerId, name, upgradedOnly);
 }
 
+// oldSessionsSkipped/historyImport are only in markers written before the upgrade stopped copying history.
 function sharedImportFields(marker: Awaited<ReturnType<typeof scanAgentHome>>['marker']) {
   if (marker?.migratedFrom !== 'shared') return {};
   return {
@@ -296,12 +302,16 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
 
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
-export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false) {
+/**
+ * `automatic`: the upgrade's own import, run before the harness first starts in Gugu's root, so it may stage the whole
+ * root and swap it in. A person's import from Settings is never staged: the harness may already be running there.
+ */
+export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false) {
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
-  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip);
+  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic);
   imports.set(home.configRoot, pending);
   try { return await pending; }
   finally { imports.delete(home.configRoot); }
@@ -315,7 +325,7 @@ type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
  */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
   if (home.signIn) {
-    return referenceSignIn(home).then(() => ({ upgradeSignIn: 'reference' as const }), (error: unknown) => {
+    return referenceSignIn(home).then((upgradeSignIn) => upgradeSignIn ? { upgradeSignIn } : undefined, (error: unknown) => {
       log.warn('Could not reference the previous sign-in during upgrade', { providerId });
       reportAgentHomeMigrationFailure(error, 'sign-in');
       return { upgradeSignIn: 'relogin' as const };
@@ -342,8 +352,8 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
-async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
-  const migration = !skip && !!(await upgradeProviders())?.has(providerId);
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, automatic: boolean) {
+  const migration = automatic && !skip && !!(await upgradeProviders())?.has(providerId);
   let notice: SignInNotice | undefined;
   const cleanupIssues = migration && !(await readAgentHomeMarker(home)) ? await cleanLegacyAgentHome(home, groups) : [];
   const result = await importAgentHome(home, {
