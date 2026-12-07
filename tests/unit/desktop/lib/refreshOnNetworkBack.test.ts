@@ -110,3 +110,32 @@ it('a request rejected while the network-back refresh is in flight joins it inst
   expect(next).not.toBe(stale)
   expect(refreshAnswers).toEqual([37_000])
 })
+
+// @@@recovered-then-expired: a token this recovery handed out, then left to expire across the next sleep, is rejected
+// on the next wake because it expired, not because the server refuses fresh tokens. Before, the "just recovered and
+// rejected again" guard remembered it forever and refused, so every second wake within the hour paid the 1 s again.
+it('a recovered token that later expired is recovered again on the next wake', async () => {
+  const coordinator = await startCoordinator()
+  const stale = coordinator.getSnapshot().session!.access_token
+  await vi.advanceTimersByTimeAsync(37_000)
+  online = true
+  refreshLatencyMs = 300
+  resume()
+  await vi.advanceTimersByTimeAsync(10)
+  const first = coordinator.recoverRejectedAccessToken(stale)
+  await vi.advanceTimersByTimeAsync(400)
+  const recovered = (await first)!
+
+  // Asleep before the scheduled refresh; the recovered token expires offline (issued at 37 s, valid for an hour).
+  online = false
+  await vi.advanceTimersByTimeAsync(3_700_000)
+  online = true
+  resume()
+  await vi.advanceTimersByTimeAsync(10)
+  const second = coordinator.recoverRejectedAccessToken(recovered)
+  await vi.advanceTimersByTimeAsync(400)
+
+  const next = await second
+  expect(next).toBe(coordinator.getSnapshot().session!.access_token)
+  expect(next).not.toBe(recovered)
+})

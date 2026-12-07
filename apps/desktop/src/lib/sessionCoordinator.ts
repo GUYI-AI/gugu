@@ -85,14 +85,14 @@ function isRejectedAccessToken(value: unknown): boolean {
   if (!value || isAuthRetryableFetchError(value)) return false
   return (value as { code?: string }).code === 'bad_jwt'
 }
-function subjectOf(accessToken: string): string | null {
+function claimsOf(accessToken: string): { sub: string | null; exp: number | null } {
   try {
     const payload = accessToken.split('.')[1]
-    if (!payload) return null
-    const sub = (JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown }).sub
-    return typeof sub === 'string' ? sub : null
+    if (!payload) return { sub: null, exp: null }
+    const { sub, exp } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; exp?: unknown }
+    return { sub: typeof sub === 'string' ? sub : null, exp: typeof exp === 'number' ? exp : null }
   } catch {
-    return null
+    return { sub: null, exp: null }
   }
 }
 function errorOf(value: unknown, fallback: string): Error { return value instanceof Error ? value : new Error(fallback) }
@@ -318,12 +318,13 @@ export class SessionCoordinator {
   async recoverRejectedAccessToken(rejected: string, validate = false): Promise<string | null> {
     // 只替同一个人换证:请求发出后换了账号,A 的请求绝不能带着 B 的证重发。refresh 要一次网络往返,
     // 期间可能换号,所以换证前后各核一次。
-    const owner = subjectOf(rejected)
+    const { sub: owner, exp } = claimsOf(rejected)
     const current = this.snapshot.session
     if (!current || !owner || current.user.id !== owner) return null
     if (current.access_token !== rejected) return current.access_token
-    // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
-    if (this.recoveredAccessTokens.has(rejected)) return null
+    // 刚换来的证还没到期就又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
+    // 已经到期的证被拒是正常的:唤醒时换来的证在下一次合盖里过期,再次唤醒照样要换,不算「刚换来又被拒」。
+    if (this.recoveredAccessTokens.has(rejected) && (exp === null || exp * 1000 > Date.now())) return null
     // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
     // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
     // 已经有一次刷新在飞(回前台 / 联网时 reconcileResume 不等退避就发了):加入它不多发请求,等它落地再重发。
