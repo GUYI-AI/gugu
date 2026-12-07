@@ -80,6 +80,12 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
         result.details!.push({ ...entity, status: 'imported' })
         result.entities!.push(entity)
       }
+      // A file already changed in Gugu is left as it is: it shows as already there, with why.
+      for (const issue of read.data.issues) if (issue.reason === 'kept') {
+        result.details!.push({ id: `${cli}:${issue.path}`, title: issue.path, category: 'configuration', status: 'existing',
+          reason: i18n.t('agentHome.issue.kept', { ns: 'main' }) })
+        result.existing++
+      }
       onProgress(snapshot.first.length, snapshot.first.length)
       void agentHome.refresh(deviceId, cli)
       return result
