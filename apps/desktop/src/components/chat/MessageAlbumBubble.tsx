@@ -10,7 +10,6 @@ import { openImageFromThumb } from '../../lib/imageViewer'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { Markdown } from '../markdown/Markdown'
 import { layoutAlbum, type AlbumLayout } from './albumLayout'
-import { sendStillArriving } from './messageAlbum'
 import { Button } from '../ui/Button'
 import { MediaAttachmentBubble } from './MediaAttachmentBubble'
 import { useImageFileNow } from './useImageFileNow'
@@ -53,7 +52,7 @@ export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpen
   const listed = parts.filter(part => !tiled.includes(part))
   const captioned = parts.findLast(({ meta }) => meta.caption)
   return <div className="flex max-w-full flex-col items-start gap-1" data-message-album={members.length}>
-    {tiled.length > 0 && <AlbumTiles parts={tiled} chatId={chatId} awaited={sendStillArriving(members) && !listed.length ? members[0]!.send_group_size! - members.length : 0} />}
+    {tiled.length > 0 && <AlbumTiles parts={tiled} chatId={chatId} />}
     {listed.map(({ member, meta }) => <div key={member.id} className="relative max-w-full" data-album-failed={member.local_send_state === 'failed' || undefined}>
       <MediaAttachmentBubble meta={{ ...meta, caption: undefined }} message={member} isMine={isMine} chatId={chatId} senderName={senderName}
         onOpenFile={onOpenFile ? (file) => onOpenFile(file, member) : undefined} />
@@ -63,18 +62,16 @@ export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpen
   </div>
 }
 
-/** `awaited` images of this send have not arrived yet: their places are kept, shaped like the last one that did. */
-function AlbumTiles({ parts, chatId, awaited }: { parts: Part[]; chatId: string; awaited: number }) {
+function AlbumTiles({ parts, chatId }: { parts: Part[]; chatId: string }) {
   const layout = useMemo(() => {
     const ratios = parts.map(({ meta }) => {
       const size = originalSize(meta)
       return size ? size.width / size.height : 1
     })
-    return layoutAlbum([...ratios, ...Array<number>(awaited).fill(ratios.at(-1) ?? 1)], ALBUM_WIDTH)
-  }, [parts, awaited])
+    return layoutAlbum(ratios, ALBUM_WIDTH)
+  }, [parts])
   return <div className="relative w-[min(280px,calc(100cqw_-_var(--gg-msg-actions-w,0px)_-_24px))] max-w-full" style={albumBox(layout)} data-testid="message-album-tiles">
     {parts.map((part, index) => <AlbumTile key={part.member.id} part={part} chatId={chatId} style={tileBox(layout.tiles[index]!, layout)} />)}
-    {layout.tiles.slice(parts.length).map((tile, index) => <div key={`awaited-${index}`} data-attachment-pending className="chat-inline-image--awaiting absolute bg-[var(--muted)]" style={tileBox(tile, layout)} />)}
   </div>
 }
 

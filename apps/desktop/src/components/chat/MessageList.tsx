@@ -462,7 +462,14 @@ export function MessageList({
 }): ReactNode {
   const { t } = useTranslation('messaging')
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
-  const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])
+  // A send not yet whole is held back (@@@whole-send) until its rows are here or it has waited long enough: look again then.
+  const [now, setNow] = useState(Date.now)
+  const { rows: drawnRows, albums: freshAlbums, wakeAt } = useMemo(() => collapseSendGroups(allRows, now), [allRows, now])
+  useEffect(() => {
+    if (wakeAt === null) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, wakeAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [wakeAt])
   const rows = drawnRows as ChatListRowItem[]
   // Every row reads the albums: unchanged sends keep the same value, so a message arriving elsewhere re-renders no album.
   const albumsRef = useRef(freshAlbums)

@@ -19,41 +19,65 @@ export function sendCaption(rows: readonly MessageItem[]): string | undefined {
   return rows.map(row => row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined).findLast(Boolean)
 }
 
+/** How long a send whose files are not all here waits before it is drawn as it is. */
+export const SEND_ARRIVAL_WAIT_MS = 30_000
+
 /**
- * A send whose files are still arriving: its sender declared more files than are here (their rows come within a moment,
- * one commit after another). ❌ Judge it by its files' bytes: a file whose bytes went up before its row is ready at once,
- * and a row a server job wrote leaves its file's state unresolved, so either would draw the send as one picture first.
+ * @@@whole-send - a send is drawn only once it is whole, so the first frame it is drawn in is its final shape: its rows
+ * commit one after another and would otherwise land one by one (one picture, then an album, then a file card under it).
+ * Whole: every file it declared is here, or none of the missing ones can come any more — its sender has sent something
+ * after it (a sender's sends go out in order), or its newest row is SEND_ARRIVAL_WAIT_MS old (a file that never went up).
+ * `wakeAt`: when the oldest held send reaches that age, for the list to look again.
  */
-export function sendStillArriving(members: readonly MessageItem[]): boolean {
-  return members.length < (members[0]?.send_group_size ?? 0)
+function sendWhole(members: readonly MessageItem[], sentAfter: boolean, now: number): { whole: boolean; wakeAt: number | null } {
+  if (sentAfter || members.length >= (members[0]?.send_group_size ?? 0)) return { whole: true, wakeAt: null }
+  const due = Math.max(...members.map(member => Date.parse(member.created_at))) + SEND_ARRIVAL_WAIT_MS
+  return due <= now ? { whole: true, wakeAt: null } : { whole: false, wakeAt: due }
 }
 
 /**
  * Collapses the rows of each send into its first one. That row is replaced by the send as a whole: its send state is the
- * worst of the files' (one failed ⇒ failed). A send of which only one row is here is drawn as that row, unless the rest
- * are still arriving: then it is already the album, which keeps their places (its height does not change as they land).
+ * worst of the files' (one failed ⇒ failed). A send is not drawn until it is whole (@@@whole-send); a whole send of which
+ * only one row is here is drawn as that row.
  */
-export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[]): { rows: readonly Row[]; albums: MessageAlbums } {
+export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[], now: number): { rows: readonly Row[]; albums: MessageAlbums; wakeAt: number | null } {
   const byKey = new Map<string, MessageItem[]>()
-  let grouped = false
-  for (const row of rows) {
-    const key = row.type === 'message' ? sendKey(row.message) : null
-    if (!key) continue
-    const members = byKey.get(key)
-    if (members) { members.push(row.message); grouped = true } else byKey.set(key, [row.message])
+  // Walking from the newest row: whose messages are newer than this one, and whether each send's sender had sent
+  // something after it by the time its newest row is reached.
+  const sentSince = new Set<string>()
+  const sentAfter = new Map<string, boolean>()
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index]!
+    if (row.type !== 'message') continue
+    const { sender_user_id: sender } = row.message
+    const key = sendKey(row.message)
+    if (key) {
+      if (!byKey.has(key)) sentAfter.set(key, sentSince.has(sender!))
+      byKey.set(key, [row.message, ...(byKey.get(key) ?? [])])
+    }
+    if (sender) sentSince.add(sender)
   }
-  if (!grouped && ![...byKey.values()].some(sendStillArriving)) return { rows, albums: NO_ALBUMS }
+  if (!byKey.size) return { rows, albums: NO_ALBUMS, wakeAt: null }
+  let wakeAt: number | null = null
+  const whole = new Map<string, boolean>()
+  for (const [key, members] of byKey) {
+    const send = sendWhole(members, sentAfter.get(key)!, now)
+    whole.set(key, send.whole)
+    if (send.wakeAt !== null) wakeAt = Math.min(wakeAt ?? send.wakeAt, send.wakeAt)
+  }
   const albums = new Map<string, readonly MessageItem[]>()
   const drawn: Row[] = []
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
     const members = key ? byKey.get(key)! : null
-    if (!members || (members.length < 2 && !sendStillArriving(members))) { drawn.push(row); continue }
+    if (!members) { drawn.push(row); continue }
+    if (!whole.get(key!)) continue
+    if (members.length < 2) { drawn.push(row); continue }
     if (members[0] !== row.message) continue
     albums.set(row.message.id, members)
     drawn.push({ ...row, message: sendAsOneMessage(members) })
   }
-  return { rows: drawn, albums }
+  return { rows: drawn, albums: albums.size ? albums : NO_ALBUMS, wakeAt }
 }
 
 /** The send drawn as one message: its first row, with the send state of all its files. */
