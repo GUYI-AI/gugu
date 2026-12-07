@@ -410,22 +410,6 @@ export async function settleSessionpageCloudProvisioning(): Promise<void> {
   await Promise.allSettled([...cloudWorkByAgent.values(), ...reuseBackfillByAgent.values()])
 }
 
-/**
- * #7341 等这几个 agent 在后台的云端那一发(铸身份 / 重开时的群核对)落定,成功失败都算。
- * 那两条后台路径落地时会回写名册里的群;绑定改群之前先等它们,否则晚到的回写会把刚改的群改回去。
- */
-export async function settleSessionpageAgentBackgroundWork(agentUserIds: readonly string[]): Promise<void> {
-  await Promise.allSettled(agentUserIds.flatMap((id) => {
-    const work = [cloudWorkByAgent.get(id), reuseBackfillByAgent.get(id)]
-    return work.filter((w): w is Promise<void> => Boolean(w))
-  }))
-}
-
-/** #7341 这个 agent 的公网身份落地了没有(本机先起的行是 pending / failed,老行没有这一格 = ready)。 */
-export function sessionpageCloudIdentityState(agent: { gugu_user_id: string; cache?: Record<string, unknown> | null }): CloudIdentityState {
-  return cloudStateByAgent.get(agent.gugu_user_id) ?? ((cacheString(agent.cache, CLOUD_STATE_CACHE_KEY) || 'ready') as CloudIdentityState)
-}
-
 /** 只给单测:清掉模块级状态(探针结果、在途工作、待发通知)。 */
 
 export function resetSessionpageCloudProvisioningForTests(): void {
