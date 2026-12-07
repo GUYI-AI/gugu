@@ -337,7 +337,7 @@ const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, 
   return (
     <div data-inner-joined-agents="">
       <div className={sidebarGroupHeaderClass}>
-        <MicroLabel className="font-medium text-foreground-muted">{translate('sidebar.joinedAgents')}</MicroLabel>
+        <MicroLabel className="text-foreground-muted">{translate('sidebar.joinedAgents')}</MicroLabel>
       </div>
       <SidebarMenu className="pb-1" data-inner-rows="">
         {list.rows.map((row) => (

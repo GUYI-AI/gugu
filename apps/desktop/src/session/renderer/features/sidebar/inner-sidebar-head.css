@@ -108,7 +108,8 @@
 }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] { margin-bottom: 14px; }
 /* Three kinds of line, quietest last: a section's title row (body, muted), the 「From other groups」 sub-title inside the
-   agents section (caption, medium, muted; same left edge as the titles) and an empty section's hint (innerSectionEmptyClass:
+   agents section (caption, muted, regular like the titles so it never outweighs them; same left edge, set off from the
+   block above by its own top space) and an empty section's hint (innerSectionEmptyClass:
    caption, passive, at the rows' name column, so it reads as the section's content and not as another title). */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child {
   height: 29px;
@@ -116,7 +117,7 @@
 }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child,
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child * { font-size: var(--font-body); font-weight: 400; }
-[data-region='inner-sidebar'] [data-inner-joined-agents] > :first-child { height: 24px; padding: 6px 12px 0 26px; }
+[data-region='inner-sidebar'] [data-inner-joined-agents] > :first-child { height: 28px; padding: 10px 12px 0 26px; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child { gap: 12px; }
 /* The design has the count 12px after the label; the fold chevron hangs in the gutter left of the label instead of between them. */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child { position: relative; }
