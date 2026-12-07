@@ -1,5 +1,6 @@
 // @@@2314/#2382 错误捕获必须是**第一个** import:ES 模块先把整张导入图求值完才执行本文件的函数体,
 // 所以写成函数调用永远晚于 `import App` 那条链 —— 而"启动期模块求值就抛"(白屏)正是最要命、最该留证据的
+import { electronBridge } from '@/platform/electronBridge'
 import { detectHostOs } from '@shared/host-os'
 // 那一类失败。这个模块 import 即装钩。❌ 别把它挪到下面,也别改成函数调用。
 import './lib/diagnostics/errorCaptureBootstrap'
@@ -53,7 +54,7 @@ wireMainRendererViews()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()
-installPerfCounterResponder(window.electronAPI)
+installPerfCounterResponder(electronBridge())
 installErrorSummaryConsent()
 // The shared getter also installs this document's native/DOM visibility listeners.
 isAnimationWindowVisible()

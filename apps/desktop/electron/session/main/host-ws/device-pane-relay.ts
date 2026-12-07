@@ -5,6 +5,7 @@
  * 看着 = 经会话页宿主那条连接订上。订阅的寿命就是连接的寿命:连接断了(关窗、合盖、网断)当场作废 ——
  * ❌ 另设保活与清扫;连回来之后那台电脑重订,攒着的请求随订阅应答一起送到。
  */
+import { handleIpc } from '@gugu/core/shared/ipcError';
 import { isSessionPaneTabs, type SessionpagePaneFailure } from '@gugu/session-core/session-record/contract';
 import { SESSION_HOST_PANE, type SessionHostPaneSubscribe } from '@shared/lib/ipc/session-host-device-frames';
 import type { RemotePaneRoute } from '@main/core/session-timeline/remote-pane';
@@ -29,7 +30,7 @@ export function installDevicePaneRelay(host: FrameSessionHost, route: Pick<Remot
     return set;
   };
 
-  host.ipcMain.handle(SESSION_HOST_PANE.subscribe, (event, payload) => {
+  handleIpc(host.ipcMain, SESSION_HOST_PANE.subscribe, (event, payload) => {
     const sender = (event as SenderEvent).sender.id;
     const body = asRecord(payload) as Partial<Record<keyof SessionHostPaneSubscribe, unknown>>;
     const subscriptionId = text(body.subscriptionId);
@@ -52,7 +53,7 @@ export function installDevicePaneRelay(host: FrameSessionHost, route: Pick<Remot
     );
   });
 
-  host.ipcMain.handle(SESSION_HOST_PANE.unsubscribe, (event, subscriptionId) => {
+  handleIpc(host.ipcMain, SESSION_HOST_PANE.unsubscribe, (event, subscriptionId) => {
     const sender = (event as SenderEvent).sender.id;
     const id = text(subscriptionId);
     if (!id || !owned.get(sender)?.delete(id)) return { unsubscribed: false };
@@ -60,7 +61,7 @@ export function installDevicePaneRelay(host: FrameSessionHost, route: Pick<Remot
     return { unsubscribed: true };
   });
 
-  host.ipcMain.handle(SESSION_HOST_PANE.opened, (event, payload) => {
+  handleIpc(host.ipcMain, SESSION_HOST_PANE.opened, (event, payload) => {
     const sender = (event as SenderEvent).sender.id;
     const body = asRecord(payload);
     const subscriptionId = text(body.subscriptionId);

@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
@@ -1054,7 +1055,7 @@ const fatalBootDeps: FatalBootDeps = { copy: () => hostCopy().fatalBoot, userDat
 function fatalSessionpageBoot(err: unknown): void {
   showFatalSessionpageBoot(err, fatalBootDeps)
 }
-ipcMain.handle('app:relaunch', () => scheduleDesktopRelaunch(relaunchLogger))
+handleIpc(ipcMain, 'app:relaunch', () => scheduleDesktopRelaunch(relaunchLogger))
 
 registerSessionpageShellIpcHandlers({
   handleShellChannel,

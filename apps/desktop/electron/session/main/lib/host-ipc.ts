@@ -9,6 +9,7 @@
 // 以及把多个合成一个的 composite(桌面 app 同时对浏览器开口时用)。
 // ❌ 会话页宿主的其他文件不得再 import electron 的 ipcMain / MessageChannelMain。
 
+import { handleIpc } from '@gugu/core/shared/ipcError';
 import type { IpcMainInvokeEventLike, MessagePortMainLike } from '@gugu/session-wire/api';
 
 export type HostIpcInvokeEvent = IpcMainInvokeEventLike & {
@@ -103,7 +104,7 @@ export function composeHostIpc(transports: readonly HostIpc[]): HostIpc {
   return {
     ipcMain: {
       handle(channel, listener) {
-        for (const ipc of transports) ipc.ipcMain.handle(channel, tag(ipc, listener));
+        for (const ipc of transports) handleIpc(ipc.ipcMain, channel, tag(ipc, listener));
       },
       removeHandler(channel) {
         for (const ipc of transports) ipc.ipcMain.removeHandler(channel);

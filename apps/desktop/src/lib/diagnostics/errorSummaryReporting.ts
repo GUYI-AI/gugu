@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { errorSummaryFromError } from '../../../shared/error-summary'
 import { errorSummaryStackLocations } from '../../../shared/error-summary-stack'
 import { createErrorSummaryErrorEventReader } from '../errorSummaryErrorEvent'
@@ -23,13 +24,13 @@ async function refreshConsent(): Promise<void> {
   const token = ++generation
   context = null
   try {
-    const next = allowedContext(await window.electronAPI?.invoke('error-summary:consent-read'))
+    const next = allowedContext(await electronBridge()?.invoke('error-summary:consent-read'))
     if (token === generation) context = next
   } catch { /* Missing/unavailable consent host means collection stays disabled. */ }
 }
 
 async function report(read: () => { error: unknown; locations?: string[] } | null, type?: string): Promise<void> {
-  const api = window.electronAPI
+  const api = electronBridge()
   // Drop pre-consent errors immediately. Never retain them until a later approval.
   if (!api || context === null || checking) return
   const expected = context
@@ -52,15 +53,16 @@ export function reportHandledError(error: unknown, operation: keyof typeof OPERA
   // Only reviewed operation names may leave the boundary, never query keys/values.
   // Browser control-flow exceptions are excluded without calling their name getter.
   if (error instanceof DOMException) return
-  window.electronAPI?.eventSend('error-summary:encounter', null)
+  electronBridge()?.eventSend('error-summary:encounter', null)
   void report(() => ({ error, locations: [OPERATIONS[operation]] }), 'HandledError')
 }
 
 let installed = false
 export function installErrorSummaryReporting(): void {
-  if (!window.electronAPI || installed) return
+  const api = electronBridge()
+  if (!api || installed) return
   installed = true
-  window.electronAPI.eventOn('error-summary:consent-changed', () => { void refreshConsent() })
+  api.eventOn('error-summary:consent-changed', () => { void refreshConsent() })
   void refreshConsent()
   const readErrorEvent = createErrorSummaryErrorEventReader()
   window.addEventListener('error', event => { void report(() => readErrorEvent(event)) })

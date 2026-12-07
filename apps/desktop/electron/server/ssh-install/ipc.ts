@@ -5,6 +5,7 @@
  * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 nmhjklnm/gugu-supabase 的 supabase/functions/server-login),
  * 只在内存里过一手就经 SSH 标准输入递走,❌ 写日志、❌ 发给渲染层。
  */
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { spawn } from '@gugu/core/local/childProcess'
 import crypto from 'node:crypto'
 import { ipcMain, type BrowserWindow } from 'electron'
@@ -72,14 +73,14 @@ export function registerServerSshInstallIpc(options: {
   }
 
   // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
-  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => ({
+  handleIpc(ipcMain, 'server-ssh-install:info', (): ServerSshInstallInfo => ({
     installCommand: oneLineInstallCommand(serverDownloadBase(), options.channel),
     installCommandWget: oneLineInstallCommand(serverDownloadBase(), options.channel, 'wget'),
   }))
 
-  ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.listHosts, () => readSshConfigHosts())
+  handleIpc(ipcMain, SERVER_SSH_INSTALL_CHANNELS.listHosts, () => readSshConfigHosts())
 
-  ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.start, async (_event, request: ServerSshInstallStartRequest): Promise<ServerSshInstallStartResponse> => {
+  handleIpc(ipcMain, SERVER_SSH_INSTALL_CHANNELS.start, async (_event, request: ServerSshInstallStartRequest): Promise<ServerSshInstallStartResponse> => {
     const remembered =
       request && 'deviceId' in request && typeof request.deviceId === 'string' ? (options.machineTarget?.(request.deviceId) ?? null) : null
     const parsed = remembered ?? parseSshCommand(String(request && 'target' in request ? request.target : ''))
@@ -216,7 +217,7 @@ export function registerServerSshInstallIpc(options: {
     return { runId, state: run.snapshot() }
   })
 
-  ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.cancel, (_event, runId: string) => {
+  handleIpc(ipcMain, SERVER_SSH_INSTALL_CHANNELS.cancel, (_event, runId: string) => {
     const active = runs.get(String(runId))
     if (!active) return false
     active.abort.abort()
@@ -224,7 +225,7 @@ export function registerServerSshInstallIpc(options: {
     return true
   })
 
-  ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.answer, (_event, answer: ServerSshInstallAnswer) => {
+  handleIpc(ipcMain, SERVER_SSH_INSTALL_CHANNELS.answer, (_event, answer: ServerSshInstallAnswer) => {
     const active = runs.get(String(answer?.runId))
     if (!active) return false
     return active.prompts.answer(String(answer?.promptId), typeof answer.value === 'string' ? answer.value : null, {

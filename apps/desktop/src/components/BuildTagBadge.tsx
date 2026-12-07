@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -88,7 +89,7 @@ const notesStyle: CSSProperties = {
 export function BuildTagBadge() {
   const { t } = useTranslation('main')
   const tag = __GUGU_BUILD_TAG__.trim()
-  const native = typeof window.electronAPI !== 'undefined'
+  const native = typeof electronBridge() !== 'undefined'
   const phone = useMobileShell()
   const [root, setRoot] = useState<HTMLElement | null>(null)
   const owned = useRef<{ popup: Window; mount: HTMLElement } | null>(null)

@@ -47,7 +47,7 @@ describe('desktop usage IPC', () => {
     connectLocalPreload()
     const failure = new Error('usage store unavailable')
     build.mockRejectedValue(failure)
-    await expect(electronPlatform.getLocalUsageSnapshot!(range)).rejects.toBe(failure)
+    await expect(electronPlatform.getLocalUsageSnapshot!(range)).rejects.toThrow(failure.message)
 
     vi.unstubAllGlobals()
     await expect(electronPlatform.getLocalUsageSnapshot!(range)).rejects.toThrow('Local usage snapshot')

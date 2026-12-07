@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { followAppPresence } from './app-presence'
 import { hostCopy, hostLocaleInstalled } from './host-locale-store'
@@ -68,7 +69,7 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // 渲染层的 visibilityState 答不了这个:主窗关了 backgroundThrottling,最小化、被遮住、切到别的应用时页面照样 visible,
   // 眼前那条会话就永远不弹通知、新消息一到就被标成已读(lib/onScreenChat.ts 读的就是这里)。
   const isAppActive = (): boolean => BrowserWindow.getFocusedWindow() !== null
-  ipcMain.handle('app:is-active', () => isAppActive())
+  handleIpc(ipcMain, 'app:is-active', () => isAppActive())
   const sendAppActive = (): void => { state.mainWindow?.webContents.send('app:active-changed', isAppActive()) }
   app.on('browser-window-focus', sendAppActive)
   // 「跟随系统」的语言:系统语言可能在咕咕不在前台时变了,回到前台时重新解析一次(变了才动托盘、菜单)。
@@ -78,7 +79,7 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   const appPresence = followAppPresence((present) => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('app:presence-changed', present)
   })
-  ipcMain.handle('app:is-present', () => appPresence.present())
+  handleIpc(ipcMain, 'app:is-present', () => appPresence.present())
   // @@@win-titlebar-row — Windows 标题栏「编辑 / 视图」菜单的命令(清单与理由见 window-menu-commands.ts)。
   ipcMain.on('window:menu-command', (event, command: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)

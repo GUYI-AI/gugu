@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge';
 import { useEffect, useRef, useState } from 'react';
 import { modelImportOrigin, modelKeyAvailable } from './model-import-source';
 import { displayModelAddress, uncheckedOpenAiAddress } from './custom-model-address';
@@ -294,13 +295,13 @@ function useModelKey(machine: string | null, connection: CustomModelConnection |
   // Reveal a saved key only in its own device's window. Revealing it does not replace it.
   const [heldKey, setHeldKey] = useState('');
   const [keyShown, setKeyShown] = useState(false);
-  const keyReadable = machine === null && !!window.electronAPI;
+  const keyReadable = machine === null && !!electronBridge();
   const keyRevealable = !!apiKey || (modelKeyAvailable(connection) ? keyReadable : !connection?.pendingImport);
   const typedKey = apiKey !== heldKey ? apiKey : '';
   const toggleKey = async () => {
     if (!keyShown && !apiKey && connection && modelKeyAvailable(connection) && keyReadable) {
       try {
-        const key = await window.electronAPI!.invoke(CUSTOM_MODEL_KEY_CHANNEL, connection.id) as string;
+        const key = await electronBridge()!.invoke(CUSTOM_MODEL_KEY_CHANNEL, connection.id) as string;
         setHeldKey(key); setApiKey(key);
       } catch (error) { setFailure(errorText(error)); return; }
     }

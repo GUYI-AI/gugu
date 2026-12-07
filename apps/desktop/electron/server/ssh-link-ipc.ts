@@ -1,5 +1,6 @@
 // Open device links with BatchMode. Explicit sign-in may ask once for credentials or host trust;
 // Windows persists trust and the installed key, and other platforms can reuse the control connection.
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { spawn } from '@gugu/core/local/childProcess'
 import type { BrowserWindow } from 'electron'
@@ -197,7 +198,7 @@ export function registerSshLinkIpc(options: {
     return verified
   }
 
-  options.ipcMain.handle(SSH_LINK_CHANNELS.open, async (_event, deviceId: unknown, mode?: unknown): Promise<SshLinkOpenResult> => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.open, async (_event, deviceId: unknown, mode?: unknown): Promise<SshLinkOpenResult> => {
     if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
     if (mode === 'verify-version') return verifyVersion(deviceId)
     // The window uses the link again: a close it asked for while a read held it no longer stands.
@@ -216,20 +217,20 @@ export function registerSshLinkIpc(options: {
     const outcome: SshLinkOpenResult = updating ? { ok: false, reason: 'updating' } : openOutcome(deviceId, result, upgrader)
     return !result.ok && result.controlOnly && !outcome.ok ? { ...outcome, controlOnly: true } : outcome
   })
-  options.ipcMain.handle(SSH_LINK_CHANNELS.upgrade, async (_event, request: { deviceId?: unknown; force?: unknown; desktopTooOld?: unknown; now?: unknown }) => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.upgrade, async (_event, request: { deviceId?: unknown; force?: unknown; desktopTooOld?: unknown; now?: unknown }) => {
     if (!request || !validDeviceId(request.deviceId) || !upgrader) return false
     if (!(await machineFor(request.deviceId))) return false
     return upgrader.request(request.deviceId, { force: request.force === true, desktopTooOld: request.desktopTooOld === true, now: request.now === true })
   })
-  options.ipcMain.handle(SSH_LINK_CHANNELS.send, (_event, request: { deviceId?: unknown; message?: unknown }) => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.send, (_event, request: { deviceId?: unknown; message?: unknown }) => {
     if (!request || typeof request.deviceId !== 'string') return false
     return links.send(request.deviceId, request.message)
   })
-  options.ipcMain.handle(SSH_LINK_CHANNELS.close, (_event, deviceId: unknown) => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.close, (_event, deviceId: unknown) => {
     if (typeof deviceId === 'string') windowClose(deviceId)
   })
 
-  options.ipcMain.handle(SSH_LINK_CHANNELS.setPaused, async (_event, deviceId: unknown, paused: unknown) => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.setPaused, async (_event, deviceId: unknown, paused: unknown) => {
     if (!validDeviceId(deviceId) || typeof paused !== 'boolean') return false
     const machine = await machineFor(deviceId)
     if (!machine) return false
@@ -242,7 +243,7 @@ export function registerSshLinkIpc(options: {
 
   // Recovery is bound to a registered account/device pair; the renderer supplies no command or filename.
   const starts = new Map<string, Promise<SshLinkOpenResult>>()
-  options.ipcMain.handle(SSH_LINK_CHANNELS.startService, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.startService, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
     if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
     const machine = await machineFor(deviceId)
     if (!machine) return { ok: false, reason: 'unmapped' }
@@ -272,7 +273,7 @@ export function registerSshLinkIpc(options: {
 
   type Conflict = NonNullable<Extract<SshLinkOpenResult, { ok: false }>['hostKey']>
   const conflicts = new Map<string, { machine: SshMachine; key: Conflict }>()
-  options.ipcMain.handle(SSH_LINK_CHANNELS.verifyIdentity, async (_event, deviceId: unknown, fingerprint: unknown): Promise<boolean> => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.verifyIdentity, async (_event, deviceId: unknown, fingerprint: unknown): Promise<boolean> => {
     if (!validDeviceId(deviceId) || typeof fingerprint !== 'string') return false
     const conflict = conflicts.get(deviceId)
     if (!conflict || conflict.key.fingerprint !== fingerprint) return false
@@ -284,7 +285,7 @@ export function registerSshLinkIpc(options: {
 
   // ── 登录(人点的那一下)──────────────────────────────────────────────────────
   const signIns = new Map<string, { askpass: DirectTerminalAskpass | null; done: Promise<SshLinkOpenResult> }>()
-  options.ipcMain.handle(SSH_LINK_CHANNELS.signIn, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.signIn, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
     if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
     const running = signIns.get(deviceId)
     if (running) return running.done
@@ -348,7 +349,7 @@ export function registerSshLinkIpc(options: {
       signIns.delete(deviceId)
     }
   })
-  options.ipcMain.handle(SSH_LINK_CHANNELS.answer, (_event, answer: SshLinkAnswer) => {
+  handleIpc(options.ipcMain, SSH_LINK_CHANNELS.answer, (_event, answer: SshLinkAnswer) => {
     if (!answer || typeof answer.deviceId !== 'string' || typeof answer.promptId !== 'string') return false
     const askpass = signIns.get(answer.deviceId)?.askpass
     if (!askpass) return false

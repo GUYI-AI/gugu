@@ -2,6 +2,7 @@
  * #7199 第二步在主进程里的那一份:授权(本机)、各动作族、被调用方的收发(DeviceActionHost)、设置页的 IPC。
  * 一个进程只有一份 —— 设备 RPC 频道断了重订(处理器按频道重建)也还是同一份,在跑的调用、待重推的结果不丢。
  */
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import os from 'node:os'
 import path from 'node:path'
 import type { IpcMain } from 'electron'
@@ -244,35 +245,35 @@ export function createDeviceActionsRuntime(input: {
       return client.available().ok ? client : null
     },
     registerIpc(ipcMain, getWindows) {
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.state, () => state())
+      handleIpc(ipcMain, DEVICE_ACTIONS_CHANNELS.state, () => state())
       // 先碰一下系统能力，第一次连接会弹系统授权框。
-      ipcMain.handle('device-actions:connect', async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
+      handleIpc(ipcMain, 'device-actions:connect', async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
         typeof group === 'string' ? connect(group) : { ok: false, code: 'unknown_group', message: 'group must be a string' })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.disconnect, (_event, group: unknown) => {
+      handleIpc(ipcMain, DEVICE_ACTIONS_CHANNELS.disconnect, (_event, group: unknown) => {
         if (typeof group !== 'string') return false
         actions.disconnect(group)
         input.log.info({ group }, 'device action group disconnected')
         return true
       })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.setActionEnabled, (_event, raw: unknown) => {
+      handleIpc(ipcMain, DEVICE_ACTIONS_CHANNELS.setActionEnabled, (_event, raw: unknown) => {
         const { action, enabled } = (raw ?? {}) as { action?: unknown; enabled?: unknown }
         if (typeof action !== 'string' || typeof enabled !== 'boolean') return false
         store.setActionEnabled(action, enabled)
         input.log.info({ action, enabled }, 'device action toggled')
         return true
       })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.setDenyAll, (_event, on: unknown) => {
+      handleIpc(ipcMain, DEVICE_ACTIONS_CHANNELS.setDenyAll, (_event, on: unknown) => {
         if (typeof on !== 'boolean') return false
         store.setDenyAll(on)
         input.log.info({ denyAll: on }, 'device actions deny-all')
         return true
       })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.resetOverrides, () => {
+      handleIpc(ipcMain, DEVICE_ACTIONS_CHANNELS.resetOverrides, () => {
         store.resetActionOverrides()
         return true
       })
       // 打开 x-apple.systempreferences: 或 ms-settings: 对应的系统设置面板。
-      ipcMain.handle('device-actions:open-system-settings', async (_event, url: unknown) => {
+      handleIpc(ipcMain, 'device-actions:open-system-settings', async (_event, url: unknown) => {
         if (typeof url !== 'string' || !/^(x-apple\.systempreferences:|ms-settings:)/.test(url)) return false
         await input.openSystemSettings(url)
         return true

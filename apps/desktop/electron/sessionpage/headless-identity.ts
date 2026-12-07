@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { startNativeConversationInboxHost } from '../session/main/core/sessions/native-conversation-inbox'
 // @@@task-shell-port (#5012) — 网页版无头宿主的会话身份接线:浏览器交登录态 → 宿主开账号并绑到会话。
 //
@@ -70,12 +71,12 @@ function createSessionpageIdentityAuthStore() {
 
 function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<SessionpagePlatformHooks, 'catalog'>): void {
   // #7103 人点的重试(经别的设备来也一样):这条会话下一次签咕咕额度真去问一次。
-  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event: unknown, sessionId: unknown) => {
+  handleIpc(hostIpc.ipcMain, SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event: unknown, sessionId: unknown) => {
     if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
     clearPlatformIssueBackoff(sessionId.trim())
   })
   // composer 下拉「咕咕提供的模型」那一组的数据源。渲染层走通用 invoke,所以这里按同名通道注册。
-  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event: unknown, input: unknown) => {
+  handleIpc(hostIpc.ipcMain, SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event: unknown, input: unknown) => {
     const row = (input ?? {}) as { providerId?: unknown; surface?: unknown; sessionId?: unknown }
     if (typeof row.providerId !== 'string') throw new Error('providerId must be a string')
     if (row.surface !== 'acp' && row.surface !== 'tui') {

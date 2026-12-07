@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 const paths = new WeakMap<File, string>()
 
 /**
@@ -12,5 +13,5 @@ export function fileOnDisk(file: File, path: string): File {
 
 /** Where this File is on this computer's disk: the path it was read from, or the one Electron knows for a dropped file. */
 export function pathOfFile(file: File): string {
-  return paths.get(file) ?? globalThis.window?.electronAPI?.getPathForFile(file) ?? ''
+  return paths.get(file) ?? electronBridge()?.getPathForFile(file) ?? ''
 }

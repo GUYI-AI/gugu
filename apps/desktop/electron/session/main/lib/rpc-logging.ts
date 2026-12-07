@@ -1,3 +1,4 @@
+import { IPC_ERROR, isIpcErrorEnvelope } from '@gugu/core/shared/ipcEnvelope';
 import type { HostIpcMain } from './host-ipc';
 import { log } from './logger';
 
@@ -18,7 +19,9 @@ export function withRpcLogging(target: HostIpcMain): HostIpcMain {
         obj.handle(channel, async (event, ...args: unknown[]) => {
           try {
             const result = await handler(event, ...args);
-            log.debug('rpc result', { channel, args: redactRpcArgs(channel, args), result });
+            // handleIpc answers a thrown error as data (@@@ipc-error): it is still the handler's error.
+            if (isIpcErrorEnvelope(result)) log.error('rpc error', { channel, args: redactRpcArgs(channel, args), err: result[IPC_ERROR] });
+            else log.debug('rpc result', { channel, args: redactRpcArgs(channel, args), result });
             return result;
           } catch (err) {
             log.error('rpc error', { channel, args: redactRpcArgs(channel, args), err });

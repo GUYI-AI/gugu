@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -20,7 +21,7 @@ export function registerTeamPaymentHost({ auth, getWindow, title }: {
     },
     report: error => createLogger('team/payment').warn({ error: String(error) }, 'Team payment browser failed'),
   })
-  ipcMain.handle('team-payment:open', (event, input: unknown) => {
+  handleIpc(ipcMain, 'team-payment:open', (event, input: unknown) => {
     const window = getWindow()
     if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame)
       return { ok: false, error: { code: 'forbidden' } }

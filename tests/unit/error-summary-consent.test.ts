@@ -10,12 +10,14 @@ import { registerErrorSummaryReporting } from '../../apps/desktop/electron/error
 
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events')
+  const { fromIpc } = await import('@gugu/core/shared/ipcError')
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   return {
     app: Object.assign(new EventEmitter(), { getPath: vi.fn(), getVersion: () => '0.3.2' }),
     ipcMain: Object.assign(new EventEmitter(), {
       handle: (channel: string, handler: (...args: unknown[]) => unknown) => { handlers.set(channel, handler) },
-      invoke: (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args),
+      // As a page reads it: through the error envelope handleIpc answers with (@@@ipc-error).
+      invoke: async (channel: string, ...args: unknown[]) => fromIpc(Promise.resolve(handlers.get(channel)!({}, ...args))),
       clearHandlers: () => handlers.clear(),
     }),
     BrowserWindow: { getAllWindows: vi.fn(() => []), fromWebContents: () => ({}) },
@@ -23,7 +25,7 @@ vi.mock('electron', async () => {
 })
 vi.mock('../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ warn: vi.fn() }) }))
 
-type FakeIpc = typeof ipcMain & { invoke: (channel: string, ...args: unknown[]) => unknown; clearHandlers: () => void }
+type FakeIpc = typeof ipcMain & { invoke: (channel: string, ...args: unknown[]) => Promise<unknown>; clearHandlers: () => void }
 const ipc = ipcMain as FakeIpc
 const hash = (id: string) => createHash('sha256').update(id).digest('hex')
 let root: string
@@ -56,74 +58,74 @@ afterEach(() => {
 })
 
 describe('help improve Gugu consent', () => {
-  it('is on for an account that never chose, and the reporting host reads it as allowed', () => {
+  it('is on for an account that never chose, and the reporting host reads it as allowed', async () => {
     start()
-    expect(ipc.invoke('error-summary:consent-read')).toEqual({ eligible: true, context: hash('u1'), decision: 'allowed' })
+    expect(await ipc.invoke('error-summary:consent-read')).toEqual({ eligible: true, context: hash('u1'), decision: 'allowed' })
     expect(localConsent()).toEqual({ eligible: true, context: hash('u1'), decision: 'allowed' })
   })
 
-  it('remembers turning it off per account across restarts, and turning it back on', () => {
+  it('remembers turning it off per account across restarts, and turning it back on', async () => {
     start()
     const changed = vi.fn()
     ipcMain.on('error-summary:consent-changed', changed)
-    expect(ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).toMatchObject({ decision: 'denied' })
+    expect(await ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).toMatchObject({ decision: 'denied' })
     expect(changed).toHaveBeenCalled()
 
     start()
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u1'), decision: 'denied' })
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u1'), decision: 'denied' })
     owner = 'u2'
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u2'), decision: 'allowed' })
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u2'), decision: 'allowed' })
     owner = 'u1'
-    expect(ipc.invoke('error-summary:consent-write', 'allowed', hash('u1'))).toMatchObject({ decision: 'allowed' })
+    expect(await ipc.invoke('error-summary:consent-write', 'allowed', hash('u1'))).toMatchObject({ decision: 'allowed' })
     start()
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ decision: 'allowed' })
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ decision: 'allowed' })
     expect(JSON.parse(readFileSync(join(root, 'error-summary-consent.json'), 'utf8'))).toEqual({ version: 1, denied: {} })
   })
 
-  it('stops reporting when turned off even if saving the choice fails', () => {
+  it('stops reporting when turned off even if saving the choice fails', async () => {
     writeFileSync(join(root, 'pending-error-summaries.json'), '[]')
     mkdirSync(join(root, 'error-summary-consent.json.tmp'))
     start()
-    expect(() => ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).toThrow()
+    await expect(ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).rejects.toThrow()
     expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
     expect(localConsent()).toMatchObject({ decision: 'unknown' })
   })
 
-  it('stops reporting at once when turned off and drops what was waiting', () => {
+  it('stops reporting at once when turned off and drops what was waiting', async () => {
     writeFileSync(join(root, 'pending-error-summaries.json'), '[]')
     start()
-    ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
+    await ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
     expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
     expect(localConsent()).toMatchObject({ decision: 'denied' })
   })
 
-  it('does not treat an unreadable record as on', () => {
+  it('does not treat an unreadable record as on', async () => {
     writeFileSync(join(root, 'error-summary-consent.json'), '{not json')
     start()
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ eligible: true, decision: 'unknown' })
-    expect(ipc.invoke('error-summary:consent-write', 'allowed', hash('u1'))).toMatchObject({ decision: 'allowed' })
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ eligible: true, decision: 'unknown' })
+    expect(await ipc.invoke('error-summary:consent-write', 'allowed', hash('u1'))).toMatchObject({ decision: 'allowed' })
   })
 
-  it('refuses a choice made for an account that is no longer signed in', () => {
+  it('refuses a choice made for an account that is no longer signed in', async () => {
     start()
     owner = 'u2'
-    expect(() => ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).toThrow()
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u2'), decision: 'allowed' })
+    await expect(ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).rejects.toThrow()
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ context: hash('u2'), decision: 'allowed' })
   })
 
-  it('has nothing to show before the account is known or in a build that does not record it', () => {
+  it('has nothing to show before the account is known or in a build that does not record it', async () => {
     owner = undefined
     start()
-    expect(ipc.invoke('error-summary:consent-read')).toEqual({ eligible: false, context: null, decision: 'unknown' })
+    expect(await ipc.invoke('error-summary:consent-read')).toEqual({ eligible: false, context: null, decision: 'unknown' })
     ipcMain.removeAllListeners()
     ipc.clearHandlers()
     owner = 'u1'
     registerErrorSummaryConsent({ eligible: false, owner: () => owner })
-    expect(ipc.invoke('error-summary:consent-read')).toMatchObject({ eligible: false, decision: 'unknown' })
-    expect(() => ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).toThrow()
+    expect(await ipc.invoke('error-summary:consent-read')).toMatchObject({ eligible: false, decision: 'unknown' })
+    await expect(ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))).rejects.toThrow()
   })
 
-  it('tells windows and the reporting host when the signed-in account changes', () => {
+  it('tells windows and the reporting host when the signed-in account changes', async () => {
     const send = vi.fn()
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { isDestroyed: () => false, send } }] as never)
     owner = undefined
@@ -181,7 +183,7 @@ describe('help improve Gugu consent', () => {
       const request = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1]
       expect(JSON.parse(String(request.body))).toEqual({ schemaVersion: 1, summary: { ...summary, version: '0.3.2', system: process.platform, time: expect.any(String) } })
       expect(request).toMatchObject({ credentials: 'omit', redirect: 'error' })
-      ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
+      await ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
       ipcMain.emit('error-summary:report', { sender: {} }, { context: hash('u1'), summary })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(fetch).toHaveBeenCalledTimes(1)

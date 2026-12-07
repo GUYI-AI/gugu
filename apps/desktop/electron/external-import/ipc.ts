@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { randomUUID } from 'node:crypto'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { join } from 'node:path'
@@ -67,7 +68,7 @@ export function registerExternalImportIpc(input: {
     return state
   }
 
-  input.ipc.handle(channels.scan, async (event): Promise<ExternalImportScan | null> => {
+  handleIpc(input.ipc, channels.scan, async (event): Promise<ExternalImportScan | null> => {
     const state = scope(event)
     if (!state) return null
     const scan = state.cursorScan ??= runCursorProcess(desktopWorkerPath('cursor-import'), { action: 'scan' }, state.controller.signal)
@@ -80,7 +81,7 @@ export function registerExternalImportIpc(input: {
     return { count: selected.rows.filter(row => !history().has(state.owner, 'cursor', row.sourceId)).length, pending: false }
   })
 
-  input.ipc.handle(channels.start, event => {
+  handleIpc(input.ipc, channels.start, event => {
     const state = requireScope(event)
     const selection = state.selection
     if (!selection) throw new Error('No conversation source is selected')
@@ -89,7 +90,7 @@ export function registerExternalImportIpc(input: {
     return { id, total: selection.rows.length + selection.failed }
   })
 
-  input.ipc.handle(channels.next, async (event, id: string): Promise<ExternalImportBatch> => {
+  handleIpc(input.ipc, channels.next, async (event, id: string): Promise<ExternalImportBatch> => {
     const state = requireScope(event)
     const run = state.runs.get(id)
     if (!run) throw new Error('Import is unavailable')
@@ -107,18 +108,18 @@ export function registerExternalImportIpc(input: {
     } finally { run.pending = false }
   })
 
-  input.ipc.handle(channels.cancel, (event, id: string) => {
+  handleIpc(input.ipc, channels.cancel, (event, id: string) => {
     const state = scope(event)
     state?.runs.get(id)?.controller.abort()
     state?.runs.delete(id)
   })
 
-  input.ipc.handle(channels.list, (event, source: unknown) => {
+  handleIpc(input.ipc, channels.list, (event, source: unknown) => {
     const state = scope(event)
     return state ? history().list(state.owner, parseSource(source)) : []
   })
 
-  input.ipc.handle(channels.read, (event, id: unknown, offset: unknown) => {
+  handleIpc(input.ipc, channels.read, (event, id: unknown, offset: unknown) => {
     const state = requireScope(event)
     if (typeof id !== 'string' || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) return null
     return history().read(state.owner, id, offset)

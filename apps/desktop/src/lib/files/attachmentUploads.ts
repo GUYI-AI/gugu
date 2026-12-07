@@ -1,4 +1,5 @@
 // Desktop is a client of the account's main-process queue; Android hosts the same queue in its renderer.
+import { electronBridge } from '@/platform/electronBridge'
 import { createDeclaredUploads, type AttachmentUploadTask, type DeclaredUploadProgress } from '@gugu/core/cloud/declaredUploads'
 import type { AttachmentUploadPlan } from '@gugu/core/cloud/attachmentsApi'
 import type { AttachmentProgressEvent } from '../../../electron/attachmentUploadHost'
@@ -12,7 +13,7 @@ const log = rendererLogger('chat/attachment-uploads')
 const timings = new Map<string, ReturnType<typeof attachmentSendTiming>>()
 const copies = new Map<string, Blob>(), shas = new Map<string, string>()
 const warn = (error: unknown) => log.warn({ error: String(error) }, 'Attachment upload host failed')
-const native = globalThis.window?.electronAPI
+const native = electronBridge()
 const invoke = (channel: string, messageId?: string) => native!.invoke(channel, messageId ? { messageId } : {})
 function progress(messageId: string, value?: DeclaredUploadProgress) {
   if (!native && value && !timings.has(messageId)) timings.set(messageId, attachmentSendTiming(messageId, value.chatId ?? ''))

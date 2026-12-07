@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import type { IpcMain, IpcMainInvokeEvent, BrowserWindow } from 'electron'
 import type { AccountClosureErrorCode, AccountClosureScope } from '../../shared/account-closure'
 import type { createDesktopClosureService } from './service'
@@ -9,7 +10,7 @@ export function isNativeAccountSender(event: IpcMainInvokeEvent, host: BrowserWi
   return !!host && !host.isDestroyed() && event.sender === host.webContents && event.senderFrame === event.sender.mainFrame
 }
 export function registerDesktopClosureIpc(ipc: Pick<IpcMain, 'handle'>, window: () => BrowserWindow | null, service: () => Service) {
-  ipc.handle(DESKTOP_CLOSURE_CHANNEL, async (event: IpcMainInvokeEvent, input: unknown) => {
+  handleIpc(ipc, DESKTOP_CLOSURE_CHANNEL, async (event: IpcMainInvokeEvent, input: unknown) => {
     try {
       const host = window()
       if (!isNativeAccountSender(event, host)) {

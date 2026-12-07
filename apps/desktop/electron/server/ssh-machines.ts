@@ -10,6 +10,7 @@
  *  · 渲染层(会话页经 gugu 侧的桥)问「哪些设备能直连」,决定新建时给不给「编程」、打开时用不用终端;
  *  · 会话页引擎开端口转发时问「这台怎么连」(DirectTerminalResolver)。
  */
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { remoteServerStartCommand } from './server-names'
 import { spawn, spawnSync } from '@gugu/core/local/childProcess'
 import crypto from 'node:crypto'
@@ -381,8 +382,8 @@ export function registerSshMachinesIpc(options: {
     const userId = await readOwnerId()
     return userId ? options.store.list().filter((m) => m.ownerUserId === userId) : []
   }
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.describe, async () => summarizeSshMachines(await mine()))
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.forget, async (_event, deviceId: unknown) => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.describe, async () => summarizeSshMachines(await mine()))
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.forget, async (_event, deviceId: unknown) => {
     if (typeof deviceId !== 'string' || !ID.test(deviceId)) return false
     // 只忘此刻登着的这个人装上的那台:别人(换号前的那个人)装的 ❌ 被这个人删掉;没登录 ⇒ 谁的都不删。
     const machine = (await mine()).find((m) => m.deviceId === deviceId)
@@ -392,7 +393,7 @@ export function registerSshMachinesIpc(options: {
     return options.store.forget(deviceId)
   })
 
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.reconcile, async (_event, input: unknown) => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.reconcile, async (_event, input: unknown) => {
     const { owner, present } = (input ?? {}) as { owner?: unknown; present?: unknown }
     if (!Array.isArray(present) || !present.every((id) => typeof id === 'string')) return 0
     const userId = await readOwnerId()
@@ -408,7 +409,7 @@ export function registerSshMachinesIpc(options: {
 
   // 设置页与会话页侧栏可能同时来问同一台:在途的并成一次,答案留一分钟(❌ 每个面各连一次 SSH)。
   const signInAsked = new Map<string, { at: number; answer: Promise<SshSignInState> }>()
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.signInState, async (_event, deviceId: unknown): Promise<SshSignInState> => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.signInState, async (_event, deviceId: unknown): Promise<SshSignInState> => {
     if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { state: 'unknown' }
     const answer = (async (): Promise<SshSignInState> => {
       const userId = await readOwnerId()

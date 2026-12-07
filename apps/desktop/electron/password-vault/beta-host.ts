@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { PASSWORD_SAVE_CARD_RPC } from '@gugu/core/shared/passwordCardCipher'
 import { passwordSaveCardHandler } from './save-card-host'
 import { PasswordSaveError } from './save-error'
@@ -145,7 +146,7 @@ async function snapshot(value: Account): Promise<PasswordSnapshot> {
 export function installPasswordBetaHost(host: NativeHost): void {
   if (native) return
   native = host
-  ipcMain.handle(PASSWORD_UI_CHANNEL, async (event, command: PasswordUiCommand): Promise<PasswordUiReply> => {
+  handleIpc(ipcMain, PASSWORD_UI_CHANNEL, async (event, command: PasswordUiCommand): Promise<PasswordUiReply> => {
     try {
       const window = host.window()
       if (!window || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) throw unavailable()

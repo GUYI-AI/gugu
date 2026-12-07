@@ -1,3 +1,5 @@
+import { handleIpc } from '@gugu/core/shared/ipcError';
+
 // @@@task-web-host — 注册器只认这个形状,不认 electron 的 IpcMain:宿主可能把请求从 WebSocket 接进来。
 type RpcIpcMainLike = {
   handle(
@@ -48,7 +50,7 @@ export function createRPCRouter<T extends RouterMap>(routers: T): T {
 // ipcMain at its full dot-joined path (e.g. "git.commit", "git.worktree.commit").
 function registerHandlers(ipcMain: RpcIpcMainLike, prefix: string, value: unknown): void {
   if (typeof value === 'function') {
-    ipcMain.handle(prefix, (event, ...args: unknown[]) => {
+    handleIpc(ipcMain, prefix, (event, ...args: unknown[]) => {
       const senderHandler = (value as Partial<SenderAwareHandler<unknown[], unknown>>)[
         senderHandlerSymbol
       ];

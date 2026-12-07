@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { messageForUser } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
@@ -542,9 +543,7 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = (window as unknown as {
-      electronAPI?: { invoke?: (channel: string, ...args: unknown[]) => Promise<unknown> }
-    }).electronAPI
+    const api = electronBridge()
     if (!api?.invoke) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))

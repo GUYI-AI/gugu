@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
@@ -26,7 +27,7 @@ export { attachmentsEndpoint }
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
 async function publishNative(args: Record<string, unknown>) {
   let answer: unknown
-  try { answer = await window.electronAPI!.invoke('files:publish', args) }
+  try { answer = await electronBridge()!.invoke('files:publish', args) }
   catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
   // A folder rule refused the file: the same refusal an upload gets, so the sender reads what the rule says.
   const refused = (answer as { refused?: { code: string; message: string; details?: string } } | null)?.refused
@@ -44,7 +45,7 @@ function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
 }
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
-  const native = globalThis.window?.electronAPI
+  const native = electronBridge()
   const path = native ? pathOfFile(file) : ''
   signal?.throwIfAborted()
   const drop = () => { void native?.invoke('attachments:drop', { messageId: scope.message_id }).catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload cancellation failed')) }
@@ -67,7 +68,7 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   return { staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes }
 }
 export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
-  const native = globalThis.window?.electronAPI
+  const native = electronBridge()
   if (native && !scope.is_whisper && await publishNative({ chatId: scope.chat_id }) === true) return { local: file }
   return cloudChatAttachment(endpoint, file, scope, signal)
 }
@@ -86,7 +87,7 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
  * together. Answers their messages in order; null when this device now uploads what it sends.
  */
 export async function publishKeptSend(files: readonly { file: File; message: Omit<CommitArgs, 'staging_key'> }[]): Promise<Record<string, unknown>[] | null> {
-  if (files.some(({ message }) => message.is_whisper) || !window.electronAPI) throw new Error('Project file audience changed')
+  if (files.some(({ message }) => message.is_whisper) || !electronBridge()) throw new Error('Project file audience changed')
   const onDisk = await Promise.all(files.map(async ({ file, message }) => {
     // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
     const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
@@ -112,7 +113,7 @@ export function publishDiskFile(file: DiskFile, args: Omit<CommitArgs, 'staging_
   return publishKept(file, args)
 }
 async function publishKept(file: DiskFile & { data?: ArrayBuffer }, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown> | null> {
-  if (args.is_whisper || !window.electronAPI) throw new Error('Project file audience changed')
+  if (args.is_whisper || !electronBridge()) throw new Error('Project file audience changed')
   const row = await publishNative({ chatId: args.chat_id, file, message: args }) as { id: string; message?: Record<string, unknown> } | null
   if (!row) return null
   const message = row.message
@@ -133,7 +134,7 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
   const { signal, onProgress } = options
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
   signal?.throwIfAborted()
-  const native = globalThis.window?.electronAPI
+  const native = electronBridge()
   const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, mimeType, new Uint8Array(await file.arrayBuffer())).kind === 'document'
   signal?.throwIfAborted()
   let item: { id: string; filename?: unknown } | null = null

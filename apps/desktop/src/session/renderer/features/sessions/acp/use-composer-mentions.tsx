@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge';
 import { useCallback, useEffect, useMemo, type RefObject } from 'react';
 import { useObserver } from 'mobx-react-lite';
 import { GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
@@ -110,7 +111,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
   // Transcript parsing is synchronous, so seed the task-scoped mention registry as soon as
   // the panel mounts instead of waiting for the user to open the @ popup.
   useEffect(() => {
-    if (!window.electronAPI) return;
+    if (!electronBridge()) return;
     let active = true;
     const mentionUri = store.chatState.uri ?? store.sessionId;
     // Registering is a side effect of the search, so a search that settles AFTER this effect was

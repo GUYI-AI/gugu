@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { BrowserWindow, type IpcMain } from 'electron'
 import { HOST_LAYER_SHOW } from '@shared/aux-window'
 import { openWindowLayer, WINDOW_LAYER_RANK, type WindowLayerContent } from './window-layers'
@@ -47,7 +48,7 @@ export function openHostLayer(parent: BrowserWindow, content: WindowLayerContent
 }
 
 export function registerHostLayer(ipc: IpcMain): void {
-  ipc.handle(HOST_LAYER_SHOW, (event, shown: unknown) => {
+  handleIpc(ipc, HOST_LAYER_SHOW, (event, shown: unknown) => {
     // The layer is opened by the same window's window.open, which returns only after openHostLayer ran.
     const parent = BrowserWindow.fromWebContents(event.sender)
     if (parent) layers.get(parent)?.show(shown === true)

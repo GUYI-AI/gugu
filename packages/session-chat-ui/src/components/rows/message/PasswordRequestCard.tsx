@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { throughIpc } from '@gugu/core/shared/ipcError'
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { PASSWORD_REQUEST_PREFIX, requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import type { ChatMessage } from '@session-chat/model'
@@ -189,7 +190,9 @@ export function PasswordRequestCard(props: { request: PasswordRequestView }) {
   // Once this card settled the request (已允许 / 已拒绝), the refresh its own action triggers must not overwrite that.
   let settled = false
   const scope = window as unknown as { passwordVaultBeta?: PasswordBetaUi; passwordSaveCards?: { forRequest(request: PasswordRequestView): PasswordBetaUi | undefined } }
-  const cardUi = scope.passwordSaveCards?.forRequest(props.request) ?? scope.passwordVaultBeta
+  // eslint-disable-next-line no-restricted-syntax -- this package has no electronBridge; it reads the bridge through the same envelope.
+  const vault = scope.passwordVaultBeta && throughIpc(scope.passwordVaultBeta)
+  const cardUi = scope.passwordSaveCards?.forRequest(props.request) ?? vault
   const ui = () => cardUi
   const refresh = async () => {
     try {
@@ -295,7 +298,7 @@ export function PasswordRequestCard(props: { request: PasswordRequestView }) {
       <div style={{ height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
         <Show when={current()} fallback={<span role="status" style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{state()}</span>}>
           <Show when={actionError()}><span role="alert" style={{ ...clip, 'font-size': '11px', color: vars.fgMuted }}>{actionError()}</span></Show>
-          <Show when={scope.passwordVaultBeta && !actionError()}><button type="button" style={{ ...quiet, 'padding-inline-start': 0 }} class={passwordQuietAction} disabled={busy()} onClick={fill}>{t('transcript.password.editInSettings')}</button></Show>
+          <Show when={vault && !actionError()}><button type="button" style={{ ...quiet, 'padding-inline-start': 0 }} class={passwordQuietAction} disabled={busy()} onClick={fill}>{t('transcript.password.editInSettings')}</button></Show>
           <span style={{ flex: '1 1 0' }} />
           <button type="button" style={quiet} class={passwordQuietAction} disabled={busy()} onClick={() => { void act({ type: 'reject-save', requestId: request.requestId }, t('transcript.password.rejected')).then(() => dropCard(request.requestId)) }}>{t('transcript.password.reject')}</button>
           <button type="button" style={{ ...solid, opacity: ready() ? 1 : 0.4, cursor: ready() ? 'pointer' : 'default' }} disabled={busy() || !ready()} onClick={submit}>{t('transcript.password.save')}</button>

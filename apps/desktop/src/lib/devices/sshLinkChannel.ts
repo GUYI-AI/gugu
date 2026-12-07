@@ -6,6 +6,7 @@
 //  · 一台机器的设备连接,形状与 Realtime 频道对齐(ready / send / 收到一条 / 断了),deviceRpc.ts 直接换用。
 // 手机与网页里没有主进程 ⇒ 清单恒为空、没有设备连接:远程 SSH 的机器在那里经咕咕云用(owner 2026-10-08 选 B)。
 
+import { electronBridge } from '@/platform/electronBridge'
 import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '../sshMachineAddresses'
 import { createSelectStore, patch, type Readable } from '../selectStore'
 import { onAccountChange, replica } from '../replica'
@@ -33,7 +34,7 @@ type ElectronBridge = {
 
 function bridge(): ElectronBridge | null {
   if (typeof window === 'undefined') return null
-  return (window as unknown as { electronAPI?: ElectronBridge }).electronAPI ?? null
+  return electronBridge() ?? null
 }
 
 // ── 这台桌面上的远程 SSH 机器 ──────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { fromIpc } from '@gugu/core/shared/ipcError';
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow, IpcMain, WebContents } from 'electron';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -16,7 +17,7 @@ const { attachAuxWindows, registerAuxWindowShow } = await import('../../apps/des
 const handlers = new Map<string, (event: { sender: WebContents }, name: unknown) => Promise<void> | void>();
 beforeEach(() => {
   handlers.clear(); state.owners.clear();
-  registerAuxWindowShow({ handle: (channel: string, handler: (event: { sender: WebContents }, name: unknown) => Promise<void> | void) => handlers.set(channel, handler) } as unknown as IpcMain);
+  registerAuxWindowShow({ handle: (channel: string, handler: (event: { sender: WebContents }, name: unknown) => Promise<void> | void) => handlers.set(channel, (event, name) => fromIpc(Promise.resolve(handler(event, name)))) } as unknown as IpcMain);
 });
 
 function onPlatform(platform: NodeJS.Platform) {

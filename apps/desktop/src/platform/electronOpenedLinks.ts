@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { OpenedLinkInbox } from '../../shared/opened-link-inbox'
 import { unavailableCapability } from './errors'
 import type { AppPlatform } from './types'
@@ -9,7 +10,7 @@ const errors = new Set<(error: unknown) => void>()
 let ready: Promise<void> | null = null
 let listening = false
 const bridge = () => {
-  const api = window.electronAPI
+  const api = electronBridge()
   if (!api) throw unavailableCapability('OAuth browser', 'electron')
   return api
 }

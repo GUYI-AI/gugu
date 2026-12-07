@@ -1,3 +1,4 @@
+import { passwordVaultBridge } from '@/platform/electronBridge'
 import type { PasswordBetaUi, PasswordRequestView, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { createPasswordCardKey, openPasswordCard, PASSWORD_SAVE_CARD_RPC, sealPasswordCard } from '@gugu/core/shared/passwordCardCipher'
 import { callDeviceRpc } from '../deviceRpc'
@@ -32,7 +33,7 @@ export function remotePasswordSaveCard(request: PasswordRequestView, local: Pass
 declare global { interface Window { passwordSaveCards?: { forRequest(request: PasswordRequestView): PasswordBetaUi | undefined } } }
 /** The renderer's entry installs the remote save card once (main.tsx). */
 export function installPasswordSaveCards(): void {
-  window.passwordSaveCards = { forRequest: request => remotePasswordSaveCard(request, window.passwordVaultBeta, async (deviceId, payload) => {
+  window.passwordSaveCards = { forRequest: request => remotePasswordSaveCard(request, passwordVaultBridge(), async (deviceId, payload) => {
     const reply = await callDeviceRpc<{ sealed: string }>(deviceId, PASSWORD_SAVE_CARD_RPC, payload, { timeoutMs: 15000 })
     if (!reply.result?.sealed || reply.error) throw new Error('password_card_unavailable')
     return reply.result

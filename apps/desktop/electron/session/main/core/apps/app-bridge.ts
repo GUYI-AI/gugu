@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
@@ -2469,7 +2470,7 @@ export function registerAppBridge(): void {
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(appProgramNotifiedChannel, { extensionId: appId, server, method: notification.method, ...params });
   });
-  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleAppBridgeCall);
+  handleIpc(ipcMain, EXTENSION_BRIDGE_CHANNEL, handleAppBridgeCall);
   // The theme a page loads in, for its first paint (EXTENSION_THEME_CHANNEL): what its context will say. The page is
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {

@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 // @@@logging (#2382) - renderer 侧日志:回传主进程,和主进程日志同流、同脱敏、同落盘。
 //
 // 为什么要回传:渲染侧的 `console` 只活在 devtools 里 —— 用户机器上崩了,那些行拿不回来。回传之后它们
@@ -17,7 +18,7 @@ interface ElectronBridge {
 }
 
 const bridge = (): ElectronBridge | null => {
-  const api = (globalThis as { electronAPI?: ElectronBridge }).electronAPI
+  const api = electronBridge()
   return api && typeof api.invoke === 'function' ? api : null
 }
 

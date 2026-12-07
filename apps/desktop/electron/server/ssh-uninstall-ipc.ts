@@ -5,6 +5,7 @@
  * 经 askpass 回到界面问人(同一个 askpass 模块)。目的地来自这台桌面记下的映射(ssh-machines.ts),
  * 渲染层只给设备 id,❌ 不能让界面指定任意地址去执行删除脚本。
  */
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import crypto from 'node:crypto'
 import { spawn } from '@gugu/core/local/childProcess'
 import type { BrowserWindow, IpcMain } from 'electron'
@@ -42,7 +43,7 @@ export function registerServerSshUninstallIpc(options: {
     if (win && !win.isDestroyed()) win.webContents.send(SERVER_SSH_MACHINES_CHANNELS.uninstallState, state)
   }
 
-  options.ipcMain.handle(
+  handleIpc(options.ipcMain, 
     SERVER_SSH_MACHINES_CHANNELS.uninstallStart,
     async (_event, request: { deviceId?: unknown }): Promise<ServerUninstallStartResponse> => {
       const deviceId = typeof request?.deviceId === 'string' ? request.deviceId : ''
@@ -115,7 +116,7 @@ export function registerServerSshUninstallIpc(options: {
     },
   )
 
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.uninstallConfirm, async (_event, runId: unknown) => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.uninstallConfirm, async (_event, runId: unknown) => {
     if (typeof runId !== 'string') return false
     const active = runs.get(runId)
     if (!active?.confirm || await options.currentUserId() !== active.userId || !active.confirm) return false
@@ -123,7 +124,7 @@ export function registerServerSshUninstallIpc(options: {
     return true
   })
 
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.uninstallCancel, (_event, runId: unknown) => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.uninstallCancel, (_event, runId: unknown) => {
     const active = runs.get(String(runId))
     if (!active) return false
     active.abort.abort()
@@ -132,7 +133,7 @@ export function registerServerSshUninstallIpc(options: {
     return true
   })
 
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.uninstallAnswer, (_event, answer: ServerUninstallAnswer) => {
+  handleIpc(options.ipcMain, SERVER_SSH_MACHINES_CHANNELS.uninstallAnswer, (_event, answer: ServerUninstallAnswer) => {
     const active = runs.get(String(answer?.runId))
     if (!active) return false
     return active.prompts.answer(String(answer?.promptId), typeof answer.value === 'string' ? answer.value : null)

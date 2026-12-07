@@ -1,3 +1,4 @@
+import { passwordVaultBridge } from '@/platform/electronBridge'
 import { useCallback, useState } from 'react'
 import type { PasswordSyncRequest, PasswordSyncView, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordVault } from '@/lib/passwordBetaNotifications'
@@ -19,7 +20,7 @@ export function usePasswordCommand() {
     try {
       // Bound before the vault answers: a reply that lands after the account changed is not put into the next one.
       const vault = passwordVault.at()
-      const reply = await window.passwordVaultBeta?.invoke(command)
+      const reply = await passwordVaultBridge()?.invoke(command)
       if (!reply?.ok) { setError(passwordErrorText(reply?.code ?? '')); return undefined }
       vault.set(reply.snapshot); setError('')
       return reply

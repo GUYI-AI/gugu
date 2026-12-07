@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { createReadStream } from 'node:fs'
 import { chmod, mkdir, rename, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -438,7 +439,7 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
     }
     return id
   }
-  ipc.handle('files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
+  handleIpc(ipc, 'files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
     try { return await host.publish(scope(event), row) } catch (error) {
       warn(error)
       // A folder rule's refusal keeps its code and the statement that refused (DETAIL) across the IPC boundary, which
@@ -448,7 +449,7 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       throw error
     }
   })
-  ipc.handle('attachments:declare', async (event, row: AttachmentDeclareRequest) => {
+  handleIpc(ipc, 'attachments:declare', async (event, row: AttachmentDeclareRequest) => {
     try { return await host.attachment(scope(event), { ...row, op: 'declare' }) } catch (error) {
       // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
       // rule's does on publish: the sender is told why this file did not go.
@@ -456,10 +457,10 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details } }
     }
   })
-  ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
-  ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
-  ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,
+  handleIpc(ipc, 'attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
+  handleIpc(ipc, 'attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
+  handleIpc(ipc, 'files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,
     (progress) => { if (!event.sender.isDestroyed()) event.sender.send('files:read-progress', progress) }))
-  ipc.handle('files:stage', (event, row: FileStageCommand) => host.stage(scope(event), row))
-  ipc.handle('files:stage-open', (event, row: { id: string }) => host.open(scope(event), row.id))
+  handleIpc(ipc, 'files:stage', (event, row: FileStageCommand) => host.stage(scope(event), row))
+  handleIpc(ipc, 'files:stage-open', (event, row: { id: string }) => host.open(scope(event), row.id))
 }

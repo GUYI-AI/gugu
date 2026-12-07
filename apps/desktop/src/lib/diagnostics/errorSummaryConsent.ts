@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { useSyncExternalStore } from 'react'
 import { ERROR_SUMMARY_CONSENT_CHANNELS as channels, type ErrorSummaryConsentSnapshot } from '../../../shared/error-summary-consent'
 
@@ -12,15 +13,16 @@ const publish = (next: ErrorSummaryConsentSnapshot) => { current = next; for (co
 async function refresh(): Promise<void> {
   const token = ++generation
   try {
-    const next = await window.electronAPI?.invoke(channels.read) as ErrorSummaryConsentSnapshot | undefined
+    const next = await electronBridge()?.invoke(channels.read) as ErrorSummaryConsentSnapshot | undefined
     if (token === generation) publish(next ?? unavailable)
   } catch { if (token === generation) publish(unavailable) }
 }
 
 export function installErrorSummaryConsent(): void {
-  if (!window.electronAPI || installed) return
+  const api = electronBridge()
+  if (!api || installed) return
   installed = true
-  window.electronAPI.eventOn(channels.changed, () => { void refresh() })
+  api.eventOn(channels.changed, () => { void refresh() })
   void refresh()
 }
 
@@ -29,7 +31,7 @@ export async function setErrorSummaryAllowed(allowed: boolean): Promise<void> {
   const context = current.context
   if (!current.eligible || context === null) throw new Error('Error summary consent is unavailable')
   const token = ++generation
-  const next = await window.electronAPI?.invoke(channels.write, allowed ? 'allowed' : 'denied', context) as ErrorSummaryConsentSnapshot
+  const next = await electronBridge()?.invoke(channels.write, allowed ? 'allowed' : 'denied', context) as ErrorSummaryConsentSnapshot
   if (token === generation) publish(next)
 }
 

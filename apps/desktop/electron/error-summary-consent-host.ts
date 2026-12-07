@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -46,8 +47,8 @@ export function registerErrorSummaryConsent(deps: {
   ipcMain.on('error-summary:read-local-consent', (reply: unknown) => {
     if (typeof reply === 'function') reply(store.snapshot())
   })
-  ipcMain.handle(channels.read, () => store.snapshot())
-  ipcMain.handle(channels.write, (_event, decision: unknown, scope: unknown) => store.set(decision, scope))
+  handleIpc(ipcMain, channels.read, () => store.snapshot())
+  handleIpc(ipcMain, channels.write, (_event, decision: unknown, scope: unknown) => store.set(decision, scope))
   let previousOwner = deps.owner()
   return {
     ...store,

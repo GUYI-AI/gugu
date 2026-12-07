@@ -22,6 +22,7 @@ function registerForTest() {
     './team-payment-checkout': { createTeamPaymentCheckout: () => ({ request, close }) },
     './team-payment-window': {},
     './lib/logger': {},
+    '@gugu/core/shared/ipcError': { handleIpc: (ipc: { handle: (...a: never[]) => void }, channel: never, handler: never) => ipc.handle(channel, handler) },
   }
   const exports = {} as { registerTeamPaymentHost: (deps: {
     auth: () => Promise<null>

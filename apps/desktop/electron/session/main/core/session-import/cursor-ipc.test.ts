@@ -1,3 +1,4 @@
+import { fromIpc } from '@gugu/core/shared/ipcError'
 import type { IpcMain, IpcMainInvokeEvent, BrowserWindow } from 'electron'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { externalImportChannels as channels } from '../../../../../src/session/shared/core/session-import/external-conversation-import'
@@ -19,7 +20,8 @@ function setup() {
     getWindow: () => ({ webContents: sender }) as unknown as BrowserWindow,
     getOwner: () => owner,
   })
-  return { call: (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args), switchOwner: () => { owner = 'owner-b'; host.ownerChanged() } }
+  // As the page reads it: through the error envelope handleIpc answers with (@@@ipc-error).
+  return { call: <T = unknown>(channel: string, ...args: unknown[]) => fromIpc(Promise.resolve(handlers.get(channel)!(event, ...args) as T)), switchOwner: () => { owner = 'owner-b'; host.ownerChanged() } }
 }
 const selected = { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 }
 
@@ -31,7 +33,7 @@ it('shares summary scans and imports without transferring bodies to the main sto
   expect(deps.run).toHaveBeenCalledTimes(1)
   finish({ action: 'scan', result: selected })
   expect(await Promise.all(scans)).toEqual([{ count: 1, pending: false }, { count: 1, pending: false }])
-  const { id } = host.call(channels.start)
+  const { id } = await host.call<{ id: string }>(channels.start)
   const batch = { imported: [{ sessionId: 'new', title: 'Title', projectId: null, importedAt: 1 }], failed: 0, alreadyImported: 0, done: 1, total: 1 }
   deps.run.mockResolvedValueOnce({ action: 'import', result: batch })
   expect(await host.call(channels.next, id)).toEqual(batch)
@@ -49,19 +51,19 @@ it('aborts old-owner scans and does not publish their results into the new accou
   expect(signal.aborted).toBe(true)
   finish({ action: 'scan', result: selected })
   expect(await scan).toBeNull()
-  expect(() => host.call(channels.start)).toThrow('No conversation source')
+  await expect(host.call(channels.start)).rejects.toThrow('No conversation source')
 })
 
 it('cancel aborts the in-flight import and rejects its late reply', async () => {
   deps.run.mockResolvedValueOnce({ action: 'scan', result: selected })
   const host = setup()
   await host.call(channels.scan)
-  const { id } = host.call(channels.start)
+  const { id } = await host.call<{ id: string }>(channels.start)
   let finish!: (value: unknown) => void
   deps.run.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const pending = host.call(channels.next, id)
   const signal = deps.run.mock.calls[1][2] as AbortSignal
-  host.call(channels.cancel, id)
+  void host.call(channels.cancel, id)
   expect(signal.aborted).toBe(true)
   finish({ action: 'import', result: { done: 1, total: 1 } })
   await expect(pending).rejects.toThrow('Import is unavailable')
@@ -69,7 +71,7 @@ it('cancel aborts the in-flight import and rejects its late reply', async () => 
 
 it('keeps ChatGPT export history from the retired import listable without scanning a source', async () => {
   const host = setup()
-  host.call(channels.list, 'chatgpt')
+  void host.call(channels.list, 'chatgpt')
   expect(deps.list).toHaveBeenCalledWith('owner-a', 'chatgpt')
   expect(deps.run).not.toHaveBeenCalled()
 })

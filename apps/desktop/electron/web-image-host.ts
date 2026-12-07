@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { ipcMain } from 'electron'
 import { egress } from '@gugu/core/shared/egress'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
@@ -54,5 +55,5 @@ async function bodyUpTo(response: Response, max: number): Promise<Uint8Array> {
 }
 
 export function registerWebImageHost(): void {
-  ipcMain.handle('web-image:fetch', (_event, href: unknown) => fetchWebImage(String(href)))
+  handleIpc(ipcMain, 'web-image:fetch', (_event, href: unknown) => fetchWebImage(String(href)))
 }

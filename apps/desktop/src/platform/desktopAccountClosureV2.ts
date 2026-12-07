@@ -1,7 +1,8 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { isAccountClosureV2ErrorCode, type AccountClosureV2Native } from '../../shared/account-closure-v2'
 const failure = (code: string): never => { throw Object.assign(new Error(code), { code }) }
 async function invoke(type: string, handle?: unknown, confirmation?: unknown): Promise<unknown> {
-  const api = window.electronAPI
+  const api = electronBridge()
   if (!api) return failure('closure_unavailable')
   let reply: unknown
   try { reply = await api.invoke('account-closure:v2', { type, ...(handle === undefined ? {} : { handle }), ...(confirmation === undefined ? {} : { confirmation }) }) }
@@ -33,7 +34,7 @@ export const unsupportedAccountClosureV2: AccountClosureV2Native = {
 
 /** Invoke only from an explicit user resume action, never reconciliation. */
 export async function resumeDesktopAgentsAfterAccountClosure(expectedOwnerId: string): Promise<void> {
-  const api = window.electronAPI
+  const api = electronBridge()
   if (!api) return failure('closure_unavailable')
   let reply: unknown
   try { reply = await api.invoke('account-closure:resume-paused', { ownerId: expectedOwnerId }) } catch { return failure('closure_unavailable') }

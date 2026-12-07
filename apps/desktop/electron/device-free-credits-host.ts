@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import { resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
@@ -27,7 +28,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
     }, auth)
     if (status) log.info({ ownerUserId, status }, 'device free credits claim')
   }
-  ipcMain.handle('device:free-credits-status', async () => {
+  handleIpc(ipcMain, 'device:free-credits-status', async () => {
     const auth = await currentAuthProvider()?.getAuth().catch(() => null)
     return auth ? readDeviceClaimStatus(deviceClaimStorePath(), auth.userId) : null
   })

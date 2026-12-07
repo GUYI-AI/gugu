@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError';
 import type { HostIpc, HostIpcMain } from '../lib/host-ipc';
 
 let lastActivity = performance.now();
@@ -39,7 +40,7 @@ export function withDatabaseActivity(host: HostIpc): HostIpc {
   const wrapped = new WeakMap<Listener, Listener>();
   return { ...host, ipcMain: {
     handle(channel, listener) {
-      host.ipcMain.handle(channel, (event, ...args) => {
+      handleIpc(host.ipcMain, channel, (event, ...args) => {
         const released = noteDatabaseActivity();
         activeRequests += 1;
         // Cancel synchronously, then await connection close asynchronously. A

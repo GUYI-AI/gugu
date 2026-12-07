@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
@@ -20,7 +21,7 @@ const CHUNK_ORPHAN_MS = 24 * 60 * 60_000
  * On the desktop main keeps every file this machine reads (its file cache): the page cache holds only what the page draws
  * from (previews, which revision a source was last read at). Originals and chunks an earlier build kept here are dropped.
  */
-export const mainKeepsFiles = !!globalThis.window?.electronAPI
+export const mainKeepsFiles = !!electronBridge()
 const ORIGINAL = new RegExp(`^${attachmentCacheOrigin}/account/[^/]+/sha256/`)
 const attachmentWriter = budgetedCacheWriter(attachmentCache, ATTACHMENT_CACHE_BYTES,
   (url, response) => mainKeepsFiles && (ORIGINAL.test(url) || url.startsWith(CHUNK_PREFIX)) ? 'drop' : !url.startsWith(CHUNK_PREFIX) ? 'budget'
@@ -51,11 +52,11 @@ const chunks: FileChunkCache = {
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
 const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
-const native = (op: string, context: FileContext, args = {}): Promise<unknown> => window.electronAPI
-  ? window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args }) : Promise.resolve(null)
+const native = (op: string, context: FileContext, args = {}): Promise<unknown> => electronBridge()
+  ?.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args }) ?? Promise.resolve(null)
 /** A read whose bytes the main process carries (this computer's copy, or one over the SSH link): how far it has come, while it runs. */
 async function nativeWithProgress(op: 'open' | 'ssh' | 'cloud', context: FileContext, args: Record<string, unknown>): Promise<unknown> {
-  const electron = window.electronAPI
+  const electron = electronBridge()
   if (!context.progress || !electron) return native(op, context, args)
   const id = crypto.randomUUID(), progress = context.progress
   const off = electron.eventOn('files:read-progress', (row) => {
@@ -182,7 +183,7 @@ export async function recordSentFile(revision: FileRevision): Promise<void> {
 
 /** The same bytes for a reader that holds no revision, a thumbnail or a sent copy (`localAttachmentCopy`). */
 export async function nativeLocalBytes(sha256: string, contentType = ''): Promise<{ url: string; size: number; blob(): Promise<Blob>; release(): Promise<void> } | null> {
-  if (!globalThis.window?.electronAPI) return null
+  if (!electronBridge()) return null
   const context: FileContext = { ref: { attachment_id: sha256 }, actor: fileReader(), signal: fileReadSignal() }
   const file = await storedBytes(context, sha256, contentType)
   if (!file) return null
@@ -210,7 +211,7 @@ export const fileMetadata = (itemId: string) => cloud.metadata({ ref: { item_id:
 
 /** The UI's placement and recent-open tracking share the resolver's no-network local probe. */
 export async function localFileRevision(itemId: string): Promise<FileRevision | null> {
-  if (!globalThis.window?.electronAPI) return null
+  if (!electronBridge()) return null
   const file = await resolveFile({ item_id: itemId }, fileReader(), { localOnly: true, signal: fileReadSignal() })
   if (file?.status !== 'ready') return null
   try { return file.revision } finally { await file.dispose() }

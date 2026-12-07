@@ -1,5 +1,6 @@
 // The signed-in account's IPC: the custom model key, account identity migration, the human auth session the renderer
 // pushes, and this device's runtime nudges and self snapshot.
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { ipcMain, type BrowserWindow } from 'electron'
 import type { DeviceRuntimeHost, writeHumanAuthSession } from '@gugu/core'
 import { CUSTOM_MODEL_KEY_CHANNEL } from '@gugu/session-core/models/custom-model'
@@ -25,28 +26,28 @@ interface AccountSessionIpcDeps {
 
 export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): void {
   // A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
-  ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
+  handleIpc(ipcMain, CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
     return (await loadCustomModels()).readCustomModelKey(connectionId)
   })
-  ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
+  handleIpc(ipcMain, 'account-identity-migration:prepare', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') {
       throw new Error('Account identity migration owner changed')
     }
     await deps.identityMigrationPause.prepare(ownerId, deps.state.mainRendererDocument)
   })
-  ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
+  handleIpc(ipcMain, 'account-identity-migration:finish', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') return
     await deps.identityMigrationPause.finish(ownerId)
   })
-  ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
+  handleIpc(ipcMain, 'human-auth-session:write', async (event, session: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     const document = deps.state.mainRendererDocument
     const written = await deps.humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
     await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })
-  ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
+  handleIpc(ipcMain, 'human-auth-session:clear', async (event, reason: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
@@ -64,5 +65,5 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     deps.state.deviceRuntimeHost?.notifyScheduledTasksChanged()
   })
   // @@@local-device-self - The renderer should not ask the cloud whether its own machine
-  ipcMain.handle('device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())
+  handleIpc(ipcMain, 'device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())
 }

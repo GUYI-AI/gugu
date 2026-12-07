@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { clipboard, ClipboardItem, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
@@ -55,7 +56,7 @@ export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatform
   setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, (itemId) => desktopFiles.forgetFile(itemId), desktopFiles.uploadKept)
 
   // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
-  ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
+  handleIpc(ipcMain, SESSION_TITLE_MODELS_CHANNEL, async () => {
     const models = await listPlatformModels(desktopAuthProvider())
     return models
       .filter((model) => model.enabled && !model.hidden && model.protocols.includes('openai-chat-completions'))
@@ -79,18 +80,18 @@ export function registerClipboardNotificationIpcHandlers(deps: ClipboardNotifica
   const { showAppNotification } = deps
   // @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
   // 必须 await 再 return true:否则 renderer 那句 await 会在剪贴板真正写好之前就拿到「成功」。
-  ipcMain.handle('clipboard:write-text', async (_event, value: unknown) => {
+  handleIpc(ipcMain, 'clipboard:write-text', async (_event, value: unknown) => {
     await clipboard.writeText(typeof value === 'string' ? value : String(value ?? ''))
     return true
   })
   // A picture is written here, not with the page's navigator.clipboard: that refuses whenever the calling document is not
   // focused, and the image viewer's own window draws a document of the main window's script.
-  ipcMain.handle('clipboard:write-image', async (_event, png: unknown) => {
+  handleIpc(ipcMain, 'clipboard:write-image', async (_event, png: unknown) => {
     if (!(png instanceof Uint8Array)) throw new Error('clipboard:write-image takes the PNG bytes')
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
     return true
   })
-  ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))
+  handleIpc(ipcMain, 'notifications:show', (_event, params: unknown) => showAppNotification(params))
 }
 
 /** What the file and folder pickers use from main.ts. */
@@ -101,7 +102,7 @@ interface DialogIpcDeps {
 
 /** The open-file and open-folder pickers, on the window the person asked from (dialogWindowFor) when there is one. */
 export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
-  ipcMain.handle('dialog:select-file', async () => {
+  handleIpc(ipcMain, 'dialog:select-file', async () => {
     const options: OpenDialogOptions = { properties: ['openFile'] }
     const parent = dialogWindowFor(deps.mainWindow())
     const result = parent
@@ -110,7 +111,7 @@ export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
     if (result.canceled) return null
     return result.filePaths[0] ?? null
   })
-  ipcMain.handle('dialog:select-directory', async () => {
+  handleIpc(ipcMain, 'dialog:select-directory', async () => {
     const options: OpenDialogOptions = {
       properties: ['openDirectory', 'createDirectory']
     }

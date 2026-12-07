@@ -82,6 +82,7 @@ export function exposeWireToWindows<Source>(
     ports.clear();
   }
 
+  // eslint-disable-next-line no-restricted-syntax -- deps.ipcMain is the desktop's HostIpcMain, which registers through handleIpc.
   deps.ipcMain.handle(connectChannel, async (event) => {
     const resolved = await source();
     if (served?.source !== resolved) {

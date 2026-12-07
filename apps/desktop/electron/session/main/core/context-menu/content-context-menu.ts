@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError';
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu, type ContentMenuEntry, type ContentMenuItem, findContentMenuItem } from '@shared/content-context-menu';
@@ -50,4 +51,4 @@ export async function handleContentMenuAction(event: IpcMainInvokeEvent, input: 
   }
 }
 
-export function registerContentContextMenus(ipc: IpcMain): void { ipc.handle('content-context-menu:action', handleContentMenuAction); }
+export function registerContentContextMenus(ipc: IpcMain): void { handleIpc(ipc, 'content-context-menu:action', handleContentMenuAction); }

@@ -1,3 +1,4 @@
+import { fromIpc } from '@gugu/core/shared/ipcError'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { wireHeadlessSessionpageIdentity } from '../../../../apps/desktop/electron/sessionpage/headless-identity'
 import type { HostIpc, HostIpcMain } from '../../../../apps/desktop/electron/session/main/lib/host-ipc'
@@ -55,7 +56,8 @@ const host: HostIpc = {
 const invoke = (channel: string, input: unknown) => {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`Missing IPC handler for ${channel}`)
-  return handler({ sender: { id: 1, postMessage: () => {} } }, input)
+  // As a page reads it: through the error envelope handleIpc answers with (@@@ipc-error).
+  return fromIpc(Promise.resolve(handler({ sender: { id: 1, postMessage: () => {} } }, input)))
 }
 
 describe('headless platform model IPC', () => {
@@ -73,11 +75,11 @@ describe('headless platform model IPC', () => {
     handlers.clear()
   })
 
-  it('trims valid retry IDs and refuses blank or non-string IDs before clearing backoff', () => {
-    expect(() => invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, '  ')).toThrow('session id is required')
-    expect(() => invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, 42)).toThrow('session id is required')
+  it('trims valid retry IDs and refuses blank or non-string IDs before clearing backoff', async () => {
+    await expect(invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, '  ')).rejects.toThrow('session id is required')
+    await expect(invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, 42)).rejects.toThrow('session id is required')
     expect(mocks.clearBackoff).not.toHaveBeenCalled()
-    expect(invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, '  session-fixture  ')).toBeUndefined()
+    expect(await invoke(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, '  session-fixture  ')).toBeUndefined()
     expect(mocks.clearBackoff).toHaveBeenCalledExactlyOnceWith('session-fixture')
   })
 

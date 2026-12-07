@@ -1,10 +1,11 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { isNativeAccountSender } from './ipc'
 import { isAccountClosureV2ErrorCode, type AccountClosureV2Handle, type AccountClosureV2Native } from '../../shared/account-closure-v2'
 const DESKTOP_CLOSURE_V2_CHANNEL = 'account-closure:v2'
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 export function registerDesktopClosureV2Ipc(ipc: Pick<IpcMain, 'handle'>, window: () => BrowserWindow | null, service: () => Promise<AccountClosureV2Native>) {
-  ipc.handle(DESKTOP_CLOSURE_V2_CHANNEL, async (event: IpcMainInvokeEvent, input: unknown) => {
+  handleIpc(ipc, DESKTOP_CLOSURE_V2_CHANNEL, async (event: IpcMainInvokeEvent, input: unknown) => {
     try {
       if (!isNativeAccountSender(event, window())) return { ok: false, code: 'wrong_local_owner' }
       if (!object(input) || typeof input.type !== 'string' || Object.keys(input).some(k => !['type', 'handle', 'confirmation'].includes(k))) return { ok: false, code: 'invalid_scope' }
@@ -47,7 +48,7 @@ export function registerDesktopClosureAgentResumeIpc(
   window: () => BrowserWindow | null,
   service: () => Promise<{ resumePausedAgents(expectedOwnerId: string): Promise<void> }>,
 ) {
-  ipc.handle('account-closure:resume-paused', async (event: IpcMainInvokeEvent, input: unknown) => {
+  handleIpc(ipc, 'account-closure:resume-paused', async (event: IpcMainInvokeEvent, input: unknown) => {
     try {
       if (!isNativeAccountSender(event, window())) return { ok: false, code: 'wrong_local_owner' }
       if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'ownerId') || typeof input.ownerId !== 'string'

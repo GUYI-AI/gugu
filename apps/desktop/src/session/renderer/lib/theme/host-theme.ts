@@ -18,6 +18,7 @@
  * `light` / `dark`,落在 `<html data-theme>` 上。选了 `system` 时真值随系统外观走,
  * 由 `startHostThemeSystemSync()` 一处负责改写属性 —— 两个 React 根都只是观察者。
  */
+import { electronBridge } from '@/platform/electronBridge';
 import { appThemeColors } from './app-theme-colors';
 import { readDevicePreferences, subscribeDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
 
@@ -71,7 +72,7 @@ function applyEffectiveTheme(theme: HostTheme, preference: ThemePreference): voi
  */
 export function notifyHostTheme(): void {
   if (typeof window === 'undefined') return;
-  window.electronAPI?.syncWindowTone?.(readEffectiveHostTheme(), appThemeColors());
+  electronBridge()?.syncWindowTone?.(readEffectiveHostTheme(), appThemeColors());
 }
 
 /** 读真值。属性缺失时按浅色 —— 与 index.html 里那段引导脚本的默认一致。 */

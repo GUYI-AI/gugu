@@ -16,7 +16,7 @@ function setup() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(`${outputText}\nexports.registerHtmlPreviewAnnotationIpc()`, {
-    exports: {}, require: () => ({ ipcMain, inspectHtmlPreviewAnnotation }),
+    exports: {}, require: () => ({ ipcMain, inspectHtmlPreviewAnnotation, handleIpc: (ipc: { handle: (...a: never[]) => void }, channel: never, handler: never) => ipc.handle(channel, handler) }),
   })
   const [channel, handler] = ipcMain.handle.mock.calls[0]
   return { channel, handler, inspectHtmlPreviewAnnotation }

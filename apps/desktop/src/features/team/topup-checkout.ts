@@ -1,3 +1,4 @@
+import { electronBridge } from '@/platform/electronBridge'
 import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../shared/team-topup'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
@@ -62,7 +63,7 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
   }
 }
 export const openTeamPayment: OpenTeamPayment = async (intent, action) => {
-  const invoke = window.electronAPI?.invoke
+  const invoke = electronBridge()?.invoke
   if (!invoke) throw new TeamCheckoutError('payment_unavailable')
   const answer = await invoke('team-payment:open', action ? { ...intent, action } : intent)
   if (!answer || typeof answer !== 'object' || !('ok' in answer)) throw new TeamCheckoutError('invalid_response')

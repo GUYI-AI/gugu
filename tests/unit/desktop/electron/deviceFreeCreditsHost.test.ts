@@ -25,6 +25,7 @@ function loadCreditsWiring() {
     readDeviceClaimStatus: vi.fn(async () => 'previous'),
     createLogger: () => ({ warn: vi.fn(), info: vi.fn() }),
     ipcMain: { handle: vi.fn<(_channel: string, _handle: () => Promise<string | null>) => void>() },
+    handleIpc: (ipc: { handle: (...a: never[]) => void }, channel: never, handler: never) => ipc.handle(channel, handler),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/device-free-credits-host.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {

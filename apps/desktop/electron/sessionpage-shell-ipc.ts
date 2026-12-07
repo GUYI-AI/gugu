@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { ipcMain } from 'electron'
 import type { DeviceRuntimeHost, DeviceRuntimeIdentityClient, RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceCommandHoldingResolver } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -29,7 +30,7 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 export function createShellChannelRegistry() {
   const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
   function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.handle>[1]): void {
-    ipcMain.handle(channel, handler)
+    handleIpc(ipcMain, channel, handler)
     remoteShellHandlers.set(channel, handler)
   }
   return { remoteShellHandlers, handleShellChannel }
@@ -50,7 +51,7 @@ interface SessionpageShellIpcDeps {
 /** The session-page shell channels: roster, agent card, birth group, share and feedback. */
 export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDeps): void {
   const { handleShellChannel, fatalBootDeps, authProvider, loadEmdashBridge, localSessionPeers, sendUiEvent } = deps
-  ipcMain.handle(SESSION_SHELL_CHANNELS.fatalBoot, (event, message: unknown) => {
+  handleIpc(ipcMain, SESSION_SHELL_CHANNELS.fatalBoot, (event, message: unknown) => {
     reportFatalBoot(event, message, fatalBootDeps)
   })
 
@@ -100,7 +101,7 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
     if (!emdash) throw new Error('任务页运行时不可用')
     return agentNamesFromPeers(await localSessionPeers(emdash, auth))
   })
-  ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unknown, remoteCard?: unknown) => {
+  handleIpc(ipcMain, SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unknown, remoteCard?: unknown) => {
     const auth = await authProvider()?.getAuth()
     if (!auth?.accessToken || !auth.userId) {
       sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgentUnavailable, hostCopy().hostErrors.shareAgentUnavailable)
@@ -125,7 +126,7 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
 
   // 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
   // 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
-  ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+  handleIpc(ipcMain, SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
     sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
     return true
   })
@@ -158,7 +159,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     deviceRuntimeHost,
     readAuth,
   } = deps
-  ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
+  handleIpc(ipcMain, 'sessionpage:agent-context', async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null
     const emdash = loadEmdashBridge()
@@ -184,12 +185,12 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     }
   })
 
-  ipcMain.handle('sessionpage:ensure-session-ready', async (_event, agentUserId: unknown) => {
+  handleIpc(ipcMain, 'sessionpage:ensure-session-ready', async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     return target ? ensureSessionpageSessionReady(target.sessionId, 'chat-send') : { status: 'ready' as const }
   })
 
-  ipcMain.handle('sessionpage:retry-platform-recovery', async (_event, sessionId: unknown) => {
+  handleIpc(ipcMain, 'sessionpage:retry-platform-recovery', async (_event, sessionId: unknown) => {
     if (typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new Error('session id is required for platform recovery retry')
     }
@@ -206,7 +207,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
 
   // (重)连接时的那一次对账:这台机器上每个 agent 此刻的条目。之后渲染层只吃 `agent-status-feed`。
   // Local reachability uses the command queue's holding fact, including live sibling instances.
-  ipcMain.handle('agent-status-feed:holding', async (_event, agents: unknown) => {
+  handleIpc(ipcMain, 'agent-status-feed:holding', async (_event, agents: unknown) => {
     if (!Array.isArray(agents)) throw new Error('Agent holding request must be an array')
     const deviceId = await localDeviceId()
     if (!deviceId) throw new Error('This computer is not identified')
@@ -226,9 +227,9 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     if (deviceRuntimeHost()?.getRuntimeLease()?.ownerId !== auth.userId) throw new Error('Agent holding owner changed')
     return Object.fromEntries(holdings)
   })
-  ipcMain.handle('agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
+  handleIpc(ipcMain, 'agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
 
-  ipcMain.handle('sessionpage:open-agent-file', async (
+  handleIpc(ipcMain, 'sessionpage:open-agent-file', async (
     _event,
     agentUserId: unknown,
     filePath: unknown,

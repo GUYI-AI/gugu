@@ -1,3 +1,4 @@
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type IpcMain, type WebContents } from 'electron'
 import { AUX_WINDOW_FOCUS, AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
@@ -73,7 +74,7 @@ const plainChildren = new WeakMap<WebContents, Map<string, BrowserWindow>>()
  * 主窗界面请主进程露出它开的一扇子窗(界面画好了)。只认这扇主窗自己开的、还藏着的那扇;别的名字、别的主窗一律不动。
  */
 export function registerAuxWindowShow(ipc: IpcMain): void {
-  ipc.handle(AUX_WINDOW_FOCUS, async (event, frameName: unknown) => {
+  handleIpc(ipc, AUX_WINDOW_FOCUS, async (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:focus takes the window name')
     const children = plainChildren.get(event.sender)
     if (!children) return
@@ -85,13 +86,13 @@ export function registerAuxWindowShow(ipc: IpcMain): void {
     else target.show()
     if (!target.isDestroyed()) target.focus()
   })
-  ipc.handle(AUX_WINDOW_SHOW, (event, frameName: unknown) => {
+  handleIpc(ipc, AUX_WINDOW_SHOW, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:show takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (!child || child.isDestroyed() || child.isVisible()) return
     return reveal(child)
   })
-  ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
+  handleIpc(ipc, AUX_WINDOW_HIDE, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (child) vanish(child)

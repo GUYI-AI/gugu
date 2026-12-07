@@ -1,3 +1,4 @@
+import { passwordVaultBridge } from '@/platform/electronBridge'
 import { useEffect } from 'react'
 import type { PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
@@ -6,7 +7,7 @@ import { replica, useReplica, type Retry } from '../replica'
 
 /** One vault command answered by this device's vault; a refusal is an error carrying the line the person reads. */
 async function ask(command: PasswordUiCommand): Promise<Extract<PasswordUiReply, { ok: true }>> {
-  const vault = window.passwordVaultBeta
+  const vault = passwordVaultBridge()
   if (!vault) throw new Error(passwordErrorText(''))
   const reply = await vault.invoke(command)
   if (!reply.ok) throw new Error(passwordErrorText(reply.code))
@@ -21,7 +22,7 @@ export const passwordVault = replica({
   // The vault is on this device: a read never waits for the network.
   networkMode: 'always',
   read: async (): Promise<PasswordSnapshot> => (await ask({ type: 'snapshot' })).snapshot,
-  watch: { start: () => window.passwordVaultBeta?.subscribe(() => { void passwordVault.refresh() }) ?? (() => undefined) },
+  watch: { start: () => passwordVaultBridge()?.subscribe(() => { void passwordVault.refresh() }) ?? (() => undefined) },
 })
 
 /** What an Agent proposed to save for one request (secrets included): held only while its form is shown (`keep: 0`), ❌ kept. */

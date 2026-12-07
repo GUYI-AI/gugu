@@ -6,7 +6,7 @@ import ts from 'typescript'
  * Where the main process registers IPC, read from source (main.ts is never imported: importing it boots the app).
  *
  * One entry per registration site, in source order:
- * - `ipcMain.handle/on/once/handleOnce/removeHandler(<channel>, …)`;
+ * - `ipcMain.handle/on/once/handleOnce/removeHandler(<channel>, …)`, and `handleIpc(ipcMain, <channel>, …)` as `handle`;
  * - `handleShellChannel(<channel>, …)` (main.ts's wrapper that also serves remote device sessions);
  * - a call to a helper that registers a whole family of channels itself (`register…Ipc(…)` and the few others
  *   below), kept as one opaque entry named after the helper.
@@ -32,6 +32,15 @@ function parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
 }
 
+/** `ipcMain.<method>(<channel>, …)`, or `handleIpc(ipcMain, <channel>, …)` (a `handle`). */
+function ipcMainCall(node: ts.CallExpression, text: (node: ts.Node) => string): { style: string; channel?: ts.Expression } | undefined {
+  const callee = node.expression
+  if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
+    && callee.expression.text === 'ipcMain' && IPC_MAIN_METHODS.has(callee.name.text)) return { style: callee.name.text, channel: node.arguments[0] }
+  if (ts.isIdentifier(callee) && callee.text === 'handleIpc' && node.arguments[0] && text(node.arguments[0]) === 'ipcMain') return { style: 'handle', channel: node.arguments[1] }
+  return undefined
+}
+
 function sitesIn(
   sourceFile: ts.SourceFile,
   root: ts.Node | undefined,
@@ -46,9 +55,9 @@ function sitesIn(
       const callee = node.expression
       const channel = node.arguments[0] ? text(node.arguments[0]) : ''
       const targetModule = extracted[text(callee)]
-      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
-        && callee.expression.text === 'ipcMain' && IPC_MAIN_METHODS.has(callee.name.text)) {
-        sites.push({ style: callee.name.text, channel, context: context.join(' > ') })
+      const main = ipcMainCall(node, text)
+      if (main) {
+        sites.push({ style: main.style, channel: main.channel ? text(main.channel) : '', context: context.join(' > ') })
       } else if (ts.isIdentifier(callee) && callee.text === 'handleShellChannel') {
         sites.push({ style: 'shell', channel, context: context.join(' > ') })
       } else if (targetModule) {

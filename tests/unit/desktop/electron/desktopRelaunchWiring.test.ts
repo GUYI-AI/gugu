@@ -11,9 +11,10 @@ function setup(dev = false) {
   const setImmediate = vi.fn((_run: () => void) => {})
   const setTimeout = vi.fn((_run: () => void, _delay: number) => ({ unref }))
   const ipcMain = { handle: vi.fn((_channel: string, _run: () => unknown) => {}) }
-  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain }
+  const handleIpc = (ipc: typeof ipcMain, channel: string, run: () => unknown) => ipc.handle(channel, run)
+  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain, handleIpc }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf("ipcMain.handle('app:relaunch'")
+  const start = source.indexOf("handleIpc(ipcMain, 'app:relaunch'")
   const end = source.indexOf('registerSessionpageShellIpcHandlers({', start)
   if (start < 0 || end < 0) throw new Error('Missing app relaunch route')
   const { outputText } = ts.transpileModule(source.slice(start, end), {

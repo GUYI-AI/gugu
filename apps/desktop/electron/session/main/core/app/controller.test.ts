@@ -1,3 +1,4 @@
+import { fromIpc } from '@gugu/core/shared/ipcError';
 import { describe, expect, it, vi } from 'vitest';
 import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 
@@ -16,7 +17,8 @@ describe('clipboard RPC failure contract', () => {
     const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>();
     registerRPCRouter({ app: appController }, { handle: (channel, handler) => { handlers.set(channel, handler); } });
 
-    await expect(handlers.get('app.clipboardWriteText')!({ sender: { id: 1 } }, 'file contents')).rejects.toBe(cause);
+    // As the renderer reads it: through the error envelope handleIpc answers with (@@@ipc-error).
+    await expect(fromIpc(Promise.resolve(handlers.get('app.clipboardWriteText')!({ sender: { id: 1 } }, 'file contents')))).rejects.toThrow(cause.message);
     expect(clipboardWriteText).toHaveBeenCalledWith('file contents');
   });
 });

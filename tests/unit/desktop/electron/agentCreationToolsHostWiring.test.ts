@@ -11,7 +11,7 @@ it('lists the current agent creation tools on each request', () => {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(`${outputText}\nexports.registerAgentCreationToolsIpc()`, {
-    exports: {}, require: () => ({ ipcMain, listAgentCreationTools }),
+    exports: {}, require: () => ({ ipcMain, listAgentCreationTools, handleIpc: (ipc: { handle: (...a: never[]) => void }, channel: never, handler: never) => ipc.handle(channel, handler) }),
   })
   const [channel, request] = ipcMain.handle.mock.calls[0]
   expect(channel).toBe('agent-creation-tools:list')

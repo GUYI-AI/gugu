@@ -1,6 +1,7 @@
 // The machines this desktop added over SSH and the remote tunnels, split out of main.ts: the shared SSH connections,
 // the device links, the tunnel IPC, and the install and uninstall IPC. main.ts calls installSshMachines exactly where
 // this code used to stand, so every listener, IPC handler and log line still happens at the same point of its load.
+import { handleIpc } from '@gugu/core/shared/ipcError'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import {
@@ -104,14 +105,14 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         log: (message, fields) => tunnelLog.info(fields ?? {}, message),
       })
       state.tunnelMachines = machines
-      ipcMain.handle(TUNNEL_MACHINES_CHANNELS.want, (_event, list: unknown) => {
+      handleIpc(ipcMain, TUNNEL_MACHINES_CHANNELS.want, (_event, list: unknown) => {
         const wants = Array.isArray(list)
           ? list.filter((w): w is TunnelWant => !!w && typeof (w as TunnelWant).deviceId === 'string' && typeof (w as TunnelWant).label === 'string')
           : []
         machines.want(wants)
         return machines.state()
       })
-      ipcMain.handle(TUNNEL_MACHINES_CHANNELS.state, () => machines.state())
+      handleIpc(ipcMain, TUNNEL_MACHINES_CHANNELS.state, () => machines.state())
       machines.onChange((tunnelState) => {
         const window = state.mainWindow
         if (window && !window.isDestroyed()) window.webContents.send(TUNNEL_MACHINES_CHANNELS.changed, tunnelState)

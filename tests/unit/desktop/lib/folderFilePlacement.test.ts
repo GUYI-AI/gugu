@@ -6,6 +6,7 @@ import { placeFolderFile } from '@/lib/files/attachmentsEndpoint'
 const io = vi.hoisted(() => ({ invoke: vi.fn(), endpoint: vi.fn(), upload: vi.fn(), place: vi.fn() }))
 
 vi.mock('@gugu/core/cloud/attachmentsApi', () => ({
+  AttachmentsError: class extends Error {},
   drawImagePreviews: vi.fn(),
   withUploadedAttachment: io.upload,
   placeAttachment: io.place,

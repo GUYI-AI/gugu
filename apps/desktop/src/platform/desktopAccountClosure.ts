@@ -1,8 +1,9 @@
+import { electronBridge } from '@/platform/electronBridge'
 import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 const failure = (code: AccountClosureErrorCode): never => { throw Object.assign(new Error(code), { code }) }
 async function invoke(type: string, scope: AccountClosureScope, receipt?: string): Promise<unknown> {
-  const api = window.electronAPI
+  const api = electronBridge()
   if (!api) return failure('closure_storage_unavailable')
   let reply: unknown
   try { reply = await api.invoke('account-closure:local', { type, scope, ...(receipt === undefined ? {} : { receipt }) }) }
