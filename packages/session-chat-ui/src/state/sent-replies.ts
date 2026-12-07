@@ -2,19 +2,19 @@ import { agentSendOf, replyItems, replySend, replySource, sentMessageId, success
 import { sentAttachmentsOf } from '@gugu/session-core/session-record/sent-attachment';
 import { sentFileGroups } from '@gugu/session-core/session-record/sent-file-groups';
 import { sendAddressesOf } from '@gugu/session-core/session-record/send-addresses';
-import { sentMessageOf } from '@gugu/session-core/session-record/sent-message';
+import { sentChatMessagesOf } from '@gugu/session-core/session-record/sent-message';
 import type { ChatMessage, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 
 /** The chat message one send put there, for the host's MessageBody; nothing when the receipt predates it. */
 export function sentMessagesOf(item: TranscriptItem): { sentMessages?: MessageItem[] } {
-  const message = sentMessageOf(item);
-  return message ? { sentMessages: [message] } : {};
+  const messages = sentChatMessagesOf(item);
+  return messages.length ? { sentMessages: messages } : {};
 }
 
 /** A group of file sends is one bubble: drawn by MessageBody only when every file in it can be. */
 function sentFileMessages(items: readonly TranscriptItem[], messageIds: readonly string[]): { sentMessages?: MessageItem[] } {
-  const byId = new Map(items.flatMap(item => { const message = sentMessageOf(item); return message ? [[message.id, message] as const] : []; }));
+  const byId = new Map(items.flatMap(item => sentChatMessagesOf(item).map(message => [message.id, message] as const)));
   const messages = messageIds.map(id => byId.get(id));
   return messages.every(Boolean) ? { sentMessages: messages as MessageItem[] } : {};
 }

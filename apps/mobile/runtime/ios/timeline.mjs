@@ -1,4 +1,5 @@
 import { createSessionTimeline } from '../../../../packages/session-core/src/session-record/timeline.ts'
+import { PHONE_TOOL_NAMES } from '../../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
 import { boundaryEntry, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../../packages/session-core/src/session-record/transport-trim.ts'
 import { phoneInterruptionRevision, projectPhoneTaskOutcomes } from '../phone-task-outcomes.mjs'
@@ -102,8 +103,7 @@ async function read(input) {
   }
   if (!cached) {
     let sink, settlementAt = null
-    // The phone runs Pi with Gugu's tools and no others, each by its bare name: Gugu's spelling here is `host`.
-    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [], toolNames: { kind: 'host' } },
+    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [], toolNames: PHONE_TOOL_NAMES },
       async start(events) { sink = events; events.onEntries(entries) }, async catchUp() {}, stop() {},
     }, { sessionId, now: () => settlementAt ?? Date.now() })
     cached = { timeline, sink, entries, revision, settle: value => {

@@ -120,12 +120,14 @@ export type McpToolNames = z.infer<typeof toolNamesSchema>;
 
 /**
  * 这条腿上咕咕工具在模型眼里的形态 —— 读 `toolNames` 的**唯一**入口,别处 ❌ 自己拆 `per-surface`。
- * 按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
+ * 不支持 MCP,或按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
  */
 export function mcpToolNamesOn(
-  toolNames: McpToolNames,
+  mcp: { kind: string; toolNames?: McpToolNames },
   surface: 'acp' | 'tui'
 ): McpSurfaceToolNames {
+  const toolNames = mcp.kind === 'supported' ? mcp.toolNames : undefined;
+  if (!toolNames) return { kind: 'unmeasured' };
   if (toolNames.kind !== 'per-surface') return toolNames;
   return toolNames.surfaces[surface] ?? { kind: 'unmeasured' };
 }

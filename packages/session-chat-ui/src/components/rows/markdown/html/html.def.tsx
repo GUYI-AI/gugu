@@ -143,7 +143,8 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         onCleanup(hydrateMentionIcons(root));
         // The chat files its pills link: the host reads them, and the block is built again with what it read.
         const files = untrack(() => props.node.layout.raw.fileLinks);
-        if (files) commands().onFileLinksShown?.(files);
+        const shown = files && commands().onFileLinksShown?.(files);
+        if (shown) onCleanup(shown);
         highlightNestedCode(root, caches);
         // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
         if (stream?.streaming()) {

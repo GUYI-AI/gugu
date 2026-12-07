@@ -1,7 +1,7 @@
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { AcpPlatformInjection, AdapterExit, AgentRunContext } from '@gugu/session-core/acp';
-import { acpErr, withGuguToolNames, type GuguToolSpelling } from '@gugu/session-core/acp';
+import { acpErr, withGuguToolNames } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type {
   AcpAgentApi,
@@ -185,9 +185,8 @@ async function provisionAcpConnection(
     });
 
   input.onStage?.('starting-engine', spawn.data.command);
-  const mcp = deps.agentHost.get(input.providerId)?.capabilities.mcp;
   // How this harness spells Gugu's tools on this leg: every event and approval enters under the canonical name.
-  const toolNames: GuguToolSpelling = mcp?.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, 'acp') : { kind: 'unmeasured' };
+  const toolNames = mcpToolNamesOn(deps.agentHost.get(input.providerId)?.capabilities.mcp ?? { kind: 'none' }, 'acp');
   const connection = await createAcpAgentConnection(
     {
       host: deps.host,

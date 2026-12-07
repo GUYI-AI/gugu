@@ -59,9 +59,10 @@ export type ChatCommands = {
   onRetrySend?: (itemId: string) => void;
   /**
    * The chat files a painted block's pills link (`gugu-file://…`): the host follows each and hands its name, or why it
-   * cannot be read, to `ChatState.session.setFileReading` whenever that changes; the pills are built with it.
+   * cannot be read, to `ChatState.session.setFileReading` whenever that changes; the pills are built with it. The
+   * returned cleanup runs when the block is no longer painted.
    */
-  onFileLinksShown?: (hrefs: readonly string[]) => void;
+  onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
   onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */

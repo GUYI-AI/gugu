@@ -1,15 +1,12 @@
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import type { TranscriptItem } from '../acp/models/turns/turn';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
-import { sentMessageId } from './reply-process';
+import { FILE_SEND_TOOLS, sentMessageId } from './reply-process';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { sendReceipt, sentAttachmentLink } from './send-receipt';
 
 /** Metadata from a confirmed send or an authorized IM row; never file bytes or a local path to open. */
 export type SentAttachment = { messageId: string; name: string; href: string; caption?: string; kind?: 'image' | 'file' };
-
-/** The two names of Gugu's file send: message_send with a file, and message_send_file, its old name (the gugu MCP's before 11-16, the phone runtime's before 12-06). */
-const FILE_SEND_TOOLS = new Set(['message_send', 'message_send_file']);
 
 /**
  * The files a successful root Gugu file send put in the conversation, in order: one for `file` / `file_path`, each of

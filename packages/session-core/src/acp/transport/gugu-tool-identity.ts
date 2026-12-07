@@ -9,6 +9,9 @@ import type { NormalizedEvent } from '../reducer/normalized-event';
  */
 export type GuguToolSpelling = McpSurfaceToolNames | { kind: 'host' };
 
+/** The phone runtime's spelling: it runs Pi with Gugu's tools and no others, each by its bare name. */
+export const PHONE_TOOL_NAMES: GuguToolSpelling = { kind: 'host' };
+
 type ToolEvent = Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>;
 
 /** The one spelling every reader knows: `mcp__gugu__<tool>`. */

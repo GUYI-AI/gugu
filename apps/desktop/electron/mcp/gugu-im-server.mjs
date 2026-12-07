@@ -3076,7 +3076,7 @@ function attachmentUploadFailure(error) {
 
 function sentAttachmentFields(message) {
   const folder = typeof message.file_item_id === 'string' ? { file: groupFileLink(message.file_item_id) } : {}
-  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
+  // Size and type let the task timeline draw the same file card as the chat (sentChatMessagesOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
   return { folder, card }
@@ -3140,7 +3140,7 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   for (const [index, entry] of args.files.entries()) {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
-    const item = shared.file_path ? await placedFileOf(shared, deps, chatId) : null
+    const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
     const message = await shareAttachment(await deps.attachmentsEndpoint(), {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
@@ -3148,7 +3148,8 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
       ...(!item && args.read_only === true ? { read_only: true } : {}),
     }).catch(refused)
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
-    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...sentAttachmentFields(message).folder })
+    const { folder, card } = sentAttachmentFields(message)
+    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...folder, ...card })
   }
   // The send is known by its last file's message, which carries the caption.
   const id = sent.at(-1).message_id
@@ -3157,27 +3158,23 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
     source_link: conversationLink(chatId, String(id).replace(/^msg:/, '')) })
 }
 
-/** One entry of `files` with the arguments every file of the send shares, made once per entry (`placedFileOf` keys on it). */
-const groupEntries = new WeakMap()
+/** One entry of `files` with the arguments every file of the send shares. */
 function groupEntryArgs(args, entry) {
-  if (!groupEntries.has(entry)) {
-    groupEntries.set(entry, { ...entry, ...(args.folder !== undefined ? { folder: args.folder } : {}),
-      ...(args.read_only !== undefined ? { read_only: args.read_only } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) })
-  }
-  return groupEntries.get(entry)
+  return { ...entry, ...(args.folder !== undefined ? { folder: args.folder } : {}),
+    ...(args.read_only !== undefined ? { read_only: args.read_only } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) }
 }
 
 /**
- * The folder file a send's file_path became, put once per call: a retried send (a refreshed sign-in) names the file the
- * first attempt put rather than putting a second.
+ * The folder file a send's file_path became, put once per call (`key`: the call's arguments, or the `files` entry it
+ * came from): a retried send (a refreshed sign-in) names the file the first attempt put rather than putting a second.
  */
 const placedFiles = new WeakMap()
-async function placedFileOf(args, deps, chatId) {
-  if (!placedFiles.has(args)) {
+async function placedFileOf(args, deps, chatId, key = args) {
+  if (!placedFiles.has(key)) {
     const folder = args.file ? undefined : (args.folder ?? ATTACHMENTS_FOLDER)
-    placedFiles.set(args, putFile(args, deps, { chatId, folder, label: 'message_send' }))
+    placedFiles.set(key, putFile(args, deps, { chatId, folder, label: 'message_send' }))
   }
-  return await placedFiles.get(args)
+  return await placedFiles.get(key)
 }
 
 /**
@@ -3833,7 +3830,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')
-  // The task timeline draws this send from its arguments and this receipt (sentMessageOf): the chat it landed in and the
+  // The task timeline draws this send from its arguments and this receipt (sentChatMessagesOf): the chat it landed in and the
   // widget's identity ride here.
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }

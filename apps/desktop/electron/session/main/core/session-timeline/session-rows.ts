@@ -160,8 +160,7 @@ function pinnedConnectionId(row: SessionRow): string | undefined {
 function toolSpellingFor(row: SessionRow): GuguToolSpelling {
   const leg = summaryRuntime(row.runtime);
   if (!row.provider || !isValidProviderId(row.provider) || (leg !== 'acp' && leg !== 'pty')) return { kind: 'unmeasured' };
-  const mcp = getPlugin(row.provider).capabilities.mcp;
-  return mcp.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, leg === 'acp' ? 'acp' : 'tui') : { kind: 'unmeasured' };
+  return mcpToolNamesOn(getPlugin(row.provider).capabilities.mcp, leg === 'acp' ? 'acp' : 'tui');
 }
 
 export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLocation {

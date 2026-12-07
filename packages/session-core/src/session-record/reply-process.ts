@@ -36,6 +36,9 @@ export function sourceChatMatches(facts: DeliveryReadFacts, chatId: unknown): bo
     && source.chatId === chatId;
 }
 
+/** Gugu's sends that may carry a file: message_send, and message_send_file, its old name (the gugu MCP's before 11-16, the phone runtime's before 12-06). */
+export const FILE_SEND_TOOLS: ReadonlySet<string> = new Set(['message_send', 'message_send_file']);
+
 function isRootGuguTool(item: ToolCallItem, tool: string): item is McpToolCall {
   return item.kind === 'mcp-tool-call' && item.tool === tool && isGuguServer(item.server) && !item.parentToolCallId;
 }
@@ -49,7 +52,7 @@ function isRootSend(item: ToolCallItem): item is McpToolCall {
   const output = item.rawOutput || item.outputText;
   const kept = rootSends.get(item);
   if (kept && kept.tool === item.tool && kept.input === item.rawInput && kept.output === output) return kept.root;
-  // A file send already has a file card and caption (sentAttachmentOf).
+  // A file send already has a file card and caption (sentAttachmentsOf).
   const root = sendReceipt(output)?.delivery !== 'owner-native'
     && ['message_send', 'widget_send'].includes(catalogCall(item.tool, item.rawInput)?.tool ?? item.tool)
     && !carriesFile(item.rawInput);
@@ -59,7 +62,7 @@ function isRootSend(item: ToolCallItem): item is McpToolCall {
 
 function carriesFile(input: string | undefined): boolean {
   const args = parseJson(input ?? '');
-  return Boolean(args?.file || args?.file_path);
+  return Boolean(args?.file || args?.file_path || args?.files);
 }
 
 // Readers share the parsed input cached for this call; they must not mutate it.
@@ -138,7 +141,7 @@ function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, tur
 /** Text and file sends share a destination; a captionless file does not have `text` to parse. */
 export function messageSendTargetOf(item: TranscriptItem, turn?: TranscriptTurn): Extract<AgentSendTarget, { kind: 'chat' }> | null {
   if (item.kind !== 'mcp-tool-call' || item.status === 'error' || item.parentToolCallId || !isGuguServer(item.server)
-    || !/(?:^|__)message_send(?:_file)?$/.test(item.tool)) return null;
+    || !FILE_SEND_TOOLS.has(item.tool)) return null;
   const args = parseJson(item.rawInput ?? '');
   return typeof args?.chat_id === 'string' && args.chat_id.trim() ? chatSendTarget(args, item, turn) : null;
 }
@@ -260,7 +263,7 @@ export function sentMessageId(item: McpToolCall): string | null {
 /** A real top-level Gugu send receipt, shared by chat projections and durable work reconciliation. */
 export function successfulGuguSendMessageId(item: ToolCallItem): string | null {
   if (item.kind !== 'mcp-tool-call' || !isGuguServer(item.server) || item.parentToolCallId || item.status !== 'done'
-    || !/(?:^|__)message_send(?:_file)?$/.test(item.tool)) return null;
+    || !FILE_SEND_TOOLS.has(item.tool)) return null;
   return sentMessageId(item);
 }
 

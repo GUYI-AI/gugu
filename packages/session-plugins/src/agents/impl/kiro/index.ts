@@ -6,6 +6,7 @@ import {
 } from '@gugu/session-core/agents/plugins';
 import { miseDependency } from '@gugu/session-core/agents/plugins/helpers';
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
+import { withServerTitledMcpIdentity } from './mcp-call';
 import { KIRO_LOGIN_METHOD_ID, kiroAuthStatus } from './auth';
 import { icon } from './icon';
 import { kiroMcpAdapter } from './mcp';
@@ -88,10 +89,7 @@ const plugin = definePlugin(
       supportedTransports: ['stdio', 'http'],
       // V3 loads MCP tools on demand: the model calls `load_resource`, then `tool_call {tool_id:'tool::gugu::<tool>', arguments}`
       // (3.0.0 spelled it `gugu::<tool>` with the arguments beside tool_id). This is what its model is told. Its ACP stream
-      // does not show it: the proxy's steps arrive titled `Tool Load` / `Tool Call` with no tool name, and the call itself
-      // as one more tool call titled `@gugu/<tool>` with `_meta.kiro.serverName`, which the decoder names
-      // `mcp__gugu__<tool>` (`serverTitledToolName`). So Kiro's calls are read on that one path; this declaration names
-      // nothing the stream carries (3.8.2 real turn, 2026-12-06).
+      // reports the call itself under another name, which its connection reads (`withServerTitledMcpIdentity`).
       toolNames: {
         kind: 'proxied',
         prefix: 'tool::gugu::',
@@ -153,19 +151,22 @@ const plugin = definePlugin(
   { icon }
 );
 
+const kiroAcp = createNativeAcpBehavior(() => ({
+  args: ['acp', '--agent-engine=v3'],
+  // Left alone, Kiro replaces its own binary in place on startup (measured: the 3.0.0 mise install reported 3.1.0
+  // after the first session). The version that runs is the one Gugu installed; updates go through mise.
+  env: { KIRO_NO_AUTO_UPDATE: '1' },
+}), {
+  preApprove: preApproveGuguTool,
+});
+
 export const provider = registerPluginBehavior(plugin, {
   auth: { checkStatus: kiroAuthStatus },
   sessionBundle: { materialize: materializeKiroSessionBundle },
   mcp: kiroMcpAdapter(),
   acp: {
-    ...createNativeAcpBehavior(() => ({
-      args: ['acp', '--agent-engine=v3'],
-      // Left alone, Kiro replaces its own binary in place on startup (measured: the 3.0.0 mise install reported 3.1.0
-      // after the first session). The version that runs is the one Gugu installed; updates go through mise.
-      env: { KIRO_NO_AUTO_UPDATE: '1' },
-    }), {
-      preApprove: preApproveGuguTool,
-    }),
+    ...kiroAcp,
+    connect: (io, toClient) => kiroAcp.connect(io, withServerTitledMcpIdentity(toClient)),
     catalogModelsInConfigUpdate: true,
     // Measured on 3.0.0: `<｜DSML｜function_calls` shows in the reply before each tool call; the call itself runs.
     modelsLeakingToolCallMarkers: ['deepseek-3.2'],

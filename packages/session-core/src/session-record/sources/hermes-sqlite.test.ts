@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { RecordEntry, SessionRecordSource } from '../contract';
 import { createSessionTimeline } from '../timeline';
 import { boundaryEntries, collectItems, contentEntries } from '../test-support';
-import { sentMessageOf } from '../sent-message';
+import { sentChatMessagesOf } from '../sent-message';
 import { createHermesSqliteSource } from './hermes-sqlite';
 import { SessionRecordNotFoundError } from './shared';
 
@@ -232,6 +232,6 @@ describe('hermes state.db 记录源', () => {
     disposers.push(() => timeline.dispose());
     const send = collectItems(timeline.getSnapshot().turns).find((item) => item.kind === 'mcp-tool-call');
     expect(send && 'outputText' in send ? send.outputText : undefined).toBe(receipt);
-    expect(send && sentMessageOf(send)).toMatchObject({ id: message, chat_id: chat, content: 'HERMES-OK' });
+    expect(send && sentChatMessagesOf(send)[0]).toMatchObject({ id: message, chat_id: chat, content: 'HERMES-OK' });
   });
 });

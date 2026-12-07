@@ -134,11 +134,20 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     return () => setInputFailures(current => current.filter(entry => entry !== target));
   }, []);
 
-  // The chat files a painted block links, followed as the chat's file pill follows them (its live replica): each answer,
-  // a file deleted later included, goes to the conversation's state, which builds the pill with it.
+  // The chat files the painted blocks link, followed as the chat's file pill follows them (its live replica) while a
+  // block links them: each answer, a file deleted later included, goes to the conversation's state, which builds the pill.
+  const shownLinks = useRef(new Map<string, number>());
   const [fileLinks, setFileLinks] = useState<readonly string[]>([]);
   const onFileLinksShown = useCallback<NonNullable<ChatCommands['onFileLinksShown']>>(hrefs => {
-    setFileLinks(known => hrefs.every(href => known.includes(href)) ? known : [...new Set([...known, ...hrefs])]);
+    const count = (step: number) => {
+      for (const href of hrefs) {
+        const n = (shownLinks.current.get(href) ?? 0) + step;
+        if (n > 0) shownLinks.current.set(href, n); else shownLinks.current.delete(href);
+      }
+      setFileLinks([...shownLinks.current.keys()]);
+    };
+    count(1);
+    return () => count(-1);
   }, []);
   const fileReadings = useReplicas(chatFileMetadata, fileLinks.map(href => [parseGroupFileLink(href)?.itemId ?? ''] as [string]));
   useEffect(() => {

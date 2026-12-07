@@ -216,7 +216,7 @@ describe('pluginRegistry', () => {
     const declared = pluginRegistry.getAll().flatMap((plugin) => {
       const mcp = plugin.capabilities.mcp;
       if (mcp.kind !== 'supported') return [];
-      return (['acp', 'tui'] as const).map((surface) => [`${plugin.metadata.id}/${surface}`, mcpToolNamesOn(mcp.toolNames, surface)] as const);
+      return (['acp', 'tui'] as const).map((surface) => [`${plugin.metadata.id}/${surface}`, mcpToolNamesOn(mcp, surface)] as const);
     });
     // How a model on that leg calls `widget_send {x: 1}`; null: the leg's harness reports the call canonically already
     // (its connection adapter joins it) or the leg is unmeasured.
