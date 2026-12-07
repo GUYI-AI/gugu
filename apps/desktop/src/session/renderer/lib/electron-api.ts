@@ -6,6 +6,9 @@
 //      Electron」,装了会把网页版误判成桌面版。
 //   2. window.electronAPI —— 桌面版:preload 注入。
 // 两个都没有 = 宿主没接线,**响亮失败**,不静默降级成「功能默默不工作」。
+import { throughIpc } from '@gugu/core/shared/ipcError'
+import { electronBridge } from '@/platform/electronBridge'
+
 export type SessionHostBridge = Pick<
   NonNullable<Window['electronAPI']>,
   'invoke' | 'eventSend' | 'eventOn' | 'getPathForFile' | 'requestWirePort'
@@ -17,9 +20,9 @@ export function findSessionHostBridge(): SessionHostBridge | null {
   if (typeof window === 'undefined') return null
   const injected = (window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY]
   if (injected && typeof (injected as SessionHostBridge).invoke === 'function') {
-    return injected as SessionHostBridge
+    return throughIpc(injected as SessionHostBridge)
   }
-  return window.electronAPI ?? null
+  return electronBridge() ?? null
 }
 
 export function electronApi(): SessionHostBridge {

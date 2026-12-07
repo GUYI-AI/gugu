@@ -138,8 +138,22 @@ const localeHookGates = [
   }
 ]
 
+// @@@ipc-error: Electron hands a page only the message of an error a main-process handler throws (no class, code, status,
+// cause). Invoke handlers are registered through handleIpc (@gugu/core/shared/ipcError), which sends the error as
+// data, and pages reach the preload's bridge through electronBridge (apps/desktop/src/platform/electronBridge.ts), which
+// throws it again whole. A handler registered or a bridge read around them gets the bare message back, or the data as a
+// success.
+const ipcHandleGate = {
+  selector: "CallExpression[callee.property.name=/^handle(Once)?$/]:matches([callee.object.name=/^(ipcMain|ipc)$/], [callee.object.property.name=/^(ipcMain|ipc)$/])",
+  message: 'Register an invoke handler with handleIpc (@gugu/core/shared/ipcError): a handler registered directly loses its error\'s class, code and status on the way to the page.'
+}
+const ipcBridgeGate = {
+  selector: "MemberExpression[property.name=/^(electronAPI|passwordVaultBeta)$/]",
+  message: 'Read the preload bridge through electronBridge (apps/desktop/src/platform/electronBridge.ts): read directly, a main-process error arrives as data instead of being thrown.'
+}
+
 // An override replaces no-restricted-syntax whole: the host-code overrides below spread these to keep the top-level gates.
-const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport]
+const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport, ipcHandleGate, ipcBridgeGate]
 
 module.exports = {
   root: true,
@@ -335,7 +349,9 @@ module.exports = {
           noSyncSpawnInput,
           noBareAuthRefresher,
           noMintCanonicalPath,
-          noDynamicElectronImport
+          noDynamicElectronImport,
+          ipcHandleGate,
+          ipcBridgeGate
         ]
       }
     },
@@ -389,6 +405,13 @@ module.exports = {
       // rule guards product code only.
       files: ['tests/**'],
       rules: { 'no-restricted-syntax': ['error', noSyncSpawnInput] }
+    },
+
+    {
+      // Scripts drive a page from outside it (CDP probes, smoke runs) and test fixtures stand in for the host: they reach the
+      // raw bridge and register raw handlers on purpose (@@@ipc-error guards product code).
+      files: ['scripts/**', '**/test-support/**'],
+      rules: { 'no-restricted-syntax': ['error', noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport] }
     },
     {
       // @@@canonical-path: the one producer, the one wire boundary and the feed's decoder make the type; a test names its fixture

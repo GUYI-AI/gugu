@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { installProcessMetricsResponder } from './process-metrics-responder';
+import { unwrapInPreload } from '@gugu/core/shared/ipcEnvelope';
 
 import {
   BACKGROUND_PAGE_ARG,
@@ -46,7 +47,7 @@ async function call(method: string, args?: unknown): Promise<unknown> {
   // script can neither fake nor extend it — and before anything is awaited: the activation lapses. Main judges it with
   // every other refusal (`callRefusal`), as the phone's host judges what its gate read.
   const gesture = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
-  const response = (await ipcRenderer.invoke(EXTENSION_BRIDGE_CHANNEL, {
+  const response = unwrapInPreload(await ipcRenderer.invoke(EXTENSION_BRIDGE_CHANNEL, {
     method,
     args,
     gesture,

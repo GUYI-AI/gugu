@@ -10,6 +10,7 @@ import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
+import { electronBridge } from './electronBridge'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
@@ -35,7 +36,7 @@ export function desktopSystemPermissions(os: HostOs): SystemPermission[] {
 const DESKTOP_SYSTEM_PERMISSIONS: readonly SystemPermission[] = desktopSystemPermissions(hostOs())
 
 function electronApi() {
-  return window.electronAPI
+  return electronBridge()
 }
 
 function unavailable(feature: string): Error {

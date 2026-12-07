@@ -3,6 +3,7 @@ import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
+import { unwrapInPreload } from '@gugu/core/shared/ipcEnvelope'
 
 import {
   RENDERER_COMMAND_DOMAINS,
@@ -86,7 +87,7 @@ function emdashRequestWirePort(channel: string): Promise<void> {
       }
     }
     ipcRenderer.once(portChannel, listener)
-    Promise.resolve(ipcRenderer.invoke(connectChannel)).catch((error: unknown) => {
+    ipcRenderer.invoke(connectChannel).then(unwrapInPreload).catch((error: unknown) => {
       ipcRenderer.removeListener(portChannel, listener)
       reject(error instanceof Error ? error : new Error(String(error)))
     })
@@ -156,14 +157,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   subscribeAppActive: (callback: (active: boolean) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, active: boolean): void => callback(active)
     ipcRenderer.on('app:active-changed', listener)
-    void ipcRenderer.invoke('app:is-active').then(callback)
+    void ipcRenderer.invoke('app:is-active').then(unwrapInPreload).then(callback)
     return () => ipcRenderer.removeListener('app:active-changed', listener)
   },
   // 人离开了咕咕 / 回来了(main.ts @@@app-presence):先答一次当下,之后每次变化再答。只给「回前台重读」用。
   subscribeAppPresence: (callback: (present: boolean) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, present: boolean): void => callback(present)
     ipcRenderer.on('app:presence-changed', listener)
-    void ipcRenderer.invoke('app:is-present').then(callback)
+    void ipcRenderer.invoke('app:is-present').then(unwrapInPreload).then(callback)
     return () => ipcRenderer.removeListener('app:presence-changed', listener)
   },
   // 本机在当前账号的设备里认出了自己(main.ts device:self-identified):设备表要按「哪一行是本机」重读。
