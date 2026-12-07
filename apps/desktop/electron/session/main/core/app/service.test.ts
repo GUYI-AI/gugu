@@ -384,3 +384,28 @@ it('checks installed apps in probe order and shares a scan until the cache expir
     if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);
   }
 });
+
+it('checks the programs side by side: a scan waits for its slowest program, not their sum', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-02-01T00:00:00Z'));
+  setPlatform('darwin');
+  const pending: Array<() => void> = [];
+  mocks.checkBundle.mockReset();
+  mocks.checkBundle.mockImplementation(() => new Promise<boolean>((resolve) => { pending.push(() => resolve(false)) }));
+  mocks.checkAppName.mockImplementation(async () => false);
+  mocks.checkCommand.mockImplementation(async () => false);
+  mocks.checkMdfind.mockImplementation(async () => false);
+  try {
+    const scan = appService.checkInstalledApps();
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(1));
+    // Every program's first probe has started before any has answered.
+    const started = pending.length;
+    expect(new Set(mocks.checkBundle.mock.calls.map(([id]) => id)).size).toBe(started);
+    mocks.checkBundle.mockImplementation(async () => false);
+    while (pending.length) pending.shift()!();
+    expect(await scan).toMatchObject({ finder: true, vscode: false });
+  } finally {
+    vi.useRealTimers();
+    if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);
+  }
+});

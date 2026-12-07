@@ -210,29 +210,20 @@ class AppService implements IInitializable, IDisposable {
     return scan;
   }
 
+  // One process per probe; the programs are checked side by side, so a scan takes as long as its slowest program, not their sum.
   private async scanInstalledApps(): Promise<Record<string, boolean>> {
     const platform = process.platform as PlatformKey;
-    const availability: Record<string, boolean> = {};
-
-    for (const openInApp of Object.values(OPEN_IN_APPS)) {
+    return Object.fromEntries(await Promise.all(Object.values(OPEN_IN_APPS).map(async (openInApp): Promise<[string, boolean]> => {
       const platformConfig = openInApp.platforms[platform];
-      if (!platformConfig && !openInApp.alwaysAvailable) {
-        availability[openInApp.id] = false;
-        continue;
-      }
-      if (openInApp.alwaysAvailable) {
-        availability[openInApp.id] = true;
-        continue;
-      }
+      if (openInApp.alwaysAvailable) return [openInApp.id, true];
+      if (!platformConfig) return [openInApp.id, false];
       try {
-        availability[openInApp.id] = await checkPlatformApp(platformConfig, platform);
+        return [openInApp.id, await checkPlatformApp(platformConfig, platform)];
       } catch (error) {
         log.error(`Error checking installed app ${openInApp.id}:`, error);
-        availability[openInApp.id] = false;
+        return [openInApp.id, false];
       }
-    }
-
-    return availability;
+    })));
   }
 
   async openExternal(url: string): Promise<void> {
