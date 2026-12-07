@@ -178,7 +178,7 @@ export type BesideDocument =
   | { kind: 'offline'; machine: string; deviceId: string };
 
 /** `readAtPath`'s answer (#1927): the file and its text, or which of the three ways it is not there to read. */
-export type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
+type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
