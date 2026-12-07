@@ -9,7 +9,7 @@ import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -43,6 +43,7 @@ import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -2510,12 +2511,19 @@ async function carriedExpertBlock(deps, agentId) {
 
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    // The picture is checked before anything is saved: a file that is no picture fails the whole call.
+    const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
     // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
     const id = await deps.restRpc('save_expert', {
       p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
       p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
       ...(args.skills === undefined ? {} : { p_skills: args.skills }),
     }, 'identity')
+    // The picture goes up under the saved expert's id, so it can only follow the save: a failure there names the expert
+    // already saved, so a retry passes its expert_id instead of creating it again.
+    if (picture) await setExpertAvatar(id, picture, deps).catch((error) => {
+      throw new Error(`expert_save: expert ${id} was saved, but its picture was not (${error instanceof Error ? error.message : String(error)}). Call expert_save again with expert_id ${id} and avatar_path; do not create it again.`)
+    })
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
@@ -2525,7 +2533,7 @@ async function handleExpert(args, deps) {
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
     return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
   }
   if (args.action === 'use') {
@@ -2607,27 +2615,27 @@ async function handleProfile(args, deps) {
 // An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
 // agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
 // sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
-const AVATAR_EDGE = 512
-const AVATAR_MAX_BYTES = 500 * 1024
-async function ownAvatarPicture(filePath, deps) {
+const AVATAR_EDGE = 256
+const AVATAR_MAX_BYTES = 100 * 1024
+async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
   const args = { file_path: filePath }
   const name = basename(String(filePath))
-  const { size } = await uploadTarget('profile_update', args)
+  const { size } = await uploadTarget(tool, args)
   if (size > AGENT_AVATAR_MAX_BYTES) {
-    throw new Error(`profile_update: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
+    throw new Error(`${tool}: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
   }
-  const bytes = new Uint8Array(await readUploadBytes('profile_update', args, AGENT_AVATAR_MAX_BYTES))
-  const notPicture = `profile_update: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
+  const bytes = new Uint8Array(await readUploadBytes(tool, args, AGENT_AVATAR_MAX_BYTES))
+  const notPicture = `${tool}: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
   if (!imagePixelSize(bytes)) throw new Error(notPicture)
-  if (!deps.scaleImage) throw new Error('profile_update: this host cannot scale pictures, so it cannot set an avatar')
+  if (!deps.scaleImage) throw new Error(`${tool}: this host cannot scale pictures, so it cannot set an avatar`)
   for (const quality of [0.9, 0.7, 0.5]) {
     const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
       // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
       // in time): say what it said, not that the file is no picture.
-      .catch((error) => { throw new Error(`profile_update: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
+      .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
     if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
   }
-  throw new Error(`profile_update: ${name} stays above 500 KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+  throw new Error(`${tool}: ${name} stays above ${AVATAR_MAX_BYTES / 1024} KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
 }
 async function setOwnAvatar(file, deps) {
   const agentId = deps.context.agentId
@@ -2646,6 +2654,20 @@ async function setOwnAvatar(file, deps) {
       return url
     },
   }, await currentAuthUserId(deps), agentId, file)
+}
+
+// An expert's face: the same upload as an agent's own (setOwnedAgentAvatar: a new key under the owner's prefix each time,
+// the replaced picture removed), saved on the expert's row by identity.set_expert_avatar.
+async function setExpertAvatar(expertId, file, deps) {
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const replaced = replacedAgentAvatarPath(await deps.restRpc('set_expert_avatar', { p_expert_id: expertId, p_avatar: url }, 'identity'), url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced expert avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), `expert-${expertId}`, file)
 }
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
@@ -2847,6 +2869,21 @@ async function folderItemAs(deps, itemId, as) {
     if (error instanceof RpcHttpError && /workspace_item_not_found/.test(error.detail ?? '')) return null
     throw error
   }
+}
+
+// A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
+// the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
+async function generateImage({ prompt, size = '1024x1024' }, deps) {
+  const adapter = deps.context.generateImage
+  if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
+  const { bytes, contentType } = await adapter.run({ prompt, size }, deps.signal ?? new AbortController().signal)
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
+    { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
+  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength,
+    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
 async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
@@ -3297,6 +3334,13 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: GENERATE_IMAGE_TOOL,
+    writer: true,
+    description: 'Generate a picture from a text prompt; it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar.',
+    schema: imageGenerationArgs,
+    handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
+  },
+  {
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
@@ -3620,7 +3664,7 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 512×512 px and becomes your face everywhere.',
+    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 256×256 px and becomes your face everywhere.',
     schema: z.object({
       display_name: z.string().optional(),
       avatar_path: uploadFilePathSchema.optional(),
@@ -3632,11 +3676,13 @@ export const TOOL_DEFS = [
   {
     name: 'expert_save',
     writer: true,
-    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. Returns its id. Read guide_read expert-manager first.',
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. It can carry skills and a face (avatar_path). Returns its id. Read guide_read expert-manager first.',
     schema: z.object({
       expert_id: z.string().optional(),
       ...EXPERT_FIELDS,
       skills: EXPERT_SKILLS,
+      avatar_path: z.string().optional()
+        .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB), e.g. one generate_image saved: scaled to 256×256 px, it becomes the expert\'s face.'),
     }),
     handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
   },

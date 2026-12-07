@@ -24,7 +24,6 @@ import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } 
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
   codexPlatformProviderArgs,
   pluginRegistry,
   resolveSessionpageCredentialLifecycle,
@@ -398,9 +397,6 @@ function credentialRequestAuthorized(request: import('node:http').IncomingMessag
   return authorization === `Bearer ${secret}`
 }
 
-// These local capability hints must not reach the model gateway.
-const LOCAL_ONLY_REQUEST_HEADERS = new Set([CODEX_ACTOR_AUTHORIZATION_HEADER])
-
 /** 宿主听「这条会话的哪些模型被会员档收掉了」(#7056):界面据此刷新目录、在下一轮之前停下说清。 */
 let membershipListener: ((change: { sessionId: string; locked: readonly string[] }) => void) | null = null
 
@@ -446,7 +442,6 @@ async function proxyPlatformRequest(
   }
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
-    localOnlyHeaders: LOCAL_ONLY_REQUEST_HEADERS,
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
@@ -1448,7 +1443,7 @@ export function withPlatformDeclaration<T extends SessionModelCapability>(
     ...(positiveWindow(platform.contextWindow) ? { contextWindow: platform.contextWindow } : {}),
     // 推理档与窗口同一份声明(#6447):codex 的 catalog 按它给这个模型声明档位。目录没有 ⇒ 不加键。
     ...(platform.reasoningEfforts ? { reasoningEfforts: platform.reasoningEfforts } : {}),
-    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开出图工具。服务端没报 ⇒ 不加键。
+    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开联网搜索。服务端没报 ⇒ 不加键。
     ...(platformCallableRoutes ? { platformCallableRoutes } : {}),
   }
 }
@@ -1506,7 +1501,7 @@ export function codexPlatformInjection(input: {
   switchableModels: readonly PlatformSwitchableModel[]
   /**
    * 签发响应的 `callable_routes`(#6921);undefined / 空 = 老服务端 = 没有。
-   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能出图」。
+   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能联网搜索」。
    */
   callableRoutes: PlatformCallableRoutes | undefined
 }): AcpPlatformInjection {
@@ -1533,7 +1528,7 @@ export function codexPlatformInjection(input: {
         })),
       }
       : {}),
-    // ❌ 别在这里省掉它:ACP 腿的出图开关只从这一项来(#6921),漏了就是「终端腿能出图、聊天腿不能」。
+    // ❌ 别在这里省掉它:ACP 腿的联网搜索开关只从这一项来(#6921),漏了就是「终端腿能搜、聊天腿不能」。
     ...(input.callableRoutes && Object.keys(input.callableRoutes).length > 0
       ? {
         callableRoutes: Object.fromEntries(
@@ -1878,7 +1873,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
       // Claude `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, OpenCode `limit.context`, Pi `contextWindow`).
       contextWindow: await sessionContextWindow(input.sessionId, launch.access.contextWindow),
       reasoningEfforts: launch.access.reasoningEfforts,
-      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开出图工具)。
+      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开联网搜索)。
       callableRoutes: launch.access.callableRoutes,
     },
     ...(configuredEffort ? { reasoningEffort: configuredEffort } : {}),

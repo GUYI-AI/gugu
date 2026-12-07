@@ -54,7 +54,7 @@ export const MODEL_CONFIG_DIALECT = { requiresContextWindow: new Set<ModelConfig
 
 /**
  * 签发响应的 `callable_routes`(#6921):网关路由原文(`/v1/images/generations`)→ 这枚会话令牌在那条路由上能调的模型。
- * 只给 harness 判断要不要打开对应的内置工具(codex 出图),❌ 不进模型选择器。
+ * 只给 harness 判断要不要打开对应的内置工具(codex 联网搜索),❌ 不进模型选择器。
  */
 export type PlatformCallableRoutes = Readonly<Record<string, readonly string[]>>;
 

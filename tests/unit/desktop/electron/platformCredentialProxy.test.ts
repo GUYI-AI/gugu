@@ -33,7 +33,7 @@ describe('the host credential relay', () => {
     const streamTiming = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), httpError, streamTiming,
       })
     })
@@ -58,7 +58,7 @@ describe('the host credential relay', () => {
     const refresh = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'private-token', refresh, warn: vi.fn(), httpError,
       })
     })
@@ -83,7 +83,7 @@ describe('the host credential relay', () => {
     const httpError = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), httpError,
       })
     })
@@ -138,7 +138,7 @@ describe('the host credential relay', () => {
     })
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'platform-fresh', refresh: vi.fn(), warn: vi.fn(),
       })
     })
@@ -181,7 +181,7 @@ describe('the host credential relay', () => {
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
         upstream: () => new URL(upstream), credential: async () => 'platform-credential',
-        refresh: vi.fn(), localOnlyHeaders: new Set(), warn,
+        refresh: vi.fn(), warn,
       })
     })
     const response = await fetch(relay, { method: 'POST', body: '{"prompt":"hello"}' })
@@ -206,7 +206,7 @@ describe('the host credential relay', () => {
     const warn = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'platform-first', refresh, warn,
       })
     })
@@ -230,7 +230,7 @@ describe('the host credential relay', () => {
     const httpError = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), httpError,
       })
     })
@@ -254,7 +254,7 @@ describe('the host credential relay', () => {
     const streamTiming = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), streamTiming,
       })
     })
@@ -274,7 +274,7 @@ describe('the host credential relay', () => {
     const streamTiming = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'private-token', refresh: vi.fn(), warn: vi.fn(), streamTiming,
       })
     })
@@ -292,7 +292,7 @@ describe('the host credential relay', () => {
     const streamTiming = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), streamTiming,
       })
     })
@@ -324,7 +324,7 @@ describe('the host credential relay', () => {
     try {
       const relay = await serve((request, response) => {
         void proxyPlatformCredentialRequest(request, response, {
-          upstream: () => new URL('https://gateway.test'), localOnlyHeaders: new Set(),
+          upstream: () => new URL('https://gateway.test'),
           credential: async () => 'private-platform-token', refresh: vi.fn(), warn: vi.fn(),
         })
       })
@@ -342,7 +342,7 @@ describe('the host credential relay', () => {
     const warn = vi.fn()
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        upstream: () => new URL(upstream),
         credential: async () => 'platform-private', refresh: vi.fn(), warn,
       })
     })
