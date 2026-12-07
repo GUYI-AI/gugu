@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { observer } from 'mobx-react-lite';
+import { runInAction } from 'mobx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components';
@@ -48,13 +49,18 @@ describe('stop button follows the input from on its way to taken', () => {
     const stop = () => document.querySelector(`button[aria-label="${translateSessionMessage('composer.stopGeneration')}"]`);
     const placeholder = () => document.body.innerText.includes(translateSessionMessage('composer.followUpPlaceholder'));
     await expect.element(page.getByRole('button', { name: translateSessionMessage('composer.sendMessage') })).toBeVisible();
-    // pendingPrompt is solid-js state; the composer observes a mobx computed: each change must reach it.
-    for (const state of ['sending', 'waiting'] as const) {
+    // pendingPrompt is solid-js state; the composer observes a mobx computed. The store's writers set it and bump
+    // `transcriptRevision` (`_syncMessageCount`), as `_projectOrdinaryLifeInput` does: each change must reach the composer.
+    const setDelivery = (state: 'sending' | 'waiting' | 'accepted') => runInAction(() => {
       current.chatState.session.setPendingPrompt({ id: 'p', text: 'hi', sentAt: 1, delivery: { state } });
+      current._syncMessageCount();
+    });
+    for (const state of ['sending', 'waiting'] as const) {
+      setDelivery(state);
       await until(`${state}: occupied (follow-up placeholder)`, placeholder);
       expect(stop(), `${state}: nothing runs for a stop to reach`).toBeNull();
     }
-    current.chatState.session.setPendingPrompt({ id: 'p', text: 'hi', sentAt: 1, delivery: { state: 'accepted' } });
+    setDelivery('accepted');
     await until('accepted: its turn is the agent\'s, a stop reaches it', () => stop() !== null);
   });
 });

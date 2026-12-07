@@ -49,7 +49,7 @@ import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, sub
 import type { SessionInput } from '@/lib/sessionInput';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
 import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
-import { batch, createComputed, createRoot } from 'solid-js';
+import { batch } from 'solid-js';
 import { AcpLiveSession, asValueSource } from '@renderer/lib/acp/acp-live-session';
 import { attachAcpSessionWhenReady } from '@renderer/lib/acp/acp-session-attachment';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
@@ -273,13 +273,6 @@ export class AcpChatStore {
   private readonly _linkWaiters = new Set<() => void>();
   private _visualEvidenceOverride = false;
   private _unsubs: Array<() => void> = [];
-  /**
-   * @@@pending-prompt-version - `pendingPrompt` is solid-js state: a mobx computed reading only it caches against a
-   * dependency that never invalidates (see `promptHistory`). A solid computation bumps this on each change, and
-   * `affordances` reads it alongside the signal, so the composer follows the input from on its way to taken.
-   */
-  private _pendingPromptVersion = 0;
-  private readonly _unwatchPendingPrompt: () => void;
   private _draftRev = 0;
   private _pendingDraftRev: number | null = null;
   pendingPermissionMode: {
@@ -345,13 +338,6 @@ export class AcpChatStore {
     if (runtimeView && sourceMachine) machineRegistry.register(sourceMachine, [runtimeView.id]);
     this.chatContext = getSharedChatContext();
     this.chatState = createChatState(this.chatContext, { uri: runtimeSessionId });
-    this._unwatchPendingPrompt = createRoot((dispose) => {
-      createComputed(() => {
-        void this.chatState.session.state.pendingPrompt;
-        runInAction(() => { this._pendingPromptVersion += 1; });
-      });
-      return dispose;
-    });
     const historyChanged = () => {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
@@ -364,9 +350,8 @@ export class AcpChatStore {
       this.commands.map((command) => command.name)
     );
 
-    makeObservable<this, '_timelineRunningTurn' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs' | '_pendingPromptVersion'>(this, {
+    makeObservable<this, '_timelineRunningTurn' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
       _senderInputs: observable.ref,
-      _pendingPromptVersion: observable,
       _timelineRunningTurn: observable.ref,
       _bootstrapped: observable,
       _storedQueue: observable.ref,
@@ -755,7 +740,10 @@ export class AcpChatStore {
     // park 不是 —— owner 定 park 照收投递,❌ 用 `isGenerating`(它把后台子代理也算进去,打的字会被压到后台跑完)。
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
     const agentWorking = agentIsWorking(state);
-    void this._pendingPromptVersion;
+    // `pendingPrompt` is solid-js state: a mobx computed reading only it caches against a dependency that never
+    // invalidates (see `promptHistory`). Its writers here bump `transcriptRevision` (`_syncMessageCount`), the
+    // dependency the store's other solid readers take too (background-task-rosters, session-edited-files).
+    void this.transcriptRevision;
     const delivery = this.chatState.session.state.pendingPrompt?.delivery;
     const startingDrawn = this._isStartDrawn(state, delivery?.state);
     // The input's delivery reads as the bubble draws it (`inputSendLook`, one source). Taken by its host, its turn is the
@@ -1430,7 +1418,6 @@ export class AcpChatStore {
     this._queueEditTimer = null;
     if (this._disposed) return;
     this._disposed = true;
-    this._unwatchPendingPrompt();
     this._awaitingRegistration?.();
     this._awaitingRegistration = null;
     this._attachmentAbort?.abort();
