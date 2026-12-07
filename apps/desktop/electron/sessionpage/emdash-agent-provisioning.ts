@@ -405,22 +405,6 @@ export async function awaitSessionpageCloudIdentity(agentUserId: string): Promis
   }
 }
 
-/** 等所有在途的后台云端供给结束(成功或失败都算)。给测试与关机用。 */
-export async function settleSessionpageCloudProvisioning(): Promise<void> {
-  await Promise.allSettled([...cloudWorkByAgent.values(), ...reuseBackfillByAgent.values()])
-}
-
-/** 只给单测:清掉模块级状态(探针结果、在途工作、待发通知)。 */
-
-export function resetSessionpageCloudProvisioningForTests(): void {
-  cloudStateByAgent.clear()
-  cloudWorkByAgent.clear()
-  withdrawnIdentityBySession.clear()
-  pendingProvisionedEvents.clear()
-  serialFloorsByOwner.clear()
-  floorRefreshByOwner.clear()
-}
-
 /** Subscribe to "this session now has a gugu identity". Returns an unsubscribe. */
 export function onSessionpageAgentProvisioned(
   listener: (event: SessionpageAgentProvisionedEvent) => void,
@@ -479,14 +463,6 @@ function pumpProvisionQueue(): void {
     )
   }
   next.run()
-}
-export function serializeProvisionForTest<T>(
-  fn: () => Promise<T>,
-  lane: ProvisionLane = 'interactive',
-  label = 'provision',
-  runTimeoutMs?: number,
-): Promise<T> {
-  return serialize(fn, lane, label, runTimeoutMs)
 }
 
 // #4181 —— 队列级 run 超时。曾有 provision run 永不结束：老遥测只在出队/结束时发声，卡死的 run 与被它
@@ -1034,11 +1010,7 @@ async function provisionFreshLocalFirst(
   return { guguAgentUserId, displayName }
 }
 
-let cloudProvisionRetryDelaysMs: readonly number[] = [2_000, 8_000]
-/** 只给单测:把重试间隔压到 0。 */
-export function setCloudProvisionRetryDelaysForTests(delays: readonly number[]): void {
-  cloudProvisionRetryDelaysMs = delays
-}
+const cloudProvisionRetryDelaysMs: readonly number[] = [2_000, 8_000]
 
 type CloudProvisionJob = {
   oneTrip: SessionpageProvisionDeps['provisionOneTrip']

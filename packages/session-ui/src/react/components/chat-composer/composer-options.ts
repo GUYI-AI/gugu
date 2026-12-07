@@ -199,17 +199,6 @@ export interface ComposerModelItem {
   aliasOf?: string;
 }
 
-/**
- * 模型列表里的一段。`label` 是**一级分类**(这条是谁的),空串 = 不属于任何分组、平铺渲染。
- *
- * ⚠️ 厂商**不参与切段**:它横切在两档之上(同一家可以两档都有),做成分组会把「谁的」
- * 这条更要紧的界线切碎。厂商只出现在行内 logo 上(并能被搜索)。
- */
-export interface ComposerModelGroup {
-  label: string;
-  items: ComposerModelItem[];
-}
-
 // ── Effort option types ───────────────────────────────────────────────────────
 
 /** Minimal effort/thought-level descriptor the composer needs to render the effort submenu. */
