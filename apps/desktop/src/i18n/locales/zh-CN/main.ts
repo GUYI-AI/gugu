@@ -2,34 +2,13 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入记忆、规则和工作习惯",
     "title": "导入已有数据",
-    "description": "导入你的记忆、规则、工作习惯和模型配置",
-    "available": "导入这台机器的 {{name}} 配置"
+    "description": "导入你的记忆、规则、工作习惯和模型配置"
   },
   "usagePopover": {
-    "title": "用量",
-    "refresh": "刷新用量",
-    "remaining": "剩余 {{amount}}%",
-    "reset": "{{date}} 重置",
-    "updated": "{{time}} 更新",
-    "windowMissing": "官方未返回可用窗口",
-    "fiveHours": "5 小时限额",
-    "weekly": "周限",
     "readFailed": "无法读取用量，请重试。",
-    "expired": "登录已失效",
     "signedOut": "尚未登录",
-    "refreshFailed": "刷新失败，显示上次读数。",
-    "guguSubscription": "咕咕订阅",
     "credits": "剩余积分",
-    "fullUsage": "查看完整用量",
-    "reason": {
-      "vendor-console": "请到供应商后台查看用量。",
-      "not-reported": "供应商未提供用量读数。",
-      "not-signed-in": "尚未登录",
-      "custom-endpoint": "用量由接入的服务记录。",
-      "other-login": "需要另行登录供应商账号，暂时无法读取。",
-      "not-read-yet": "尚未读取，点击刷新查看。",
-      "error": "无法读取用量，请重试。"
-    }
+    "fullUsage": "查看完整用量"
   },
   "referrals": {
     "accountCount": "已邀请 {{count}} 人",
@@ -62,13 +41,10 @@ export default {
         "paused": "发放已暂停",
         "queued": "等待发放"
     },
-    "accountNote": "个人邀请码、邀请成功人数与来源确认",
     "loading": "正在读取…",
     "unavailable": "无法读取邀请信息，请重试。",
     "retry": "重试",
     "refresh": "刷新人数",
-    "successCount": "邀请成功人数：{{count}}",
-    "earned": "已获得 {{amount}} 积分",
     "codeDisabled": "邀请码已停用，暂不能分享。",
     "copied": "已复制",
     "copyFailed": "复制失败，请重试。",
@@ -170,7 +146,6 @@ export default {
     "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "外部来源" }
   },
   "agentHome": {
-  "sourceUnavailable": "无法读取这台机器的终端配置。",
   "nativeHistorySummary": "旧咕咕会话：已移走 {{removed}} 条，待重试 {{pending}} 条，保留 {{retained}} 条；另有 {{unowned}} 条不属于当前档案",
   "historySummary_other": "已导入 {{count}} 条最近会话，{{skipped}} 条仍在原处",
   "preparation": { "preparing": "正在准备迁移", "copying": "正在导入配置和会话", "history": "正在整理历史", "elapsedLabel_other": "{{label}}，已用 {{count}} 秒" },
@@ -217,10 +192,6 @@ export default {
     "unreadable": "无法读取此文件"
   },
   "local": "终端配置",
-  "updated": "，之后在终端中有修改",
-  "row": "{{date}} 导入",
-  "upgradeKept": "咕咕已沿用你原来的 {{name}} 配置。",
-  "upgradeRelogin": "请在设置 → 模型 → Coding Plan 中重新登录 {{name}}。",
   "reimport": "重新导入",
   "reimportTitle": "重新导入本机配置",
   "loginNotSynced": "登录不在这里同步。",
@@ -242,8 +213,6 @@ export default {
     "shrink": "缩小",
     "landscape": "横屏",
     "portrait": "转回竖屏",
-    "dock": "停靠到边缘",
-    "restore": "展开画面，可拖动吸附两侧",
     "close": "收起画面",
     "sources": "画面来源",
     "web": "浏览器",
@@ -253,23 +222,15 @@ export default {
     "contactCaption": "扫码加我为联系人",
     "contactFooter": "用咕咕连接你的 AI 协作网络",
     "noNumber": "咕咕号尚未分配，暂不能生成联系人名片。",
-    "proposal": "建议待审核",
     "invite": "邀请朋友",
-    "summary": "分享邀请码，让朋友加入咕咕。邀请码选填，人人都能注册。",
     "code": "我的邀请码",
-    "disconnected": "尚未接通",
-    "backendNote": "此版本供界面审核。邀请码、邀请链接和统计服务尚未接通，暂不能复制或分享。",
     "copyCode": "复制邀请码",
     "copyLink": "复制邀请链接",
-    "socialNote": "邀请不会自动添加好友或加入群聊，仍需各自确认。",
     "sharePurpose": "分享方式",
     "myCard": "我的名片",
     "inviteToGugu": "邀请朋友加入咕咕",
-    "view": "查看",
     "optionalCode": "邀请码（选填）",
-    "placeholder": "输入邀请码（如有）",
-    "clear": "清除",
-    "draftNote": "仅保存为本机预览草稿，尚未提交或确认邀请来源；可留空继续。"
+    "placeholder": "输入邀请码（如有）"
 },
   "imageAnnotate": {
     "title": "编辑图片",
@@ -316,7 +277,6 @@ export default {
   },
   "firstRun": {
     "unreadableTitle": "无法读取引导进度",
-    "unreadableBody": "网络或账号权限异常。读取成功前，不会要求重新填写，也不会跳过引导。",
     "retry": "重试",
     "profileTitle": "个人资料",
     "profileSub": "咕咕和你的智能体将使用这些信息称呼你。可在「设置 → 账户」中修改。",
@@ -356,7 +316,6 @@ export default {
     "backgroundInstall": "智能体安装",
     "harnessVerifyFailed": "安装后未检测到智能体，请重试。",
     "harnessReadFailed": "无法读取智能体状态，请重试。",
-    "harnessCancelFailed": "无法取消安装，请重试。",
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
@@ -413,7 +372,6 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "机器与文件夹",
     "backgroundWatch": "咕咕正在监控 {{count}} 台机器",
     "projects": {
       "title": "文件夹",
@@ -422,7 +380,6 @@ export default {
       "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的文件夹将显示在此处。"
     },
     "machines": {
-      "subtitle": "查看在其他机器上运行的智能体",
       "loading": "正在读取机器…",
       "empty": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，该机器将显示在此处。",
       "loadFailed": "读取机器列表失败",
@@ -475,32 +432,10 @@ export default {
       "readingStart": "正在从该设备读取…",
       "reading": "正在从该设备读取 {{read}} / {{total}}"
     },
-    "toolImages": {
-      "failed": "加载失败 · 点击重试",
-      "tooLarge": "图片过大 · 请在桌面端查看"
-    },
     "timeline": {
-      "outputTrimmed_one": "… 此预览省略了 {{count}} 字",
-      "outputTrimmed_other": "… 此预览省略了 {{count}} 字",
-      "loading": "正在读取时间线…",
       "waitingRecord": "智能体已启动，等待首条输出…",
-      "empty": "此智能体暂无内容。",
-      "loadFailed": "无法打开时间线",
-      "reload": "重新读取",
+      "reload": "重新读取"
 
-      "outcome": {
-        "done": "已结束",
-        "cancelled": "已取消",
-        "error": "失败"
-      },
-      "compacting": "正在压缩上下文…",
-      "compacted": "上下文已压缩：以上内容仅以摘要形式保留",
-      "compactFailed": "上下文压缩失败",
-      "contextReset": "引擎已切换到新会话，不包含以上内容",
-      "modelUnavailable": "所选模型在此引擎上不可用，已改用默认模型",
-      "modelSubstituted": "引擎未使用所选模型，已替换为其他模型",
-      "thought": "思考过",
-      "toolOutput": "输出"
     },
     "settlement": {
       "permission": "需要你批准",
@@ -589,15 +524,7 @@ export default {
     },
     "composer": {
         "sendFailed": "消息发送失败",
-        "dismiss": "关闭",
-      "placeholder": "回复…",
-      "send": "发送",
-      "textOnly": "手机端仅支持发送文字，暂不支持附件",
-      "attachTooLarge": "超过 {{limit}}，无法发送",
-      "attachServerTooOld": "该设备上的咕咕版本过旧，请更新后重试",
-      "attachFailed": "无法传送到该设备",
-      "stop": "停止",
-      "stopping": "停止中…"
+        "dismiss": "关闭"
     },
     "notify": {
       "status": "{{name}} {{status}}"
@@ -606,14 +533,9 @@ export default {
       "pick": "选择{{name}}",
       "back": "返回",
       "unknownValue": "未知",
-      "open": "选项",
       "close": "收起",
       "title": "智能体选项",
-      "loading": "正在读取…",
-      "failed": "无法修改此智能体的选项",
-      "none": "此智能体当前没有可修改的选项。",
       "mode": "权限档",
-      "model": "模型",
       "effort": "推理档"
     }
   },
@@ -665,7 +587,6 @@ export default {
     "sessionExpired": "登录已失效，请重新登录。",
     "sessionUnverified": "无法确认当前登录，请重试或退出后重新登录。",
     "sessionStorageFailed": "无法更新本机登录状态，请重试。",
-    "logoutFailed": "退出登录失败，请重试",
     "notSignedIn": "未登录",
     "otpInvalid": "验证码已过期或无效，请重新获取验证码",
     "otpCheckDigits": "验证码不正确，请检查邮件中的 6 位数字后重试",
@@ -679,7 +600,6 @@ export default {
     "resend": "重新发送",
     "resendCountdown": "重新发送 ({{seconds}}s)",
     "retry": "重试",
-    "sendFailed": "发送失败，请重试",
     "verifyFailed": "验证失败，请重试"
   },
   "brand": {
@@ -700,20 +620,6 @@ export default {
       "title": "此界面出现错误"
     },
     "title": "发生错误"
-  },
-  "moments": {
-    "errors": {
-      "commentAuthorMissing": "评论作者资料缺失",
-      "commentConfirmationFailed": "{{error}}；评论提交状态确认失败：{{detail}}",
-      "commentConflict": "评论提交状态冲突",
-      "commentIdRequired": "评论提交标识不能为空",
-      "commentRequired": "评论内容不能为空",
-      "commentWriteFailed": "评论写入失败",
-      "postRequired": "动态内容不能为空"
-    }
-  },
-  "push": {
-    "tokenRequired": "推送 token 为空"
   },
   "phoneMarket": {
     "updateOn": "{{devices}} 可更新",
@@ -839,15 +745,12 @@ export default {
     "guguNumberCopied": "已复制咕咕号",
     "guguNumberUnassigned": "咕咕号未分配",
     "my": "我的",
-    "newAgent": "创建智能体",
-    "newTask": "新建智能体",
     "apps": {
       "intro": "此手机上从聊天卡片或市场安装的应用。咕咕内置应用不在此列。",
       "empty": "暂无已安装应用。",
       "from": "版本 {{version}}，来自 {{name}}",
       "fromMarket": "版本 {{version}}，来自咕咕市场",
-      "updateTo": "更新到 {{version}}",
-      "open": "打开"
+      "updateTo": "更新到 {{version}}"
     },
     "group": {
       "account": "我的",
@@ -907,14 +810,12 @@ export default {
       "selectedScopes": "已选择 {{count}} 个类别",
       "scopeCategories": "全部 {{count}} 个类别",
       "categoryResults": "导入结果",
-      "configurationImported": "已导入 {{count}} 项配置",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",
 
       "machineList": "设备",
       "appTab": "导入其他应用数据",
       "deviceTab": "导入其他电脑数据",
       "sessions": "会话",
-      "sessionCount": "会话（{{count}}）",
       "noDevices": "暂未发现同账号下的其他电脑数据。",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
       "onlineStatus": "在线",
@@ -926,16 +827,13 @@ export default {
       "syncDescription": "启用后自动导入新增内容，已有内容的更新由你确认。",
       "syncPrerequisite": "导入任意应用的数据后可开启",
       "syncScope": "同步范围",
-      "allScopes": "全部 1 个类别：会话",
       "customize": "自定义",
       "chooseScope": "选择要同步数据的范围",
       "scopeAll": "全部",
       "save": "保存",
       "syncSaveFailed": "同步设置保存失败，请重试",
       "synced": "已自动同步 {{count}} 项数据",
-      "partialRead": "部分电脑暂时无法读取。",
       "thisComputer": "这台电脑",
-      "devices": "来源设备",
       "refresh": "刷新导入来源",
       "refreshFirst": "请先刷新导入来源",
       "action": "导入",
@@ -944,7 +842,6 @@ export default {
       "cancel": "取消",
       "reading": "正在读取…",
       "readFailed": "无法读取，请刷新后重试。",
-      "offline": "{{device}} 离线，无法获取可导入的会话。",
       "queued": "排队中",
       "cancelling": "取消中",
       "cancelled": "已取消",
@@ -958,7 +855,6 @@ export default {
       "history": "导入历史"
     },
     "permissions": {
-      "intro": "咕咕仅在需要时向系统申请这些权限。此处显示系统当前设置，从系统设置返回后将自动刷新。",
       "notifications": "通知",
       "notificationsPurpose": "用于在智能体完成任务、等待你处理或收到聊天消息时通知你",
       "batteryOptimization": "后台运行",
@@ -970,7 +866,6 @@ export default {
       "fileAccess": "文件与文件夹访问",
       "fileAccessPurpose": "用于打开电脑上的文件夹",
       "on": "已开启",
-      "off": "未开启",
       "offPrompt": "未开启，点击开启",
       "offBlocked": "未开启，请在系统设置中开启",
       "unknown": "请在系统设置中查看",
@@ -1014,11 +909,7 @@ export default {
         "about": "关于咕咕"
       }
     },
-    "panelToggles": {
-      "noList": "此页面没有左侧栏"
-    },
     "loading": "正在恢复登录状态",
-    "account": "账户",
     "accountMenu": "账户菜单",
     "back": "返回",
     "chats": "对话",
@@ -1026,13 +917,8 @@ export default {
     "messagesMobile": "消息",
     "partnersMobile": "伙伴",
     "errors": {
-      "createFieldsMissing": "创建智能体所需的消息、名称或设备缺失",
-      "createInProgress": "智能体正在创建。请重新打开创建页查看进度。",
-      "localAgentOnly": "聊天页只能创建本机智能体",
-      "retryDeviceChanged": "重试智能体创建时无法更换设备。",
       "taskBridgeUnavailable": "当前环境无法打开智能体页"
     },
-    "features": "功能",
     "feedback": "问题反馈",
     "imagePreview": {
       "thumbnails": "缩略图",
@@ -1052,13 +938,9 @@ export default {
       "openFailed": "无法打开图片",
       "previous": "上一张"
     },
-    "logout": "退出登录",
-    "mainNavigation": "主导航",
-    "messages": "消息",
     "my": "我的",
     "newAgent": "创建智能体",
     "newTask": "新建智能体",
-    "usage": "用量",
     "sessionExpired": {
       "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",
       "title": "无法连接服务器"
@@ -1076,11 +958,8 @@ export default {
       "loading": "智能体页加载中",
       "reload": "重新加载"
     },
-    "tasks": "智能体",
-    "sessionView": "智能体",
     "apps": "市场",
     "appDockFailed": "无法修改左栏",
-    "moreApps": "更多应用",
     "appOpen": "打开",
     "appOpenInWindow": "在新窗口打开",
     "appSettings": "应用设置",
@@ -1095,13 +974,11 @@ export default {
       "unreachable": "无法打开系统设置。请在系统「设置 → 应用 → 咕咕 → 权限」中开启相机。"
     },
     "toast": {
-      "agentCreateTimeout": "智能体已创建，但未能及时启动。请从智能体页打开后重试。",
       "openChatFailed": "无法打开会话，请检查网络后重试",
       "qrUnrecognized": "无法识别的二维码",
       "scanCameraPermissionDenied": "相机权限被拒绝",
       "scanFailed": "扫码失败：{{reason}}",
       "scanUnknownFailure": "扫码器无法启动",
-      "shareNoGuguNumber": "{{name}} 尚未分配咕咕号，无法生成名片",
       "shareUnavailable": "此智能体暂无可分享的身份",
       "taskCreated": "智能体已创建",
       "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
@@ -1136,8 +1013,5 @@ export default {
   "partners": {
     "friends": "朋友（{{count}}）",
     "groupAgents": "群里遇到的智能体（{{count}}）",
-  },
-  "widget": {
-    "empty": "无内容"
   }
 } as const;
