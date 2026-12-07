@@ -840,9 +840,8 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
       ? model.contextWindow
       : model.platformModels?.find((entry) => entry.id === id)?.contextWindow;
     if (!positiveWindow(window)) throw new Error(`Kimi platform model ${id} has no context window`);
-    const contract = id === selected
-      ? model.reasoningEfforts
-      : model.platformModels?.find((entry) => entry.id === id)?.reasoningEfforts;
+    const contract = model.platformModels?.find((entry) => entry.id === id)?.reasoningEfforts
+      ?? (id === selected ? model.reasoningEfforts : undefined);
     const efforts = (KIMI_SUPPORT_EFFORTS as readonly string[]).filter((level) => contract?.includes(level));
     models[id] = {
       provider: GUGU_PROVIDER_KEY,

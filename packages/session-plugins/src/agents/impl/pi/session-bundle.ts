@@ -361,7 +361,12 @@ function modelArtifact(
   const guguHome = bundle.env.GUGU_HOME?.trim();
   if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
   const entries = [
-    { id: model.model, name: model.model, contextWindow: model.contextWindow, reasoningEfforts: model.reasoningEfforts },
+    {
+      id: model.model,
+      name: model.model,
+      contextWindow: model.contextWindow,
+      reasoningEfforts: model.platformModels?.find((entry) => entry.id === model.model)?.reasoningEfforts ?? model.reasoningEfforts,
+    },
     ...(model.platformModels ?? []).map((entry) => ({
       id: entry.id,
       name: entry.displayName,
