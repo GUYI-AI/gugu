@@ -23,7 +23,9 @@ export type ResolvedCli = Brand<object, 'ResolvedCli'> | None
 export type ProcessLease = Brand<object, 'ProcessLease'>
 // nativeSession: this attempt continued the previous provider session or got a new one (null on a first start);
 // 'route-switched' = a billing-route switch moved it to a new one carrying the conversation (how much: the session says).
-export type AdmittedChannel = Brand<Readonly<{ gen: Gen; timing: Timing; nativeSession: 'preserved' | 'replaced' | 'route-switched' | null }>, 'AdmittedChannel'>
+export type AdmittedChannel = Brand<Readonly<{ gen: Gen; timing: Timing; nativeSession: 'preserved' | 'replaced' | 'route-switched' | null
+  /** The agent never says when it is idle (a terminal harness without status hooks): once it takes a row, the next may go. */
+  noIdleSignal?: true }>, 'AdmittedChannel'>
 
 export interface StageOut {
   readonly identity: BoundIdentity

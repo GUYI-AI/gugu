@@ -149,6 +149,14 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     const early = decide(ready('next-tool-call', 'awaiting'), { k: 'turn-idle', gen: G }, pending([20], [10]))[0]
     effect(decide(early, accepted, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false })
   } },
+  { name: 'an agent that never says when it is idle takes the next row once it took one', run() {
+    const channel = { at: 'channel', value: Object.freeze({ gen: G, timing: 'idle-only', noIdleSignal: true }) as AdmittedChannel } as const
+    const free = step(starting('channel'), { k: 'stage-ok', gen: G, out: channel }, pending(), CTX)[0]
+    const awaiting = decide(free, { k: 'deliver', seq: seq(10) }, pending([10]))[0]
+    const next = decide(awaiting, accepted, pending([20]))
+    effect(next, { e: 'dispatch', gen: G, seq: seq(20), steer: false })
+    const s = kind(next, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'idle')
+  } },
   { name: 'a delivery after the backlog steers mid-reply; the backlog and a row being edited wait', run() {
     const busy = decide(decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([], [5]))[0], { k: 'turn-busy', gen: G })[0]
     const steered = (q: PendingView) => decide(busy, deliver, q)[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])

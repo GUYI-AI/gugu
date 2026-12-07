@@ -7,6 +7,8 @@ import type {
 import { isAgentActive } from '@gugu/core/shared/agentStatus';
 import { resolveSession } from '@main/core/projects/utils';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
+import { getPlugin } from '@main/core/agents/plugin-registry';
+import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
 import { getSessions } from './getSessions';
 import { spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
@@ -68,7 +70,9 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async channel(_have, signal, gen): Promise<AdmittedChannel> {
       // A harness without a message transport never comes up for delivery and is never handed a row (sendMessage refuses).
       if (transportOf(known()).messageTransport !== 'none') await untilDeliveryLive(sessionId, signal);
-      return lease({ gen, timing: declaredInjectionTiming(transportOf(known())), nativeSession: null }) as AdmittedChannel;
+      // A harness without status hooks never says when it is idle (the status writer publishes nothing for it).
+      const signalsIdle = hasStatusSource({ runtime: 'pty', hooksKind: getPlugin(known().providerId).capabilities.hooks.kind });
+      return lease({ gen, timing: declaredInjectionTiming(transportOf(known())), nativeSession: null, ...(signalsIdle ? {} : { noIdleSignal: true }) }) as AdmittedChannel;
     },
   };
   return {

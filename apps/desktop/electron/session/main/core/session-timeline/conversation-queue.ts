@@ -18,14 +18,7 @@ async function changeHostQueue(sessionId: string, action: SessionpageQueueAction
 /** The timeline is account-scoped. A waiting message is the host's row; what an older runtime still queues stays there. */
 export async function changeConversationQueue(sessionId: string, action: SessionpageQueueAction): Promise<void> {
   assertQueueAction(action);
-  const hosted = new Map(sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued').map(item => [item.messageId, item.text]));
-  const ids = action.kind === 'reorder' ? action.ids : [action.id];
-  if (ids.length && ids.every(id => hosted.has(id))) {
-    if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
-    if (action.kind === 'send-now' && !action.steers) await cancelWorkingTurn(sessionId);
-    return;
-  }
-  if (ids.some(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
+  if (await changedHostRows(sessionId, action)) return;
   const state = await readAcpSessionState(sessionId);
   if (!state) throw new Error('The session has no live queue');
   const client = await getAcpRuntimeClient();
@@ -52,6 +45,17 @@ export async function changeConversationQueue(sessionId: string, action: Session
   if (action.steers) return requireSuccess(client.steerQueuedPrompt(target));
   await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
   if (state.isGenerating) await requireSuccess(client.cancelTurn({ sessionId }));
+}
+
+/** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
+async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
+  const hosted = new Map(sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued').map(item => [item.messageId, item.text]));
+  const ids = action.kind === 'reorder' ? action.ids : [action.id];
+  if (!ids.some(id => hosted.has(id))) return false;
+  if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
+  if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
+  if (action.kind === 'send-now' && !action.steers) await cancelWorkingTurn(sessionId);
+  return true;
 }
 
 /** Send now on an agent that takes nothing mid-reply: its turn ends, and the inserted message goes at that idle. */

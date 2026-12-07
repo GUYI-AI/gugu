@@ -245,8 +245,10 @@ function useSessionComposerQueue(timeline: AgentWatchTimeline, editor: EditorRef
     timeline.queuedPrompts.length > 0 || pendingSends.length > 0 || senderInputs.length > 0)
   const localQueue = useRef<{ key: string; inputs: readonly SessionInput[] }>({ key: '', inputs: [] })
   const localQueueKey = `${account}/${deviceId}/${sessionId}`
+  // This phone's copy gives way once its host holds the message (its rows, or its live queue feed).
+  const hostHolds = [...timeline.queuedPrompts, ...(life.view?.pending.items ?? []).map(row => ({ id: row.messageId }))]
   const localInputs = mobile && account ? localQueuedInputs(localQueue.current.key === localQueueKey ? localQueue.current.inputs : [],
-    senderInputs, timeline.queuedPrompts, timeline.turns) : []
+    senderInputs, hostHolds, timeline.turns) : []
   localQueue.current = { key: localQueueKey, inputs: localInputs }
   // The waiting messages are their host's queue; every change goes to it.
   const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, phoneManualHostPrompts(timeline.queuedPrompts), agentWorking, steers)
@@ -612,11 +614,11 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
       }, skillDraft)
 }
 
-/** The host's queue, then the messages it sent that this page cannot place yet, then this phone's messages sent while the
- * agent worked that the host does not hold yet (the last two locked). */
+/** The host's queue, then its rows waiting that its queue feed does not carry yet (or sent, this page not able to place
+ * them yet), then this phone's messages sent while the agent worked that the host does not hold yet (the last two locked). */
 function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'], localInputs: readonly SessionInput[],
   life: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined) {
-  const sent = (life?.pending.items ?? []).filter(row => row.state !== 'queued' && waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
+  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true })),
     ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true }))]
 }

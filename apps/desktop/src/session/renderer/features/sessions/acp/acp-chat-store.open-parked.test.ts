@@ -523,8 +523,8 @@ describe('sender custody uses the ordinary transcript row', () => {
     expect(store.transcriptRevision).toBe(revision);
     inputState().rows = [];
     inputsChanged();
-    // Its sender let it go, its host row is not seen yet: the copy holds its place as it was until that row takes it.
-    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', held: true, delivery: { state: 'sending' } });
+    // Its sender let it go (the host acknowledged it), its host row is not seen yet: the copy holds its place, receiving.
+    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', held: true, delivery: { state: 'receiving' } });
     store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('extra-history', 2)]);
     runInAction(() => { store.transcriptRevision++; });
     expect(drawnNext(store)?.id).toBe('sender-input');

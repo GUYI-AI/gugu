@@ -515,11 +515,12 @@ describe('session-life ACP leg', () => {
     expect(exits).toHaveLength(1);
   });
 
-  it('sends as the host decided: a steer goes into the running turn, anything else only into an idle agent', async () => {
+  it('sends as the host decided: a steer goes into the running turn, anything else only into an idle agent; neither into the runtime queue', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     await adapter.dispatch({} as StageOut, row, ctx(true));
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
+    // Where the runtime cannot steer (it is cancelling or compacting) it says busy, and the row waits for idle.
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true, noQueue: true });
     await adapter.dispatch({} as StageOut, { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, steerIfBusy: true } } } as never, ctx());
     expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', noQueue: true });
   });

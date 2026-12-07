@@ -371,12 +371,14 @@ function sendAcpPrompt(
   const { delivery } = pending.message;
   // The row carries the sender's choice; an envelope's own origin is still read from its text.
   const origin = turn.origin ?? delivery?.origin;
-  // The host decided: steer goes into the running turn; anything else only into an idle agent, never the runtime's queue.
+  // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
+  // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
     clientMessageId: pending.message.id,
     sentAt: pending.sentAt,
     ...(origin ? { origin } : {}),
-    ...(steer ? { steerIfBusy: true } : { noQueue: true }),
+    ...(steer ? { steerIfBusy: true } : {}),
+    noQueue: true,
     ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}),
     ...(delivery?.coalesceKey ? { coalesceKey: delivery.coalesceKey } : {}),
     ...attachments,
@@ -408,7 +410,7 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   if (sent.outcome === 'missing') return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'The ACP runtime has no such session' } };
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
   if (sent.outcome === 'busy') { attempt.refusedBusy = true; return { result: 'agent-busy' }; }
-  // Every host dispatch is steer or noQueue: a prompt the runtime queued anyway is not one the agent took.
+  // Every host dispatch is noQueue: a prompt the runtime queued anyway is not one the agent took.
   if (sent.outcome === 'queued') throw new Error(`Session ${sessionId}: the ACP runtime queued a prompt it was told not to queue`);
   void sent.completion.then(result => {
     if (result.success || result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;

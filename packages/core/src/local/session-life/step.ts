@@ -320,8 +320,10 @@ function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
     effects.push({ e: 'teardown', gen: state.gen, have: state.have })
     return start(ctx, false, null, effects)
   }
-  // The agent took it (or was working): it works until its own idle, unless that idle already came.
-  const agent = event.result === 'accepted' || event.result === 'agent-busy' ? (state.admission.idleSeen ? 'idle' : 'busy') : state.agent
+  // The agent took it (or was working): it works until its own idle, unless that idle already came, or it never says
+  // when it is idle and the next row goes once it took this one.
+  const agent = event.result === 'agent-busy' ? (state.admission.idleSeen ? 'idle' : 'busy')
+    : event.result === 'accepted' ? (state.admission.idleSeen || state.have.channel.noIdleSignal ? 'idle' : 'busy') : state.agent
   const [next, dispatch] = pump({ ...state, agent }, q)
   return [next, [...effects, ...dispatch]]
 }

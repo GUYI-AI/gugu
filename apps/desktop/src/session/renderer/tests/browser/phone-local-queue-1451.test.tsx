@@ -94,7 +94,7 @@ it('draws a message sent while the agent works in the queue from its first frame
   expect(harness.container.querySelector('[data-user-card="local"]')).toBeNull()
   // The host holds it: the sender copy ends, the host's waiting row (its live queue feed) is the same entry, now editable.
   life.view = hosted('queued', true)
-  timeline.queuedPrompts = [{ id: 'local', text: 'local queue appears now', origin: 'manual' }]
+  timeline.queuedPrompts = [{ id: 'local', text: 'local queue appears now' }]
   await act(async () => { own.rows = EMPTY; changed() })
   await render()
   await until('the host row is the queue entry', () => !!harness.container.querySelector('[data-queued-prompt-id="local"]'))
