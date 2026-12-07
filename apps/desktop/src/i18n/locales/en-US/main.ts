@@ -205,6 +205,7 @@ export default {
     "models": "Models"
   },
   "issue": {
+    "kept": "Already changed in Gugu; kept, not overwritten",
     "historyLimit": "Outside the recent 4 GiB session budget; the original is unchanged",
     "groupHistoryLimitSummary_one": "{{count}} older session was not migrated; the original is unchanged",
     "groupHistoryLimitSummary_other": "{{count}} older sessions were not migrated; the originals are unchanged",
@@ -526,6 +527,7 @@ export default {
       "answeredBy": "Already answered on {{by}}",
       "answeredByUnknown": "Already answered elsewhere",
       "handled": "Handled",
+      "recovered": "Recovered",
       "handledBy": "Handled on {{by}}",
       "handledAllowed": "Allowed",
       "handledAllowedBy": "Allowed on {{by}}",
@@ -807,7 +809,7 @@ export default {
       "notificationsChat": "Chat message notifications",
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
-      "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
+      "notificationsEmpty": { "title": "No notifications yet", "hint": "Things waiting on you and recent alerts show up here." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
       "notificationsOff": "Gugu notifications are not on yet.",

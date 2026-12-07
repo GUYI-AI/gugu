@@ -299,7 +299,7 @@ export class AgentPluginHost {
       if (!provisioner || bundle?.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
     })().then((home) => {
-      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
+      // No managed home: the harness declares none here; ask again next time rather than pin that answer.
       if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       return home;
     }, (error: unknown) => {

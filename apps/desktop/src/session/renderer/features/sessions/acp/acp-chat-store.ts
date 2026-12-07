@@ -424,6 +424,7 @@ export class AcpChatStore {
       permissionMode: computed,
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
+      stoppedWithRecord: computed,
       permissionModeChangeNotice: computed,
       effort: computed,
       effortOptions: computed,
@@ -514,6 +515,11 @@ export class AcpChatStore {
    * 活会话、还在起、侧边聊天(借来源会话的记录)都答 null:前两者有自己的读数或已经发出去的启动参数,
    * 后者那份记录不是它的。
    */
+  /** Stopped, with a record of its own: a setting chosen now goes into the record, and the next start arms it. */
+  get stoppedWithRecord(): boolean {
+    return !this.session && !this.starting && !this.isTransient && !!this._sessionRecord();
+  }
+
   get detachedPermissionTier(): GuguPermissionMode | null {
     if (this.session || this.starting || this.isTransient) return null;
     return this._sessionRecord()?.permissionMode ?? null;
@@ -1960,8 +1966,10 @@ export class AcpChatStore {
       const session = this._sessionRecord();
       // Opening a session whose engine record is gone only shows why; the person's retry (reconnect to the original
       // engine session) goes on to session-life, which loads the recorded id again and fails the same way if it is
-      // still gone.
-      if (session?.providerSessionState === 'missing' && retry !== true) {
+      // still gone. New input can also start it (session-life checks whether the record is back): the page then attaches
+      // when the life view goes ready, like after a person's stop, and the stored mark is never read over a live run.
+      if (session?.providerSessionState === 'missing' && retry !== true
+        && sessionLifeView(this.runtimeSessionId)?.kind !== 'ready') {
         // provider 那侧的会话引用永久失效了。会话**照常打开**,时间线照常上屏 ——
         // 失效的是「接着聊」这件事,不是「看看我说过什么」。
         //
@@ -1975,6 +1983,7 @@ export class AcpChatStore {
         runInAction(() => {
           this.historyLoading = false;
           this.loadError = { kind: 'provider_session_missing', message: '' };
+          this._attachWhenReady = true;
         });
         return;
       }

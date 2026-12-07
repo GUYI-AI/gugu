@@ -60,7 +60,7 @@ export function codexPlatformProviderBlock(
  */
 export function codexPlatformProviderArgs(
   platformProvider: SessionModelCapability['platformProvider'],
-  /** #6921 同一份声明的出图开关;与 app-server / ACP 那两份逐字相同,❌ 让可见客户端说另一种话。 */
+  /** #6921 同一份声明的联网搜索开关;与 app-server / ACP 那两份逐字相同,❌ 让可见客户端说另一种话。 */
   callableRoutes: SessionModelCapability['platformCallableRoutes'],
   model: SessionModelCapability['model'],
 ): string[] {
@@ -132,7 +132,7 @@ export const platformModel: IPlatformModelBehavior = {
     ...(input.platformProvider && input.platformAccess?.reasoningEfforts
       ? { reasoningEfforts: input.platformAccess.reasoningEfforts }
       : {}),
-    // 令牌在哪些路由上能调哪些模型(#6921):codex 据此决定开不开它自己的出图工具。
+    // 令牌在哪些路由上能调哪些模型(#6921):codex 据此决定开不开联网搜索。
     ...(input.platformProvider && Object.keys(input.callableRoutes).length > 0
       ? { platformCallableRoutes: input.callableRoutes }
       : {}),

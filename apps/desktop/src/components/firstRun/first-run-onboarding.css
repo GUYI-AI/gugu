@@ -10,7 +10,7 @@
 .first-run-column { display: flex; width: min(600px, 100%); min-height: 0; flex-direction: column; padding: 120px 0 32px; box-sizing: content-box; padding-inline: 24px; }
 .first-run-head { position: relative; display: flex; flex: none; }
 .first-run-head-text { display: flex; min-width: 0; flex-direction: column; }
-.first-run-step-count { margin: 0 0 12px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.first-run-step-count { margin: 0 0 12px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ta-onb-title { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 600; color: var(--fg); }
 .ta-onb-sub { margin: 5px 0 0; font-size: var(--font-prose); line-height: var(--lh-prose); color: var(--muted-fg); }
 /* 标题右边那一格(资料页的头像和「换头像」):顶和页码齐平,靠这一列的右边;不占高度,下面的内容每页从同一高度开始。 */

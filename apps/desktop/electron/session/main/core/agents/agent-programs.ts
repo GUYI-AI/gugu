@@ -55,6 +55,7 @@ function programStatus(
     managed: managed !== undefined,
     managedVersion: managed?.version ?? null,
     managedUpdateAvailable: managed?.updateAvailable === true,
+    managedLatestVersion: managed?.updateAvailable === true ? managed.latestVersion ?? null : null,
   };
 }
 

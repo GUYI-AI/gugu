@@ -895,7 +895,8 @@ export class SessionLife {
       // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
       this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
       this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
-        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}) });
+        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}),
+        ...((error as { recheckOnInput?: unknown }).recheckOnInput === true ? { recheckOnInput: true as const } : {}) });
       return;
     }
     if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }

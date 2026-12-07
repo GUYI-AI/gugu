@@ -22,8 +22,9 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   const failedStart = lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
   if (row?.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row.resendable === true,
     error: messageForUser(row.failure ?? view.failure?.message ?? '') }
-  if (!row || row.state === 'accepted') return { state: 'receiving' }
-  return stopped ? { state: 'accepted' } : prior?.delivery?.state === 'accepted' ? prior.delivery : { state: 'receiving' }
+  // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
+  if (!row || row.state === 'accepted') return { state: 'accepted' }
+  return stopped ? { state: 'accepted' } : { state: 'receiving' }
 }
 
 /** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
