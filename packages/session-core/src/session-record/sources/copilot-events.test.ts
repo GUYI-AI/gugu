@@ -6,6 +6,7 @@ import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCopilotEventsSource } from './copilot-events';
 import { createSessionTimeline } from '../timeline';
+import type { SessionRecordLocator } from '../contract';
 
 const SESSION = '5f0c2b1e-7d3a-4c1e-9b2a-0c6d8e4f1a20';
 const T0 = Date.parse('2026-11-30T10:00:00.000Z');
@@ -18,12 +19,12 @@ let seq = 0;
 const event = (type: string, at: number, data: Record<string, unknown>) =>
   JSON.stringify({ id: `e-${++seq}`, parentId: null, timestamp: new Date(at).toISOString(), type, data }) + '\n';
 
-async function read(lines: string): Promise<TranscriptTurn[]> {
+async function read(lines: string, toolNames?: SessionRecordLocator['toolNames']): Promise<TranscriptTurn[]> {
   const root = await mkdtemp(join(tmpdir(), 'copilot-events-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, SESSION), { recursive: true });
   await writeFile(join(root, SESSION, 'events.jsonl'), lines);
-  const timeline = await createSessionTimeline(createCopilotEventsSource({ harness: 'copilot', providerSessionId: SESSION, roots: [root] }),
+  const timeline = await createSessionTimeline(createCopilotEventsSource({ harness: 'copilot', providerSessionId: SESSION, roots: [root], ...(toolNames ? { toolNames } : {}) }),
     { sessionId: 'copilot-compaction' });
   cleanups.push(() => timeline.dispose());
   await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
@@ -83,4 +84,19 @@ it.each([
     + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', ...result })
     + event('assistant.message', T0 + 3_000, { content: 'done' }));
   expect(turn?.items).toContainEqual(expect.objectContaining({ toolCallId: 'c1', status: success ? 'done' : 'error', outputText }));
+});
+
+describe('a Copilot record of a Gugu tool call', () => {
+  it('keeps the tool\'s own name beside its display title, so the session\'s declared spelling reads it as Gugu\'s', async () => {
+    // As copilot 1.0.117 records an MCP call (mac1, 2026-12-06): name `gugu-message_send`, toolTitle `message_send`.
+    const turns = await read(
+      event('user.message', T0, { content: 'send it' })
+      + event('assistant.message', T0 + 1_000, { content: '', toolRequests: [{ toolCallId: 'c1', name: 'gugu-message_send', toolTitle: 'message_send',
+        arguments: { chat_id: 'c', text: 'hi' } }] })
+      + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', success: true,
+        result: { content: 'sent (id=msg:a6a843f7-a011-4cff-af49-b88216546767, link=gugu-chat://c/a6a843f7-a011-4cff-af49-b88216546767)' } })
+      + event('assistant.message', T0 + 3_000, { content: 'done' }),
+      { kind: 'listed', prefix: 'gugu-', evidence: 'copilot 1.0.117 events.jsonl' });
+    expect(turns.flatMap(turn => turn.items).filter(item => item.kind === 'mcp-tool-call')).toMatchObject([{ server: 'gugu', tool: 'message_send' }]);
+  });
 });

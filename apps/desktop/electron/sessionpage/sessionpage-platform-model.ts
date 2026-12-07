@@ -1399,6 +1399,7 @@ type PlatformSwitchableModel = {
   displayName: string
   contextWindow: number | null
   reasoningEfforts: readonly string[] | null
+  inputImage: boolean
 }
 
 /**
@@ -1838,6 +1839,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     displayName: entry.displayName,
     contextWindow: entry.contextWindow,
     reasoningEfforts: entry.reasoningEfforts,
+    inputImage: entry.inputImage,
   }))
   // 空集合 = 服务端没报可切集合(旧版 edge function),于是这条会话退回「只有当前这一个模型」。
   // 那是**兼容行为、不是故障**,所以❌ 不抛;但它与「功能坏了」在产品面上长得一模一样

@@ -6,6 +6,7 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionProvisionedChannel, sessionReclaimedChannel } from '@shared/core/sessions/provisionEvents';
 import { ProjectSessionsStore } from './project-sessions-store';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { createUnprovisionedSession } from './session-store';
 import { TerminalManagerStore } from '../terminals/terminal-manager';
 
@@ -352,6 +353,21 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.acceptCreatedSession(makeSession({ id: 'born-in-group', projectId: 'project-1', bornInChatId: 'group-1' }));
     expect(manager.sessions.get('born-in-group')?.data.bornInChatId).toBe('group-1');
 
+    manager.dispose();
+  });
+
+  // Its page opens before the machine answers the creation: what the page reads then (history, running) goes to that machine.
+  it('puts a session created in another machine\'s project on that machine before its page opens', async () => {
+    machineRegistry.register('machine-remote-1', ['project-remote-1']);
+    const manager = new ProjectSessionsStore('project-remote-1', { pullRequestRepositoryUrl: null } as never, { pageData: { invalidate: vi.fn() } } as never);
+    const onOptimistic = vi.fn(() => expect(machineRegistry.machineOf('session-remote-1')).toBe('machine-remote-1'));
+    await manager.createSession({
+      projectId: 'project-remote-1',
+      sessionConfig: { version: '1', name: 'remote', initialSession: { id: 'session-remote-1', provider: 'claude', type: 'acp', initialQueue: [{ text: 'hi' }] } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never, { onOptimistic });
+    expect(onOptimistic).toHaveBeenCalledOnce();
+    machineRegistry.forgetMachine('machine-remote-1');
     manager.dispose();
   });
 

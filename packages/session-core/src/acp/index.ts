@@ -10,6 +10,7 @@ export { withDeclaredEffortCategory } from './reducer/config-derive';
 export * from './provider-session';
 export type * from './session-protocol';
 export { decodeSessionUpdate, decodeV2SessionUpdate, decodeConfigOptions, decodePermissionRequest } from './transport/decode';
+export { guguToolEvent, withGuguToolNames, type GuguToolSpelling } from './transport/gugu-tool-identity';
 export { serializePayload, projectToolContent } from './models/tool-payload';
 export { createToolCallItem } from './reducer/item-fold';
 export * from './reducer/index';

@@ -255,12 +255,12 @@ export function createToolCallItem(params: {
   if (isSearchKind(toolKind)) {
     return { kind: 'search-tool-call', ...base, query: title };
   }
-  if (isMcpToolKind(toolKind)) {
+  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
+  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。kind 说了是 MCP 的,也照名字认出它是哪台 server 的。
+  const mcp = parseMcpToolName(params.toolName ?? title);
+  if (isMcpToolKind(toolKind) && !mcp) {
     return { kind: 'mcp-tool-call', ...base, tool: title };
   }
-  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
-  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。
-  const mcp = parseMcpToolName(params.toolName ?? title);
   if (mcp) {
     return { kind: 'mcp-tool-call', ...base, server: mcp.server, tool: mcp.tool };
   }
