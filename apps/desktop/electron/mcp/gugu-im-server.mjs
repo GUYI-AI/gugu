@@ -39,7 +39,6 @@ import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
-import { declareSendGroup, sendGroupLayoutEntry } from '../../../../packages/core/src/shared/sendGroupLayout'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
@@ -3195,9 +3194,7 @@ function sendGroupMemberId(messageId, index) {
 /**
  * Several files sent at once (`files`): one send, as the composer's attachments are (the chat draws them as one album).
  * Each file is the folder file it names, or one put from this computer exactly as file_put puts it (folder, read_only and
- * temporary apply to every new one); the text is the first file's caption (the album's first row draws it), and the last
- * file's message is the send's id. gugu#4903 The album is declared before the first file goes: every file is put first,
- * and each one's kind and picture size come from the folder's record of it (the size its bytes were measured at).
+ * temporary apply to every new one); the text is the last file's caption, and that message is the send's id.
  */
 async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused }) {
   if (args.file || args.file_path || args.stamp) throw new Error('message_send: give files, or file / file_path for one file; not both')
@@ -3208,20 +3205,14 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   const { caption, ...each } = meta
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
-  const items = []
-  for (const entry of args.files) {
+  const sent = []
+  for (const [index, entry] of args.files.entries()) {
+    const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    items.push({ item, itemId: item ? String(item.id) : folderFileArg(shared.file).itemId })
-  }
-  const layout = await Promise.all(items.map(({ itemId }) => folderFileLayoutEntry(itemId, deps)))
-  await declareSendGroup((name, body) => deps.restRpc(name, body), { id: group, senderUserId: deps.context.agentId, layout })
-  const sent = []
-  for (const [index, { item, itemId }] of items.entries()) {
-    const last = index === args.files.length - 1
     const message = await shareAttachment(await deps.attachmentsEndpoint(), {
-      item_id: itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
-      chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(index === 0 && caption ? { caption } : {}),
+      item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
+      chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
     }).catch(refused)
@@ -3229,21 +3220,11 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
     const { folder, card } = sentAttachmentFields(message)
     sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...folder, ...card })
   }
-  // The send is known by its last file's message.
+  // The send is known by its last file's message, which carries the caption.
   const id = sent.at(-1).message_id
   const delivery = await readSendReceipt(deps, chatId, id, true)
   return JSON.stringify({ status: 'sent', message_id: id, files: sent, ...delivery,
     source_link: conversationLink(chatId, String(id).replace(/^msg:/, '')) })
-}
-
-/** gugu#4903 A folder file's place in a send's album: its kind, and a picture's size as the folder measured it. */
-async function folderFileLayoutEntry(itemId, deps) {
-  const resolved = await deps.resolveFile({ item_id: itemId })
-  try {
-    if (resolved.status !== 'ready') throw new Error('message_send: a file of this send is not readable')
-    const { file_name: name, content_type: mime, width, height } = resolved.revision
-    return sendGroupLayoutEntry(name, mime, width && height ? { width, height } : null)
-  } finally { await resolved.dispose?.() }
 }
 
 /** One entry of `files` with the arguments every file of the send shares. */

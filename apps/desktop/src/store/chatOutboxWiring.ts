@@ -1,4 +1,3 @@
-import type { SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
@@ -72,7 +71,7 @@ export interface OutboxWiring {
   commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string, uploadAgainWith?: () => void): Promise<void>
   /** The row's bytes did not go up; this run still holds them, so its failed row offers `retry`. */
   failAttachmentUpload(messageId: string, error: unknown, reason: string, retry: () => void): Promise<void>
-  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; layout?: SendGroupLayout } }): Promise<void>
+  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }): Promise<void>
   createTopic(input: CreateTopicInput, senderUserId: string): Promise<CreatedTopic | null>
   dispose(): void
   /** sendMessage 入队入口:建持久化记录并入队(乐观行由 chat.tsx 先行插入,二者同 id)。 */
@@ -183,7 +182,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
     preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
       file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
-      send_group_id: message.send_group_id, send_group_size: message.send_group_size, send_group_layout: message.send_group_layout, annotations: message.annotations },
+      send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
     payload: { content: message.content ?? '', contentType: message.content_type, toUserIds: message.to_user_ids ?? null,
       replyToMessageId: message.reply_to_message_id ?? null, threadRootId: message.thread_root_id ?? null,
@@ -388,12 +387,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       const operation = record.operation
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
       if (operation?.kind === 'upload') throw new UploadAgainError(false)
-      // gugu#4903 A file of a send whose album is known declares it before it commits (every file of the send does:
-      // the same declaration again is a no-op), so every row of the send lands carrying it.
-      const send = record.preview
-      if (send?.send_group_id && send.send_group_layout) {
-        await chatService.declareSendGroup({ id: send.send_group_id, senderUserId: record.senderUserId, layout: send.send_group_layout })
-      }
       let raw: Record<string, unknown> | undefined
       if (operation?.kind === 'attachment') {
         const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
@@ -549,8 +542,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
           to_user_ids: !part && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
           seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
-          retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null,
-          send_group_layout: part ? null : opts?.sendGroup?.layout ?? null }
+          retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null }
         const record = outboxRecordForMessage(message, { kind: 'forward', source: file
           ? { kind: 'file', id: source.itemId }
           : { kind: 'message', id: source.id, copies } })

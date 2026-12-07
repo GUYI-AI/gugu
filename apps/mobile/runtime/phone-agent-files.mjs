@@ -7,8 +7,6 @@ import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
-import { imagePixelSize } from '../../../packages/core/src/shared/imagePixelSize.ts'
-import { sendGroupLayoutEntry } from '../../../packages/core/src/shared/sendGroupLayout.ts'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
@@ -78,7 +76,7 @@ async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
  */
 export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
-  const send = async (args) => {
+  return async (args) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
@@ -109,13 +107,6 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     await store.save(); emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
     return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId) })
   }
-  /** gugu#4903 A file's place in a send's album, before anything goes: its kind, and a picture's size from its own header. */
-  send.layoutEntry = async (args) => {
-    const { file, bytes } = await artifact(args.file_path)
-    const name = args.file_name?.trim() || file.name || basename(file.file_path)
-    return sendGroupLayoutEntry(name, resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type), imagePixelSize(bytes))
-  }
-  return send
 }
 
 function phoneDownloadFileTool({ agent, store, files, folderItem }) {

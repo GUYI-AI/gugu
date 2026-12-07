@@ -1,4 +1,3 @@
-import { declareSendGroup } from '../../../packages/core/src/shared/sendGroupLayout.ts'
 import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
@@ -21,20 +20,18 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   }
   const sendFile = phoneFileSender({ access: chatAccess, agent, job, cloud, store, authorize, emit })
   // Several files at once are one send, as the composer's are: each placed and sent by the same sender, under one group,
-  // the text on the first (the album's first row draws it). The group is named from the send's own message id, as the
-  // desktop's is (`sendFileGroup`), so a retried call joins the same send. gugu#4903 Its album (each file's kind, a
-  // picture's size from its header) is declared before the first file goes, so the chat draws it whole from there.
+  // the text on the last. The group is named from the send's own message id, as the desktop's is (`sendFileGroup`), so a
+  // retried call joins the same send.
   const sendFiles = async (callId, args) => {
     const files = Array.isArray(args.files) ? args.files : []
     if (args.file_path !== undefined) throw new Error('message_send: give files, or file_path for one file; not both')
     if (files.length < 2 || files.length > SEND_GROUP_MAX_FILES) throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file_path`)
     const group = { id: stableId(stableId('phone-message', agent.agentUserId, job.id, callId), 'group'), size: files.length }
-    const { files: _files, ...shared } = args
-    const layout = await Promise.all(files.map(file => sendFile.layoutEntry({ ...shared, ...file })))
-    await declareSendGroup((name, body) => cloud.rpc('chat', name, body), { id: group.id, senderUserId: agent.agentUserId, layout })
     const sent = []
     for (const [index, file] of files.entries()) {
-      sent.push(JSON.parse((await sendFile({ ...shared, ...file, text: index === 0 ? args.text : undefined, sendGroup: group })).content[0].text))
+      const last = index === files.length - 1
+      const { files: _files, ...shared } = args
+      sent.push(JSON.parse((await sendFile({ ...shared, ...file, text: last ? args.text : undefined, sendGroup: group })).content[0].text))
     }
     const { message_id, chat_id } = sent.at(-1)
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, message_id, chat_id, files: sent.map(({ message_id, file_name, file }) => ({ message_id, file_name, file })) }) }], details: { message_id, chat_id } }

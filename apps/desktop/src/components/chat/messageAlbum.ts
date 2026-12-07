@@ -1,6 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import type { SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
 
 // #2581 Files sent at once are one message: each file keeps its own row (upload, failure, resend stay per file) and the
 // rows of one send share send_group_id. The list draws a send as its first row, which stands for all of them.
@@ -20,24 +19,15 @@ export function sendCaption(rows: readonly MessageItem[]): string | undefined {
   return rows.map(row => row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined).findLast(Boolean)
 }
 
-/** gugu#4903 The album its sender declared for the send before its first row: every row carries it. */
-export function sendLayoutOf(members: readonly MessageItem[]): SendGroupLayout | null {
-  return members.find(member => member.send_group_layout)?.send_group_layout ?? null
-}
-
 /** A send whose files are still arriving: its sender declared them and is uploading their bytes (the rows come within a moment). */
 export function sendStillArriving(members: readonly MessageItem[]): boolean {
   return members.length < (members[0]?.send_group_size ?? 0) && members.some(member => member.file_metadata?.status === 'pending')
 }
 
-/** A send drawn as an album: several of its rows are here, or one is and it says what the others are or that they are coming. */
-const drawnAsAlbum = (members: readonly MessageItem[]) => members.length >= 2 || !!sendLayoutOf(members) || sendStillArriving(members)
-
 /**
  * Collapses the rows of each send into its first one. That row is replaced by the send as a whole: its send state is the
- * worst of the files' (one failed ⇒ failed). A send of which only one row is here is drawn as that row, unless its rows
- * carry the album its sender declared (gugu#4903) or the rest are still arriving: then it is already the album, which
- * keeps their places.
+ * worst of the files' (one failed ⇒ failed). A send of which only one row is here is drawn as that row, unless the rest
+ * are still arriving: then it is already the album, which keeps their places (its height does not change as they land).
  */
 export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[]): { rows: readonly Row[]; albums: MessageAlbums } {
   const byKey = new Map<string, MessageItem[]>()
@@ -48,13 +38,13 @@ export function collapseSendGroups<Row extends { type: string; message: MessageI
     const members = byKey.get(key)
     if (members) { members.push(row.message); grouped = true } else byKey.set(key, [row.message])
   }
-  if (!grouped && ![...byKey.values()].some(drawnAsAlbum)) return { rows, albums: NO_ALBUMS }
+  if (!grouped && ![...byKey.values()].some(sendStillArriving)) return { rows, albums: NO_ALBUMS }
   const albums = new Map<string, readonly MessageItem[]>()
   const drawn: Row[] = []
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
     const members = key ? byKey.get(key)! : null
-    if (!members || !drawnAsAlbum(members)) { drawn.push(row); continue }
+    if (!members || (members.length < 2 && !sendStillArriving(members))) { drawn.push(row); continue }
     if (members[0] !== row.message) continue
     albums.set(row.message.id, members)
     drawn.push({ ...row, message: sendAsOneMessage(members) })
