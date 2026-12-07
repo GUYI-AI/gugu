@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
@@ -103,6 +103,19 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     const probe = JSON.parse(await readFile(join(root, 'probe-location.json'), 'utf8'));
     expect(probe).not.toBe(home);
     await expect(readdir(probe)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reads the plan of a saved account whose vault links its history directories to the shared root', async () => {
+    const { ctx, home, root } = await fixture({ name: 'Google AI Pro' });
+    const vault = join(root, 'vault', '.gemini');
+    await mkdir(join(vault, 'antigravity-cli'), { recursive: true });
+    await mkdir(join(home, 'antigravity-cli', 'brain'), { recursive: true });
+    for (const shared of ['conversations', 'brain']) {
+      await symlink(join(home, 'antigravity-cli', shared), join(vault, 'antigravity-cli', shared), process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    await writeFile(join(vault, 'antigravity-cli', 'settings.json'), '{}\n');
+    ctx.env.GEMINI_HOME = vault;
+    await expect(readAntigravityPlan(ctx)).resolves.toMatchObject({ payer: 'subscription', plan: 'Google AI Pro' });
   });
 
   it('invalidates the cached tier when the account credential generation changes', async () => {

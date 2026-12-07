@@ -116,8 +116,19 @@ export async function listHarnessConnections(providerId: string): Promise<Harnes
     .filter((row) => !row.meta?.harnessConnection?.removed && (row.meta?.harnessConnection?.kind !== 'api-key' || row.meta.credentialSource === 'vendor-key'))
     .map(row => {
       const view = connectionView(row);
-      return providerId === 'antigravity' && view.id === 'native' ? { ...view, kind: 'account' as const } : view;
+      if (providerId !== 'antigravity') return view;
+      return { ...view, ...view.id === 'native' ? { kind: 'account' as const } : {}, ...isNumberedName(providerId, view.name) ? { name: '' } : {} };
     });
+}
+
+function numberedName(providerId: string, count: number): string {
+  return `${pluginRegistry.get(providerId)!.metadata.name} ${count}`;
+}
+
+/** Antigravity accounts were once auto-named like this; such a name was never chosen, so the row shows the email instead. */
+function isNumberedName(providerId: string, name: string): boolean {
+  const prefix = `${pluginRegistry.get(providerId)!.metadata.name} `;
+  return name.startsWith(prefix) && /^[1-9]\d*$/.test(name.slice(prefix.length));
 }
 
 export async function createHarnessConnection(input: CreateHarnessConnection): Promise<HarnessConnection> {
@@ -125,7 +136,10 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
   const vendor = vendorKeyOf(input.providerId);
   if (vendor ? !input.apiKey : input.apiKey) throw new Error(vendor ? 'An API key is required' : 'Account sign-in cannot include API credentials');
   const id = randomUUID();
-  const name = input.name || `${pluginRegistry.get(input.providerId)!.metadata.name} ${(await listHarnessConnections(input.providerId)).length}`;
+  // An unnamed Antigravity account is titled by its signed-in email (Models row `defaultName`): a numbered name would
+  // hide that two rows are one Google account.
+  const name = input.name || (input.providerId === 'antigravity' ? ''
+    : numberedName(input.providerId, (await listHarnessConnections(input.providerId)).length));
   if (input.providerId === 'codex') await ensureCodexVault(vaultRoot('codex', id));
   else if (input.providerId === 'claude') await ensureClaudeVault(vaultRoot('claude', id));
   else if (input.providerId === 'antigravity') await ensureAntigravityVault(antigravityVaultRoot(id), antigravityManagedRoot());
@@ -279,16 +293,24 @@ type SignedInCodexAccount = HarnessConnection & { plan: string };
 
 export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
   const scope = namespace('codex');
-  const rows = (await registry.listAccounts(scope)).filter(row =>
-    row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.removed && !row.meta.harnessConnection.migratedTo);
-  // The saved identity is read only from each connection's own vault. A damaged one cannot hide the others.
+  await ensureNative('codex');
+  // The terminal's own `codex login` is the `native` connection: a sign-in like any other, so it is listed by the same rule.
+  const rows = (await registry.listAccounts(scope)).filter(row => {
+    const connection = row.meta?.harnessConnection;
+    return (row.accountId === 'native' || connection?.kind === 'account') && !connection?.removed && !connection?.migratedTo;
+  });
+  const selected = await defaultConnectionId('codex');
+  const terminal = nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() });
+  // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const auth = (row.accountId === 'native' ? await readNativeCodexOAuth(terminal) : null)
+        ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
       const identity = usableCodexIdentity(auth);
       if (!identity) return null;
       const plan = planFromAuthJson(auth);
-      return { identity, connection: { ...connectionView(row), plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
+      return { identity, connection: { ...connectionView(row), current: row.accountId === selected,
+        plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
     } catch {
       log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId });
       return null;

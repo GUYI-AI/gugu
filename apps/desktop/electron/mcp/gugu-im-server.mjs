@@ -42,8 +42,8 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
-import { GENERATE_IMAGE_TOOL, imageGenerationArgs } from './gugu-image-generation'
+import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -653,6 +653,10 @@ async function ownerDirectChatId(address, deps) {
   if (userId !== await currentAuthUserId(deps)) {
     throw new Error(`chat_id ${address} is not a chat: an identity address works here only for your owner (your private chat with them); for anyone else use an id from message_conversations`)
   }
+  return openOwnerDirectChat(deps)
+}
+/** This agent's private chat with its owner, opened if it has none yet. */
+async function openOwnerDirectChat(deps) {
   const chatId = await deps.restRpc('open_dm', { p_target_user_id: deps.context.agentId })
   if (typeof chatId !== 'string' || !UUID_RE.test(chatId)) throw new Error('open_dm returned no chat for your owner')
   return chatId
@@ -674,6 +678,11 @@ async function resolveChatIdInput(chatId, deps) {
   // own name, not later as an unreadable member list of a chat that cannot exist. Opaque non-UUID ids still pass on.
   if (/^[0-9a-f-]+$/i.test(publicId) && publicId.includes('-')) {
     throw new Error(`chat_id ${publicId} is not a valid ID. Copy the exact chat ID from the delivery context or message_conversations; a UUID must have the 8-4-4-4-12 form.`)
+  }
+  // Hex without dashes and with a letter: the first characters of a UUID, as ids are cited in text ("8+ characters"). As
+  // an opaque id it names no chat, and every read of it comes back empty.
+  if (/^[0-9a-f]{8,}$/i.test(publicId) && /[a-f]/i.test(publicId)) {
+    throw new Error(`chat_id ${publicId} is a shortened ID. Pass the whole chat ID (8-4-4-4-12) from the delivery context or message_conversations.`)
   }
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
@@ -906,9 +915,11 @@ function summarizeWorkspaceItem(item) {
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows) || !rows.length) {
+    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
+    // does (or no chat has this id), not that the chat is empty.
     throw new Error(
-      `Could not read the member list of chat ${chatId}. This does not mean it has no members (you are one); this read failed. `
-      + 'Retry once; if it still fails the chat is not visible to you now: check with message_conversations whether you are still in it.'
+      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
+      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
     )
   }
   return rows
@@ -2873,32 +2884,53 @@ async function folderItemAs(deps, itemId, as) {
 
 // A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
-async function generateImage({ prompt, size = '1024x1024' }, deps) {
+// A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
+const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
   if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
-  const { bytes, contentType } = await adapter.run({ prompt, size }, deps.signal ?? new AbortController().signal)
+  let image
+  if (image_path !== undefined) {
+    const original = new Uint8Array(await readUploadBytes('generate_image', { file_path: image_path }, IMAGE_EDIT_MAX_BYTES))
+    const type = imageContentType(original)
+    if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
+    image = { bytes: original, contentType: type }
+  }
+  const { bytes, contentType, model: used, price_cny } = await adapter.run(
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    deps.signal ?? new AbortController().signal,
+  )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
     { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
-  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength,
+  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  const chatId = await requireChat({ chat_id }, deps)
+  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
+  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
+  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
   const members = await memberRowsOfMyChat(chatId, deps)
   if (!members.some(member => String(member.user_id) === agentId)) {
     throw new Error('generate_video: the agent must be a member of the destination chat')
   }
   return adapter.run(
-    { chatId, callId, prompt, durationSeconds },
+    { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
+}
+
+/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
+async function mediaModels({ modality }, deps) {
+  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
+  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
+  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3390,7 +3422,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt; it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -3398,9 +3430,15 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
+  },
+  {
+    name: MEDIA_MODELS_TOOL,
+    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
+    schema: mediaModelsArgs,
+    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,

@@ -379,6 +379,47 @@ describe('generate_video', () => {
     }
   })
 
+  test('without chat_id the video goes to the private chat with the owner, opened if there is none', async () => {
+    const h = harness(['agent-1'])
+    const dm = '00000000-0000-4000-8000-0000000000d1'
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const { chat_id: _chat, ...withoutChat } = args
+      const result = await client.callTool({ name: 'generate_video', arguments: withoutChat, _meta: { 'claudecode/toolUseId': 'toolu_video_dm' } })
+      expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ chatId: dm }), expect.any(AbortSignal))
+      expect(JSON.parse(text(result))).toMatchObject({ link: `gugu-file://${W_NEW}` })
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('passes the chosen model and options through, and lists media models from the service', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))
+    const listing = { modality: 'video', models: [{ id: 'video-cheap', name: 'Cheap', tagline: '', price_cny: 0.58 }], default: 'video-cheap' }
+    const models = vi.fn(async () => listing)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run, models } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: { ...args, model: 'video-cheap', options: { ratio: '9:16' } } })
+      expect(result.structuredContent).toMatchObject({ model: 'video-cheap', price_cny: 0.58 })
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
+      const listed = await client.callTool({ name: 'media_models', arguments: { modality: 'video' } })
+      expect(JSON.parse(text(listed))).toEqual(listing)
+      expect(models).toHaveBeenCalledWith(expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
   test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
     const h = harness(['owner-1'])
     const run = vi.fn()
@@ -543,6 +584,13 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
     await callTool('message_members', { chat_id: ` ${chatId} ` }, { restGet, restRpc })
     expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+  test.each(['f88978e6', 'f88978e622fa4bdfaeb70ffdc51b4d8f'])('a shortened or dashless chat id %s is refused before any read', async (chatId) => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: chatId }, { restGet, restRpc }))
+      .rejects.toThrow(`chat_id ${chatId} is a shortened ID`)
+    expect(restRpc).not.toHaveBeenCalled()
   })
   test.each([
     '00000000-0000-4000-8000-e000000000001', // an extra e in the last segment, as copied wrong
@@ -802,7 +850,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'media_models', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',

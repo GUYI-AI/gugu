@@ -24,6 +24,8 @@ function wire() {
   let receive: ((result: TimelineAfterResult) => void) | undefined
   let onLink: ((open: boolean) => void) | undefined
   const client = {
+    pages: { lean: 'folded' },
+    keeps: true,
     fetchSnapshot: vi.fn<SessionpageTimelineClient['fetchSnapshot']>().mockResolvedValue(snapshot('a', 'tail')),
     fetchAfter: vi.fn<SessionpageTimelineClient['fetchAfter']>(),
     fetchOlder: vi.fn<SessionpageTimelineClient['fetchOlder']>(),
@@ -51,7 +53,7 @@ afterEach(() => { harness.cleanup(); vi.useRealTimers() })
 function reader(client: SessionpageTimelineClient, name: string) {
   let current: AgentWatchSession | undefined
   function Reader({ sessionId, firstPrompt }: { sessionId: string | null; firstPrompt?: FirstPrompt }) {
-    current = useTimelineSession(client, 'reader', name, sessionId, true, firstPrompt, true)
+    current = useTimelineSession(client, 'reader', name, sessionId, true, firstPrompt)
     return null
   }
   return {

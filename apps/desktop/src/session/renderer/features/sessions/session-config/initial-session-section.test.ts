@@ -806,7 +806,7 @@ describe('推理档目录:平台模型按模型取交集 (#6447)', () => {
     xhigh: { name: 'Extra high' }, max: { name: 'Max' }, ultra: { name: 'Ultra' },
   };
   const pick = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, six[id as keyof typeof six]]));
-  // 目录里的真实取值(models.dev 2026-09-25 众数,与官方文档 / 实测一致)。
+  // 目录里的真实取值(这两个模型的模型规格,人在中台填)。
   const GLM_53 = { reasoningEfforts: ['low', 'high', 'max'] };
   const CLAUDE_OPUS_5 = { reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
   const create = {

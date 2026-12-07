@@ -42,7 +42,14 @@ function pi(model: SessionModelCapability) {
   return Object.fromEntries(
     (['acp', 'tui'] as const).map((surface) => {
       const config = materializePiModelConfig(surface, bundle(model));
-      return [surface, { env: config.env, artifacts: config.artifacts.map(({ path, content }) => ({ path, content })) }];
+      // The session's own view of the Pi root has a fresh run id each time; the root it links to is the fixed one.
+      const view = config.env.PI_CODING_AGENT_DIR!;
+      expect(config.directorySymlinkOverlays?.[0]?.sourcePath).toBe(`${GUGU_HOME}/.pi/${surface === 'acp' ? 'acp-agent' : 'agent'}`);
+      const named = (path: string) => path.replace(view, '<session view>');
+      return [surface, {
+        env: { ...config.env, PI_CODING_AGENT_DIR: named(view) },
+        artifacts: config.artifacts.map(({ path, content }) => ({ path: named(path), content })),
+      }];
     }),
   );
 }
@@ -61,7 +68,7 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
         "defaultThinkingLevel": "high"
       }
       ",
-              "path": "/fixed/gugu-home/.pi/acp-agent/settings.json",
+              "path": "<session view>/settings.json",
             },
             {
               "content": "{
@@ -95,12 +102,12 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
         }
       }
       ",
-              "path": "/fixed/gugu-home/.pi/acp-agent/models.json",
+              "path": "<session view>/models.json",
             },
           ],
           "env": {
             "GUGU_PI_API_KEY": "sk-session",
-            "PI_CODING_AGENT_DIR": "/fixed/gugu-home/.pi/acp-agent",
+            "PI_CODING_AGENT_DIR": "<session view>",
           },
         },
         "tui": {
@@ -137,12 +144,12 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
         }
       }
       ",
-              "path": "/fixed/gugu-home/.pi/agent/models.json",
+              "path": "<session view>/models.json",
             },
           ],
           "env": {
             "GUGU_PI_API_KEY": "sk-session",
-            "PI_CODING_AGENT_DIR": "/fixed/gugu-home/.pi/agent",
+            "PI_CODING_AGENT_DIR": "<session view>",
           },
         },
       }

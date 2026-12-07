@@ -11,7 +11,7 @@ export const platformModel: IPlatformModelBehavior = {
       ...(input.platformProvider ? { platformProvider: input.platformProvider } : {}),
       ...(input.platformProvider && input.platformModels ? { platformModels: input.platformModels } : {}),
       ...(input.contextWindow !== undefined ? { contextWindow: input.contextWindow } : {}),
-      // 选中模型的推理档(模型契约):models.json 照它写 `reasoning`,与可切集合里每一条同一个来源。
+      // 选中模型的推理档(模型规格):models.json 照它写 `reasoning`,与可切集合里每一条同一个来源。
       ...(input.platformAccess?.reasoningEfforts !== undefined
         ? { reasoningEfforts: input.platformAccess.reasoningEfforts }
         : {}),
