@@ -37,7 +37,7 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
         />
         {content.task.steps.length > 0 ? (
           <section className="flex flex-col gap-2">
-            <h3 className="m-0 text-xs font-medium text-[var(--text-tertiary)]">{translate('projects.sample.taskSteps')}</h3>
+            <h3 className="m-0 text-xs font-medium text-[var(--text-secondary)]">{translate('projects.sample.taskSteps')}</h3>
             <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {content.task.steps.map((step, index) => (
                 <li key={index} className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">
@@ -49,7 +49,7 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
         ) : null}
         {files.length > 0 ? (
           <section className="flex flex-col gap-2">
-            <h3 className="m-0 text-xs font-medium text-[var(--text-tertiary)]">{translate('projects.sample.taskFiles')}</h3>
+            <h3 className="m-0 text-xs font-medium text-[var(--text-secondary)]">{translate('projects.sample.taskFiles')}</h3>
             {files.map((file) => (
               <FileAttachmentCard key={file.id} file={{ fileName: file.name, sizeBytes: sampleFileBytes(file), mimeType: file.mimeType }} onOpen={() => onOpenFile(file.id)} />
             ))}
@@ -69,7 +69,7 @@ function SampleStepLine({ step, list }: { step: SampleStep; list: Intl.ListForma
       return (
         <>
           {translate('projects.sample.searched')}
-          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-[var(--text-tertiary)]">
+          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-[var(--text-secondary)]">
             {step.queries.map((query) => <li key={query} className="truncate" title={query}>{query}</li>)}
           </ul>
         </>
