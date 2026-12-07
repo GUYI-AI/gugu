@@ -581,24 +581,15 @@ export const ComposerForStore = observer(function ComposerForStore({
     liveSetting: providerCapabilities?.acp.liveSettings?.model,
   }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities]);
 
-  const canSwitchDuringReply = !store.isTransient
-    && store.session?.sessionState.current().lifecycle === 'working'
-    && !!store.runningTurn;
-  const lockedForTurn = !canSwitchDuringReply && store.modelLockedForTurn(providerCapabilities?.acp.liveSettings?.model);
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
     if ((!merged && !retiredModel && !runningCustomModel) || !providerCapabilities) return null;
-    const selectedOption = composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel });
     const options = Object.fromEntries(
       Object.entries(merged ?? {}).map(([id, option]) => {
         if (option.disabled) return [id, option];
         // 四态见 @@@session-options-disabled。hot / reload 都是"能选",
         // unavailable / unsupported 才置灰 —— ❌ 别按 `platform:` 前缀判,那会把能重开换成的也灰掉。
         const plan = planForOption(id);
-        // Only a mounted task can be reconfigured in place during its reply.
-        if (plan.kind === 'hot' && lockedForTurn && id !== selectedOption) {
-          return [id, { ...option, disabled: true, disabledReason: translate('composer.modelBusy') }];
-        }
         if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') return [id, option];
         return [
           id,
@@ -630,7 +621,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     }
     return options;
   }, [merged, retiredModel, planForOption, runningCustomModel, runningPlatformModel,
-    providerCapabilities, lockedForTurn, store.model, translate]);
+    providerCapabilities, translate]);
 
   const effortOptionsForModel = (optionId: string) => {
     const plan = planForOption(optionId);
@@ -1119,7 +1110,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         notice={
           sendHold === 'blocked'
             ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
-            : store.permissionModeChangeNotice
+            : undefined
         }
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
@@ -1160,7 +1151,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelMenuOpenRequest={modelMenuRequest}
         permissionMenuOpenRequest={permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
-        modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
+        modelMenuNotice={modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
         modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。

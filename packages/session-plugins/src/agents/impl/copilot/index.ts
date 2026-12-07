@@ -99,13 +99,16 @@ const plugin = definePlugin(
        *   ⇒ 那个不报的 id 由 `configId` 声明出来。
        * · 重开**兑现不了**:按新模型重设 `COPILOT_PROVIDER_MODEL_ID` → `session/load` → 下一轮仍是 `glm-5.3`
        *   (copilot 恢复会话时回到会话自己记的模型)。⇒ ❌ 别声明成 `reload-session`。
+       * · 1.0.121 复测(#4846,juma3,假端点):会话外的模型 `set_config_option` 当场 `-32602` 拒
+       *   (「not one of this session's models」);`session/load` 回读报新模型,请求仍发旧模型。
+       *   一轮在跑时没量过 ⇒ `after-turn`:这一轮结束再交;拒了就照实报错。
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           configId: 'model',
           ack: 'ack',
-          busy: 'reject',
+          busy: 'after-turn',
           reloadRequired: false,
           recovery: 'none',
         },

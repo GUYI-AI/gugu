@@ -200,14 +200,12 @@ const plugin = definePlugin(
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -218,8 +216,8 @@ const plugin = definePlugin(
           // `{id:'thought_level', category:'thought_level', options: low|medium|high|xhigh}` (juma3, 2026-12-06).
           configId: 'thought_level',
           ack: 'ack-read-back',
-          // Not measured mid-turn: gateway mode reports no depth option, so it needs a Google sign-in.
-          busy: 'reject',
+          // Mid-turn, measured on a signed-in agy 1.5.25 (juma3, 2026-12-07; per-generation model in its conversation db):
+          // the running turn keeps its level, the next turn takes the new one.
           reloadRequired: false,
           recovery: 'none',
         },

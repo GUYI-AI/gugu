@@ -82,8 +82,7 @@ export function SessionReloadConfirm({
   const { reason, target, isReloading = false, agentName = '' } = open ? shown : lastOpen.current;
   // `manual` 的标题**就是那个动作自己的名字**(「重启本会话」),不看 target:菜单上写什么,确认框抬头就是什么。
   // 另外两种是「把 X 换成 Y」的半句,宾语才是 target。
-  // 换权限:那一维忙时根本不收(`busy: 'reject'`),所以这里没有「打断正在进行的回复」这回事 ——
-  // 代价只有「重启这个智能体、几秒后接着来」,标题与正文都按这件事说。
+  // 换权限:一轮在跑时也能点 —— 确认后重启会打断正在进行的回复,正文照实说。
   const permission = reason === 'permission-switch';
   const title = isReloading
     ? permission

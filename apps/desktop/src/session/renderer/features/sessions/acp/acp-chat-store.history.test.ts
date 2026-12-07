@@ -152,15 +152,6 @@ describe('changing the model on a live session', () => {
     expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
   });
 
-  it('preserves the previous picker error if a turn starts before the model change', async () => {
-    const { store, setModelOption, toastError } = setupModelChange();
-    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
-
-    await expect(store.setModel('requested-model')).resolves.toBeNull();
-    expect(store.modelSettingError).toBe('previous model failure');
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
   it('clears the previous picker error and forwards the effective model when applied', async () => {
     const { store, setModelOption, toastError } = setupModelChange();
     setModelOption.mockResolvedValueOnce({
@@ -189,14 +180,6 @@ describe('changing the model on a live session', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  // #4846: a harness whose mid-turn effort change was not measured refuses it; that is said as such, not as a failure.
-  it('tells why an effort change waits for the turn to end', async () => {
-    const { store, setModelOption, toastError } = setupModelChange();
-    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
-
-    await expect(store.setEffort('high')).resolves.toBeNull();
-    expect(toastError).not.toHaveBeenCalled();
-  });
 
   it('routes an ordinary failure through the shared setting error path', async () => {
     const { store, setModelOption, toastError } = setupModelChange();

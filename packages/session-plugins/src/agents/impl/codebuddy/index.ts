@@ -79,12 +79,12 @@ const plugin = definePlugin(
        * `session/load`:实测换进程后 `session/load` 跟随新的 `CODEBUDDY_MODEL`(读回 model-b、下一轮请求也是 model-b)。
        *
        * 一轮在跑时(#4846 矩阵,codebuddy 2.189.0,按效果量):effort 当轮下一个请求就带上 ⇒ `apply`;
-       * permission 切到 plan 后这一轮的写文件照跑,plan 提示从下一轮才有 ⇒ `queue-next-turn`。
+       * permission 切到 plan 后这一轮的写文件照跑,plan 提示从下一轮才有 ⇒ 当场发,下一轮用上。
        */
       liveSettings: {
-        model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'apply', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     /**

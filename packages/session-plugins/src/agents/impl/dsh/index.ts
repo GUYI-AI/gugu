@@ -70,9 +70,9 @@ const plugin = definePlugin(
        *   「[model changed …]」)⇒ `apply`。README 说的「一轮开始时钉住模型」与实测不符,以实测为准。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'apply', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'apply', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {

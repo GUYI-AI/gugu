@@ -1261,21 +1261,11 @@ export class SessionCell {
     if (dimension === 'fast' && !configId) {
       return Promise.resolve(fail({ name: 'FastModeUnavailable', message: 'The current model does not expose Fast' }));
     }
-    const turnToWait = this.activeTurnCompletion;
-    if (turnToWait && !startupOnly && capability.busy === 'reject') {
-      return Promise.resolve(fail({
-        name: 'LiveSettingBusy',
-        message: `Cannot change ${dimension} while the current turn is in flight`,
-      }));
-    }
     const setting = { dimension, value, configId, capability, startupOnly, fail };
-    // Sent at once either way. A change only the next turn uses says so, instead of showing as applied to this one.
-    const nextTurn = !!turnToWait && !startupOnly && capability.busy === 'queue-next-turn';
-    const run = nextTurn
-      ? () => this.runQueuedSetting(setting).then((result) => result.success && result.data.status === 'applied'
-        ? ok<LiveSettingApplyResult>({ status: 'pending_next_turn', requestedValue: value, channel: result.data.channel })
-        : result)
-      : () => this.runQueuedSetting(setting);
+    const send = () => this.runQueuedSetting(setting);
+    // A harness that can't take a change mid-turn gets it when the turn ends; the rest get it at once (`busy`).
+    const turnToWait = startupOnly || capability.busy !== 'after-turn' ? null : this.activeTurnCompletion;
+    const run = turnToWait ? () => turnToWait.then(send, send) : send;
 
     if (startupOnly) return run();
     this.settingsInFlight += 1;
@@ -1298,8 +1288,6 @@ export class SessionCell {
     setting: QueuedLiveSetting<E>,
   ): Promise<Result<LiveSettingApplyResult, E>> {
     const { dimension, value, configId, capability, startupOnly, fail } = setting;
-    // `apply` and `queue-next-turn` are sent while a turn is active (`reject` already returned above): waiting here
-    // would turn them into the old "change it after this reply" behavior.
     const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
     const validation = this.validateLiveSetting(dimension, value, configId, channel, startupOnly);
     if (validation && !validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;

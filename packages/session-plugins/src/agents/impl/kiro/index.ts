@@ -56,12 +56,13 @@ const plugin = definePlugin(
       // The first session unpacks the bundled agent server.
       startup: { noticeKey: 'chat.kiroPreparing' },
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        // Not measured while a turn runs (no Kiro account): handed over when the turn ends.
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'after-turn', reloadRequired: false, recovery: 'none' },
         // Presets are seeded when a session is opened and cannot be withdrawn (kiro.dev/docs/permissions), so changing
         // tier means reopening the session with the new preset.
-        permission: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+        permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
         // The free-tier models report no `effortLevel`; not measured on a model that has one.
-        effort: { channel: 'unsupported', ack: 'none', busy: 'reject', reloadRequired: false, recovery: 'unsupported' },
+        effort: { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
       },
     },
     autoApprove: {

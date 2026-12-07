@@ -34,7 +34,6 @@ const HOT_SETTING = {
   ack: 'ack-read-back',
   // Mid-turn (#4846 matrix, kilo 7.8.40): model, effort and mode are acked and read back at once, but the running
   // turn keeps the old ones (a write in it still ran after a switch to plan); the next turn takes them.
-  busy: 'queue-next-turn',
   reloadRequired: false,
   recovery: 'none',
 } as const;
