@@ -17,6 +17,7 @@ const user = { id: 'user-a', aud: 'authenticated', role: 'authenticated', email:
 
 let online = false
 let refreshAnswers: number[] = []
+let refreshLatencyMs = 0
 let resume: () => void = () => {}
 let stopCoordinator = () => {}
 
@@ -26,12 +27,14 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   online = false
   refreshAnswers = []
+  refreshLatencyMs = 0
   window.localStorage.clear()
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (!online) throw new TypeError('Failed to fetch')
     if (url.includes('/auth/v1/token') && init?.method === 'POST') {
       refreshAnswers.push(Date.now() - NOW)
+      if (refreshLatencyMs) await new Promise(resolve => setTimeout(resolve, refreshLatencyMs))
       const exp = Math.floor(Date.now() / 1000) + 3600
       return new Response(JSON.stringify({ access_token: jwt(exp, 'new'), refresh_token: 'refresh-b', token_type: 'bearer', expires_in: 3600, expires_at: exp, user }),
         { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -46,7 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('a refresh failing while offline does not hold back the refresh when the network comes back', async () => {
+async function startCoordinator() {
   const exp = Math.floor(NOW / 1000) + 150
   window.localStorage.setItem('sb-main', JSON.stringify({ access_token: jwt(exp, 'old'), refresh_token: 'refresh-a', token_type: 'bearer', expires_in: 150, expires_at: exp, user }))
   const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
@@ -70,6 +73,11 @@ it('a refresh failing while offline does not hold back the refresh when the netw
     subscribeResume: (listener) => { resume = listener; return () => { resume = () => {} } },
   })
   stopCoordinator = coordinator.start()
+  return coordinator
+}
+
+it('a refresh failing while offline does not hold back the refresh when the network comes back', async () => {
+  const coordinator = await startCoordinator()
 
   // The scheduled refresh starts 120 s before expiry (30 s) with the network down; 7 s later the network is back.
   await vi.advanceTimersByTimeAsync(37_000)
@@ -80,4 +88,25 @@ it('a refresh failing while offline does not hold back the refresh when the netw
 
   expect(refreshAnswers).toEqual([37_000])
   expect(coordinator.getSnapshot()).toMatchObject({ status: 'authenticated', session: { refresh_token: 'refresh-b' } })
+})
+
+// @@@join-the-flight: a data request rejected while that refresh is in flight waits for it and gets the new token, even
+// though the offline failures left a retry timer pending. Before, it got null at once: the account revision drain's
+// first read after a wake failed with 401 and waited out its own 1 s backoff, though the new token landed 0.15 s later.
+it('a request rejected while the network-back refresh is in flight joins it instead of failing', async () => {
+  const coordinator = await startCoordinator()
+  const stale = coordinator.getSnapshot().session!.access_token
+  // Offline failures at 30, 31 and 33 s leave the next retry pending at 38 s; the network is back at 37 s.
+  await vi.advanceTimersByTimeAsync(37_000)
+  online = true
+  refreshLatencyMs = 300
+  resume()
+  await vi.advanceTimersByTimeAsync(10)
+  const recovered = coordinator.recoverRejectedAccessToken(stale)
+  await vi.advanceTimersByTimeAsync(400)
+
+  const next = await recovered
+  expect(next).toBe(coordinator.getSnapshot().session!.access_token)
+  expect(next).not.toBe(stale)
+  expect(refreshAnswers).toEqual([37_000])
 })

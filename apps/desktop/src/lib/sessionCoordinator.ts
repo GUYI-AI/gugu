@@ -326,7 +326,9 @@ export class SessionCoordinator {
     if (this.recoveredAccessTokens.has(rejected)) return null
     // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
     // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
-    if (this.retries.get('refresh')?.timer || this.retries.get('restore')?.timer) return null
+    // 已经有一次刷新在飞(回前台 / 联网时 reconcileResume 不等退避就发了):加入它不多发请求,等它落地再重发。
+    // 以前这里也交回原响应:唤醒后第一批数据请求带着过期证 401,刷新 0.15 s 后就落地,修订追赶却要等自己 1 s 的退避。
+    if (!this.refreshFlight && (this.retries.get('refresh')?.timer || this.retries.get('restore')?.timer)) return null
     await this.refresh()
     const next = this.snapshot.session
     if (!next || next.user.id !== owner || next.access_token === rejected) return null
