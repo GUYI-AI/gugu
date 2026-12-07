@@ -351,7 +351,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 const last = index === segments.length - 1
                 return (
                   <span key={`${segment.path}-${index}`} className="inline-flex items-center">
-                    {index > 0 && <ChevronRight size={11} color="var(--text-tertiary)" />}
+                    {index > 0 && <ChevronRight size={11} color="var(--faint-fg)" />}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -515,10 +515,10 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           </div>
         ) : null}
         {listing && !initialLoading && listing.entries.length === 0 ? (
-          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-tertiary)]">{t('create.remoteFolders.empty')}</div>
+          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('create.remoteFolders.empty')}</div>
         ) : null}
         {listing && listing.entries.length > 0 && visibleEntries.length === 0 ? (
-          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-tertiary)]">
+          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
             {t('create.remoteFolders.filterNoMatch', { query: filter.trim() })}
           </div>
         ) : null}
@@ -535,10 +535,10 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                     disabled={!enterable || loading}
                     className={cn(
                       'w-full justify-start gap-2 px-2 font-normal',
-                      enterable ? 'text-[var(--fg)]' : 'text-[var(--text-tertiary)]',
+                      enterable ? 'text-[var(--fg)]' : 'text-[var(--faint-fg)]',
                     )}
                   >
-                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--text-tertiary)]')}>
+                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--faint-fg)]')}>
                       {entryIcon(entry)}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
@@ -565,7 +565,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
         <label className="inline-flex cursor-pointer items-center gap-1">
           <input
             type="checkbox"

@@ -3,10 +3,9 @@ import { MessageFilePreview, type HostedPreviewFile } from '@/components/chat/Me
 import { downloadBlob } from '@/lib/download';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpc } from '@renderer/lib/ipc';
-import { openInMenuApps, type OpenInAppId } from '@shared/openInApps';
-import { useReplica, type Reading } from '@/lib/replica';
-import { useOpenInApps } from '@renderer/lib/hooks/useOpenInApps';
-import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY, type SettingsMeta } from '@renderer/features/settings/app-settings-client';
+import { replica, useReplica } from '@/lib/replica';
+import { platformModel } from '@renderer/lib/hooks/useOpenInApps';
+import { getResolvedLabel, OPEN_IN_APPS } from '@shared/openInApps';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { downloadSessionFile } from '@renderer/features/remote-hosts/workspace/remote-file-actions';
 import { Button } from '@renderer/lib/ui/button';
@@ -49,7 +48,7 @@ interface WorkspaceFileViewProps {
 export function WorkspaceFileView({ root, tabId, projectId, workspaceId, sessionId, chatId, path, absolutePath, inWorkspace, takeBegunRead, onClose }: WorkspaceFileViewProps) {
   const { translate } = useSessionMessages();
   const { toast } = useToast();
-  const openInApps = useOpenInMenu();
+  const openInApps = useFileOpenIn(workspaceBackend(projectId).elsewhere ? null : absolutePath);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     // Watch the host path so Linux sends changes; Windows peeks keep their separators.
@@ -68,10 +67,10 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
     const workspace = inWorkspace ? { projectId, workspaceId } : undefined;
     const localOpenActions = () => ({
       openExternal: () => void openPathWithFailureToast(absolutePath, workspace),
-      ...(openInApps ? { openIn: openInApps.map(({ id, label }) => ({
+      ...(openInApps ? { openIn: openInApps.map(({ id, label, reveal }) => ({
         key: id,
         label: translate('titlebar.openIn', { app: label }),
-        open: () => void rpc.app.openIn({ app: id, path: absolutePath }).then((result) => {
+        open: () => void (reveal ? rpc.app.openIn({ app: 'finder', path: absolutePath }) : rpc.app.openFileWith({ path: absolutePath, handler: id })).then((result) => {
           if (!result?.success) toast({
             title: translate('titlebar.openInFailed', { app: label }),
             description: messageForUser(result?.error),
@@ -125,17 +124,26 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
   return <MessageFilePreview fill tabbed readOnly={!sessionId} file={file} onClose={onClose} />;
 }
 
-function useOpenInMenu(): { id: OpenInAppId; label: string }[] | null {
-  const apps = useOpenInApps();
-  const openIn = useReplica(appSettingsModel, ['openIn', LOCAL_SETTINGS_HOST_KEY]) as Reading<SettingsMeta<'openIn'>>;
-  const terminal = useReplica(appSettingsModel, ['terminal', LOCAL_SETTINGS_HOST_KEY]) as Reading<SettingsMeta<'terminal'>>;
+/** What this computer opens the file with, as its system says for the file's type (@@@file-handlers), its default first. */
+const fileHandlersModel = replica({
+  name: 'fileOpenHandlers',
+  scope: 'device',
+  read: (_owner, path: string) => rpc.app.fileHandlers({ path }),
+  fresh: 5 * 60 * 1000,
+});
+
+/** 「用…打开」 for a file: the file manager that shows it, then the programs its type opens in. ❌ The folder's IDE list (openInApps.ts). */
+function useFileOpenIn(path: string | null): { id: string; label: string; reveal?: true }[] | null {
+  const platform = useReplica(platformModel, []);
+  const handlers = useReplica(fileHandlersModel, path ? [path] : null);
   return useMemo(() => {
-    if (apps.state !== 'value' || openIn.state !== 'value' || terminal.state !== 'value') return null;
-    return openInMenuApps({
-      installed: apps.value.availability,
-      hidden: openIn.value.value.hidden,
-      terminalEnabled: terminal.value.value.enabled === true,
-      defaultApp: openIn.value.value.default,
-    }).map((app) => ({ id: app.id, label: apps.value.labels[app.id] ?? app.label }));
-  }, [apps, openIn, terminal]);
+    if (!path || platform.state !== 'value') return null;
+    const files = { id: 'finder', label: getResolvedLabel(OPEN_IN_APPS.finder, platform.value), reveal: true as const };
+    switch (handlers.state) {
+      case 'value': return [files, ...handlers.value];
+      // The file manager row is there at once; the programs join it when the system answers. A failed lookup leaves the
+      // file manager row (the failure is main's log line).
+      case 'unknown': case 'error': return [files];
+    }
+  }, [path, platform, handlers]);
 }
