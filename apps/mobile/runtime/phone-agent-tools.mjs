@@ -2,6 +2,7 @@ import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { phoneFileSender } from './phone-agent-files.mjs'
+import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -18,7 +19,25 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
   const sendFile = phoneFileSender({ access: chatAccess, agent, job, cloud, store, authorize, emit })
+  // Several files at once are one send, as the composer's are: each placed and sent by the same sender, under one group,
+  // the text on the last. The group is named from the send's own message id, as the desktop's is (`sendFileGroup`), so a
+  // retried call joins the same send.
+  const sendFiles = async (callId, args) => {
+    const files = Array.isArray(args.files) ? args.files : []
+    if (args.file_path !== undefined) throw new Error('message_send: give files, or file_path for one file; not both')
+    if (files.length < 2 || files.length > SEND_GROUP_MAX_FILES) throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file_path`)
+    const group = { id: stableId(stableId('phone-message', agent.agentUserId, job.id, callId), 'group'), size: files.length }
+    const sent = []
+    for (const [index, file] of files.entries()) {
+      const last = index === files.length - 1
+      const { files: _files, ...shared } = args
+      sent.push(JSON.parse((await sendFile({ ...shared, ...file, text: last ? args.text : undefined, sendGroup: group })).content[0].text))
+    }
+    const { message_id, chat_id } = sent.at(-1)
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, message_id, chat_id, files: sent.map(({ message_id, file_name, file }) => ({ message_id, file_name, file })) }) }], details: { message_id, chat_id } }
+  }
   const messageSend = async (callId, args) => {
+    if (args.files !== undefined) return sendFiles(callId, args)
     if (args.file_path !== undefined) return sendFile(args)
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
@@ -50,7 +69,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },
         mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },
         folder: { type: 'string', description: 'Where the file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: 附件, the attachments folder.' },
-        read_only: { type: 'boolean', description: 'A new file nobody can ever change.' } } },
+        read_only: { type: 'boolean', description: 'A new file nobody can ever change.' },
+        files: { type: 'array', minItems: 2, maxItems: SEND_GROUP_MAX_FILES, description: `2 to ${SEND_GROUP_MAX_FILES} files sent at once, as one send; folder and read_only apply to all; the text is the caption.`,
+          items: { type: 'object', required: ['file_path'], properties: { file_path: { type: 'string' }, file_name: { type: 'string' }, mime_type: { type: 'string' } } } } } },
       execute: messageSend,
     },
     {

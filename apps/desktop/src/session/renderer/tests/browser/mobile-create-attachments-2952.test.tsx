@@ -36,7 +36,7 @@ const fixture = vi.hoisted(() => ({
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
-// A first turn with files on a host whose configuration is already ready: create, place into its DM, then send.
+// A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [fixture.device], phones: [] }) }))
@@ -60,7 +60,9 @@ vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<objec
     : { state: 'unknown' },
 }))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
-vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
+// A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
+vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
+  holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
 vi.mock('@/lib/voice/voice-access', async original => ({
   ...(await original<typeof import('@/lib/voice/voice-access')>()),
@@ -294,12 +296,12 @@ it('replaces only the chosen draft image and places the edited File on first sen
     await send()
     await until('first turn sent', () => fixture.created.mock.calls.length === 1)
     expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second) })
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second), queued: false, id: `${created.conversationId}:creation:0` })
   } finally {
     unregister()
   }
 })
-it('a first turn with files: the session is made with none, its files go into its DM, then the turn is sent; a failed file retries into the same session', async () => {
+it('a first turn with files: the session is made with none, then the turn is sent, its files to go into its DM; a send that failed retries into the same session', async () => {
   await mount('dark')
   fixture.place.mockRejectedValueOnce(new Error('Upload disconnected'))
   const file = new File(['original bytes'], 'retry.txt', { type: 'text/plain' })
@@ -314,7 +316,7 @@ it('a first turn with files: the session is made with none, its files go into it
   await send()
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
@@ -332,47 +334,7 @@ it('in a group, files with no words: the agent is born in that group, so they go
   await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
   expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
   expect(fixture.chat).not.toHaveBeenCalled()
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
-})
-
-async function chooseBoth(first: File, second: File) {
-  await choose(first); await choose(second)
-  await until('both files staged', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-}
-it('two files, the second did not go into the DM: the retry places only that one and sends both once', async () => {
-  await mount('dark')
-  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
-  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
-  let failSecond = true
-  fixture.place.mockImplementation(async (file: File) => {
-    if (file === second && failSecond) { failSecond = false; throw new Error('Upload disconnected') }
-    return folderFile(file)
-  })
-  await chooseBoth(first, second); await send()
-  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
-    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
-  expect(fixture.enqueue).not.toHaveBeenCalled()
-  await send()
-  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second, second])
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) })
-})
-it('two files that both went into the DM are not placed again when the turn is resent', async () => {
-  await mount('dark')
-  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
-  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
-  fixture.enqueue.mockRejectedValueOnce(new Error('Outbox unavailable'))
-  await chooseBoth(first, second); await send()
-  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
-    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-  await send()
-  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
-  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) }
-  expect(fixture.enqueue.mock.calls).toEqual([[turn], [turn]])
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.

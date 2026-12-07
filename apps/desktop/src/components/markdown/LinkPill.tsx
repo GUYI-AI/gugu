@@ -12,7 +12,8 @@ import { quoteSummary } from '../chat/quoteSummary'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
-import { groupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
+import { linkedFileReading, unreadableFileLabel } from './linkedFileReading'
+import { groupFileLink, parseGroupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
@@ -72,18 +73,14 @@ export function LinkPill({ messageChat, ...props }: DrawProps & { accountId: str
 }
 
 function FilePill({ href, onClick, children, rest, itemId }: DrawProps & { accountId: string; itemId: string }) {
-  const { t } = useTranslation('messaging')
   const reading = useReplica(chatFileMetadata, [itemId])
-  const file = reading.state === 'value' ? reading.value : null
-  const ready = file?.status === 'ready' ? file.revision : null
-  // A failed read, or one again failing over the name read before (it stays drawn): greyed with the reason (❌ drawn as current).
-  const reason = refreshFailure(reading) ? t('attachmentView.fileUnavailable')
-    : file && file.status !== 'ready' ? t(file.status === 'gone' ? 'attachmentView.fileGone' : file.status === 'expired' ? 'attachmentView.fileExpired' : 'attachmentView.fileMissing')
-      : ready?.source === 'local' && ready.host_online === false ? t('attachmentView.holderOffline', { machine: ready.host_label ?? t('attachmentView.holderMachine') }) : null
+  const { name: read, reason } = linkedFileReading(reading.state === 'value' ? reading.value : null, refreshFailure(reading) !== null)
   // Named the way the file list names it (GroupFileName, 摩擦单 F39): the file's own name once read, the link's words before.
-  const name = ready?.file_name ?? (typeof children === 'string' ? children : null)
-  return <MentionPill href={href} file={name ?? ''} title={reason ?? ready?.file_name ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
-    {name !== null ? <GroupFileName name={name} /> : children}
+  // A bare link's words are the link itself, no name: unread, it says what it is instead of showing the id.
+  const words = typeof children === 'string' && !parseGroupFileLink(children) ? children : null
+  const name = read ?? words
+  return <MentionPill href={href} file={name ?? ''} title={reason ?? read ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
+    {name !== null ? <GroupFileName name={name} /> : reason !== null ? unreadableFileLabel() : children}
   </MentionPill>
 }
 

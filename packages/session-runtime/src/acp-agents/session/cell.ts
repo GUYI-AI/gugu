@@ -101,6 +101,8 @@ type QueuedLiveSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>
 
 type SendPromptOptions = {
   steerIfBusy?: boolean;
+  /** The host keeps the input until the agent takes it: refused (`session_busy`) wherever it would wait in this queue. */
+  noQueue?: boolean;
   fromQueue?: boolean;
   /** 人在别人开的一轮里打字:像「现在插入」一样越过排着的条目(见 queueBehindTurn)。 */
   overtakeQueue?: boolean;
@@ -814,7 +816,7 @@ export class SessionCell {
   /** Start a prompt without making the caller wait for the provider turn to finish. */
   promptDetached(
     input: PromptInput,
-    opts?: { steerIfBusy?: boolean; overtakeQueue?: boolean },
+    opts?: { steerIfBusy?: boolean; overtakeQueue?: boolean; noQueue?: boolean },
   ): DetachedPromptResult {
     let admitted = false;
     let resolveAdmission!: (result: Result<{ queued: boolean; steered?: boolean }, AcpSendPromptError>) => void;
@@ -829,6 +831,7 @@ export class SessionCell {
     }, {
       ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
       ...(opts?.overtakeQueue ? { overtakeQueue: true } : {}),
+      ...(opts?.noQueue ? { noQueue: true } : {}),
       onAdmission: (result) => {
         admitted = true;
         resolveAdmission(result);
@@ -2204,7 +2207,8 @@ export class SessionCell {
         ? 'next-tool-call' : undefined };
     }
     // Summarization keeps the original delivery id and bytes in the durable queue.
-    if (this.compacting) return { kind: 'complete', result: this.holdPromptDuringCompaction(prompt, opts) };
+    if (this.compacting) return { kind: 'complete', result: opts?.noQueue ? acpErr.sessionBusy('The agent is compacting its conversation')
+      : this.holdPromptDuringCompaction(prompt, opts) };
     if (this.reverting) return { kind: 'complete', result: acpErr.sessionBusy('Conversation revert is in progress.') };
     // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
     const steerIfBusy = opts?.steerIfBusy === true
@@ -2251,6 +2255,7 @@ export class SessionCell {
       return acpErr.invalidState(this.settingsBlockedReason);
     }
     if (settingBarrier && this.settingsInFlight > 0) {
+      if (opts?.noQueue) return acpErr.sessionBusy('A setting is still being applied');
       const held = this.dispatchFor<AcpSendPromptError>(
         { type: 'QueuePrompt', prompt },
         ['invalid_state'],
@@ -2269,8 +2274,9 @@ export class SessionCell {
         type: 'Prompt',
         prompt,
         ...(steerIfBusy ? { steerIfBusy: true } : {}),
+        ...(opts?.noQueue ? { noQueue: true } : {}),
       },
-      ['invalid_state'],
+      ['invalid_state', 'session_busy'],
     );
     if (!decision.success) return { kind: 'complete', result: decision };
     const started = decision.data.some((effect) => effect.type === 'promptStarted');

@@ -34,7 +34,7 @@ function TopicThresholds({ chatId }: { chatId: string }) {
     return () => { stopRoom(); stopTopics() }
   }, [chatId, selectedTopicId])
   return <>
-    {loading ? <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p> : null}
+    {loading ? <p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p> : null}
     {error ? <div role="alert">
       {messageForUser(error)}
       <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>

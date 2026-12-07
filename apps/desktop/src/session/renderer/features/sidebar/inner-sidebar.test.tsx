@@ -113,8 +113,8 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 vi.mock('@renderer/lib/drop-highlight', async (original) => ({ ...(await original<object>()), showDropHighlight: (...args: unknown[]) => state.showDropHighlight(...args) }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: (...args: unknown[]) => state.moveSessionUnder(...args) }));
 vi.mock('./sidebar-session-item', () => ({
-  SidebarSessionItem: ({ sessionId, agentAvatar, staysInGroup }: { sessionId: string; agentAvatar?: boolean; staysInGroup?: boolean }) => (
-    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={staysInGroup === true || undefined} />
+  SidebarSessionItem: ({ sessionId, agentAvatar, joined }: { sessionId: string; agentAvatar?: boolean; joined?: { chatId: string; home: { chatId: string; name: string } | null } }) => (
+    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={joined ? true : undefined} data-joined-to={joined?.chatId} data-home-group={joined?.home ? `${joined.home.chatId}:${joined.home.name}` : undefined} />
   ),
 }));
 
@@ -296,6 +296,12 @@ describe('inner sidebar', () => {
     await render();
     // An agent created in Planning and pulled into Shop is joined in Shop.
     expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
+    // Each row knows the group it is in here and the group it lives in: Planning for mine-in-group; none for member-only
+    // (created in a DM, not a group).
+    const rowOf = (id: string) => host.querySelector<HTMLElement>(`[data-inner-joined-agents] [data-session-row="${id}"]`)!;
+    expect(rowOf('mine-in-group').dataset.joinedTo).toBe('shop-chat');
+    expect(rowOf('mine-in-group').dataset.homeGroup).toBe('group:Planning');
+    expect(rowOf('member-only').dataset.homeGroup).toBeUndefined();
   });
 
   it('「From other groups」 lists the joined agent alone, not its sub-sessions: they were not added to this group (owner 12-06)', async () => {
@@ -308,18 +314,19 @@ describe('inner sidebar', () => {
     sidebarStore.expandedSessionIds.delete('member-only');
   });
 
-  it('the 「From other groups」 title row takes the section-title rules of 「My agents」: one left edge, one type size and weight', async () => {
+  it('the 「From other groups」 sub-title sits below 「My agents」 in the hierarchy: same left edge, not the section-title type (owner 12-07)', async () => {
     openChat('group');
     await render();
-    // jsdom lays nothing out, so the check is that both title rows are what the column's title rules select.
+    // jsdom lays nothing out, so the check is which of the column's rules select each title row.
     const css = readFileSync(join(process.cwd(), 'apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-head.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
     const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
     const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
     for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
       expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
-      expect(joined.matches(selectorOf(declaration)), `From other groups title: ${declaration}`).toBe(true);
+      expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
     }
+    expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {

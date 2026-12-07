@@ -693,6 +693,25 @@ function handle(msg) {
     expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
     if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
   })
+  it('a version read below the floor → runtime-outdated with both versions; above a ceiling stays runtime-version', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-unsupported', providerId: 'kilocode', surface: 'acp', installedVersion: '7.5.6', supportedFloor: '7.8.27',
+      })
+    })
+    expect(await probeHarnessModelCatalog('kilocode', 'acp')).toMatchObject({
+      kind: 'unavailable', reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    })
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-unsupported', providerId: 'kilocode', surface: 'acp', installedVersion: '9.0.0', supportedFloor: '7.8.27',
+        unsupportedFrom: '9.0.0',
+      })
+    })
+    const above = await probeHarnessModelCatalog('kilocode', 'acp')
+    expect(above).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
+    expect(above).not.toHaveProperty('upgrade')
+  })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
     await useAgent(`

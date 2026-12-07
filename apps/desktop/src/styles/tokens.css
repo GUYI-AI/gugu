@@ -465,7 +465,8 @@
                               （@@@window-layer），行一直点得到，从它开出来的菜单就得开在任何页面层之上（#6699） */
 
   /* ── Semantic theme tokens ───────────────────────────────────────────────── */
-  /* 三档文字色。⚠️ 第三档**不是正文色**，是装饰色（图标、状态点、禁用态）。
+  /* 三档文字色：--fg、--text-secondary(→--muted-fg)、第三档直接写 --faint-fg（12-06 删掉了与它处处等值的别名
+     --text-tertiary）。⚠️ 第三档**不是正文色**，是装饰色（图标、状态点、禁用态）。
      实测（tests/unit/desktop/styles/textContrast.test.ts 会持续核）：
        档次        暗色对 --card   亮色对 --page
        primary       13.49            17.18
@@ -475,7 +476,6 @@
      #767676，与 secondary 的 #737373 只差 3 个色阶，肉眼无差 —— 提亮等于把三档压成两档。
      所以约定是「换用途」不是「换值」：承载信息的文字一律 primary / secondary。 */
   --text-secondary: var(--muted-fg);
-  --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
   /* @@@primary-ink —— 品牌色 = 墨,与 --primary 同一个值,❌ 不是第二个 accent。 */
@@ -755,7 +755,6 @@
   --nav-rail: var(--page); /* #7333 rail 与会话列表同在窗口底层 */
   --input-bg: color-mix(in oklab, var(--card) 60%, transparent);
   --text-secondary: var(--muted-fg);
-  --text-tertiary: var(--faint-fg);
   --border-color: var(--border);
   --border-subtle: var(--border-strong);
   /* @@@shadow-lift —— 浅色侧**只**重定义这一档,上面那一排别名跟着它走,
@@ -1140,7 +1139,7 @@ input {
     background: var(--border-color);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--text-tertiary);
+    background: var(--faint-fg);
   }
 }
 
@@ -1283,13 +1282,18 @@ input {
   to { transform: translateY(0); }
 }
 
-/* @@@scan (#537-A) - while a native QR scan runs, ML Kit renders the camera BEHIND the WebView.
-   Make the app transparent and hide its content so the camera shows; only the scan overlay stays. */
-body.barcode-scanner-active {
-  background: transparent !important;
-}
+/* @@@scan (#537-A) - while a QR scan runs, the overlay plays the camera full screen and hides the app under it. */
 body.barcode-scanner-active #root {
   visibility: hidden;
+}
+.gugu-scan-video {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
 }
 .gugu-scan-overlay {
   position: fixed;
@@ -1770,7 +1774,6 @@ body.barcode-scanner-active #root {
     --text-secondary: var(--fg);
     --muted-fg: var(--fg);
     /* 三档是装饰色（见上方文字色注释），提到二档取值即可 —— 仍比正文轻，但不再是那个过不了 AA 的值 */
-    --text-tertiary: var(--muted-fg);
     --faint-fg: var(--muted-fg);
   }
 }

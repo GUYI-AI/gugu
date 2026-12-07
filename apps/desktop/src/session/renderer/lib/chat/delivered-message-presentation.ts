@@ -7,7 +7,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { createEffect, createRoot } from 'solid-js';
 import { parseSentAttachmentLink, sentAttachmentLink } from '@gugu/session-core/session-record/send-receipt';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import { sentFileCopy } from '@/lib/sentFileCopies';
+import { sentFileCopy, sentFilePreview } from '@/lib/sentFileCopies';
 import { openImageViewer } from '@/lib/imageViewer';
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -100,6 +100,15 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
     return url;
   };
   openImageViewer([{ url: attachment.dataUrl ?? '', ...(attachment.dataUrl ? {} : { preview }), alt: attachment.name, file: { name: attachment.name }, thumb }]);
+}
+
+/**
+ * A picture this device sent and still holds, drawn in the row's first frame with no read: a turn's file under the id its
+ * words linked before it went into the folder, or under its folder file's (`holdTurnFile`).
+ */
+export function heldDeliveredAttachment(id: string): string | null {
+  const source = deliveredSource(id);
+  return source?.kind === 'item' ? sentFilePreview(source, source.itemId)?.previewUrl ?? null : null;
 }
 
 function readDeliveredAttachment(id: string): Promise<string | null> {

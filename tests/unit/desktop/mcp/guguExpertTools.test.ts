@@ -30,6 +30,25 @@ describe('expert tools', () => {
     }]])
   })
 
+  // Skills ride the nine-argument save; without them the call above stays the eight-argument one every backend has.
+  it('expert_save with skills sends them as p_skills; the schema refuses a skill name that is not kebab-case', async () => {
+    const calls: unknown[] = []
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return 'e-1' }
+    const skills = [{ name: 'csv-tidy', description: 'Tidy a CSV', body: '# csv-tidy\nsteps' }]
+    await callTool(CONTEXT, 'expert_save', {
+      name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b', skills,
+    }, { restRpc })
+    expect(calls).toEqual([['save_expert', {
+      p_expert_id: null, p_name: 'X', p_profession: 'Y', p_category: 'data_ai', p_description: 'd',
+      p_tags: ['a', 'b', 'c'], p_quick_prompts: ['1', '2', '3'], p_body: 'b', p_skills: skills,
+    }]])
+    const save = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean } } }>)
+      .find((tool) => tool.name === 'expert_save')!
+    const base = { name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b' }
+    expect(save.schema.safeParse({ ...base, skills: [{ ...skills[0], name: 'CSV Tidy' }] }).success).toBe(false)
+    expect(save.schema.safeParse({ ...base, skills: [] }).success).toBe(true)
+  })
+
   // The MCP server checks a call against the tool's schema before its handler runs: two tags never reach the database.
   it('expert_save\'s schema refuses two tags', () => {
     const save = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean; error?: { issues: { path: unknown[] }[] } } } }>)

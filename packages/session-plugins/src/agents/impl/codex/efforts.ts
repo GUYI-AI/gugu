@@ -3,8 +3,8 @@ import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 /**
  * codex 的推理档词表 —— 插件的 `effort.effortOptions` 与平台模型 catalog 共用这一份。
  *
- * 平台模型的档位来自网关目录(#6447),而目录的取值来自 models.dev;交给 codex 的 `model_catalog_json`
- * 之前必须收窄到这张表:codex 解析 `supported_reasoning_levels` 时遇到一个它不认识的档名会拒掉
+ * 平台模型的档位来自网关目录(#6447),目录的取值是平台模型的模型规格(人在中台填;models.dev ❌ 来源,
+ * 只是中台里的参考);交给 codex 的 `model_catalog_json` 之前必须收窄到这张表:codex 解析 `supported_reasoning_levels` 时遇到一个它不认识的档名会拒掉
  * **整份** catalog,那条会话上的每个平台模型一起起不来。
  *
  * 标签用中文与工具栏其余控件(询问/完全访问)一致;描述译自 codex 目录里该档的原文。

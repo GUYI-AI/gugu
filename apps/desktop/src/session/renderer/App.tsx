@@ -5,6 +5,7 @@ import { AuxWindowHost } from './app/aux-window-host';
 import { SessionCreateEmbedRoot } from './app/session-create-embed-root';
 import { Workspace } from './app/workspace';
 import { AppViewLayer } from './features/apps/app-view-layer';
+import { HarnessUpdateNotices } from './features/apps/installed/HarnessUpdateNotices';
 import { IntegrationsProvider } from './features/integrations/integrations-provider';
 import { WorkspaceLayoutContextProvider } from './lib/layout/layout-provider';
 import { WorkspaceViewProvider } from './lib/layout/provider';
@@ -42,6 +43,7 @@ function AppContent() {
                 <RightSidebarProvider>
                   <ThemeProvider>
                     <SessionModalHost />
+                    <HarnessUpdateNotices />
                     <AppViewLayer />
                     <AuxWindowHost />
                     {renderContent()}

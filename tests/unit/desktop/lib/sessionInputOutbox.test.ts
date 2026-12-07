@@ -8,12 +8,17 @@ import { IDBFactory } from 'fake-indexeddb'
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission'
 import { buildSessionDirectEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { SessionInputFailureError, sessionInputBubbles, withSessionInputDeadline, type HostPendingRow, type SessionInput, type SessionInputFailure } from '../../../../apps/desktop/src/lib/sessionInput'
-import { changeRejectedSessionInput, enqueueSessionInput, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { forgetSentFiles, sentFileOf } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
+import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { openOutboxStorage } from '../../../../apps/desktop/src/lib/outbox/storage'
 import { importLegacyWrites } from '../../../../apps/desktop/src/lib/outbox/legacy'
 import { installSessionInputOutbox, memoryOutboxStorage, settle, type InstalledSessionInputs } from '../../../helpers/sessionInputOutbox'
 
 // Only session inputs are under test; the App-notice kind reaches the cloud client.
+// A turn's file goes into the agent's folder through the one placement; here it is the test's.
+const place = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/files/attachmentsEndpoint', () => ({ placeFolderFile: place }))
 
 let installed: InstalledSessionInputs | undefined
 const install = (...args: Parameters<typeof installSessionInputOutbox>) => (installed = installSessionInputOutbox(...args))
@@ -24,7 +29,7 @@ describe('native session input persistence', () => {
   it('honors an explicit custody acceptance even when a later operation reports an error', async () => {
     let attempts = 0
     install({ send: async () => { attempts++; throw new SessionInputAdmissionError('accepted, but notification failed', 'accepted', 'same-code') } })
-    await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'already in host custody' })
+    await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'already in host custody', queued: false })
     await settle()
     retrySessionInputs(); await settle()
     expect(attempts).toBe(1)
@@ -33,7 +38,7 @@ describe('native session input persistence', () => {
 
   it.each([undefined, null])('keeps an untyped %s rejection in automatic recovery rather than treating it as acceptance or refusal', async error => {
     install({ send: async () => { throw error } })
-    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'retain this input' })
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'retain this input', queued: false })
     await settle()
     expect(rows()).toEqual([expect.objectContaining({ id: input.id, failure: expect.objectContaining({ code: 'send-failed' }) })])
     expect(rows()[0]!.admission).toBeUndefined()
@@ -49,8 +54,8 @@ describe('native session input persistence', () => {
       if (refuse) throw new SessionInputAdmissionError('This input is not allowed', 'rejected', 'a-future-host-code')
     }
     install({ send, storage })
-    const a = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'original' })
-    const b = await enqueueSessionInput({ deviceId: 'host', sessionId: 'other', text: 'keep this too' })
+    const a = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'original', queued: false })
+    const b = await enqueueSessionInput({ deviceId: 'host', sessionId: 'other', text: 'keep this too', queued: false })
     await settle()
     expect(rows().map(input => input.admission)).toEqual(['rejected', 'rejected'])
     installed!.dispose()
@@ -78,7 +83,7 @@ describe('native session input persistence', () => {
       attempts.push(input.id)
       if (attempts.length === 1) throw Object.assign(new Error('session not found'), { code: 'session_not_found', ...(admission ? { admission } : {}) })
     } })
-    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'retry the original' })
+    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'retry the original', queued: false })
     await settle()
     expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
     await expect(changeRejectedSessionInput(input.id, { kind: 'edit', text: 'unsafe change' })).rejects.toThrow('manual decision')
@@ -93,7 +98,7 @@ describe('native session input persistence', () => {
     let online = false
     const sent: string[] = []
     install({ send: async input => { sent.push(input.id); if (!online) throw new SessionInputFailureError({ code: 'host-offline' }) } })
-    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'retry me' })
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'retry me', queued: false })
     await settle()
     expect(rows()[0]).toMatchObject({ failure: { code: 'host-offline' } })
     expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
@@ -120,7 +125,7 @@ describe('native session input persistence', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     let calls = 0
     install({ send: async () => { calls++; throw new Error('still offline') } })
-    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'retry me' })
+    const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'retry me', queued: false })
     await settle(); await vi.advanceTimersByTimeAsync(20_000); await settle()
     expect(rows()[0]).toMatchObject({ undelivered: true })
     await retrySessionInput(input.id)
@@ -140,7 +145,7 @@ describe('native session input persistence', () => {
       if (fail) { fail = false; throw failure.code === 'send-failed' ? new Error(failure.message) : new SessionInputFailureError(failure) }
       delivered.push(input.id)
     } })
-    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'recover automatically' })
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'recover automatically', queued: false })
     await settle()
     expect(sessionInputBubbles(rows(), [], null)).toEqual([{ id: input.id, text: input.text, state: 'waiting', failure }])
     await retrySessionInputs(); await settle()
@@ -152,8 +157,8 @@ describe('native session input persistence', () => {
     const received: SessionInput[] = []
     install({ send: async input => { received.push(input) } })
     const attachments = [{ type: 'attachment', id: 'old-image', mimeType: 'image/png' }] as unknown as SessionInput['attachments']
-    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'read the image', attachments })
-    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'following input' })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'read the image', attachments, queued: false })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'following input', queued: false })
     await settle()
     expect(received.map(input => input.text)).toEqual(['read the image', 'following input'])
     expect(received[0]!.attachments).toEqual(attachments)
@@ -167,8 +172,8 @@ describe('native session input persistence', () => {
     const received: SessionInput[] = []
     const send = async (input: SessionInput) => { if (!online) throw new Error('offline'); received.push(input) }
     install({ send, storage })
-    const a = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'first' })
-    const b = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'second' })
+    const a = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'first', queued: false })
+    const b = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'second', queued: false })
     await settle()
     expect(rows()).toHaveLength(2)
     installed!.dispose()
@@ -184,7 +189,7 @@ describe('native session input persistence', () => {
     const hostRows = new Map<string, string>()
     let lost = true
     install({ send: async input => { hostRows.set(input.id, input.text); if (lost) throw new Error('reply lost') } })
-    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'raw user input' })
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'raw user input', queued: false })
     await settle()
     lost = false
     await retrySessionInputs(); await settle()
@@ -195,10 +200,10 @@ describe('native session input persistence', () => {
   it('a host that hangs holds only its own sessions: another session goes at once', async () => {
     const sent: string[] = []
     install({ send: input => input.deviceId === 'stuck-host' ? new Promise<void>(() => {}) : (sent.push(input.text), Promise.resolve()) })
-    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'a', text: 'to the hung host' })
-    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'a', text: 'behind it, same session' })
-    await enqueueSessionInput({ deviceId: 'other-host', sessionId: 'b', text: 'another session' })
-    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'c', text: 'another session on the hung host' })
+    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'a', text: 'to the hung host', queued: false })
+    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'a', text: 'behind it, same session', queued: false })
+    await enqueueSessionInput({ deviceId: 'other-host', sessionId: 'b', text: 'another session', queued: false })
+    await enqueueSessionInput({ deviceId: 'stuck-host', sessionId: 'c', text: 'another session on the hung host', queued: false })
     await settle()
     expect(sent).toEqual(['another session'])
     expect(rows().map(row => row.text)).toEqual(['to the hung host', 'behind it, same session', 'another session on the hung host'])
@@ -208,7 +213,7 @@ describe('native session input persistence', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const calls: string[] = []
     install({ send: input => { calls.push(input.id); return new Promise<void>(() => {}) } })
-    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'silent host' })
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'silent host', queued: false })
     await settle()
     await vi.advanceTimersByTimeAsync(29_999); await settle()
     expect(rows()[0]!.failure).toBeUndefined()
@@ -222,7 +227,7 @@ describe('native session input persistence', () => {
     const storage = memoryOutboxStorage()
     const sent: string[] = []
     install({ send: async input => { sent.push(input.accountId) ; throw new Error('offline') }, storage })
-    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'private' })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'private', queued: false })
     await settle()
     installed!.setAccount('other')
     await installed!.outbox.loaded(); await settle()
@@ -237,7 +242,7 @@ it('keeps an image and its caption in one durable request across a reopened data
   const factory = new IDBFactory()
   install({ send: async () => { throw new Error('offline') }, storage: openOutboxStorage(factory) })
   const text = 'look at this\n\n[image.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
-  const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text })
+  const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text, queued: false })
   await settle()
   installed!.dispose()
   const received: SessionInput[] = []
@@ -251,14 +256,14 @@ it('keeps an image and its caption in one durable request across a reopened data
 it('stores a missing acknowledgement as its failure code and keeps a host refusal in the host words', async () => {
   let send = (_input: SessionInput) => withSessionInputDeadline(new Promise<void>(() => {}), 1)
   install({ send: input => send(input) })
-  const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'silent host' })
+  const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'silent host', queued: false })
   await expect.poll(() => rows()[0]?.failure).toEqual({ code: 'no-acknowledgement' })
   send = async () => { throw new SessionInputAdmissionError('Provider login expired', 'rejected') }
   await retrySessionInputs()
   await expect.poll(() => rows()[0]).toMatchObject({ id: input.id, admission: 'rejected', failure: { code: 'send-failed', message: 'Provider login expired' } })
 })
 
-it('moves the previous build\'s session inputs into the outbox once, keeping ids, queue and refusals', async () => {
+it('moves the previous build\'s session inputs into the outbox once, keeping ids and refusals; a held one is sent for its host to hold', async () => {
   const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('gugu.session-input-outbox.v1', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('inputs', { keyPath: ['accountId', 'id'] })
@@ -267,7 +272,7 @@ it('moves the previous build\'s session inputs into the outbox once, keeping ids
   })
   const old: SessionInput[] = [
     { id: 'plain', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'plain', createdAt: 1 },
-    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'held', createdAt: 2, queued: true, sendQueue: { order: 2, afterInputId: 'plain' } },
+    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'held', createdAt: 2, queued: true, sendQueue: { order: 2, afterInputId: 'plain' } } as SessionInput,
     { id: 'refused', accountId: 'owner', deviceId: 'host', sessionId: 'r', text: 'refused', createdAt: 3, admission: 'rejected', failure: { code: 'send-failed', message: 'no' } },
     { id: 'someone-else', accountId: 'other', deviceId: 'host', sessionId: 's', text: 'not mine', createdAt: 4 },
   ]
@@ -280,10 +285,10 @@ it('moves the previous build\'s session inputs into the outbox once, keeping ids
   install({ send: () => new Promise<void>(() => {}) })
   await importLegacyWrites('owner')
   await settle()
-  expect(rows().map(row => [row.id, row.admission ?? null, !!row.sendQueue])).toEqual(expect.arrayContaining([
-    ['plain', null, false], ['held', null, true], ['refused', 'rejected', false],
+  expect(rows().map(row => [row.id, row.admission ?? null])).toEqual(expect.arrayContaining([
+    ['plain', null], ['held', null], ['refused', 'rejected'],
   ]))
-  expect(rows().find(row => row.id === 'held')?.sendQueue?.afterInputId).toBe('plain')
+  expect(rows().find(row => row.id === 'held')).not.toHaveProperty('sendQueue')
   expect(rows().some(row => row.id === 'someone-else')).toBe(false)
   await importLegacyWrites('owner')
   expect(rows()).toHaveLength(3)
@@ -343,5 +348,71 @@ describe('a bubble reads the one custody owner of its messageId', () => {
     ['start-failed', 'failed'], ['effect-fault', 'failed'], ['sign-out', 'sending'], ['user-stop', 'stopped'], [null, 'sending'],
   ] as const)('projects hold %s without treating sign-out as a send failure', (hold, state) => {
     expect(sessionInputBubbles([], [host(1, 'q', 'queued'), host(2, 'd', 'dispatching')], hold).map(b => b.state)).toEqual([state, state])
+  })
+})
+
+describe('a turn\'s files go with it, held on this device until it is sent (holdTurnFile)', () => {
+  afterEach(() => { place.mockReset(); forgetSentFiles() })
+
+  it('the send puts each in the folder first and the words name the folder file; its copy here is under that file too', async () => {
+    place.mockResolvedValue({ itemId: 'folder-item', name: 'brief.txt' })
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    expect(sentFileOf(held.itemId)).not.toBeNull()
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `look\n\n[brief.txt](${groupFileLink(held.itemId)})`, queued: false })
+    expect(input).toMatchObject({ heldFiles: [{ id: held.itemId, name: 'brief.txt' }], folderChatId: 'agent-dm' })
+    await settle()
+    expect(place).toHaveBeenCalledExactlyOnceWith(expect.any(File), { chatId: 'agent-dm', owner: 'owner' })
+    expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
+    expect(sentFileOf('folder-item')).not.toBeNull()
+    expect(rows()).toEqual([])
+  })
+
+  it('a file already in the folder is drawn from here and sent as it is, ❌ put in again', async () => {
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const inFolder = { itemId: 'placed-on-attach', name: 'shot.txt' }
+    await holdTurnFile(new File(['bytes'], 'shot.txt', { type: 'text/plain' }), { inFolder })
+    const text = `[shot.txt](${groupFileLink(inFolder.itemId)})`
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text, queued: false })
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(sent.map(each => each.text)).toEqual([text])
+  })
+
+  it('a file the folder refuses keeps the message, words and file, and sending again puts it in once', async () => {
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    place.mockRejectedValueOnce(new Error('network down')).mockResolvedValue({ itemId: 'folder-item', name: 'brief.txt' })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `look\n\n[brief.txt](${groupFileLink(held.itemId)})`, queued: false })
+    await settle()
+    expect(sent).toEqual([])
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]!.failure).toBeTruthy()
+    retrySessionInputs(); await settle()
+    expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
+    expect(place).toHaveBeenCalledTimes(2)
+    expect(rows()).toEqual([])
+  })
+
+  it('a held file whose bytes are gone with a restart is chosen again: ❌ sent as a dead link', async () => {
+    const storage = memoryOutboxStorage()
+    install({ send: async () => { throw new SessionInputFailureError({ code: 'host-offline' }) }, storage })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    place.mockRejectedValue(new Error('network down'))
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `[brief.txt](${groupFileLink(held.itemId)})`, queued: false })
+    await settle()
+    installed!.dispose()
+    forgetSentFiles() // the run that held the bytes is gone
+    place.mockReset()
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) }, storage })
+    await installed!.outbox.loaded(); await settle()
+    retrySessionInputs(); await settle()
+    expect(sent).toEqual([])
+    expect(installed!.outbox.items().map(item => item.failure?.reason)).toEqual(['needs-file'])
+    expect(rows()[0]!.admission).toBe('rejected')
   })
 })

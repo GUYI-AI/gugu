@@ -52,7 +52,7 @@ const fieldControlBare = cn(
   'disabled:cursor-not-allowed disabled:opacity-[0.58]',
 )
 
-const fieldDescription = 'text-[length:var(--font-caption)] text-[var(--faint-fg)]'
+const fieldDescription = 'text-[length:var(--font-caption)] text-[var(--muted-fg)]'
 const fieldError = 'text-[length:var(--font-body)] text-[var(--danger-fg)]'
 
 /** A shared input frame; the caller keeps the compound control's existing layout. */

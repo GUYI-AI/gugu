@@ -191,13 +191,11 @@ import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
-import { backfillProjectBirthChats } from '@main/core/sessions/project-birth-backfill'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
 export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
-import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
 export {
@@ -207,7 +205,6 @@ export {
   setSessionNameOwner,
   hasPendingSessionNames,
   adoptLegacySessionNames,
-  backfillProjectBirthChats,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -277,14 +274,9 @@ export {
   setSessionMessageRouter,
   type SessionMessageRouter,
 } from '@main/core/sessions/session-message-router'
-export {
-  listPendingSessionDirectMessages,
-  acceptPendingSessionDirectMessage,
-  rejectPendingSessionDirectMessage,
-  recordFailedSessionDirectMessage,
-  // 宿主在「投递属主注册好了」那一刻要用它把排队的首轮送出去 —— 收件箱 pull 看不见 `ordinary` 行。
-  drainSessionMessageOutboxById,
-} from '@main/core/sessions/sendMessage'
+export { recordFailedSessionDirectMessage } from '@main/core/sessions/sendMessage'
+// A terminal session's delivery channel: the host's channel hooks tell Life it came up, or that it never will.
+export { markDeliveryLive, failDeliveryLive } from '@main/core/sessions/session-delivery-live'
 // @@@3816 — the session-page PTY provider lives in this bundle, while the authoritative local-session
 // ownership map lives in gugu main. Pass the binding/callback contract across the module boundary; do not
 // rely on the two bundles sharing a module-level Map.

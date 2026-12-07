@@ -224,13 +224,13 @@ export function InstallProgress({
             <li key={step.id} className="flex items-start gap-2" data-step={step.id} data-status={step.status}>
               <span className="flex h-[21px] shrink-0 items-center"><StepIcon status={step.status} /></span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className={cn(text, step.status === 'pending' ? faint : 'text-[var(--fg)]', step.status === 'failed' && 'font-semibold')}>
+                <div className={cn(text, step.status === 'pending' ? muted : 'text-[var(--fg)]', step.status === 'failed' && 'font-semibold')}>
                   {stepLabel(step)}
                 </div>
                 {download?.via === 'desktop' && (
                   <div className={cn(caption, muted)}>{t('devices.addServer.stepDetail.viaDesktop')}</div>
                 )}
-                {detail && <div className={cn(caption, faint, 'break-words')}>{detail}</div>}
+                {detail && <div className={cn(caption, muted, 'break-words')}>{detail}</div>}
                 {download?.progress && (
                   <progress
                     className={cn(

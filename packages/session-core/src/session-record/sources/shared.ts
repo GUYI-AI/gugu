@@ -210,11 +210,14 @@ export function messageEvent(role: 'user' | 'assistant', block: RecordContentBlo
     : { kind: 'ignored' };
 }
 
-/** Native tool invocation, with no intermediate protocol object. */
+/**
+ * Native tool invocation, with no intermediate protocol object. A display title (Copilot's `toolTitle`) keeps the tool's
+ * own name beside it as `toolName`, the way live ingress keeps it: the name is what says whose tool it is.
+ */
 export function toolCallStart(toolCallId: string, name: string, kind: string, input: unknown, title = name): Extract<NormalizedEvent, { kind: 'tool_call' }> {
   const rawInput = serializePayload(toJsonValue(input));
   return {
-    kind: 'tool_call', toolCallId, title, toolKind: kind, status: 'in_progress',
+    kind: 'tool_call', toolCallId, title, ...(title !== name ? { toolName: name } : {}), toolKind: kind, status: 'in_progress',
     parentToolCallId: null, locations: [],
     ...(rawInput !== undefined ? { rawInput } : {}),
   };

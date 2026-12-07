@@ -1,4 +1,4 @@
-import { Archive, ChevronRight, Pin, PinOff } from '@/lib/icons'
+import { ChevronRight, Pin, PinOff } from '@/lib/icons'
 import React from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
@@ -27,11 +27,16 @@ import type { SessionBranchSummary } from './sidebar-session-branch';
 // (#6264,sidebar-remote-conversation-item)共用这一份 —— 行长得一模一样,只有数据来源和动作落点不同。
 // ❌ 给远端另抄一份行:两份迟早分叉(行高、浮层底色、命中区这些都是 owner 逐条实机校过的)。
 
+/** One hover button of the row: its name (aria-label and tooltip), its icon, what it does. */
+type SessionRowQuickAction = { label: string; icon: React.ReactNode; onClick: () => void };
+
 type SessionRowQuickActions = {
+  /** Before 置顶: going to the group my agent from another group lives in (「其他群加入」). */
+  lead?: SessionRowQuickAction;
   isPinned: boolean;
   onSetPinned: (pinned: boolean) => void;
-  archiveLabel: string;
-  onArchive: () => void;
+  /** After 置顶: how the row ends — archive, or taking my agent from another group out of this one. */
+  end: SessionRowQuickAction;
 };
 
 type SessionRowShellProps = {
@@ -121,7 +126,7 @@ export function SessionRowShell({
   // only turn completion writes unseen, so startup and exit do not look like unread work.
   const restSchedule = scheduleForQuietRow(schedule, presentation, statusUnavailable);
   const scheduleLines = useScheduleLines(restSchedule);
-  const mark = rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, doneUnread, translate });
+  const mark = rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate });
   const titleClass = cn(
     'text-left',
     disabled ? 'text-foreground-passive' : 'text-foreground',
@@ -154,12 +159,15 @@ export function SessionRowShell({
             // The per-row nextElementSibling walk that used to live here could never work: the row
             // is wrapped by ContextMenu.Trigger (so it has no sibling) and the list is virtualised
             // (so off-screen rows have no node to focus).
-            if (e.key === 'Enter') onOpen();
+            // Enter on a control inside the row (the chevron, pin, archive) is that control's, ❌ also opening the row.
+            if (e.key === 'Enter' && e.target === e.currentTarget) onOpen();
           }}
         >
           {/* @@@face-is-the-twisty — the face's cell is the row's only leading cell. A row with sub-agents shows its
-              chevron there while the pointer is on the row, its keyboard cursor is on it or focus is inside it; at rest
-              the cell is the face, so the name has the width a separate chevron lane took. */}
+              chevron there while the pointer is on the row or the keyboard is on it (the row or its chevron); at rest
+              the cell is the face, so the name has the width a separate chevron lane took. ❌ Plain focus: a click leaves
+              focus on the chevron, and the face stayed a chevron after the pointer left. ❌ The nav cursor: it is the
+              open conversation, so the open row's face was a chevron for as long as it stayed open. */}
           <LeadingCell
             agent={agent}
             harness={harness}
@@ -180,6 +188,9 @@ export function SessionRowShell({
           <span data-row-hover-actions className={sidebarRowActionsSlotClass}>
             {quickActions ? <span className={sidebarRowHoverActionsClass}>
               {mark.lines.length > 0 ? <RowMarkTip mark={mark} /> : null}
+              {quickActions.lead ? (
+                <SidebarRowQuickAction label={quickActions.lead.label} onClick={quickActions.lead.onClick}>{quickActions.lead.icon}</SidebarRowQuickAction>
+              ) : null}
               <SidebarRowQuickAction
                 label={translate(quickActions.isPinned ? 'session.unpinTask' : 'session.pinTask')}
                 tooltip={translate(quickActions.isPinned ? 'session.unpin' : 'session.pinTask')}
@@ -187,9 +198,7 @@ export function SessionRowShell({
               >
                 {quickActions.isPinned ? <PinOff /> : <Pin />}
               </SidebarRowQuickAction>
-              <SidebarRowQuickAction label={quickActions.archiveLabel} onClick={quickActions.onArchive}>
-                <Archive />
-              </SidebarRowQuickAction>
+              <SidebarRowQuickAction label={quickActions.end.label} onClick={quickActions.end.onClick}>{quickActions.end.icon}</SidebarRowQuickAction>
             </span> : null}
             <span className={sidebarRowRestActionsClass}>
               {mark.glyph ?? (lastInteractedAt ? (
@@ -220,8 +229,8 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
   onToggle?: () => void;
   label: string;
 }) {
-  const swaps = 'group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-data-[nav-cursor=true]/row:opacity-0';
-  const shown = 'group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[nav-cursor=true]/row:opacity-100';
+  const swaps = 'group-hover/row:opacity-0 group-row-kbd-focus:opacity-0';
+  const shown = 'group-hover/row:opacity-100 group-row-kbd-focus:opacity-100';
   const face = agent ? <span className="flex" data-row-agent-avatar={agent.userId}>
     <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={ROW_FACE_PX} isAgent />
   </span> : harness ? <AgentIcon id={harness.id} size={14} /> : null;
@@ -235,7 +244,7 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
       {onToggle ? (
         <button
           type="button"
-          className={cn('absolute inset-0 flex items-center justify-center rounded-sm text-foreground-tertiary-passive opacity-0 focus:opacity-100 hover:bg-row-hover hover:text-foreground active:bg-row-press', shown)}
+          className={cn('absolute inset-0 flex items-center justify-center rounded-sm text-foreground-tertiary-passive opacity-0 hover:bg-row-hover hover:text-foreground active:bg-row-press', shown)}
           aria-label={label}
           aria-expanded={expanded}
           onMouseDown={(event) => event.stopPropagation()}
@@ -262,23 +271,26 @@ type RowMark = { glyph: React.ReactNode | null; lines: string[] };
 
 /**
  * @@@one-row-mark — the row's end says one thing (design review 12-06, B): it needs you (✕), else what is running (the
- * glyph, with how many of its sub-agents run), else its next scheduled run (the clock); with none of them, the last
+ * glyph, with how many of its folded sub-agents run), else its next scheduled run (the clock); with none of them, the last
  * time. Everything behind it — the sub-agent total, how many run, the next run, that it needs you — is the mark's
- * tooltip, ❌ a count pill beside the name.
+ * tooltip, ❌ a count pill beside the name. Unfolded, each sub-agent's row draws its own mark, so the row says only its
+ * own state: ❌ the running glyph on an idle row because a sub-agent below it runs (it then read as one more running agent).
  */
-function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, doneUnread, translate }: {
+function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate }: {
   presentation: AgentStatusPresentation | null;
   statusUnavailable: boolean;
   restSchedule: SessionpageScheduleDigest | null;
   scheduleLines: string[];
   treeSummary: SessionBranchSummary | undefined;
+  expanded: boolean;
   doneUnread: boolean;
   translate: SessionRowTranslate;
 }): RowMark {
   const attention = presentationAttention(presentation);
   const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
   const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
-  const runningPresentation = selfRuns ? presentation : treeSummary?.active[0]?.presentation ?? null;
+  const folded = foldedRunning(treeSummary, expanded);
+  const runningPresentation = selfRuns ? presentation : folded?.presentation ?? null;
   const lines: string[] = [];
   if (attention && presentation) lines.push(translate(`agentStatus.${presentation.label}`));
   const total = treeSummary?.total ?? 0;
@@ -291,9 +303,9 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
-    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
+    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>
       <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
-      {running > 0 ? <span>{running}</span> : null}
+      {folded ? <span>{folded.count}</span> : null}
     </span>;
   } else if (statusUnavailable) {
     const label = translate('sidebar.statusUnavailable');
@@ -303,6 +315,14 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <SidebarScheduleMark digest={restSchedule} emphasized={doneUnread} />;
   }
   return { glyph, lines };
+}
+
+/** The running sub-agents the row's mark stands for: only while it is folded, when their own rows are hidden. */
+function foldedRunning(summary: SessionBranchSummary | undefined, expanded: boolean): { count: number; presentation: AgentStatusPresentation } | null {
+  const active = summary?.active ?? [];
+  const [first] = active;
+  if (expanded || !first) return null;
+  return { count: active.reduce((sum, state) => sum + state.count, 0), presentation: first.presentation };
 }
 
 /**

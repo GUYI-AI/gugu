@@ -10,7 +10,10 @@ vi.mock('@gugu/core/cloud/groupMounts', async (load) => ({
 }))
 vi.mock('@gugu/core/cloud/userSettings', () => ({ updateUserSettingsKey: calls.settings }))
 vi.mock('@gugu/core', () => ({ listAgents: async () => [], updateAgent: calls.update }))
-vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: calls.roster }))
+vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@main/core/sessionpage/sessionpage-session-agent')>(),
+  localAgentForSession: calls.roster,
+}))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeChatClient: () => ({}), makeIdentityClient: () => ({}) }))
 import { joinBirthGroup, retrySessionpageBirthGroupJoin } from '../../../../apps/desktop/electron/sessionpage/sessionpage-birth-group-join'
 

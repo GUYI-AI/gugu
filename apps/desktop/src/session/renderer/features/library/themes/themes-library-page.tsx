@@ -115,7 +115,7 @@ function ThemeCard({
         <Button
           variant="ghost"
           size="icon-xs"
-          className="absolute top-3 right-3 bg-background/70 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+          className="absolute top-3 right-3 bg-background/70 opacity-0 transition-opacity group-kbd-focus:opacity-100 group-hover:opacity-100"
           onClick={onRemove}
           aria-label={translate('themes.removeNamed', { name })}
         >
