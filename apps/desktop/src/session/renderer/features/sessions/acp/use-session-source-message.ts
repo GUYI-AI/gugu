@@ -5,12 +5,14 @@ import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
+import { outlinedBackTo } from '../view/session-timeline-outline';
 
 type SourceStore = {
   sessionId: string;
   chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } };
   canLoadOlderHistory: boolean;
-  loadOlderHistory(): Promise<TranscriptTurn[]>;
+  /** `back`: turns known to lie above what is loaded, newest first, the last one the turn to reach (the stream's `older`). */
+  loadOlderHistory(back?: readonly string[]): Promise<TranscriptTurn[]>;
   /** Changes whenever the store starts its history over (reattach, revert): pages read before that belong to nothing. */
   historyEpoch?: number;
   /** The store draws the pages it reads itself (a timeline it follows): the list is not handed them. */
@@ -46,7 +48,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   // them a batch at a time. Each prepend rebuilds the list, so thirty pages landed one by one are thirty rebuilds on
   // the way to a place the reader has not seen yet, while all of them landed at once is one rebuild that holds the
   // window for seconds. The list's own asks meanwhile join this request.
-  const loadOlder = useCallback(async (until?: (turns: readonly TranscriptTurn[]) => boolean) => {
+  const loadOlder = useCallback(async (until?: (turns: readonly TranscriptTurn[]) => boolean, back?: readonly string[]) => {
     const current = latest.current;
     if (!current) return [];
     if (loading.current?.store === current) return loading.current.promise;
@@ -65,7 +67,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     // next is the page above. Kept as "in flight" through the frame a prepend waits, that ask got this finished request back.
     const over = () => { if (loading.current?.promise === request) loading.current = null; };
     const request: Promise<TranscriptTurn[]> = (async () => {
-      let held = await current.loadOlderHistory();
+      let held = await current.loadOlderHistory(back);
       if (until) {
         let found = until(held);
         while (!found && held.length && current.canLoadOlderHistory && shown()) {
@@ -114,8 +116,11 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       showLoaded,
       load: async () => {
         const holds = (turns: readonly TranscriptTurn[]) => resolveConversationMessageReference(turns, reference, current.sessionId) !== null;
+        // What the rail's outline knows of the way there: the first read goes back along it in one go.
+        let back = source?.kind === 'session' ? outlinedBackTo(current.sessionId, source.itemId) : [];
         while (valid() && current.canLoadOlderHistory) {
-          const turns = await loadOlder(holds);
+          const turns = await loadOlder(holds, back);
+          back = [];
           if (showLoaded()) return;
           if (!turns.length) break;
         }

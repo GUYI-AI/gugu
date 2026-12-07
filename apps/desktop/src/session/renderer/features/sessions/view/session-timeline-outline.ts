@@ -80,6 +80,16 @@ export function useOutline(sessionId: string | undefined, loaded: readonly { id:
   return useSyncExternalStore(subscribe, () => (sessionId ? entries.get(sessionId)?.turns : undefined) ?? NONE);
 }
 
+/**
+ * The outlined turns of `sessionId` from the newest down to the one holding the message `reference`, newest first; none
+ * when the outline does not have it. What a read back to that message can be asked to go through.
+ */
+export function outlinedBackTo(sessionId: string, reference: string): string[] {
+  const turns = entries.get(sessionId)?.turns ?? NONE;
+  const at = turns.findIndex((turn) => turn.inputs.some((input) => input.reference === reference));
+  return at < 0 ? [] : turns.slice(at).map((turn) => turn.id).reverse();
+}
+
 /** For tests. */
 export function resetOutlines(): void {
   entries.clear();

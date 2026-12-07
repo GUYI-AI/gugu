@@ -2340,7 +2340,7 @@ export class AcpChatStore {
 
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
-  loadOlderHistory(): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this); }
+  loadOlderHistory(back?: readonly string[]): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, back); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 
