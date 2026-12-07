@@ -19,7 +19,9 @@ export function useFitInScroller(target: () => HTMLElement | null, scroller: () 
     const page = column ? scroller() : null;
     if (!column || !page) return;
     const fit = () => {
-      const top = column.parentElement!.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+      // Inside the parent's top border, where the column itself starts (the Marketplace's rail sits under a 1px line).
+      const parent = column.parentElement!;
+      const top = parent.getBoundingClientRect().top + parent.clientTop - page.getBoundingClientRect().top + page.scrollTop;
       column.style.setProperty('--fit-top', `${top}px`);
       column.style.setProperty('--fit-height', `${page.clientHeight - top}px`);
     };
