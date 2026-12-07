@@ -143,7 +143,7 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: StartPhase; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
+  conversationProcess?: { live?: boolean; starting?: StartPhase; placeholder?: boolean; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
     /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
     toggleId?: string };
   /**
