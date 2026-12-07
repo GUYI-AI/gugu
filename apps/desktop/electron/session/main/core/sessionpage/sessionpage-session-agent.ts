@@ -1,5 +1,6 @@
 import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core'
 import { AGENT_OWNER_CACHE_KEY, agentOwnerUserId, agentsForOwner } from '@gugu/core/local/state/agentOwner'
+import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 
 /** Roster cache keys written by the host's session-page provisioning flow. */
 export const SESSIONPAGE_SESSION_CACHE_KEY = 'emdash_session_id'
@@ -20,6 +21,28 @@ export const SESSIONPAGE_PARKED_SESSION_CACHE_KEY = 'sessionpage_parked_session_
 function cached(record: LocalAgentRecord | null, key: string): string {
   const value = record?.cache?.[key]
   return typeof value === 'string' ? value : ''
+}
+
+/** The birth chat this agent has not joined, and why: written by sessionpage-birth-group-join when a join fails. */
+export const SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY = 'sessionpage_birth_group_join_failed'
+
+/** The chat a session was created in, and whether its agent holds a seat there. */
+export type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
+
+/**
+ * Whether this session's agent sits in the chat it was created in — the one rule its opening context and session_get
+ * both read. The roster names the chat only once a join seated the agent there (a join pending approval or refused
+ * leaves it ''), and only after the identity landed (rows from before #5331 carry no state: those landed long ago).
+ * A refused join keeps its reason on the roster. null: the session was created in no chat.
+ */
+export function birthChatSeat(record: LocalAgentRecord | null, bornInChatId: string | null | undefined): BirthChatSeat | null {
+  const seated = cached(record, SESSIONPAGE_GROUP_CHAT_CACHE_KEY).trim()
+  const chatId = seated || bornInChatId?.trim() || ''
+  if (!chatId) return null
+  const landed = !['pending', 'failed'].includes(cached(record, AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY).trim())
+  const failed = record?.cache?.[SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY] as { chatId?: unknown; reason?: unknown } | undefined
+  const joinFailure = failed?.chatId === chatId && typeof failed.reason === 'string' && failed.reason.trim() ? failed.reason.trim() : undefined
+  return { chatId, membership: seated && landed ? 'member' : 'unconfirmed', ...(joinFailure ? { joinFailure } : {}) }
 }
 
 /** Resolve the local roster identity for a session-page conversation without importing host modules.
