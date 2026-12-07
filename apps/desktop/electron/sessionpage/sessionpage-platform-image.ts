@@ -6,8 +6,8 @@ import { invokeMediaModelAccess } from '../model-access'
 import {
   IMAGE_EDIT_ROUTE, IMAGE_ROUTE, imageContentType, type GeneratedImage, type ImageResult, type SessionImageGeneration,
 } from '../mcp/gugu-image-generation'
-import { credentialForRuntimeRequest, heldPlatformModelForSession, platformToolRelayForSession } from './sessionpage-platform-model'
-import { platformToolFailure } from './platform-tool-failure'
+import { credentialForRuntimeRequest, heldPlatformModelForSession, platformSpendBlockedForSession, platformToolRelayForSession } from './sessionpage-platform-model'
+import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const CHOOSE = 'Call media_models with modality image to see the models and prices available, then choose one, or leave model out to use the default.'
@@ -37,6 +37,8 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
     available,
     models: (authenticate, signal) => models(authenticate, signal),
     run: async ({ prompt, size, model: requested, image, options }, authenticate, requestSignal) => {
+      const blocked = platformSpendBlockedForSession(sessionId)
+      if (blocked) throw new Error(blocked)
       const signal = anySignal([requestSignal, AbortSignal.timeout(180_000)])
       const { model, price } = chooseModel(await models(authenticate, signal, { size, edit: !!image }) as ImageListing, requested)
       const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
@@ -60,11 +62,7 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
       } catch {
         throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
       }
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {})
-        throw platformToolFailure(`The image service refused the request (HTTP ${response.status}).`, 'not-charged',
-          'Try again in a moment; if it keeps failing, change the prompt (it may have been refused by moderation).')
-      }
+      if (!response.ok) throw await gatewayRefusal(response, 'image')
       let first: { b64_json?: unknown; url?: unknown } | undefined
       try { first = ((await response.json()) as { data?: { b64_json?: unknown; url?: unknown }[] }).data?.[0] } catch {
         throw signal.aborted ? cancelled() : platformToolFailure('The image service answered with an unreadable result.', 'may-be-charged', 'Try again.')

@@ -38,6 +38,16 @@ export class McpReauthorizationRequiredError extends Error {
   }
 }
 
+export class McpAuthorizationServerChangedError extends Error {
+  constructor(boundIssuer: string, discoveredIssuer: string) {
+    super(
+      `This MCP server now names a different authorization server (${discoveredIssuer}, was ${boundIssuer}). ` +
+        'Gugu did not send it your credentials. Disconnect and connect again only if you trust this change.'
+    );
+    this.name = 'McpAuthorizationServerChangedError';
+  }
+}
+
 type AuthorizeMcpServerOptions = {
   serverUrl: string;
   signal: AbortSignal;
@@ -70,7 +80,13 @@ export async function authorizeMcpServer({
 }
 
 /**
- * Renew the access token with the stored refresh token. Only an OAuth error
+ * Renew the access token with the stored refresh token. The authorization
+ * server is rediscovered from the MCP server, so the refresh token and client
+ * secret only go out when it is the one the client was registered with
+ * (`clientInformation.issuer`, stamped by the SDK at authorization); an MCP
+ * server naming another one is refused before any request to it. A record saved
+ * before the stamp existed is bound to the authorization server of its first
+ * refresh, as the SDK does for its own stored credentials. Only an OAuth error
  * from the authorization server (invalid_grant, invalid_client, …) means the
  * grant is gone; being offline or a 5xx leaves the stored grant valid and is
  * rethrown as is, so a network blip never tells the user to reconnect.
@@ -87,6 +103,12 @@ export async function refreshMcpCredentials(
         ? { resourceMetadataUrl: new URL(credentials.resourceMetadataUrl) }
         : {}),
     });
+  const issuer = String(authorizationServerUrl);
+  const boundIssuer = credentials.clientInformation.issuer;
+  // Compared as parsed URLs, so `https://as.example` and `https://as.example/` are one server.
+  if (boundIssuer !== undefined && new URL(boundIssuer).href !== new URL(issuer).href) {
+    throw new McpAuthorizationServerChangedError(boundIssuer, issuer);
+  }
   const provider = new HostOAuthProvider(credentials.redirectUrl, '', () =>
     Promise.reject(new McpReauthorizationRequiredError())
   );
@@ -99,7 +121,12 @@ export async function refreshMcpCredentials(
       ...(authorizationServerMetadata ? { metadata: authorizationServerMetadata } : {}),
       ...(resource ? { resource } : {}),
     });
-    return { ...credentials, tokens, obtainedAt: Date.now() };
+    return {
+      ...credentials,
+      clientInformation: { ...credentials.clientInformation, issuer },
+      tokens: { ...tokens, issuer },
+      obtainedAt: Date.now(),
+    };
   } catch (error) {
     if (error instanceof OAuthError && !(error instanceof ServerError)) {
       throw new McpReauthorizationRequiredError();

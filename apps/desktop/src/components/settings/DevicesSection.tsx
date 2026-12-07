@@ -639,26 +639,21 @@ function DeviceRow({
     </div>
   )
 
+  // The row status says the update failed (or is being retried); here is only what can be done about it.
   const renderUpdateFailure = () => {
-    const retryInProgress = retrying || restarting
-    return failedUpdate !== null && <span className={retryInProgress ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
-      {retryInProgress ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
-      {!retryInProgress && bootFailed && restartTarget && onRestartVersionNow && asking === null &&
-        <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>}
-      {!retrying && !bootFailed && onRetryVersionMatch && <>{' '}<InlineAction
-          onClick={() => {
-            setRetriedFor(failedUpdate)
-            // 一分钟后还报同一次失败(又没成)= 重新给「重试」;心跳 30 秒一次,够它报回「正在下载」。
-            const reset = () => setRetriedFor((current) => (current === failedUpdate ? null : current))
-            const failed = (error?: unknown) => {
-              reset()
-              toast(t('devices.loginState.matchFailed'), 'error', error ? messageForUser(error) : undefined)
-            }
-            void onRetryVersionMatch().then((ok) => (ok ? void setTimeout(reset, 60_000) : failed()), failed)
-          }}
-          testId="settings-device-match-retry"
-        >{t('devices.loginState.retryUpdate')}</InlineAction></>}
-    </span>
+    if (failedUpdate === null || retrying || restarting) return null
+    if (bootFailed) return restartTarget && onRestartVersionNow && asking === null &&
+      <Button size="sm" onClick={askRestart} data-testid="settings-device-match-restart-now">{t('devices.update.updateNow')}</Button>
+    return onRetryVersionMatch && <Button size="sm" data-testid="settings-device-match-retry" onClick={() => {
+      setRetriedFor(failedUpdate)
+      // 一分钟后还报同一次失败(又没成)= 重新给「重试」;心跳 30 秒一次,够它报回「正在下载」。
+      const reset = () => setRetriedFor((current) => (current === failedUpdate ? null : current))
+      const failed = (error?: unknown) => {
+        reset()
+        toast(t('devices.loginState.matchFailed'), 'error', error ? messageForUser(error) : undefined)
+      }
+      void onRetryVersionMatch().then((ok) => (ok ? void setTimeout(reset, 60_000) : failed()), failed)
+    }}>{t('devices.loginState.retryUpdate')}</Button>
   }
 
   const describeUpdateStatus = () => {

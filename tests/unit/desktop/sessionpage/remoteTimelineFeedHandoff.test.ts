@@ -25,13 +25,16 @@ vi.mock('@renderer/lib/ipc', () => ({
 }))
 vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => 'open', subscribeMachineLink: () => () => undefined, onMachineReconnected: () => () => undefined }))
 
-const { followSessionStream } = await import('@/components/session-watch/use-timeline-session')
-const { RemoteTimelineFeed } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/acp/remote-timeline-feed')
+const { followSessionStream } = await import('@/components/session-watch/session-stream')
+const { TimelineFeed } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/acp/timeline-feed')
 const { sessionStreams, sessionStreamKey } = await import('@/components/session-watch/timeline-cache')
 
 /** The timeline page's own client (the phone / peek one). */
 const pageClient = {
+  pages: { lean: 'folded' as const },
+  keeps: true,
   fetchSnapshot: async () => snapshot(),
+  fetchOlder: async () => { throw new Error('not asked here') },
   fetchAfter: async () => { host.afters += 1; throw new Error('not asked here') },
   subscribeSession: async (_d: string, _s: string, _id: string, cursor: unknown) => { host.subscribedFrom.push(cursor) },
   unsubscribeSession: async () => undefined,
@@ -40,7 +43,7 @@ const pageClient = {
 }
 
 async function timelinePage(sessionId: string) {
-  const page = followSessionStream({ client: pageClient, deviceId: 'dev', sessionId, enabled: true, lean: 'folded' }, () => undefined)
+  const page = followSessionStream({ client: pageClient, deviceId: 'dev', sessionId, enabled: true }, () => undefined)
   await vi.waitFor(() => expect(sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId })]?.phase).toBe('ready'))
   return page
 }
@@ -49,7 +52,7 @@ describe('the session page of a remote task takes over the timeline page\'s stre
   it('while the timeline page still holds it: no read at all', async () => {
     host.snapshots = 0; host.afters = 0; host.subscribedFrom = []
     const page = await timelinePage('s-held')
-    const feed = new RemoteTimelineFeed('s-held', 'dev', () => undefined, () => undefined)
+    const feed = new TimelineFeed('s-held', 'dev', () => undefined, () => undefined)
     await feed.open()
     page.detach()
     expect(host.snapshots).toBe(1)
@@ -61,7 +64,7 @@ describe('the session page of a remote task takes over the timeline page\'s stre
     host.snapshots = 0; host.afters = 0; host.subscribedFrom = []
     const page = await timelinePage('s-let-go')
     page.detach()
-    const feed = new RemoteTimelineFeed('s-let-go', 'dev', () => undefined, () => undefined)
+    const feed = new TimelineFeed('s-let-go', 'dev', () => undefined, () => undefined)
     await feed.open()
     // It shows that copy at once; the subscription from its cursor follows (the timeline page's, then this page's).
     await vi.waitFor(() => expect(host.subscribedFrom).toHaveLength(2))
@@ -79,7 +82,7 @@ describe('the session page of a remote task takes over the timeline page\'s stre
 // again when it is back (acp-load-error `connection_lost`), ❌ a history failure that stays until someone clicks.
 it('an unreachable machine stays a lost line', async () => {
   host.away = true
-  const feed = new RemoteTimelineFeed('s-away', 'dev', () => undefined, () => undefined)
+  const feed = new TimelineFeed('s-away', 'dev', () => undefined, () => undefined)
   await expect(feed.open()).rejects.toMatchObject({ code: 'unreachable' })
   feed.close()
   host.away = false
