@@ -40,8 +40,8 @@
 .gg-import-action { display: grid; justify-items: end; align-items: center; }
 .gg-import-action > * { grid-area: 1 / 1; }
 .gg-import-cancel { opacity: 0; pointer-events: none; }
-.gg-import-row[data-cancellable]:is(:hover, :has(:focus-visible:not([data-pointer-focus]))) .gg-import-progress { opacity: 0; }
-.gg-import-row:is(:hover, :has(:focus-visible:not([data-pointer-focus]))) .gg-import-cancel { opacity: 1; pointer-events: auto; }
+.gg-import-row[data-cancellable]:is(:hover, [data-kbd-focus-within]) .gg-import-progress { opacity: 0; }
+.gg-import-row:is(:hover, [data-kbd-focus-within]) .gg-import-cancel { opacity: 1; pointer-events: auto; }
 
 .gg-import-scope { display: grid; gap: var(--spacing-sm); padding: var(--spacing-lg); }
 .gg-import-scope-header,

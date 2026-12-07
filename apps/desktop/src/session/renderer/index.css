@@ -1489,7 +1489,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   :is(.screen-block-grip, .screen-block-close) {
     opacity: 0;
   }
-  :is([data-grip-shown], .session-tab-bar:has(:focus-visible:not([data-pointer-focus])), [data-chat-workspace-header]:has(:focus-visible:not([data-pointer-focus]))) :is(.screen-block-grip, .screen-block-close),
+  :is([data-grip-shown], .session-tab-bar[data-kbd-focus-within], [data-chat-workspace-header][data-kbd-focus-within]) :is(.screen-block-grip, .screen-block-close),
   .screen-block-grip:active {
     opacity: 1;
   }

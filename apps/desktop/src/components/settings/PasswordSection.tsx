@@ -48,9 +48,9 @@ const LEVEL = { read: 'passwords.levelRead', write: 'passwords.levelWrite' } as 
 /** A row is the field: the value is typed straight into it, and what you can do to it shows when you point at it, edit its
  * field, or the keyboard is on it (❌ after a click on one of its buttons: that focus outlived the pointer). */
 const ROW = 'group/row'
-const actions = (...nodes: ReactNode[]) => <span className="flex shrink-0 items-center opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-has-[input:focus]/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">{nodes}</span>
+const actions = (...nodes: ReactNode[]) => <span className="flex shrink-0 items-center opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 peer-focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">{nodes}</span>
 const INLINE = 'rounded-[var(--radius-control)] !px-2 !py-1 hover:bg-[var(--hover)] focus:bg-[var(--hover)]'
-const control = (input: ReactNode, ...end: ReactNode[]) => <div className="flex w-[400px] items-center gap-1"><div className="min-w-0 flex-1">{input}</div>{actions(...end)}</div>
+const control = (input: ReactNode, ...end: ReactNode[]) => <div className="flex w-[400px] items-center gap-1"><div className="peer min-w-0 flex-1">{input}</div>{actions(...end)}</div>
 /** Locked: an Agent sees the name only and 咕咕 fills the value. Unlocked: Agents with access may read it. */
 const secretMark = (t: TFunction<'settings'>, label: string, secret: boolean, change: (value: boolean) => void) =>
   <IconButton key="secret" size="sm" aria-label={t(secret ? 'passwords.secretOn' : 'passwords.secretOff', { label })} aria-pressed={secret} onClick={() => change(!secret)}
@@ -252,7 +252,7 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
   // Once revealed, keep the eye visible so the person can hide the value again.
   const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
-    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-has-[input:focus]/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
+    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
     <span className="select-text">{text ?? hidden}</span></div>
   const named = (name: string, secret: boolean) => secret
     ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name

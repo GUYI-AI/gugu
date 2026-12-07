@@ -12,10 +12,17 @@
  * @@@mark-on-the-focused-element — 标记只挂在焦点元素自己身上,❌ 挂根元素。会因它变样子的只有焦点元素一个;挂在 <html> 上、
  * 选择器写成 `:not([data-pointer-focus] *)` 时,Blink 认不出该重算谁,每次鼠标 ↔ 键盘切换都把整份文档重算一遍
  * (8.8k 节点的页面一次 12.7k 元素,随页面大小线性涨)。
+ *
+ * @@@kbd-focus-within — 键盘焦点所在的元素和它的每一层祖先带 `data-kbd-focus-within`(指针模态不带)。悬停才露的控件
+ * 「指针在上面或键盘停在里面」时显形,读的就是它:`:where(.group\/row)[data-kbd-focus-within] .x`。❌ `:focus-within`:
+ * 鼠标点过留下的焦点也算,点完把指针挪走控件还露着,直到点别处。❌ `A:has(:focus-visible) B`:`:has()` 不在被设样式的
+ * 元素自己身上,Blink 给这类规则只留一个失效集,被标的祖先里每次增删节点都重算一批后代(check-css-parses @@@wide-invalidation)。
+ * 祖先上的属性选择器只作废右边点名的那几种后代。
  */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol'])
 
 const POINTER_FOCUS_ATTRIBUTE = 'data-pointer-focus'
+const KEYBOARD_FOCUS_WITHIN_ATTRIBUTE = 'data-kbd-focus-within'
 
 /** 这次按键算不算键盘导航:修饰键本身、按着 Ctrl / ⌘ / Alt 的组合都不算;Shift+Tab 算。 */
 function isNavigationKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
@@ -28,15 +35,21 @@ function installFocusModality(doc: Document): void {
     // <body> holds focus when nothing does: it has no focus style, so it never carries the mark.
     if (target instanceof Element && target !== doc.body && target !== doc.documentElement) target.toggleAttribute(POINTER_FOCUS_ATTRIBUTE, on)
   }
+  const markWithin = (target: EventTarget | null, on: boolean) => {
+    for (let el = target instanceof Element ? target : null; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+      el.toggleAttribute(KEYBOARD_FOCUS_WITHIN_ATTRIBUTE, on)
+    }
+  }
   // capture:先于组件自己的处理(Tab 的默认焦点移动在 keydown 之后发生,新焦点出来时已是键盘模态)。
-  doc.addEventListener('pointerdown', () => { pointer = true; mark(doc.activeElement, true) }, true)
+  doc.addEventListener('pointerdown', () => { pointer = true; mark(doc.activeElement, true); markWithin(doc.activeElement, false) }, true)
   doc.addEventListener('keydown', (event) => {
     if (!isNavigationKey(event)) return
     pointer = false
     mark(doc.activeElement, false)
+    markWithin(doc.activeElement, true)
   }, true)
-  doc.addEventListener('focusin', (event) => mark(event.target, pointer), true)
-  doc.addEventListener('focusout', (event) => mark(event.target, false), true)
+  doc.addEventListener('focusin', (event) => { mark(event.target, pointer); markWithin(event.target, !pointer) }, true)
+  doc.addEventListener('focusout', (event) => { mark(event.target, false); markWithin(event.target, false) }, true)
 }
 
 if (typeof document !== 'undefined') installFocusModality(document)

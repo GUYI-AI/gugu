@@ -26,7 +26,7 @@
    hover below stays. */
 /* Paint the hover independently of the two-line button, over the block only (not the collapse button). The collapse button
    sits inside [data-inner-head] but is not part of the block: pointing at it or focusing it lights the button alone. */
-.gg-inner-head-double [data-inner-head]:is(:hover, :has(:focus-visible:not([data-pointer-focus])), :has([aria-expanded='true'])):not(:has([data-inner-head-fold]:is(:hover, :focus-visible:not([data-pointer-focus]))))::before {
+.gg-inner-head-double [data-inner-head]:is(:hover, [data-kbd-focus-within], :has([aria-expanded='true'])):not(:has([data-inner-head-fold]:is(:hover, [data-kbd-focus-within])))::before {
   content: '';
   position: absolute;
   inset: 0 32px 0 0;
