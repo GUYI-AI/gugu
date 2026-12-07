@@ -395,6 +395,7 @@ export class SessionManager implements InboundRouter {
     );
     const record: SessionRecord = this.createRecord(input, contextResetReason === null ? input.providerSessionId ?? '' : '');
     record.sessionProgram = sessionProgram;
+    if (behavior.promptRefusedWhileBusy?.(sessionProgram)) record.cell.refusePromptWhileBusy();
     const queue = this.admitStartupQueue(record);
     if (!queue.success) return queue;
 

@@ -422,7 +422,6 @@ const plugin = definePlugin(
  * environment's exit merges it (session-core `withLoopbackNoProxy`).
  */
 const antigravityAcp = createNativeAcpBehavior(buildAntigravityAcpSpawn, {
-  interruptAtToolBoundary: true,
   preApprove: preApproveGuguTool,
 });
 
@@ -446,6 +445,8 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     ...antigravityAcp,
     sessionProgram: antigravitySessionProgram,
+    // The legacy agy_acp_server drops its connection on a second session/prompt ("Concurrent receive_steps()").
+    promptRefusedWhileBusy: (program) => program === 'antigravity',
     catalogModelSource: 'config-options',
     // The standalone server reports no tier; agy's open responses carry the plan of the account that opened them.
     observeSessionMetadata: async (ctx) => ctx.sessionProgram === 'antigravity' ? async () => {} : bindAgyTierObservation(ctx),

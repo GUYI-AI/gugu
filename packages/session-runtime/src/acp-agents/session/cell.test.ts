@@ -35,7 +35,7 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
 };
 
 function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {}) {
-  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event), { interruptAtToolBoundary: extra.midTurnSteer === 'interrupt-at-tool-boundary' });
+  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({
     mergeEnvelopes: stubMergeEnvelopes,
     sessionId: 'conv-1',
@@ -49,7 +49,7 @@ function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {
     ...extra,
   });
   const push = cell.push.bind(cell);
-  cell.push = (event, submitted) => { boundary.observe('session-1', event); push(event, submitted); };
+  cell.push = (event, submitted) => { boundary.observe('session-1'); push(event, submitted); };
   cell.applySessionReady();
   return { cell, agent };
 }
@@ -1047,82 +1047,25 @@ describe('SessionCell prompts', () => {
     });
   });
 
-  it('interrupt-at-tool-boundary: waits for the running tool, cancels, then sends the message as the next turn (#6335)', async () => {
+  it('a program that takes no second prompt answers a mid-turn input busy and sends nothing', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn(
-      () => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; })
-    );
-    agent.cancel = vi.fn(async () => { resolveFirst({ stopReason: 'cancelled' }); return {}; });
-
+    const { cell } = makeCell(agent);
+    cell.refusePromptWhileBusy();
+    const ending = Promise.withResolvers<{ stopReason: 'end_turn' }>();
+    agent.prompt = vi.fn().mockReturnValueOnce(ending.promise).mockResolvedValue({ stopReason: 'end_turn' });
     const first = cell.prompt({ text: 'long task' });
     await flushDrains();
-    const tool = { toolCallId: 'bash-1', title: 'sleep 8', toolKind: 'execute' as const, parentToolCallId: null, locations: [] };
-    cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
 
-    const steer = await cell.prompt({ text: 'mid-turn message' }, { steerIfBusy: true });
-    expect(steer).toEqual({ success: true, data: { queued: true, steered: true } });
-    // 没有并发的第二条 session/prompt(那会让这一家断连),工具还在跑 ⇒ 还不打断。
+    const steer = await cell.promptDetached({ text: 'mid-turn message' }, { steerIfBusy: true, noQueue: true }).admission;
+    expect(steer).toMatchObject({ success: false, error: { type: 'session_busy' } });
     expect(agent.prompt).toHaveBeenCalledTimes(1);
     expect(agent.cancel).not.toHaveBeenCalled();
+    expect(cell.sessionState.queuedPrompts).toEqual([]);
 
-    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
-    cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-    await vi.waitFor(() => expect(agent.cancel).toHaveBeenCalledTimes(1));
-
+    ending.resolve({ stopReason: 'end_turn' });
     await first;
-    await flushDrains();
-    expect(agent.prompt).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(agent.prompt.mock.calls[0]![0])).toContain('mid-turn message');
-    // 这一轮不是用户停的:如实标成「为新消息停下」,界面据此不给「继续 / 丢弃」。
-    expect(cell.history().committed[0]?.outcome).toEqual({ kind: 'cancelled', reason: 'interrupted_for_message' });
-  });
-
-  it('interrupt-at-tool-boundary: with no tool running it interrupts right away', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => { resolveFirst({ stopReason: 'cancelled' }); return {}; });
-
-    const first = cell.prompt({ text: 'thinking hard' });
-    await flushDrains();
-    const firstPrompt = agent.prompt;
-    await cell.prompt({ text: 'stop and read this' }, { steerIfBusy: true });
-    expect(agent.cancel).toHaveBeenCalledTimes(1);
-    await first;
-    await flushDrains();
-    expect(firstPrompt).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(firstPrompt.mock.calls[1]![0])).toContain('stop and read this');
-  });
-
-  it('interrupt-at-tool-boundary: the user already pressed stop ⇒ the turn stays user-stopped, not "interrupted for a message"', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => ({}));
-
-    const first = cell.prompt({ text: 'long task' });
-    await flushDrains();
-    const tool = { toolCallId: 'bash-1', title: 'sleep 8', toolKind: 'execute' as const, parentToolCallId: null, locations: [] };
-    cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
-    await cell.prompt({ text: 'mid-turn message' }, { steerIfBusy: true });
-
-    // 用户先点了停止,然后工具才跑完、插话才走到边界。
-    await cell.cancel();
-    cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-    expect(agent.cancel).toHaveBeenCalledTimes(1);
-
-    resolveFirst({ stopReason: 'cancelled' });
-    await first;
-    await flushDrains();
-    expect(cell.history().committed[0]?.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
+    await cell.promptDetached({ text: 'mid-turn message' }, { noQueue: true }).completion;
+    expect(JSON.stringify(agent.prompt.mock.calls[1]![0])).toContain('mid-turn message');
   });
 
   it('uses negotiated _session/steering and promptRequired for the native ACP lane', async () => {
@@ -3187,35 +3130,6 @@ describe('SessionCell automatic queued steering', () => {
       expect(agent.extMethod).toHaveBeenCalledOnce();
     } finally {
       ending.resolve({ stopReason: 'end_turn' });
-      await running;
-      cell.dispose();
-    }
-  });
-
-  it('leaves an interrupt-only delivery queued until the current tool releases its boundary', async () => {
-    const { cell, agent } = makeCell(new FakeAcpAgent(), { midTurnSteer: 'interrupt-at-tool-boundary' });
-    const ending = Promise.withResolvers<{ stopReason: 'cancelled' }>();
-    agent.prompt = vi.fn().mockReturnValueOnce(ending.promise).mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => { ending.resolve({ stopReason: 'cancelled' }); return {}; });
-    const running = cell.prompt({ text: 'first' });
-    try {
-      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledOnce());
-      const tool = { toolCallId: 'held-tool', toolKind: 'execute' as const, title: 'Run test command', parentToolCallId: null, locations: [] };
-      cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
-      const guard = await holdDeliveries(cell, ['wait for this tool']);
-      expect(cell.removeQueuedPrompt(guard).success).toBe(true);
-      await flushDrains();
-      expect(cell.sessionState.queuedPrompts.map(item => item.text)).toEqual(['wait for this tool']);
-      expect(agent.cancel).not.toHaveBeenCalled();
-
-      cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-      await vi.waitFor(() => expect(agent.cancel).toHaveBeenCalledOnce());
-      await running;
-      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
-      expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('wait for this tool');
-      expect(agent.extMethod).not.toHaveBeenCalled();
-    } finally {
-      ending.resolve({ stopReason: 'cancelled' });
       await running;
       cell.dispose();
     }

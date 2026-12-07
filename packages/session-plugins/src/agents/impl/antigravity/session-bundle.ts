@@ -387,11 +387,10 @@ export const antigravitySessionBundleDescriptor = {
      * 与 gemini 的 `acp` 同声明:身份走通用 provisioning(咕咕的 MCP 到得了,通道见 `units.mcp`),
      * 普通消息经 router 化成 `route=chat` 信封进 `session/prompt`(#4612,对 provider 通用)。
      *
-     * `injection: next-tool-call` 不靠它自己的 steering(1.2.1 `initialize` 不报,忙时并发第二条
-     * `session/prompt` 整条连接当场断,「Concurrent receive_steps()」),而靠咕咕的
-     * `interruptForMessage` transport control:当前工具跑完就 `session/cancel` 这一轮,
-     * 插话随即作为下一轮发出。`session/cancel` 保留全部历史(SDK 文档见 evidence;2026-09-24 本地
-     * 假端点实测:打断后下一轮的请求里原任务、执行中的工具调用与结果、插话四样都在)。
+     * `injection: next-tool-call`:新版 `agy acp`(1.5.0 起,二进制里的 changelog「steering by a second
+     * `session/prompt`」)忙时收第二条标准 `session/prompt`,与 qwen / gemini 同一条并发 prompt 的路。
+     * 旧库的 `agy_acp_server` 收到第二条整条连接当场断(「Concurrent receive_steps()」),那条会话由
+     * `acp.promptRefusedWhileBusy` 答 busy,宿主留着这一行等回合结束再发。
      */
     'acp': {
       identity: 'addressable',
@@ -399,12 +398,9 @@ export const antigravitySessionBundleDescriptor = {
       injection: {
         timing: 'next-tool-call',
         evidence:
-          'https://github.com/google-antigravity/antigravity-sdk-python/blob/main/skills/google-antigravity-sdk/examples/getting_started/cancellation.md'
-          + ' (cancel aborts inference "while preserving the conversation session and history");'
-          + ' https://agentclientprotocol.com/protocol/prompt-turn#cancellation',
-        deviations:
-          '由咕咕打断再续而非引擎原生 steering:模型正在进行的那一步推理作废重来;在跑的工具不被打断,'
-          + '插话在它结束后送达。',
+          'https://agentclientprotocol.com/protocol/prompt-turn (a second standard session/prompt); agy 1.5.0 changelog'
+          + ' in the agy binary: steering by a second session/prompt',
+        deviations: '旧库的 agy_acp_server 不收第二条:那条会话答 busy,插话排到回合结束。',
       },
     },
     /**

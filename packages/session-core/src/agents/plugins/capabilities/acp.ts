@@ -245,8 +245,6 @@ export interface AcpAgentApi {
   }): Promise<SessionPromptReceipt>;
   /** Admission through the negotiated steering extension; completion remains on the event stream. */
   steer?(params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]): Promise<'injected' | 'promptRequired'>;
-  /** Providers that cannot accept concurrent input can interrupt at their next tool boundary. */
-  interruptForMessage?(params: { sessionId: string }): Promise<void>;
   cancel(params: CancelNotification): Promise<void>;
   /** Optional — only available when the agent advertises `sessionCapabilities.list`. */
   listSessions?(params: ListSessionsRequest): Promise<ListSessionsResponse>;
@@ -355,6 +353,11 @@ export interface IAcpBehavior {
    * `MissingProviderSessionError`, so the runtime's provider-session-missing recovery applies.
    */
   sessionProgram?(ctx: { env: Readonly<Record<string, string>>; providerSessionId: string }): string | undefined;
+  /**
+   * Programs that drop their connection on a second `session/prompt` while one runs. Their sessions answer a mid-turn
+   * input busy, so it waits for the turn to end; absent = every program takes it.
+   */
+  promptRefusedWhileBusy?(sessionProgram: string | null): boolean;
   /**
    * Reuse vendor metadata from a real new/load/fork response. Called before that request is sent; the returned
    * observer receives its response. Facts that depend on who is signed in (the account's plan) are bound to the
