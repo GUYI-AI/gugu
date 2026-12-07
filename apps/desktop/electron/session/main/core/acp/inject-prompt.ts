@@ -6,7 +6,7 @@ import { err, ok, toSerializedError, type Result, type SerializedError } from '@
 
 type DetachedPromptOptions = Pick<
   PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'annotations'
-> & { steerIfBusy?: boolean; deferredDispatch?: true };
+> & { steerIfBusy?: boolean; noQueue?: boolean; deferredDispatch?: true };
 
 function promptOrigin(text: string, prepared: string, opts?: DetachedPromptOptions): PromptInput['origin'] {
   return opts?.origin ?? (isHumanDmDelivery(text) ? 'manual' : readDeliveryEnvelope(prepared) ? 'communication' : 'manual');
@@ -30,16 +30,17 @@ export async function injectEmdashPromptDetached(
   sessionId: string,
   text: string,
   opts?: DetachedPromptOptions,
-): Promise<{ outcome: 'started' | 'queued' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
+): Promise<{ outcome: 'started' | 'queued' | 'busy' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
   const client = await getAcpRuntimeClient();
   // Plain user text keeps its manual queue policy; only actual envelopes may be merged as deliveries.
   const result = await withDeferredMessagesBeforeAdmission(sessionId, text, prepared => client.promptDetached({
     sessionId,
     prompt: buildDetachedPrompt(text, prepared, opts),
     ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
+    ...(opts?.noQueue ? { noQueue: true } : {}),
   // A replaceable queued prompt must not take ownership of unrelated App context.
   }), Boolean(opts?.deferredDispatch || opts?.coalesceKey));
-  if (result.declined) return { outcome: result.missing ? 'missing' : 'declined', ...(result.reason ? { reason: result.reason } : {}), completion: Promise.resolve(ok(undefined)) };
+  if (result.declined) return { outcome: result.missing ? 'missing' : result.busy ? 'busy' : 'declined', ...(result.reason ? { reason: result.reason } : {}), completion: Promise.resolve(ok(undefined)) };
   return {
     outcome: result.queued ? 'queued' : 'started',
     // Observe rejection when the RPC is created, even if admission's caller has not returned yet.

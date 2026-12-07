@@ -92,7 +92,7 @@ async function pick(source: string | File) {
   })
 }
 
-it('uploads an edited image in the original draft slot and ignores the late original upload', async () => {
+it('sends an edited image in the original draft slot at once, with its neighbor, ❌ waiting for either upload', async () => {
   const original = new File(['original'], 'first.png', { type: 'image/png' })
   const neighbor = new File(['neighbor'], 'second.png', { type: 'image/png' })
   const edited = new File(['edited'], 'first-annotated.png', { type: 'image/png' })
@@ -120,14 +120,11 @@ it('uploads an edited image in the original draft slot and ignores the late orig
     expect(chips().map(chip => chip.title.split(',')[0])).toEqual([edited.name, neighbor.name])
     expect(chips()[0]).toBe(originalChip)
     await send()
-    await act(async () => { late.resolve() })
-    expect(status()).not.toBeNull()
-    expect(chips()[0]?.dataset.state).toBe('uploading')
-    expect(onSend).not.toHaveBeenCalled()
-    await act(async () => { current.resolve() })
     await until('the edited file and its neighbor were sent', () => onSend.mock.calls.length === 1)
     expect(sentNames(onSend.mock.calls[0])).toEqual([edited.name, neighbor.name])
+    await act(async () => { late.resolve(); current.resolve() })
     expect(place.mock.calls.map(([file]) => file)).toEqual([original, neighbor, edited])
+    expect(status()).toBeNull()
   } finally {
     unregister()
     late.resolve()
@@ -135,106 +132,35 @@ it('uploads an edited image in the original draft slot and ignores the late orig
   }
 })
 
-it('shows the phone waiting caption only after send, then automatically sends once and clears it', async () => {
+it('a file still going in goes with the send at once: no waiting caption, its chip leaves, the next one is not sent', async () => {
   const onSend = await show()
   await until('real phone file picker mounted', () => !!picker())
   await pick('first.bin')
-  await until('placement is waiting', () => place.mock.calls.length === 1)
-  expect(status()).toBeNull()
+  await until('placement is running', () => place.mock.calls.length === 1)
   await send()
-  expect(status(), 'the running upload must show its waiting caption after send').not.toBeNull()
-  expect(status()!.textContent).toBe(translateSessionMessage('composer.attachmentWaiting'))
-  expect(status()!.closest('[data-slot="composer-attachments"]')).not.toBeNull()
-  expect(document.querySelector('[data-slot="composer-notice"]')).toBeNull()
-  expect(document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"] button')!.disabled).toBe(false)
-  expect(onSend).not.toHaveBeenCalled()
-  await act(async () => { release() })
-  await until('queued input automatically delivered once', () => onSend.mock.calls.length === 1)
+  await until('sent without waiting for the upload', () => onSend.mock.calls.length === 1)
+  expect(status()).toBeNull()
   expect(sentNames(onSend.mock.calls[0])).toEqual(['first.bin'])
-  await until('waiting caption and delivered files cleared', () => !status() && !document.querySelector('[data-slot="composer-attachment"]'))
-  expect(onSend).toHaveBeenCalledTimes(1)
+  await until('sent files cleared from the composer', () => !document.querySelector('[data-slot="composer-attachment"]'))
+  await act(async () => { release() })
   await pick('second.bin')
   const second = () => [...document.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')].find((chip) => chip.textContent?.includes('second.bin'))
   await until('next attachment available', () => !!second())
-  expect(status(), 'the earlier send cannot mark a newly picked file as waiting').toBeNull()
   await act(async () => { second()!.querySelector<HTMLButtonElement>('button')!.click() })
   await until('the new attachment can still be cancelled', () => !second())
   expect(onSend).toHaveBeenCalledTimes(1)
 })
 
-it.each(['failure', 'cancel'])('clears the pending hint on %s without submitting a message', async (outcome) => {
+it('a file that did not go in keeps the turn here: not sent, the chip offers its retry', async () => {
   const onSend = await show()
   await until('file picker mounted', () => !!picker())
-  await pick('interrupted.bin')
-  await until('upload started', () => place.mock.calls.length === 1)
-  await send()
-  expect(status()).not.toBeNull()
-  if (outcome === 'failure') {
-    failUpload = true
-    await act(async () => { release() })
-    await until('failed file remains available for retry', () => !!document.querySelector('[data-slot="composer-attachment"][data-state="error"]'))
-  } else {
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"] button')!.click() })
-    await act(async () => { release() })
-    await until('cancelled file removed', () => !document.querySelector('[data-slot="composer-attachment"]'))
-  }
-  await until('interrupted send no longer promises automatic delivery', () => !status())
-  expect(onSend).not.toHaveBeenCalled()
-  if (outcome === 'failure') {
-    expect([...document.querySelectorAll('[data-slot="composer-attachment"] button')].some(button => button.textContent === translateSessionMessage('composer.retryAttachment'))).toBe(true)
-  }
-})
-
-it('does not show a cancelled batch waiting caption on a replacement that has never been sent', async () => {
-  const onSend = await show()
-  await until('file picker mounted', () => !!picker())
-  await pick('cancel-before-return.bin')
-  await until('old upload is held in its chunk RPC', () => place.mock.calls.length === 1)
-  await send()
-  expect(status()).not.toBeNull()
-  await act(async () => {
-    document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"] button')!.click()
-  })
-  await until('cancelled chip removed without resolving its chunk RPC', () => !document.querySelector('[data-slot="composer-attachment"]'))
-  await pick('replacement-not-submitted.bin')
-  await until('replacement upload started without a second send', () => place.mock.calls.length === 2)
-  const replacementCaption = status()?.textContent ?? null
-  expect(onSend).not.toHaveBeenCalled()
+  await pick('refused.bin')
+  failUpload = true
   await act(async () => { release() })
-  await until('old cancelled wait settled and replacement upload finished', () => !status() && !!document.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
-  expect(onSend, 'the replacement was never submitted and is not auto-sent').not.toHaveBeenCalled()
-  expect(replacementCaption, 'cancelled send intent must not label a replacement file as queued for sending').toBeNull()
-})
-
-it('can submit a replacement while the cancelled RPC is pending, and ignores the late old completion', async () => {
-  const old = Promise.withResolvers<void>()
-  const replacement = Promise.withResolvers<void>()
-  let chunks = 0
-  place.mockImplementation(async (file: File) => {
-    await (++chunks === 1 ? old.promise : replacement.promise)
-    return placed(file)
-  })
-  try {
-    const onSend = await show()
-    await until('file picker mounted', () => !!picker())
-    await pick('cancelled.bin')
-    await until('old upload pending', () => place.mock.calls.length === 1)
-    await send()
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"] button')!.click() })
-    expect(status(), 'cancelling clears the hint before the old RPC returns').toBeNull()
-    await pick('replacement.bin')
-    await until('replacement upload pending', () => place.mock.calls.length === 2)
-    expect(status()).toBeNull()
-    await send()
-    expect(status(), 'a fresh send starts a new wait immediately').not.toBeNull()
-    await act(async () => { old.resolve() })
-    expect(status(), 'late cancellation cannot clear the new submitted batch hint').not.toBeNull()
-    expect(onSend).not.toHaveBeenCalled()
-    await act(async () => { replacement.resolve() })
-    await until('only the replacement is sent', () => onSend.mock.calls.length === 1 && !status())
-    expect(sentNames(onSend.mock.calls[0])).toEqual(['replacement.bin'])
-    expect(onSend).toHaveBeenCalledTimes(1)
-  } finally { old.resolve(); replacement.resolve() }
+  await until('failed file remains available for retry', () => !!document.querySelector('[data-slot="composer-attachment"][data-state="error"]'))
+  await send()
+  expect(onSend).not.toHaveBeenCalled()
+  expect([...document.querySelectorAll('[data-slot="composer-attachment"] button')].some(button => button.textContent === translateSessionMessage('composer.retryAttachment'))).toBe(true)
 })
 
 it('sends plain text once without an attachment hint or upload', async () => {
@@ -246,34 +172,6 @@ it('sends plain text once without an attachment hint or upload', async () => {
   expect(place).not.toHaveBeenCalled()
   expect(status()).toBeNull()
 })
-
-it('cancels the submitted batch when an already uploaded member is removed', async () => {
-  const pending = Promise.withResolvers<void>()
-  let chunks = 0
-  place.mockImplementation(async (file: File) => {
-    if (++chunks > 1) await pending.promise
-    return placed(file)
-  })
-  try {
-    const onSend = await show()
-    await until('file picker mounted', () => !!picker())
-    await pick('already-uploaded.bin')
-    await until('first member uploaded', () => !!document.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
-    await pick('still-uploading.bin')
-    await until('second member pending', () => place.mock.calls.length === 2)
-    await send()
-    expect(status()).not.toBeNull()
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"][data-state="done"] button')!.click() })
-    expect(status()).toBeNull()
-    await send()
-    expect(status()).not.toBeNull()
-    await act(async () => { pending.resolve() })
-    await until('remaining member sent only once', () => onSend.mock.calls.length === 1 && !status())
-    expect(sentNames(onSend.mock.calls[0])).toEqual(['still-uploading.bin'])
-    expect(onSend).toHaveBeenCalledTimes(1)
-  } finally { pending.resolve() }
-})
-
 
 it('retains the full draft and pending attachment when the old host cannot hand off queued input', async () => {
   const validate = vi.fn(() => { throw new Error('Please update the task host') })
@@ -288,24 +186,6 @@ it('retains the full draft and pending attachment when the old host cannot hand 
   expect(document.querySelector('[data-slot="composer-attachment"]')?.textContent).toContain('keep-pending.bin')
   expect(status()).toBeNull()
   expect(sendFailure).toHaveBeenCalledWith(expect.objectContaining({ key: expect.stringContaining('message-failure:'), description: 'Please update the task host' }))
-})
-
-it('checks the latest host state again after uploads finish before clearing or submitting', async () => {
-  let outdated = false
-  const validate = vi.fn(() => { if (outdated) throw new Error('Please update the task host') })
-  const onSend = await show(validate)
-  await act(async () => { await page.getByTestId('prompt-editor').fill('Keep after upload too') })
-  await pick('keep-uploaded.bin')
-  await until('attachment upload is pending', () => place.mock.calls.length === 1)
-  await send()
-  expect(status()).not.toBeNull()
-  outdated = true
-  await act(async () => { release() })
-  await until('updated host state was checked after upload', () => validate.mock.calls.length === 2)
-  expect(onSend).not.toHaveBeenCalled()
-  expect(document.querySelector('[data-testid="prompt-editor"]')?.textContent).toBe('Keep after upload too')
-  expect(document.querySelector('[data-slot="composer-attachment"][data-state="done"]')?.textContent).toContain('keep-uploaded.bin')
-  expect(status()).toBeNull()
 })
 
 it('an agent born in a group: the composer\'s files go into that group\'s folder, ❌ the agent\'s DM', async () => {
