@@ -175,6 +175,14 @@ it('leaves an unnamed Antigravity account untitled so its row shows the signed-i
   expect((await listHarnessConnections('antigravity')).find(row => row.id === account.id)?.name).toBe('');
 });
 
+it('shows the email for an Antigravity account that kept its old automatic name, but keeps a chosen one', async () => {
+  const automatic = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity 1' });
+  const chosen = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity work' });
+  const rows = await listHarnessConnections('antigravity');
+  expect(rows.find(row => row.id === automatic.id)?.name).toBe('');
+  expect(rows.find(row => row.id === chosen.id)?.name).toBe('Antigravity work');
+});
+
 it('isolates Antigravity sign-ins while preserving managed history and native credentials', async () => {
   const first = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google A' });
   const second = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google B' });

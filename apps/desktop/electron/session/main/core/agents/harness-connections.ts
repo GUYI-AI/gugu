@@ -116,8 +116,19 @@ export async function listHarnessConnections(providerId: string): Promise<Harnes
     .filter((row) => !row.meta?.harnessConnection?.removed && (row.meta?.harnessConnection?.kind !== 'api-key' || row.meta.credentialSource === 'vendor-key'))
     .map(row => {
       const view = connectionView(row);
-      return providerId === 'antigravity' && view.id === 'native' ? { ...view, kind: 'account' as const } : view;
+      if (providerId !== 'antigravity') return view;
+      return { ...view, ...view.id === 'native' ? { kind: 'account' as const } : {}, ...isNumberedName(providerId, view.name) ? { name: '' } : {} };
     });
+}
+
+function numberedName(providerId: string, count: number): string {
+  return `${pluginRegistry.get(providerId)!.metadata.name} ${count}`;
+}
+
+/** Antigravity accounts were once auto-named like this; such a name was never chosen, so the row shows the email instead. */
+function isNumberedName(providerId: string, name: string): boolean {
+  const prefix = `${pluginRegistry.get(providerId)!.metadata.name} `;
+  return name.startsWith(prefix) && /^[1-9]\d*$/.test(name.slice(prefix.length));
 }
 
 export async function createHarnessConnection(input: CreateHarnessConnection): Promise<HarnessConnection> {
@@ -128,7 +139,7 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
   // An unnamed Antigravity account is titled by its signed-in email (Models row `defaultName`): a numbered name would
   // hide that two rows are one Google account.
   const name = input.name || (input.providerId === 'antigravity' ? ''
-    : `${pluginRegistry.get(input.providerId)!.metadata.name} ${(await listHarnessConnections(input.providerId)).length}`);
+    : numberedName(input.providerId, (await listHarnessConnections(input.providerId)).length));
   if (input.providerId === 'codex') await ensureCodexVault(vaultRoot('codex', id));
   else if (input.providerId === 'claude') await ensureClaudeVault(vaultRoot('claude', id));
   else if (input.providerId === 'antigravity') await ensureAntigravityVault(antigravityVaultRoot(id), antigravityManagedRoot());
