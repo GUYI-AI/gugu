@@ -427,20 +427,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   const declaredEffortOptions = providerCapabilities?.effort.kind === 'selectable'
     ? providerCapabilities.effort.effortOptions
     : null;
-  const handleEffortChange = useCallback(
-    (effortId: string) => {
-      // 还在起的那段,可设的档就是声明的那几档(#6552,同 sessionEffortOptions)。
-      const settable = store.effortOptions ?? (store.starting ? declaredEffortOptions : null);
-      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
-        ? resetEffortId
-        : effortId;
-      return store.setEffort(value).then((outcome) => {
-        if (outcome?.kind !== 'restart-required') return;
-        reportUnwiredRestart('effort', outcome.requestedValue);
-      });
-    },
-    [store, reportUnwiredRestart, resetEffortId, declaredEffortOptions]
-  );
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
@@ -500,6 +486,39 @@ export const ComposerForStore = observer(function ComposerForStore({
     platformCatalog.models.map((entry) => entry.id),
   );
   const runningOn = runningPlatformModel ? 'platform' : 'own';
+  // The create page's levels for a model: the probed catalog, narrowed to what that model's route takes.
+  const targetEfforts = useCallback((optionId: string | undefined) => {
+    const selection = optionId === undefined ? null : composerModelSelection(optionId);
+    return resolveComposerTargetEfforts({
+      state: harnessCatalog.state,
+      effortCapability: providerCapabilities?.effort,
+      staticModelsCapability: providerCapabilities?.models,
+      model: selection?.source === 'own' ? selection.modelId : null,
+      platformModel: selection?.source === 'platform' ? selection.modelId : null,
+      platformModels: platformCatalog.models,
+      customModels: customReading.state === 'value' ? customReading.value : undefined,
+      leg: 'acp',
+    });
+  }, [harnessCatalog.state, providerCapabilities, platformCatalog.models, customReading]);
+  // @@@effort-before-start - Before its agent starts (stopped, or still starting) a chat has no live levels: it offers the
+  // create page's for its model, and the start arms the pick. Once the live session reports its own, those take over.
+  const detached = store.session === null;
+  const beforeStartEfforts = useMemo(() => detached
+    ? targetEfforts(composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }))?.options ?? null
+    : null, [detached, targetEfforts, runningPlatformModel, store.model, runningCustomModel]);
+  const handleEffortChange = useCallback(
+    (effortId: string) => {
+      const settable = store.effortOptions ?? beforeStartEfforts;
+      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
+        ? resetEffortId
+        : effortId;
+      return store.setEffort(value).then((outcome) => {
+        if (outcome?.kind !== 'restart-required') return;
+        reportUnwiredRestart('effort', outcome.requestedValue);
+      });
+    },
+    [store, reportUnwiredRestart, resetEffortId, beforeStartEfforts]
+  );
   const retiredModel = unavailablePlatformModelId({ ...platformCatalog, liveModel: store.model });
   const modelSettingNotice = retiredModel ? translate('composer.modelRetired') : null;
 
@@ -538,7 +557,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   // ⚠️ 自家那一档要 memo 住:`harnessCatalogToOptions` 每次都现造一个对象,而本组件是 observer,
   //    回合里每个 usage / stream tick 都重渲染 ⇒ 不 memo 会让下面两层 useMemo 全部落空。
   // #6552 会话还在起 / #7342 停下了:没有活会话报清单,这一段用与新建页同一份探针目录(选择会在下一次启动设进去)。
-  const detached = store.session === null;
   const startupOwnOptions = useMemo(
     () => (detached ? harnessCatalogToOptions(harnessCatalog.state) : null),
     [detached, harnessCatalog.state]
@@ -636,17 +654,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     if (plan.kind !== 'hot' && plan.kind !== 'reload') return null;
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
-    const selection = composerModelSelection(optionId);
-    const resolved = resolveComposerTargetEfforts({
-      state: harnessCatalog.state,
-      effortCapability: providerCapabilities?.effort,
-      staticModelsCapability: providerCapabilities?.models,
-      model: selection.source === 'own' ? selection.modelId : null,
-      platformModel: selection.source === 'platform' ? selection.modelId : null,
-      platformModels: platformCatalog.models,
-      customModels: customReading.state === 'value' ? customReading.value : undefined,
-      leg: 'acp',
-    });
+    const resolved = targetEfforts(optionId);
     return localizeEffortOptions(resolved?.options ?? null, translate);
   };
 
@@ -1007,8 +1015,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     const declared = declaredOptions
       ? { options: declaredOptions, defaultId: null }
       : null;
-    // #6552 会话还在起:声明的档位就是启动那一步能设的那几档,照样可选(同一步会把选中的设进去)。
-    const liveOptions = store.effortOptions ?? (store.starting ? declaredOptions : null);
+    // Before the agent starts these are the create page's levels (@@@effort-before-start), pickable like live ones.
+    const liveOptions = store.effortOptions ?? beforeStartEfforts;
     const live = liveOptions && Object.keys(liveOptions).length > 0
       ? { options: liveOptions, defaultId: store.effort }
       : null;
@@ -1026,7 +1034,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, store.starting, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
   // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
   // 与新建页同一个来源(`harnessCatalogToModelsCapability` 的 defaultEffortId)。活会话报的就是已生效那一档,用不着它。
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
