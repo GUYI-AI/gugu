@@ -462,22 +462,13 @@ export function MessageList({
 }): ReactNode {
   const { t } = useTranslation('messaging')
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
-  // A send not yet whole is held back (@@@whole-send) until its rows are here or it has waited long enough: look again then.
-  const [now, setNow] = useState(Date.now)
-  const { rows: drawnRows, albums: freshAlbums, wakeAt } = useMemo(() => collapseSendGroups(allRows, now), [allRows, now])
-  useEffect(() => {
-    if (wakeAt === null) return
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, wakeAt - Date.now()))
-    return () => clearTimeout(timer)
-    // `now` too: a wall clock set back makes the timer fire early, with the same send still held; arm it again.
-  }, [wakeAt, now])
+  const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])
   const rows = drawnRows as ChatListRowItem[]
   // Every row reads the albums: unchanged sends keep the same value, so a message arriving elsewhere re-renders no album.
   const albumsRef = useRef(freshAlbums)
   if (!sameAlbums(albumsRef.current, freshAlbums)) albumsRef.current = freshAlbums
   const albums = albumsRef.current
-  // Rows collapsed or held back: every row reads its neighbours (time dividers, grouping) from the drawn rows.
-  const rowProps = useMemo(() => drawnRows !== allRows ? { ...allRowProps, rows, messages: rows.map(row => row.message) } : allRowProps, [allRows, drawnRows, allRowProps, rows])
+  const rowProps = useMemo(() => albums.size ? { ...allRowProps, rows, messages: rows.map(row => row.message) } : allRowProps, [albums, allRowProps, rows])
   const quoteSources = useMemo(() => new Map(allRowProps.messages.map(message => [message.id, message])), [allRowProps.messages])
   const ownScrollerRef = useRef<HTMLElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)

@@ -1,3 +1,4 @@
+import { sendGroupLayoutFromRow } from '../shared/sendGroupLayout'
 import { nullableText, nullableTextArray, numberOrSentinel, text } from './payload'
 import type { MessageContentType, MessageItem } from '../shared/types/chat'
 import { parseFileMetadata, type FileMetadata } from '../shared/fileResolver'
@@ -13,9 +14,10 @@ import { turnAnnotationSchema } from '../shared/turnAnnotations'
 //       file_blob_id：悄悄话的附件不进文件夹,消息直接指字节（能读这条消息的人才签得到）。
 // #2581 send_group_id / send_group_size：一次发出的几个文件各占一行,同一个组号 + 这次一共几个(gugu-supabase 20261112170000)。
 // annotations：话旁边的评论(gugu-supabase 20261124090000)。
+// send_group_layout：一次发送的相册版式,发送方在第一行之前声明,每一行都带着(gugu-supabase 20261207150000,gugu#4903)。
 // #3934 via_webhook / via_webhook_name：群 Webhook 送来的行(发送者为空)是哪个 Webhook、它现在叫什么(gugu-supabase #420)。
 export const MESSAGES_VIEW_SELECT =
-  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev'
+  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev, send_group_layout'
 
 export type RawMessageRow = {
   id?: unknown
@@ -46,6 +48,7 @@ export type RawMessageRow = {
   send_group_id?: unknown
   send_group_size?: unknown
   annotations?: unknown
+  send_group_layout?: unknown
   via_webhook?: unknown
   via_webhook_name?: unknown
 }
@@ -116,6 +119,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
     send_group_id: nullableText(raw.send_group_id),
     send_group_size: typeof raw.send_group_size === 'number' && Number.isInteger(raw.send_group_size) ? raw.send_group_size : null,
     annotations: annotationsFromRow(raw.annotations),
+    send_group_layout: sendGroupLayoutFromRow(raw.send_group_layout),
     is_thread_root: raw.is_thread_root === true,
     client_message_id: nullableText(raw.client_message_id),
     seq: numberOrSentinel(raw.seq, -1),

@@ -22,6 +22,7 @@ import {
 } from '@gugu/core/shared/ui/attachmentModels'
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
+import { declareSendGroup, type SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
 import type { DisplayIdentity } from './displayIdentity'
 import { i18n } from '@/i18n'
@@ -346,6 +347,14 @@ export const chatService = {
     if (error) throw new Error(error.message)
     if (!msgs?.length) return []
     return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { ev, chatId, limit, threadRootId: rootId })
+  },
+
+  /** gugu#4903 A send's album, declared before its first row commits; the same declaration again is a no-op. */
+  async declareSendGroup(send: { id: string; senderUserId: string; layout: SendGroupLayout }): Promise<void> {
+    await declareSendGroup(async (name, args) => {
+      const { error } = await chatDb.rpc(name, args)
+      if (error) throw new Error(error.message)
+    }, send)
   },
 
   /** @@@threads (#1196 Q2/#2525) — 幂等标记群话题 root；私聊由服务边界拒绝。 */

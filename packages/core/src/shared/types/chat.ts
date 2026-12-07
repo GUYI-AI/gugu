@@ -4,6 +4,7 @@ import type { AgentStatusView } from '../agentStatus'
 import type { CloudComputerPresence, DeviceHostInfo } from './deviceHost'
 import type { SystemNotice } from '../ui/systemNotice'
 import type { FileMetadata } from '../fileResolver'
+import type { SendGroupLayout } from '../sendGroupLayout'
 export type { AgentType } from '@gugu/core/agentTypes'
 
 // @@@1514 channel 概念已抹除(collapse 进 group)：公开 agent 好友会话原是独立 'channel' kind，
@@ -137,6 +138,8 @@ export interface MessageItem {
   send_group_id?: string | null
   /** #2581 How many files that send holds (2–10), so a reader knows when it has them all. */
   send_group_size?: number | null
+  /** gugu#4903 The send's album as its sender declared it before the first row: every row of the send carries it. */
+  send_group_layout?: SendGroupLayout | null
   /** Comments sent beside the words (a page, an HTML file, a diff): drawn as cards; agents read their promptText. */
   annotations?: import('../turnAnnotations').TurnAnnotation[] | null
   seq: number

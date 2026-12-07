@@ -1,4 +1,7 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { sendGroupLayoutEntry, type SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
+import { originalSize } from './originalSize'
 import { forwardQuote, type ForwardQuoteItem } from '@gugu/core/shared/ui/forwardQuote'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,13 +38,21 @@ export type ForwardNote = { text: string; toUserIds: string[] }
 type Send = Pick<ChatContextValue, 'forwardMessage' | 'sendMessageToChat' | 'sendAttachmentsToChat'>
 
 /** #2581 Files of one send forwarded together land as one send (a new one in each chat); a file forwarded alone is on its own. */
-function sendsForwardedTogether(own: readonly MessageItem[]): Map<string, number> {
-  const counts = new Map<string, number>()
+function sendsForwardedTogether(own: readonly MessageItem[]): Map<string, MessageItem[]> {
+  const sends = new Map<string, MessageItem[]>()
   for (const message of own) {
-    if (message.content_type === 'attachment' && message.send_group_id) counts.set(message.send_group_id, (counts.get(message.send_group_id) ?? 0) + 1)
+    if (message.content_type === 'attachment' && message.send_group_id) sends.set(message.send_group_id, [...sends.get(message.send_group_id) ?? [], message])
   }
-  for (const [group, count] of counts) if (count < 2 || count > 10) counts.delete(group)
-  return counts
+  for (const [group, members] of sends) if (members.length < 2 || members.length > 10) sends.delete(group)
+  return sends
+}
+
+/** gugu#4903 The album of the files forwarded together, as this side knows them: each file's kind and a picture's size. */
+function forwardedLayout(members: readonly MessageItem[]): SendGroupLayout {
+  return members.map((message) => {
+    const meta = parseAttachmentContent(message.content, message)
+    return meta ? sendGroupLayoutEntry(meta.fileName, meta.mimeType, originalSize(meta)) : { kind: 'file' as const }
+  })
 }
 type Names = {
   /** A name this account knows for a user (`null` = the forwarder), if any: a big group's profiles load lazily, a member may have left. */
@@ -93,7 +104,7 @@ async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: re
   const addressed = { toUserIds: note.toUserIds }
   const together = sendsForwardedTogether(own)
   for (const chatId of targetChatIds) {
-    const landed = new Map([...together].map(([group, size]) => [group, { id: crypto.randomUUID(), size }]))
+    const landed = new Map([...together].map(([group, members]) => [group, { id: crypto.randomUUID(), size: members.length, layout: forwardedLayout(members) }]))
     if (body !== null) {
       if (source) await io.forwardMessage({ ...source, content: body, reply_to_message_id: null, reply_to_content: null, reply_to_sender_user_id: null }, chatId, addressed)
       else await io.sendMessageToChat(chatId, body, addressed)

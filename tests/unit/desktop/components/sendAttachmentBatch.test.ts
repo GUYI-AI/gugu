@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// Sending several files: read-only is decided when a message is sent (the chip's 「只读」), and the send comes on screen
-// whole (its rows appended only once all are staged).
+// Sending several files: read-only is decided when a message is sent (the chip's 「只读」); the send's album and words.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -12,7 +11,7 @@ vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({
 // The row's preview URL: jsdom has no blob URLs, and another file of this unisolated run may have installed Node's, which
 // refuses jsdom's File.
 beforeEach(() => { vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test') })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const { sendAttachmentBatch } = await import('../../../../apps/desktop/src/components/chat/sendAttachmentBatch')
 
 it('commits the files picked read-only with read_only, and only those', async () => {
@@ -33,16 +32,25 @@ it('commits the files picked read-only with read_only, and only those', async ()
   expect(outbox.failAttachmentUpload).not.toHaveBeenCalled()
 })
 
-it('puts every row of a send on screen only once all of them are staged', async () => {
-  const files = ['a.pdf', 'b.pdf', 'c.mp4'].map(name => new File([name], name))
-  const events: string[] = []
+it('puts the send\'s album on every row and its words on the first file (gugu#4903)', async () => {
+  // jsdom decodes no pictures: the size the composer measures stands in for the real decoder's.
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1800, height: 600, close: () => {} }))
+  const picture = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'wide.png', { type: 'image/png' })
+  const deck = new File(['deck'], 'deck.pdf', { type: 'application/pdf' })
+  const rows: MessageItem[] = []
+  const commits: Omit<CommitArgs, 'staging_key'>[] = []
   const outbox = {
-    stageAttachment: vi.fn(async (message: MessageItem) => { events.push(`stage ${message.id}`) }),
-    commitAttachment: vi.fn(async () => {}),
+    stageAttachment: vi.fn(async () => {}),
+    commitAttachment: vi.fn(async (_message: unknown, _prepared: unknown, commit: Omit<CommitArgs, 'staging_key'>) => { commits.push(commit) }),
     failAttachmentUpload: vi.fn(async () => {}),
     outbox: { discard: vi.fn(async () => {}) },
   }
-  await sendAttachmentBatch({ files, chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox,
-    appendMessage: message => { events.push(`append ${message.id}`) } })
-  expect(events.map(event => event.split(' ')[0])).toEqual(['stage', 'stage', 'stage', 'append', 'append', 'append'])
+  await sendAttachmentBatch({ files: [picture, deck], chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, caption: 'two files', outbox, appendMessage: (message) => { rows.push(message) } })
+  await vi.waitFor(() => expect(commits).toHaveLength(2))
+  const layout = [{ kind: 'image', width: 1800, height: 600 }, { kind: 'file' }]
+  expect(rows.map(row => row.send_group_layout)).toEqual([layout, layout])
+  expect(rows[0]!.content).toContain('two files')
+  expect(rows[1]!.content).not.toContain('two files')
+  expect(commits[0]).toMatchObject({ caption: 'two files' })
+  expect(commits[1]).not.toHaveProperty('caption')
 })

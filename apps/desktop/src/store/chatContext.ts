@@ -1,3 +1,4 @@
+import type { SendGroupLayout } from '@gugu/core/shared/sendGroupLayout'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import type { CreateTopicInput, CreatedTopic } from '../lib/topics'
@@ -139,7 +140,7 @@ export interface ChatContextValue {
   // @@@threads (#1531) — isThreadRoot：新建话题首条 INSERT 即标 root，触发器据此把 agent 回复路由进本条 thread。
   sendMessage: (content: string, opts?: SendMessageOptions) => Promise<string | undefined>
   /** `toUserIds`: who the copy addresses in its new chat (a forward's @), as a sent message's `to_user_ids`. */
-  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }) => Promise<void>
+  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; layout?: SendGroupLayout } }) => Promise<void>
   createTopic: (input: CreateTopicInput) => Promise<CreatedTopic | null>
   /** Resolves with the last file's message once the files are on screen; their bytes upload afterwards, failing on their own rows. */
   sendAttachmentsToChat: (chatId: string, files: File[], opts?: SendAttachmentOptions) => Promise<string | undefined>
