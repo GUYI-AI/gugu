@@ -47,10 +47,14 @@ for (const [name, descriptor] of start.process) {
 //   ❌ Nothing here removes a global a file added: a package loaded once per worker adds those too (a validator's global
 //   registry), and the next file cannot tell the two apart. A file cleans up what it adds — vi.stubGlobal, or remove it
 //   in afterEach/afterAll. Listeners on window and document are told apart by who added them (see the end of this file).
+//   ❌ Nor does anything here put back vitest's own `__vitest_*` globals: vitest installs a new worker state for every file
+//   (its file path, which keys the file's mock registry, and its RPC). Putting back the first file's ran every later file of
+//   the worker under the first file's state.
 vi.useRealTimers()
 const globals = start.globals
 if (globals) {
   for (const key of Reflect.ownKeys(globals)) {
+    if (typeof key === 'string' && key.startsWith('__vitest_')) continue
     const before = globals[key as string], now = Object.getOwnPropertyDescriptor(globalThis, key)
     if (now?.value !== before.value || now?.get !== before.get || now?.set !== before.set) Reflect.defineProperty(globalThis, key, before)
   }
