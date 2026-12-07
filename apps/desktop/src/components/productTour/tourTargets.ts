@@ -55,7 +55,7 @@ export function availableTourSteps(): TourStepId[] {
 }
 
 /** Bring the sidebar the step points into on screen: a collapsed sidebar is unfolded by its own controller. */
-export function openSessionList() {
+function openSessionList() {
   const list = readPanelToggle('list:sessions')
   if (list && !list.open) list.toggle()
 }
