@@ -290,7 +290,7 @@ export function keepLibraryHost(host: LibraryHost): LibraryHost {
   return host;
 }
 
-export function peekLibraryHost(hostKey: string): LibraryHost | undefined {
+function peekLibraryHost(hostKey: string): LibraryHost | undefined {
   return hostKey === LOCAL_HOST_KEY ? hostsByKey.get(hostKey) ?? LOCAL_LIBRARY_HOST : hostsByKey.get(hostKey);
 }
 
