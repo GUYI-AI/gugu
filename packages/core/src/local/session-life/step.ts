@@ -165,7 +165,7 @@ function pump(state: Ready, q: PendingView): Transition {
   const seq = state.agent === 'idle' ? q.queued.find(row => q.inserted?.includes(row) && ready(row) !== null) ?? ready(head(q))
     : q.queued.find(row => goesWhileBusy(state, q, row)) ?? null
   return [seal({ ...state, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),
-    seq === null ? [] : [{ e: 'dispatch', gen: state.gen, seq, steer: goesWhileBusy(state, q, seq) }]]
+    seq === null ? [] : [{ e: 'dispatch', gen: state.gen, seq, steer: state.agent !== 'idle' }]]
 }
 
 function receiptEffects(event: ReceiptEvent): Effect[] {
