@@ -73,7 +73,8 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
   const options = async (agent) => {
     const catalog = await models.catalog()
     return { mode: null, effort: null,
-      model: { selected: `platform:${agent.modelId}`, available: catalog.map((model) => ({ id: `platform:${model.id}`, name: model.display_name })) },
+      // Catalog ids as they are: the composer reads them as this session's own platform models and switches in place (#4846).
+      model: { selected: agent.modelId, available: catalog.map((model) => ({ id: model.id, name: model.display_name })) },
       modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,

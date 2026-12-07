@@ -159,7 +159,7 @@ extension GuguIOSNativeBackend {
         broker.catalog(binding: binding) { response in
             do {
                 let models = try response.get()
-                result(["mode": NSNull(), "effort": NSNull(), "model": ["selected": "platform:\(modelId)", "available": models.map { ["id": "platform:\($0["id"] as? String ?? "")", "name": $0["display_name"] ?? $0["id"] ?? ""] }],
+                result(["mode": NSNull(), "effort": NSNull(), "model": ["selected": modelId, "available": models.map { ["id": $0["id"] as? String ?? "", "name": $0["display_name"] ?? $0["id"] ?? ""] }],
                     "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": "手机智能体", "platformModels": models.map { row -> [String: Any] in
                         ["id": row["id"] ?? "", "displayName": row["display_name"] ?? row["id"] ?? "", "creditMultiplier": row["credit_multiplier"] ?? NSNull(), "contextWindow": row["context_window"] ?? NSNull(), "reasoningEfforts": NSNull(), "requiresMembership": row["requires_membership"] as? Bool == true, "hidden": row["hidden"] as? Bool == true]
                     }, "ownCatalog": NSNull(), "ownAuth": NSNull(), "liveSetting": ["channel": "acp-config-option", "ack": "ack-read-back", "reloadRequired": false, "recovery": "none"]]])

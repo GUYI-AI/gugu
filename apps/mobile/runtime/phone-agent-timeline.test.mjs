@@ -335,12 +335,12 @@ test('task input admission is idempotent across transport retries and checks imm
     assert.equal(f.store.state.jobs[first.value.messageId].route.kind, 'task')
     await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, text: '换了任务却复用请求' }], randomUUID()), /不能更换任务内容/)
     const menu = (await api('sessionTimeline.sessionOptions', [{ conversationId: f.agent.sessionId }])).value
-    assert.equal(menu.model.selected, 'platform:first')
+    assert.equal(menu.model.selected, 'first')
     assert.equal(menu.mode, null)
     assert.equal(menu.modelMenu.ownCatalog, null)
     f.agent.status = 'working'
-    const changed = (await api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'platform:first' }])).value
-    assert.equal(changed.model.selected, 'platform:first')
+    const changed = (await api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'first' }])).value
+    assert.equal(changed.model.selected, 'first')
   } finally { await f.close() }
 })
 

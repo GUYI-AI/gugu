@@ -179,7 +179,8 @@ test('changes the model while a job is queued and returns the persisted selectio
   })
   const setModel = model => api('sessionTimeline.sessionSetOption', [{ conversationId: agent.sessionId, dimension: 'model', value: model }])
   const result = await setModel('next')
-  assert.equal(result.value.model.selected, 'platform:next')
-  assert.deepEqual(result.value.model.available, [{ id: 'platform:next', name: 'Next model' }])
+  // Catalog ids as they are, the same id the setter takes: the composer switches them in place.
+  assert.equal(result.value.model.selected, 'next')
+  assert.deepEqual(result.value.model.available, [{ id: 'next', name: 'Next model' }])
   assert.deepEqual(calls, [['resolve', 'platform:next'], ['save', 'next'], ['publish', 'next']])
 })
