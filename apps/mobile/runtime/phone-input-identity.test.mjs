@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { piUserMessageId } from '../../../packages/session-core/src/session-record/sources/pi-jsonl.ts'
 import { phoneInputIdentity } from './phone-input-identity.mjs'

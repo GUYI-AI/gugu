@@ -1,6 +1,8 @@
-import { test } from 'node:test'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createNativeBridge } from './native-bridge.mjs'
+// A test's mocks and fake clocks end with it.
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 test('native replies cannot cross owner or session and late replies are ignored', async () => {
   const events = []
@@ -35,12 +37,12 @@ test('closing the runtime settles all outstanding callers', async () => {
   await Promise.all([one, two])
 })
 
-test('native timeouts and lost runtime replies retain an unknown execution outcome', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+test('native timeouts and lost runtime replies retain an unknown execution outcome', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const events = []
   const bridge = createNativeBridge((event) => events.push(event))
   const timedOut = assert.rejects(bridge.call('phone.native', { method: 'calendarCreate' }), { code: 'execution_unknown' })
-  t.mock.timers.tick(180_000)
+  vi.advanceTimersByTime(180_000)
   await timedOut
   assert.equal(bridge.resolve({ id: events[0].id, result: { ok: true } }), false)
   const disconnected = assert.rejects(bridge.call('phone.native', { method: 'calendarCreate' }), { code: 'execution_unknown' })

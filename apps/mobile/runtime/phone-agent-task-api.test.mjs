@@ -1,5 +1,5 @@
 import previous from '../../../tests/fixtures/session-input-with-files.json' with { type: 'json' }
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, rename, rm } from 'node:fs/promises'

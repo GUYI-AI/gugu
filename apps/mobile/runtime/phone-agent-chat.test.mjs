@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { createPhoneChatAccess, phoneChatReadTools } from './phone-agent-chat.mjs'
 
 const self = '10000000-0000-4000-8000-000000000001'

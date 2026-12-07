@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -10,6 +10,8 @@ import { openPhoneAgentStore, stableId } from './phone-agent-store.mjs'
 import { phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { PHONE_TEXT_OUTPUT_MAX_BYTES, phoneTextWriteTool } from './phone-agent-file-write.mjs'
+// A test's mocks and fake clocks end with it.
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const calendarProof = { permissions: ['android.permission.READ_CALENDAR'], mediaRefs: [] }
 const photoProof = { permissions: ['android.permission.READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image', id: '4', version: '4:10:1' }] }
@@ -80,17 +82,17 @@ test('same tool call retries are idempotent across concurrent calls and a reopen
   } finally { await f.close() }
 })
 
-test('Android denying every hardlink still permits exclusive copy and a same-call EEXIST recovery', async (t) => {
+test('Android denying every hardlink still permits exclusive copy and a same-call EEXIST recovery', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   const calls = []
   let hardlinks = 0, conflicts = 0
   const args = { file_name: 'phone-check.md', text: '# Android report\n完整校验后登记。' }
-  t.mock.method(fsPromises, 'link', async (source, target) => {
+  vi.spyOn(fsPromises, 'link').mockImplementation(async (source, target) => {
     hardlinks++
     throw Object.assign(new Error(`EACCES: permission denied, link '${source}' -> '${target}'`), { code: 'EACCES' })
   })
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     calls.push([source, target, flags])
     assert.equal(flags, constants.COPYFILE_EXCL)
     assert.equal(await readFile(source, 'utf8'), args.text)
@@ -113,15 +115,15 @@ test('Android denying every hardlink still permits exclusive copy and a same-cal
       assert.equal(target, first.details.file_path)
     }
     assert.deepEqual(await readdir(directory), [first.details.file_path.slice(directory.length + 1)])
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
-test('a same-size corrupted copy is retained without registration and is never overwritten on retry', async (t) => {
+test('a same-size corrupted copy is retained without registration and is never overwritten on retry', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   const args = { file_name: 'corrupt.txt', text: 'complete report' }
   let finalPath, attempts = 0
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     assert.equal(flags, constants.COPYFILE_EXCL)
     attempts++; finalPath = target
     await originalCopy(source, target, flags)
@@ -136,15 +138,15 @@ test('a same-size corrupted copy is retained without registration and is never o
     assert.equal(attempts, 2)
     assert.equal(await readFile(finalPath, 'utf8'), 'x'.repeat(Buffer.byteLength(args.text)))
     assert.equal(Object.keys(f.store.state.artifacts).length, 0)
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
-test('a partial interrupted final stays unregistered and unchanged after an exclusive-copy conflict', async (t) => {
+test('a partial interrupted final stays unregistered and unchanged after an exclusive-copy conflict', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   const args = { file_name: 'partial.txt', text: 'complete report body' }
   let finalPath, interrupted = false
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     assert.equal(flags, constants.COPYFILE_EXCL)
     finalPath = target
     if (interrupted) return originalCopy(source, target, flags)
@@ -161,15 +163,15 @@ test('a partial interrupted final stays unregistered and unchanged after an excl
     await assert.rejects(tool.execute('partial-copy', args), { code: 'file_changed' })
     assert.equal(await readFile(finalPath, 'utf8'), 'partial')
     assert.equal(Object.keys(f.store.state.artifacts).length, 0)
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
-test('a completed but interrupted copy can recover registration after restart using the same hash and call ID', async (t) => {
+test('a completed but interrupted copy can recover registration after restart using the same hash and call ID', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   const args = { file_name: 'recover.txt', text: 'complete resumable report' }
   let finalPath, interrupted = false
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     assert.equal(flags, constants.COPYFILE_EXCL)
     finalPath = target
     await originalCopy(source, target, flags)
@@ -186,14 +188,14 @@ test('a completed but interrupted copy can recover registration after restart us
     assert.equal(reopened.state.artifacts[recovered.details.artifact_id].sessionId, f.agent.sessionId)
     assert.equal(Object.keys(reopened.state.artifacts).length, 1)
     assert.equal(Object.keys(reopened.state.outputWrites).length, 1)
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
-test('revocation during copy prevents registration and delivery of a complete final file', async (t) => {
+test('revocation during copy prevents registration and delivery of a complete final file', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   let finalPath
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     assert.equal(flags, constants.COPYFILE_EXCL)
     await originalCopy(source, target, flags)
     finalPath = target; f.revoke()
@@ -206,15 +208,15 @@ test('revocation during copy prevents registration and delivery of a complete fi
     assert.equal(Object.keys(f.store.state.artifacts).length, 0)
     await assert.rejects(f.make().execute('revoke-copy', args), { code: 'revoked' })
     assert.equal(Object.keys(f.store.state.artifacts).length, 0)
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
-test('cancellation during copy prevents registration and permits an explicit same-call recovery later', async (t) => {
+test('cancellation during copy prevents registration and permits an explicit same-call recovery later', async () => {
   const f = await fixture()
   const originalCopy = fsPromises.copyFile
   const controller = new AbortController()
   let finalPath
-  t.mock.method(fsPromises, 'copyFile', async (source, target, flags) => {
+  vi.spyOn(fsPromises, 'copyFile').mockImplementation(async (source, target, flags) => {
     assert.equal(flags, constants.COPYFILE_EXCL)
     await originalCopy(source, target, flags)
     finalPath = target; controller.abort(new Error('cancelled during copy'))
@@ -228,7 +230,7 @@ test('cancellation during copy prevents registration and permits an explicit sam
     const recovered = await tool.execute('cancel-copy', args)
     assert.equal(recovered.details.file_path, finalPath)
     assert.equal(Object.keys(f.store.state.artifacts).length, 1)
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close() }
+  } finally { vi.restoreAllMocks(); syncBuiltinESMExports(); await f.close() }
 })
 
 test('invalid names, arbitrary paths, binary format claims and oversized/non-UTF8 bodies fail before creating outputs', async () => {

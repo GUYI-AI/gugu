@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { versionSettings, exportOptions, deviceSigningConfig, deviceSigningArguments } from './pipeline.mjs'
 test('Apple build-number limits reject timestamp and prerelease versions', () => {

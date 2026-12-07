@@ -1,7 +1,9 @@
-import { test } from 'node:test'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createPhoneAgentCloud } from './phone-agent-cloud.mjs'
 import { createPhonePreparation } from './phone-agent-network.mjs'
+// A test's mocks and fake clocks end with it.
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const jwt = (claims, signature = 'one') => `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${signature}`
@@ -173,9 +175,9 @@ test('a temporary auth service failure retains the session and a later refresh c
   } finally { await cloud.close() }
 })
 
-test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every request (GoTrue’s expires_at is the backend’s clock)', async (t) => {
+test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every request (GoTrue’s expires_at is the backend’s clock)', async () => {
   const SERVER = Date.parse('2026-11-16T12:00:00.000Z')
-  t.mock.timers.enable({ apis: ['Date'], now: SERVER + (4 * 60 + 17) * 60_000 })
+  vi.useFakeTimers({ toFake: ['Date'], now: SERVER + (4 * 60 + 17) * 60_000 })
   const issued = { sub: ownerId, iat: SERVER / 1000, exp: SERVER / 1000 + 3600 }
   let refreshes = 0
   const dated = (data) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', date: new Date(SERVER).toUTCString() } })

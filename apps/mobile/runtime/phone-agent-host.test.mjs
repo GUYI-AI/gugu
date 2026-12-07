@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile, mkdir, writeFile, appendFile, rename, utimes, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,6 +11,8 @@ import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+// A test's mocks and fake clocks end with it.
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -286,7 +288,7 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
   } finally { finishTurn(); finishIdle(); await heartbeat?.catch(() => undefined); await fx.close() }
 })
 
-test('phone presence budget coalesces a tool burst and publishes its final action at the next allowed heartbeat', async (t) => {
+test('phone presence budget coalesces a tool burst and publishes its final action at the next allowed heartbeat', async () => {
   let at = Date.now()
   let turns = 0
   let release, began
@@ -306,7 +308,7 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
     await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
     await fx.host.handle({ type: 'configure', config: fx.config })
     const before = reports().length
-    t.mock.method(Date, 'now', () => at)
+    vi.spyOn(Date, 'now').mockImplementation(() => at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'presence burst', clientRequestId: randomUUID() }], randomUUID())
     await running
     assert.equal(reports().length - before, 1)
@@ -317,7 +319,7 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
   } finally { release(); await fx.close() }
 })
 
-test('phone presence budget includes the last tool on idle after a short turn with only two writes', async (t) => {
+test('phone presence budget includes the last tool on idle after a short turn with only two writes', async () => {
   let at = Date.now(), turns = 0
   const fx = await fixture(async (_command, hooks) => {
     if (++turns === 1) return { status: 'done', text: '[NO_REPLY]' }
@@ -332,7 +334,7 @@ test('phone presence budget includes the last tool on idle after a short turn wi
     await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
     await fx.host.handle({ type: 'configure', config: fx.config })
     const before = reports().length
-    t.mock.method(Date, 'now', () => at)
+    vi.spyOn(Date, 'now').mockImplementation(() => at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'short presence turn', clientRequestId: randomUUID() }], randomUUID())
     await until(() => turns === 2 && fx.host.state().execution === null, fx.events)
     await fx.host.handle({ type: 'configure', config: fx.config })
@@ -1566,15 +1568,15 @@ test('fresh delivery keeps a retained phone identity guarded when ownership read
 })
 
 const flushInbox = () => new Promise(resolve => setImmediate(resolve))
-const advanceInbox = async (t, ms) => {
-  t.mock.timers.tick(ms)
+const advanceInbox = async (ms) => {
+  vi.advanceTimersByTime(ms)
   await flushInbox()
   await flushInbox()
 }
 const inboxCalls = fx => fx.calls.filter(([name]) => name === 'pull_agent_inbox_v2').map(([, args]) => args.p_agent_user_id)
 
-for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, {
     prepare: async args => {
       await seedInboxAgents(args)
@@ -1594,46 +1596,46 @@ for (const failFirst of [false, true]) test(`startup scans each agent once befor
   try {
     await flushInbox(); await flushInbox()
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB])
-    await advanceInbox(t, 1_000)
+    await advanceInbox(1_000)
     assert.deepEqual(inboxCalls(fx), failFirst ? [agentId, inboxAgentB, agentId] : [agentId, inboxAgentB])
   } finally { await fx.close() }
 })
 
-test('phone inbox fallback waits five minutes while command reconciliation still runs every thirty seconds', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
-  t.mock.method(performance, 'now', () => Date.now())
+test('phone inbox fallback waits five minutes while command reconciliation still runs every thirty seconds', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: Date.now() })
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, { prepare: seedInboxAgents })
   try {
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB])
     const ticks = fx.calls.filter(([name]) => name === 'fetch_fair_pending_device_commands').length
-    for (let i = 0; i < 9; i++) await advanceInbox(t, 30_000)
+    for (let i = 0; i < 9; i++) await advanceInbox(30_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB])
     assert.equal(fx.calls.filter(([name]) => name === 'fetch_fair_pending_device_commands').length, ticks + 9)
-    await advanceInbox(t, 30_000)
+    await advanceInbox(30_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB])
   } finally { await fx.close() }
 })
 
-test('a successful delivery scan extends only that agent fallback deadline', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
-  t.mock.method(performance, 'now', () => Date.now())
+test('a successful delivery scan extends only that agent fallback deadline', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: Date.now() })
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   let nudge
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, { prepare: seedInboxAgents, onRpcStart: ({ onCommand }) => { nudge = onCommand } })
   try {
-    for (let i = 0; i < 5; i++) await advanceInbox(t, 30_000)
+    for (let i = 0; i < 5; i++) await advanceInbox(30_000)
     fx.commands.push({ id: randomUUID(), type: 'agent.deliver', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId } })
     await nudge()
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId])
-    for (let i = 0; i < 5; i++) await advanceInbox(t, 30_000)
+    for (let i = 0; i < 5; i++) await advanceInbox(30_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB])
-    for (let i = 0; i < 5; i++) await advanceInbox(t, 30_000)
+    for (let i = 0; i < 5; i++) await advanceInbox(30_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB, agentId])
   } finally { await fx.close() }
 })
 
-test('reconnect scans each agent immediately; one failure and its shared retry cannot clear another agent coverage', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.now() })
-  t.mock.method(performance, 'now', () => Date.now())
+test('reconnect scans each agent immediately; one failure and its shared retry cannot clear another agent coverage', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], now: Date.now() })
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, { prepare: seedInboxAgents })
   const rpc = fx.cloud.rpc
   let failB = true
@@ -1653,17 +1655,17 @@ test('reconnect scans each agent immediately; one failure and its shared retry c
     fx.connectivityChanged(true)
     await flushInbox()
     assert.equal(inboxCalls(fx).length, 4)
-    await advanceInbox(t, 1_000)
+    await advanceInbox(1_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB, inboxAgentB])
-    await advanceInbox(t, 29_000)
+    await advanceInbox(29_000)
     assert.equal(inboxCalls(fx).length, 5, 'successful shared retry must postpone that agent deadline too')
     assert.equal(fx.events.some(event => event.type === 'host_log' && event.message.includes('one agent scan failed')), true)
   } finally { await fx.close() }
 })
 
-test('failed sign-out preserves a disconnect and reconciles each agent once on reconnect', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
-  t.mock.method(performance, 'now', () => Date.now())
+test('failed sign-out preserves a disconnect and reconciles each agent once on reconnect', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: Date.now() })
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   let rejectSignOut, signingOut = false
   const signOut = new Promise((resolve, reject) => { rejectSignOut = reject })
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, {
@@ -1690,14 +1692,14 @@ test('failed sign-out preserves a disconnect and reconciles each agent once on r
     assert.equal(fx.host.state().ready, true)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB])
     fx.connectivityChanged(true)
-    await advanceInbox(t, 30_000)
+    await advanceInbox(30_000)
     assert.deepEqual(inboxCalls(fx), [agentId, inboxAgentB, agentId, inboxAgentB])
   } finally { rejectSignOut(new Error('test cleanup')); await fx.close() }
 })
 
-test('a disconnect during a scan remains uncovered until a later connected full scan; stopped callbacks cannot scan', async t => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
-  t.mock.method(performance, 'now', () => Date.now())
+test('a disconnect during a scan remains uncovered until a later connected full scan; stopped callbacks cannot scan', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: Date.now() })
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   let nudge, release
   const gate = new Promise(resolve => { release = resolve })
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, { prepare: args => seedInboxAgents(args, [agentId]), onRpcStart: ({ onCommand }) => { nudge = onCommand } })
@@ -1720,12 +1722,12 @@ test('a disconnect during a scan remains uncovered until a later connected full 
     await flushInbox(); await flushInbox()
     assert.equal(inboxCalls(fx).length, beforeReconnect + 1)
     fx.connectivityChanged(true)
-    await advanceInbox(t, 30_000)
+    await advanceInbox(30_000)
     assert.equal(inboxCalls(fx).length, beforeReconnect + 1)
     await fx.host.close()
     fx.connectivityChanged(false)
     fx.connectivityChanged(true)
-    await advanceInbox(t, 300_000)
+    await advanceInbox(300_000)
     assert.equal(inboxCalls(fx).length, beforeReconnect + 1)
     await assert.rejects(fx.host.handle({ type: 'configure', config: { ...fx.config, ownerId: randomUUID() } }), /不能.*切换账号/)
   } finally { release(); await fx.close() }

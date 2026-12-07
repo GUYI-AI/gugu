@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { WHATWG_ENCODINGS, checkPhoneEncodings, checkPhoneIntl } from './intl-smoke.mjs'
 
 test('keeps phone date, number, collation and dictionary segmentation in three locales', () => {

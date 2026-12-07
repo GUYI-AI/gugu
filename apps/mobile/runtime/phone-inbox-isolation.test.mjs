@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
+// A test's mocks and fake clocks end with it.
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -155,9 +157,9 @@ const sourceId = '26acc8d3-d040-4334-a6ee-77cbb3cdb6f9'
 const turnsSettled = event => event.type === 'host_state' && event.sessions.length === 2
   && event.sessions.every(session => ['done', 'interrupted', 'failed', 'cancelled'].includes(session.lastJobStatus))
 
-for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of [false, true]) test(`same group source has independent custody (legacy=${legacyStatus}, lost A ACK=${lostAckForA})`, async (t) => {
+for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of [false, true]) test(`same group source has independent custody (legacy=${legacyStatus}, lost A ACK=${lostAckForA})`, async () => {
   // This exercises the reconnect trigger. Keep the background retry clock stopped so it cannot race that trigger.
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const agentId = randomUUID()
   const recipientB = randomUUID()
   const checkpoints = new EventEmitter()

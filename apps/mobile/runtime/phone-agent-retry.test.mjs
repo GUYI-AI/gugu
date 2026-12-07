@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
 import { admitPhoneJob } from './phone-agent-store.mjs'
