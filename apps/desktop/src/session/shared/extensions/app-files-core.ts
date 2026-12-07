@@ -486,7 +486,7 @@ async function mountedFoldersOfChat(token: string, chatId: string): Promise<Exte
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
  * with no workspace.
  */
-export async function appChatOf(
+async function appChatOf(
   token: string,
   chatId: string,
   viewerId: string,
