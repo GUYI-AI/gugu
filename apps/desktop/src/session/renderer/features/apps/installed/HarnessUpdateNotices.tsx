@@ -1,68 +1,74 @@
 import { useEffect } from 'react'
 import type { AgentProviderId } from '@gugu/session-plugins/agents'
-import { dismissNotice, notify } from '@/lib/notices'
+import { dismissNotice, notify, type NoticeSpec } from '@/lib/notices'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useInstalledAgentRows } from '@renderer/features/apps/panel/installed-agent-rows'
+import { agentOperationNoticeKey, useAgentOperationFailures } from '@renderer/lib/stores/use-agent-installation-statuses'
 import { installedAgentControl } from './installed-agent-control'
 
-/** The update notices on screen, by agent: the key each is up under. */
+/** The update notices on screen, by agent: what each one says now (its signature). */
 const posted = new Map<string, string>()
-
-const harnessUpdateNoticeKey = (id: string, versions: readonly string[]) => `harness-update:${id}@${versions.join('+')}`
 
 /**
  * A notice in the bell when the agent program Gugu installed (the copy in use) has a newer version, with 「更新」 running
  * the same update the installed list and the agent's page run. Gugu turns the harnesses' own updaters off (`selfUpdate`),
  * so without it a managed copy stays on the version it was installed at while the vendor's catalog moves on.
  *
- * One notice per agent and version (the key carries the versions); it is taken back once that update is no longer offered
- * (updated, or the copy is no longer the one in use). A copy the person installed themselves gets no notice.
+ * One notice per agent, under the agent's operation key. It follows that agent's install / update wherever it was started
+ * (the busy set and the failures are the mutation cache's, shared by every entry point): updating — waiting, no button, so
+ * a second press cannot start a second run; failed — the failure in its place (the operation's failure toast, sent under
+ * the same key, is replaced by it), with 「更新」 to try again. Succeeded, or the copy no longer the one in use: the update
+ * is no longer offered and the notice is taken back (the operation's own toast says it is done). A newer version while it
+ * sits in the bell brings it back (new words). A copy the person installed themselves gets no notice.
  */
 export function HarnessUpdateNotices() {
   const { rows, operations, busy } = useInstalledAgentRows('')
-  const wanted = new Map<string, { key: string; name: string; versions: string[]; run: () => Promise<void> }>()
+  const failures = useAgentOperationFailures()
+  const wanted = new Map<string, { signature: string; notice: NoticeSpec }>()
   for (const { agent, reading } of rows) {
     const id = agent.id as AgentProviderId
-    const control = installedAgentControl(agent, reading, busy.has(id))
+    const updating = busy.has(id)
+    const control = installedAgentControl(agent, reading, updating)
     const step = control.update
     if (!step || !control.managedUpdateVersions) continue
-    wanted.set(id, {
-      key: harnessUpdateNoticeKey(id, control.managedUpdateVersions),
-      name: agent.name,
-      versions: control.managedUpdateVersions,
-      run: async () => {
+    const name = agent.name
+    const version = control.managedUpdateVersions.filter(Boolean).join(' / ')
+    const failure = updating ? null : failures.get(id) ?? null
+    const action = {
+      label: () => translateSessionMessage('agentsPage.updateAction'),
+      onClick: () => {
         const run = step.kind === 'update' ? operations.updateAsync : operations.installAsync
-        await run({ id, method: step.method, registry: step.registry })
+        // The operation reports its own outcome (this notice, its toasts); nothing to add here.
+        void run({ id, method: step.method, registry: step.registry }).catch(() => undefined)
       },
-    })
+    }
+    const notice: NoticeSpec = updating
+      ? { ongoing: true, tier: 'info', waiting: true, title: () => translateSessionMessage('agentsPage.updatingNotice', { name, version }) }
+      : failure
+        ? { ongoing: true, tier: 'error', title: () => translateSessionMessage('agentsPage.updateFailedTitle', { name }), description: failure.message, action }
+        : { ongoing: true, tier: 'info', title: () => translateSessionMessage('agentsPage.updateNotice', { name, version }), action }
+    const state = updating ? 'updating' : failure ? `failed:${failure.message}` : 'offered'
+    wanted.set(id, { signature: `${version}\n${state}`, notice })
   }
-  const signature = [...wanted.values()].map((entry) => entry.key).sort().join('\n')
+  const signature = [...wanted].map(([id, entry]) => `${id}\n${entry.signature}`).sort().join('\n\n')
 
   useEffect(() => {
-    for (const [id, key] of posted) {
-      if (wanted.get(id)?.key === key) continue
-      dismissNotice(key)
+    for (const id of posted.keys()) {
+      if (wanted.has(id)) continue
+      dismissNotice(agentOperationNoticeKey(id))
       posted.delete(id)
     }
     for (const [id, entry] of wanted) {
-      if (posted.get(id) === entry.key) continue
-      posted.set(id, entry.key)
-      const version = entry.versions.filter(Boolean).join(' / ')
-      notify({
-        key: entry.key,
-        ongoing: true,
-        tier: 'info',
-        title: () => translateSessionMessage('agentsPage.updateNotice', { name: entry.name, version }),
-        // The mutation reports its own outcome (toasts); the reading it refreshes takes this notice back.
-        action: { label: () => translateSessionMessage('agentsPage.updateAction'), onClick: () => void entry.run() },
-      })
+      if (posted.get(id) === entry.signature) continue
+      posted.set(id, entry.signature)
+      notify({ ...entry.notice, key: agentOperationNoticeKey(id) })
     }
-    // `wanted` is rebuilt every render; its keys (the signature) are what this effect follows.
+    // `wanted` is rebuilt every render; what each notice says (the signature) is what this effect follows.
   }, [signature])
 
   // Gone with this component (the session page closing): nothing would take them back, so they go too.
   useEffect(() => () => {
-    for (const key of posted.values()) dismissNotice(key)
+    for (const id of posted.keys()) dismissNotice(agentOperationNoticeKey(id))
     posted.clear()
   }, [])
 
