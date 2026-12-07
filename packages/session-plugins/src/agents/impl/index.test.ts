@@ -108,6 +108,8 @@ function channelProbeBundle(
             dialect: modelDialect,
             model: 'native-channel-model-probe',
             reasoningEffort: 'high',
+            // 平台模型的窗口是契约的一项、必在;要求它的物化器(kimi)缺了就 throw。
+            contextWindow: 200_000,
             serviceTier: 'flex',
             platformProvider: {
               baseUrl: 'http://127.0.0.1:44100/native-channel-relay/v1',

@@ -88,12 +88,12 @@ export interface IssuedModelAccess {
   protocol: ModelAccessProtocol
   expiresAt: string
   /**
-   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),签发时由服务端从 billing.platform_models 读出。
-   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。null = 未知 → 不注入。
+   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),模型契约(gugu-cloud#259)的一项,服务端必带。
+   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。
    */
-  contextWindow: number | null
-  /** 本次签发模型认的推理档(目录逐模型下发,#6447);null = 目录没有这条事实。 */
-  reasoningEfforts: readonly string[] | null
+  contextWindow: number
+  /** 本次签发模型认的推理档(模型契约,服务端必带);[] = 这个模型没有推理档。 */
+  reasoningEfforts: readonly string[]
   /**
    * 这枚会话令牌**还允许换到哪些模型** —— 这条协议下上架的全部平台模型(服务端 `switchableModelSet`)。
    * 永远包含 `model` 自己。会话票就是「这个用户的平台额度」这一件事,不是「这次选的那个模型」。
@@ -108,10 +108,10 @@ export interface IssuedModelAccess {
     id: string
     displayName: string
     alias: string
-    /** 这一条自己的上下文窗口;服务端没给(或非正整数)时为 null → 注入侧省略,让 harness 用自己的默认。 */
-    contextWindow: number | null
-    /** 这一条自己的推理档;同窗口一样各带各的(#6447)。 */
-    reasoningEfforts: readonly string[] | null
+    /** 这一条自己的模型契约(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
+    contextWindow: number
+    reasoningEfforts: readonly string[]
+    inputImage: boolean
   }[]
   /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
   modelId?: string
@@ -308,7 +308,29 @@ export async function listCustomModelEffortFacts(
   return facts
 }
 
-/** 目录/签发里的上下文窗口:只认正整数,其余(缺省、0、负、非数)一律 null → 注入侧不注入该键。 */
+/**
+ * 模型契约(gugu-cloud#259):窗口、推理档、收不收图。服务端只给契约齐全的模型签票、放进可切集合,
+ * 所以签发响应里这三项必在。缺了就是服务端与客户端对不上 —— 响亮失败,
+ * ❌ 当成「未知」悄悄省略(harness 会用自己猜的窗口、档位,或把图片悄悄丢掉)。
+ */
+function contractWindow(value: unknown, id: string): number {
+  const window = positiveIntOrNull(value)
+  if (window === null) throw new Error(`model access response is malformed: ${id} has no context_window contract`)
+  return window
+}
+
+function contractEfforts(value: unknown, id: string): string[] {
+  const efforts = parsePlatformReasoningEfforts(value)
+  if (efforts === null) throw new Error(`model access response is malformed: ${id} has no reasoning_efforts contract`)
+  return efforts
+}
+
+function contractImage(value: unknown, id: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} has no input_image contract`)
+  return value
+}
+
+/** 目录里的上下文窗口:只认正整数,其余一律 null。目录也列还没填契约、没上架的模型,那些没有窗口。 */
 function positiveIntOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
@@ -400,10 +422,8 @@ export async function issuePlatformModelAccess(input: {
     model: required(payload.model, 'model'),
     protocol,
     expiresAt: required(payload.expires_at, 'expires_at'),
-    // 缺省即 null → 注入侧按引擎方言处理：能吃自身默认窗口的 harness 省略该键；
-    // 配置文档要求 `limit.context` 的 OpenCode 家族在物化时响亮失败，绝不发无效文档。
-    contextWindow: positiveIntOrNull(payload.context_window),
-    reasoningEfforts: parsePlatformReasoningEfforts(payload.reasoning_efforts),
+    contextWindow: contractWindow(payload.context_window, required(payload.model, 'model')),
+    reasoningEfforts: contractEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
@@ -416,8 +436,8 @@ export async function issuePlatformModelAccess(input: {
 }
 
 /**
- * 服务端报的可切集合。形状不对的条目**逐条丢掉**而不是整单抛:少一条候选只是少一个可选模型,
- * 而抛出去会让一条本来跑得动的会话开不起来 —— 这一项是「还能换到哪些」,不是「这次用哪个」。
+ * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型契约的整单抛(见 `contractWindow`)——
+ * 服务端只把契约齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
  * 整项缺席(旧版 edge function)⇒ 空数组 ⇒ 注入侧退回单模型形态。
  */
 function switchableModels(
@@ -437,8 +457,9 @@ function switchableModels(
       : id
     out.push({
       id, displayName, alias,
-      contextWindow: positiveIntOrNull(row.context_window),
-      reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
+      contextWindow: contractWindow(row.context_window, id),
+      reasoningEfforts: contractEfforts(row.reasoning_efforts, id),
+      inputImage: contractImage(row.input_image, id),
     })
   }
   return out
