@@ -5,7 +5,11 @@
  */
 import JSZip from 'jszip';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
+import { inflateEntry } from '../../../shared/untrusted-zip';
 import { modeOfBackground, modeOfUiTheme, paletteFromVSCode, type RawPalette, type ThemeMode } from './theme-packs';
+
+/** A package.json or theme file past this is not read: a package from the market is somebody else's zip. */
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
 type VsixTheme = { label: string; uiTheme: string; mode: ThemeMode | null; palette: RawPalette | null };
 
@@ -33,7 +37,7 @@ async function readJsonc(zip: JSZip, path: string): Promise<Record<string, unkno
   const file = zip.file(path);
   if (!file) throw new Error(`the extension package has no ${path}`);
   const errors: ParseError[] = [];
-  const value: unknown = parseJsonc(await file.async('string'), errors, { allowTrailingComma: true });
+  const value: unknown = parseJsonc(new TextDecoder().decode(await inflateEntry(file, (n) => (n > MAX_JSON_BYTES ? `${path} is larger than ${MAX_JSON_BYTES} bytes` : null))), errors, { allowTrailingComma: true });
   if (!value || typeof value !== 'object') throw new Error(`${path} is not a JSON object`);
   return value as Record<string, unknown>;
 }

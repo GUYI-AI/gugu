@@ -26,6 +26,7 @@ import {
   type PackageReads,
 } from '../../session/shared/extensions/attachment-install'
 import { archiveRefusal, bundleProblems, unpackedTooMuch, type BundleEntry } from '../../session/shared/extensions/bundle-checks'
+import { inflateEntry, originalName } from '../../session/shared/untrusted-zip'
 import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '../../session/shared/extensions/host-actions'
 import { agreeThenInstall, type InstallConsent } from '../../session/shared/extensions/install-consent-flow'
 import { extensionTabKind, parseExtensionManifest, safeParseExtensionManifest, type ExtensionManifest } from '../../session/shared/extensions/manifest'
@@ -370,14 +371,6 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-interface JSZipChunks {
-  on(event: 'data', listener: (chunk: Uint8Array) => void): JSZipChunks
-  on(event: 'error', listener: (error: Error) => void): JSZipChunks
-  on(event: 'end', listener: () => void): JSZipChunks
-  resume(): JSZipChunks
-  pause(): JSZipChunks
-}
-
 /**
  * A package's files, unpacked in this page with the desktop's checks: the entry count and every path before anything
  * is inflated, the bytes counted as they come, then what it holds. Names the packer skips are not kept.
@@ -386,7 +379,7 @@ async function unpack(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
   const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(bytes)
   const all = Object.values(zip.files)
-  const refusal = archiveRefusal(all.map((entry) => entry.name))
+  const refusal = archiveRefusal(all.map(originalName))
   if (refusal) throw new Error(refusal)
   const files = new Map<string, Uint8Array>()
   const entries: BundleEntry[] = []
@@ -398,32 +391,8 @@ async function unpack(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
       entries.push({ path, kind: 'directory', bytes: 0 })
       continue
     }
-    const chunks: Uint8Array[] = []
-    await new Promise<void>((resolve, reject) => {
-      // JSZip's own stream (in its runtime, absent from its typings): the bytes come a chunk at a time, so the count
-      // stops a bomb before it is in memory — as main counts `nodeStream` chunks.
-      const stream = (entry as unknown as { internalStream(type: 'uint8array'): JSZipChunks }).internalStream('uint8array')
-      stream
-        .on('data', (chunk: Uint8Array) => {
-          total += chunk.byteLength
-          const tooMuch = unpackedTooMuch(total)
-          if (tooMuch) {
-            stream.pause()
-            reject(new Error(tooMuch))
-            return
-          }
-          chunks.push(chunk)
-        })
-        .on('error', reject)
-        .on('end', () => resolve())
-        .resume()
-    })
-    const data = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
-    let at = 0
-    for (const chunk of chunks) {
-      data.set(chunk, at)
-      at += chunk.byteLength
-    }
+    const data = await inflateEntry(entry, (bytes) => unpackedTooMuch(total + bytes))
+    total += data.byteLength
     files.set(path, data)
     entries.push({ path, kind: 'file', bytes: data.byteLength })
   }

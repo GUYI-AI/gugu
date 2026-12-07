@@ -20,6 +20,7 @@ import { requireAppPlatform } from '@shared/extensions/app-platforms';
 import { appSearchText, marketCategoryOf, marketCategoryRank } from '@shared/extensions/catalog';
 import { queryScore, queryWords } from '@shared/extensions/query-score';
 import { archiveRefusal, unpackedTooMuch } from '@shared/extensions/bundle-checks';
+import { inflateEntry, originalName } from '@shared/untrusted-zip';
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type InvalidMarketRow, type MarketListing } from '@shared/extensions/market-entries';
 import {
   marketSnapshotSource,
@@ -536,7 +537,7 @@ export async function unpackBundle(bytes: Uint8Array, targetDir: string): Promis
   const zip = await JSZip.loadAsync(bytes);
   const entries = Object.values(zip.files);
   // 先把条目数和每条路径都判一遍,再落第一个字节:一个包里有一条越界路径,它整体就不可信。判据共享(手机装包同一份,L9)。
-  const refusal = archiveRefusal(entries.map((entry) => entry.name));
+  const refusal = archiveRefusal(entries.map(originalName));
   if (refusal) throw new Error(refusal);
   let unpacked = 0;
   for (const entry of entries) {
@@ -545,32 +546,10 @@ export async function unpackBundle(bytes: Uint8Array, targetDir: string): Promis
       fs.mkdirSync(destination, { recursive: true });
       continue;
     }
+    const data = await inflateEntry(entry, (bytes) => unpackedTooMuch(unpacked + bytes));
+    unpacked += data.byteLength;
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    await new Promise<void>((resolve, reject) => {
-      const source = entry.nodeStream('nodebuffer');
-      const sink = fs.createWriteStream(destination);
-      let failed = false;
-      const fail = (error: Error) => {
-        if (failed) return;
-        failed = true;
-        source.unpipe(sink);
-        sink.destroy();
-        // jszip 的流是自家实现,不带 destroy;pause 之后不再产出。
-        (source as { pause?: () => void }).pause?.();
-        reject(error);
-      };
-      source.on('data', (chunk: Buffer) => {
-        unpacked += chunk.byteLength;
-        const tooMuch = unpackedTooMuch(unpacked);
-        if (tooMuch) fail(new Error(tooMuch));
-      });
-      source.on('error', fail);
-      sink.on('error', fail);
-      sink.on('finish', () => {
-        if (!failed) resolve();
-      });
-      source.pipe(sink);
-    });
+    fs.writeFileSync(destination, data);
   }
 }
 

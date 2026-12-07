@@ -16,6 +16,7 @@ import { registerHtmlPreview } from '../preview/html-preview-registration'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import { truncateSheetXml } from './xlsxPreviewLimits'
+import { inflateEntry } from '@/session/shared/untrusted-zip'
 import './documentPreview.css'
 import { PdfPreview } from './PdfPreview'
 import { useFileZoom } from '../preview/file-content-zoom'
@@ -49,21 +50,20 @@ const DOCX_ZIP_LIMITS: ZipLimits = {
  */
 const XLSX_ZIP_LIMITS: ZipLimits = { ...DOCX_ZIP_LIMITS, maxEntryUncompressedBytes: 128 * 1024 * 1024 }
 
-type ZipEntryMetrics = { dir: boolean; _data?: { uncompressedSize?: number } }
-
-/** 解压之前先按目录里声明的大小核一遍(防压缩炸弹);过了才把归档交出去。 */
+/**
+ * 交出归档之前,把每一项真解一遍、按真解出来的字节数核(防压缩炸弹)。❌ 读目录里声明的大小:那是做文件的人写的,
+ * 可以写得很小,JSZip 要等一项整个解完才拿它比对 —— 内存早就吃掉了。
+ */
 async function loadSafeOfficeArchive(data: ArrayBuffer, errorMessage: string, limits: ZipLimits = DOCX_ZIP_LIMITS) {
   const { default: JSZip } = await import('jszip')
   const archive = await JSZip.loadAsync(data)
-  const entries = Object.values(archive.files) as ZipEntryMetrics[]
+  const entries = Object.values(archive.files)
   if (entries.length > limits.maxEntries) throw new Error(errorMessage)
   let totalBytes = 0
   for (const entry of entries) {
     if (entry.dir) continue
-    const entryBytes = entry._data?.uncompressedSize ?? 0
-    if (entryBytes > limits.maxEntryUncompressedBytes) throw new Error(errorMessage)
-    totalBytes += entryBytes
-    if (totalBytes > limits.maxTotalUncompressedBytes) throw new Error(errorMessage)
+    const tooMuch = (bytes: number) => (bytes > limits.maxEntryUncompressedBytes || totalBytes + bytes > limits.maxTotalUncompressedBytes ? errorMessage : null)
+    totalBytes += (await inflateEntry(entry, tooMuch)).byteLength
   }
   return archive
 }

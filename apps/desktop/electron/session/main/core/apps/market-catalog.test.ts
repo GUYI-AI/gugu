@@ -585,26 +585,22 @@ describe('CloudExtensionMarket.materialize', () => {
     await expect(market.materialize('gone-now', '1.0.0')).rejects.toThrow(/no longer available/);
   });
 
-  it('归档里带 `../` 的条目,解不到目标目录外面去', async () => {
-    // 实测(2026-09-10,jszip 3.10.1):`loadAsync` 自己会把 `../escaped.js` 规范化成
-    // `escaped.js` —— 也就是说 `..` 这一族到不了我们的判据面前。这条用例钉的是**结果**
-    // (东西没跑到外面去),而不是「谁拦下的」;判据本身由 bundleEntryRejection 那组直接测。
-    // ⚠️ 换掉解压库就要重跑这条:规范化是那个库的行为,不是我们的保证。
+  it('归档里带 `../` 的条目:整包拒绝,一个字节也不落', async () => {
+    // jszip 3.10.1 的 `loadAsync` 会把 `assets/../manifest.json` 改名成 `manifest.json`,悄悄顶掉真的那份;
+    // 判据读的是归档里原本写的名字(`unsafeOriginalName`),所以 `..` 走到 bundleEntryRejection 面前。
     const zip = new JSZip();
     zip.file('manifest.json', JSON.stringify(manifestOf('zip-slip')), { date: new Date(0) });
-    zip.file('escaped.js', 'pwned', { date: new Date(0) });
-    const smuggled = zip.files['escaped.js']!;
-    delete zip.files['escaped.js'];
-    smuggled.name = '../escaped.js';
-    zip.files['../escaped.js'] = smuggled;
+    zip.file('replaced.json', JSON.stringify(manifestOf('zip-slip', '9.9.9')), { date: new Date(0) });
+    const smuggled = zip.files['replaced.json']!;
+    delete zip.files['replaced.json'];
+    smuggled.name = 'assets/../manifest.json';
+    zip.files['assets/../manifest.json'] = smuggled;
     const bytes = new Uint8Array(await zip.generateAsync({ type: 'nodebuffer' }));
     const version = versionFor(bytes, 'zip-slip');
     const market = marketOf(siteOf([appOf('zip-slip', [version])], { [version.bundle]: bytes }));
-    const { sourceDir: dir } = await market.materialize('zip-slip', '1.0.0');
+    await expect(market.materialize('zip-slip', '1.0.0')).rejects.toThrow(/escapes/);
     const staging = path.join(root, 'staging');
-    expect(fs.existsSync(path.join(dir, 'escaped.js'))).toBe(true);
-    expect(fs.existsSync(path.join(staging, 'escaped.js'))).toBe(false);
-    expect(fs.existsSync(path.join(root, 'escaped.js'))).toBe(false);
+    expect(fs.existsSync(staging) ? fs.readdirSync(staging, { recursive: true }).filter((name) => String(name).endsWith('manifest.json')) : []).toEqual([]);
   });
 
   it('包里的 manifest 与市场上那张卡片必须是同一版', async () => {
