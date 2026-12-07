@@ -17,7 +17,7 @@ const noticeLog = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => noticeLog, hasRendererLogBridge: () => false }))
 
 import { ToastProvider } from '../../../../apps/desktop/src/components/Toast'
-import { readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
+import { markAllEntriesRead, readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 import { ToastContext, type ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
 import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
@@ -145,7 +145,9 @@ describe('同 key 是同一条:原地更新,不叠(转瞬的提示条)', () => {
 describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决定', () => {
   afterEach(() => {
     for (const banner of persistentNotices.read()) dismissNotice(banner.key)
+    // A new window: the cards and the centre they read from, together.
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
   })
   const entry = (key: string) => readEntries().find(item => item.key === `card:${key}`)
   const keys = () => persistentNotices.read().map((banner) => banner.key)
@@ -230,48 +232,37 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
-  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机；同样的话不回到卡片叠，新的话（新状态）回来、未读；只换了语言不算新', () => {
+  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机，只认 key；这个窗口里换了说法（新状态）回到卡片叠、未读', () => {
     const restart = () => {
       delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
       delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
       setNotificationAccount('user-1')
     }
-    const page = document.documentElement
-    const language = page.lang
     try {
-      page.lang = 'en-US'
       setNotificationAccount('user-1')
       notify({ key: 'import', title: () => 'Import your data', ongoing: true })
       persistentNotices.close('import')
       restart()
-      notify({ key: 'import', title: () => 'Import your data', ongoing: true })
-      expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
-      // The same notice in another language: its words cannot be compared, so it is the same notice.
-      page.lang = 'zh-CN'
-      restart()
+      // Known by its key alone: the same card in other words (another language) is still the one the person closed.
       notify({ key: 'import', title: () => '导入已有数据', ongoing: true })
       expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
-      // New words in the language it was last read in: something new happened, in front of the person and unread.
-      restart()
+      // Within this window, new words are a new state: in front of the person and unread.
       notify({ key: 'import', title: () => '导入完成，跳过 2 个文件', ongoing: true })
       expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false, read: false }])
     } finally {
-      page.lang = language
       dismissNotice('import')
       setNotificationAccount(null)
       localStorage.clear()
     }
   })
 
-  it('a card closed before the notification centre existed (its own localStorage flag) stays closed: read, in the bell', () => {
-    localStorage.setItem('gugu.codexUpgradeRelogin:old-oauth', '1')
-    setNotificationAccount('user-2')
-    notify({ key: 'gugu.codexUpgradeRelogin:old-oauth', title: () => 'Sign in to Codex again', ongoing: true })
-    expect(persistentNotices.read()).toMatchObject([{ key: 'gugu.codexUpgradeRelogin:old-oauth', deferred: true, read: true }])
-    expect(unreadCount()).toBe(0)
-    dismissNotice('gugu.codexUpgradeRelogin:old-oauth')
-    setNotificationAccount(null)
-    localStorage.clear()
+  it('读没读只记在通知中心：铃铛里「全部标为已读」后，卡片叠读到的也是已读', () => {
+    notify({ key: 'later', title: 'Tour finished', ongoing: true })
+    persistentNotices.defer('later')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'later', deferred: true, read: false }])
+    markAllEntriesRead()
+    expect(persistentNotices.read()).toMatchObject([{ key: 'later', deferred: true, read: true }])
+    dismissNotice('later')
   })
 
   it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
@@ -289,7 +280,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'seen', deferred: true, read: true }])
   })
 
-  it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {
+  it('收进铃铛的,窗口重载后同一个 key 再发,还在铃铛里(只认 key:新状态由生产方写进 key);这个窗口里换了说法才回到卡片叠', () => {
     notify({ key: 'import', title: 'Import your data', ongoing: true })
     persistentNotices.defer('import')
     const reload = () => { delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')] }
@@ -298,7 +289,10 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
     reload()
     notify({ key: 'import', title: 'Import failed', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
+    notify({ key: 'import', title: 'Import failed again', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false }])
+    dismissNotice('import')
   })
 
   it('不自己消失的转瞬(定时提醒)在提示条上', () => {

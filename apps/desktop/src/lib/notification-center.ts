@@ -13,8 +13,8 @@
  *   with its outcome when there is one: a card its producer took back has none, since that says only that it no longer holds.
  *   It never vanishes on its own.
  * - The bell's count is the number of unread entries. Nothing else is added to it.
- * - Closed stays closed: a card the person read and that comes again in the same state (same key; same title unless the
- *   title is a function, whose words follow the language) is not put back on the deck.
+ * - Closed stays closed: an entry is known by its key alone. A card that comes again under the key of an entry still in the
+ *   bell stays there; a producer whose thing reaches a new state names that state in its key.
  * - History (what is over, and events): per account, on this device only (read state does not sync across devices); 7 days
  *   or the latest 100. What is still true is not history and is kept, however old: a card the person closed that still
  *   holds is what keeps it closed.
@@ -38,19 +38,11 @@ export interface NotificationEntry {
   tier?: 'error' | 'warning' | 'success' | 'info'
   /** An agent session's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
-  /** Carried over from an older build's «closed» flag: no words are known, so it is matched by key alone. */
-  keyedOnly?: boolean
-  /** The language a card's function title was read in: words read in another language are not compared. */
-  lang?: string
 }
 
 const HISTORY_MS = 7 * 24 * 60 * 60 * 1000
 const HISTORY_MAX = 100
 const STORAGE_PREFIX = 'gugu.notifications.v1:'
-/** Before this centre: the cards put in the bell this window (#4800 stores `{ title, read }`, older builds the title). */
-const LEGACY_DEFERRED = 'gugu.notice.deferred'
-/** Before this centre: the import offer remembered on its own, forever, that it was closed (and the Codex re-login card). */
-const LEGACY_IMPORT = 'gugu.firstInstallImport.v1'
 
 interface CentreState {
   account: string | null
@@ -115,47 +107,15 @@ function readStored(account: string): NotificationEntry[] {
   try { return JSON.parse(localStorage.getItem(STORAGE_PREFIX + account) ?? '[]') as NotificationEntry[] } catch { return [] }
 }
 
-/**
- * What the builds before this centre kept on their own becomes entries of this account. The window's deferred record is
- * read once and removed. The two «closed forever» flags in localStorage are copied, not removed: another account on this
- * device reads them too, and they are inert now (nothing writes or reads them besides this). Remove this with them.
- */
-function migrated(account: string, now: number): NotificationEntry[] {
-  const out: NotificationEntry[] = []
-  try {
-    const deferred = JSON.parse(sessionStorage.getItem(LEGACY_DEFERRED) ?? '{}') as Record<string, string | { title: string; read: boolean }>
-    for (const [key, value] of Object.entries(deferred)) {
-      const title = typeof value === 'string' ? value : value.title
-      out.push({ key: cardKey(key), kind: 'card', title, at: now, read: typeof value === 'string' ? false : value.read })
-    }
-    sessionStorage.removeItem(LEGACY_DEFERRED)
-  } catch { /* Nothing to carry over. */ }
-  const closed = (noticeKey: string) => out.push({ key: cardKey(noticeKey), kind: 'card', title: '', at: now, read: true, keyedOnly: true })
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (!key) continue
-      if (key.startsWith('gugu.codexUpgradeRelogin:')) closed(key)
-      // The import offer's flags: this account's, and the oldest one, which held for the local offer of every account.
-      else if (key === LEGACY_IMPORT) closed(`${LEGACY_IMPORT}:${encodeURIComponent(account)}:local`)
-      else if (key.startsWith(`${LEGACY_IMPORT}:${encodeURIComponent(account)}:`)) closed(key)
-    }
-  } catch { /* Nothing to carry over. */ }
-  return out
-}
-
 /** The signed-in account whose history the bell shows (null: signed out). Entries written before sign-in are kept. */
 export function setNotificationAccount(account: string | null): void {
   const state = centre()
   if (state.account === account) return
-  const now = Date.now()
   const loose = state.account ? [] : state.entries
   state.account = account
   if (!account) { publish([]); return }
   const stored = readStored(account)
   const byKey = new Map(stored.map(entry => [entry.key, entry]))
-  // Carried over only where the account has no entry of its own yet: what it holds is newer.
-  for (const entry of migrated(account, now)) if (!byKey.has(entry.key)) byKey.set(entry.key, entry)
   for (const entry of loose) byKey.set(entry.key, { ...byKey.get(entry.key), ...entry })
   publish([...byKey.values()])
 }
@@ -205,6 +165,18 @@ export function settleEntry(key: string, outcome: string, at = Date.now()): void
   const current = entries.find(item => item.key === key)
   if (!current || current.handled?.outcome === outcome) return
   commit(entries.map(item => item === current ? { ...item, read: true, handled: { outcome, at } } : item))
+}
+
+/**
+ * A source's list read again: its entries (of `kind`) that are not on it any more are over. `outcome` gives each its words,
+ * or null to leave it (a source that cannot tell yet).
+ */
+export function settleUnlisted(kind: NotificationKind, listed: ReadonlySet<string>, outcome: (entry: NotificationEntry) => string | null): void {
+  for (const entry of readEntries()) {
+    if (entry.kind !== kind || entry.handled || listed.has(entry.key)) continue
+    const words = outcome(entry)
+    if (words !== null) settleEntry(entry.key, words)
+  }
 }
 
 /** No longer a bell entry at all (a card that moved back onto the deck). */

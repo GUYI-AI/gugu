@@ -11,7 +11,7 @@ import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import { agentStatusText } from '@/lib/agentStatusText'
 import { responderName } from '@/components/session-watch/responder'
-import { batchEntries, entryOf, historyKeeps, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, settleEntry, subscribeEntries, unreadCount, upsertEntry, type NotificationEntry } from '@/lib/notification-center'
+import { batchEntries, entryOf, historyKeeps, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, settleEntry, settleUnlisted, subscribeEntries, unreadCount, upsertEntry, type NotificationEntry } from '@/lib/notification-center'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
 import { Button } from '../ui/Button'
@@ -87,10 +87,9 @@ function useSessionEntries(rows: readonly NeedsYouSession[], fresh: ReadonlySet<
       if (row.handled) writeHandled(row, key, agent, t)
       else writeLive(row, key, agent)
     }
-    for (const entry of readEntries()) {
-      if (entry.kind !== 'agent' || entry.handled || listed.has(entry.key) || !entry.agent || !fresh.has(entry.agent.deviceId)) continue
-      settleEntry(entry.key, t(entry.tone === 'error' ? 'agentWatch.settlement.recovered' : 'agentWatch.settlement.handled'))
-    }
+    // Only a device whose list was read live this time can say a session is over.
+    settleUnlisted('agent', listed, entry => entry.agent && fresh.has(entry.agent.deviceId)
+      ? t(entry.tone === 'error' ? 'agentWatch.settlement.recovered' : 'agentWatch.settlement.handled') : null)
   }), [rows, fresh, t])
 }
 
@@ -110,9 +109,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
       listed.add(key)
       upsertEntry({ key, kind: 'password', title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
     }
-    for (const entry of readEntries()) {
-      if (entry.kind === 'password' && !entry.handled && !listed.has(entry.key)) settleEntry(entry.key, t('agentWatch.settlement.handled', { ns: 'main' }))
-    }
+    settleUnlisted('password', listed, () => t('agentWatch.settlement.handled', { ns: 'main' }))
   }), [passwords, devices, known, t])
 }
 
@@ -178,7 +175,7 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
     if (entry.kind === 'card') {
       const noticeKey = entry.key.slice('card:'.length)
       const notice = persistentNotices.read().find(card => card.key === noticeKey)
-      persistentNotices.markRead(noticeKey)
+      markEntryRead(entry.key)
       // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
       // Cancel): its row puts the card back in front of the person.
       if (notice?.action) notice.action.onClick()

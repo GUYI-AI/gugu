@@ -70,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks(); state.mobile = false; state.readError = null
   // The notification centre lives on globalThis (one per window): each test is a new window.
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]; localStorage.clear()
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
   state.sessions = [sessionRow('agent-a'), sessionRow('agent-b')]
   delete (window as unknown as Record<string, unknown>).__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__
   installShellSlots(); observations.clear()

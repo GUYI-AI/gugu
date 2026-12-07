@@ -33,9 +33,9 @@ it('reaches an old copied-OAuth migration even after its original notice was dis
   expect(notice.onDismiss).toBeUndefined();
 });
 
-// A warning closed before stays closed through restarts in lib/notices (the notification centre takes over the old
-// localStorage flag); this module only says the warning is due, under the same key.
-it('says a persistently dismissed OAuth warning is due under its old key; keeping it closed is the notification centre\'s', () => {
+// Whether a warning closed before comes back is lib/notices' (the notification centre knows it by this key); this module
+// only says the warning is due. A flag left by builds before the centre is not read any more.
+it('says the OAuth warning is due under its key, whatever an older build stored about it', () => {
   const old = home('dismissed-oauth', 'copied');
   calls.storage.set(`gugu.codexUpgradeRelogin:${old.importedAt}`, '1');
   showAgentHomeUpgradeNotice([old]);
