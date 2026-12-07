@@ -2737,6 +2737,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
+    const picture = join(dir, 'chart.png'), bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    writeFileSync(picture, bytes)
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
+  })
+
   // owner 12-02 msg:06035eb5: read_only is fixed when a file is made. A read-only new file has no file link to change it from.
   test('file_put read_only: a new file made read-only; never with file', async () => {
     const h = harness()
