@@ -783,7 +783,7 @@ describe('codex rollout 记录源', () => {
       const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-07T14:34:12.000Z', type: 'response_item', payload });
       const answer = '{"status":"put","file":"gugu-file://1325e9d6-c8f0-4f23-bc36-daba40129266","path":"d.md","type":"document"}';
       const { timeline } = await build([
-        line({ type: 'function_call', name: 'file_put', namespace: 'mcp__gugu', arguments: JSON.stringify({ chat_id: 'gugu:1', file_path: '/tmp/d.md' }), call_id: 'call_put' }),
+        line({ type: 'function_call', name: 'file_put', namespace: 'mcp__gugu', arguments: JSON.stringify({ chat_id: 'gugu:1', file_path: '/home/me/d.md' }), call_id: 'call_put' }),
         line({ type: 'function_call_output', call_id: 'call_put', output: [
           { type: 'input_text', text: 'Wall time: 1.6564 seconds\nOutput:' },
           { type: 'input_text', text: answer },
