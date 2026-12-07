@@ -1,7 +1,7 @@
 import { useDndContext } from '@dnd-kit/core';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { trackRecentTools } from '../browser/workspace-recent-tools';
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FILLS_BOX, SurfaceBox, surfaceHost } from '@renderer/lib/layout/place-in';
 import { observer } from 'mobx-react-lite';
@@ -15,6 +15,7 @@ import { useChatWorkspaceDivider } from './use-chat-workspace-divider';
 import { TrackCut } from './pane-track-cut';
 import { ChatWorkspaceDropZones } from './chat-workspace-drop-zones';
 import { ChatWorkspaceChrome, type ChatWorkspaceChromeProps } from './chat-workspace-chrome';
+import { FullViewComposerContext } from './full-view-composer';
 
 /** `part`: 'all' = the pane's strip over its page; while paired the main pane's 'bar' is drawn above both 'body's. */
 type RenderPane = (paneId: string, first: boolean, last: boolean, part: 'all' | 'bar' | 'body') => ReactNode;
@@ -58,6 +59,9 @@ export const PaneTreeView = observer(function PaneTreeView({ layout, renderPane,
   // and narrow, the row above.
   const [heads] = useState(() => ({ chat: surfaceHost('contents'), tools: surfaceHost('contents') }));
   const headPark = useRef<HTMLSpanElement>(null);
+  // The full view's composer box (@@@full-view-float), for the conversation's pane only.
+  const [composerBox, setComposerBox] = useState<HTMLElement | null>(null);
+  const fullView = useMemo(() => composerBox ? { box: composerBox, exit: () => layout.setChatToolLayout('split') } : null, [composerBox, layout]);
   // @@@single-on-track — the chat workspace's hidden and full views, and the narrow layout, are the cuts at 100 / 0.
   // The page a move stops showing stays shown, live, until its cell is at nothing (@@@leaving-panes); in full view the
   // other page coming to the front, the layout going narrow or wide, and another tab coming to the front of a pane (a
@@ -96,7 +100,7 @@ export const PaneTreeView = observer(function PaneTreeView({ layout, renderPane,
       {scopedChrome && <span ref={headPark} hidden />}
       {scopedChrome && (
         <ChatWorkspaceChrome
-          layout={layout} heads={heads} inCells={headsInCells} park={headPark} anchor={anchor} {...scopedChrome}
+          layout={layout} heads={heads} inCells={headsInCells} park={headPark} anchor={anchor} composerBox={setComposerBox} {...scopedChrome}
         />
       )}
       {!scopedChrome && paired && <div className="min-w-0 shrink-0" style={{ height: WINDOW_CONTROL_BAR_HEIGHT_PX }} data-pane-strip="">
@@ -127,7 +131,9 @@ export const PaneTreeView = observer(function PaneTreeView({ layout, renderPane,
             inert={!shown || paneId === closing}
             aria-hidden={!shown || paneId === closing || undefined}
           >
-            {renderPane(paneId, alone || paneId === first, alone || paneId === last, (scopedChrome || paired) ? 'body' : 'all')}
+            <FullViewComposerContext.Provider value={paneId === layout.chatWorkspacePanes?.chat.paneId ? fullView : null}>
+              {renderPane(paneId, alone || paneId === first, alone || paneId === last, (scopedChrome || paired) ? 'body' : 'all')}
+            </FullViewComposerContext.Provider>
           </RetainedTabContent>, hostOf(paneId), paneId);
         })}
         {draggingChatTool && layout.chatWorkspaceMode === 'full' && <ChatWorkspaceDropZones layout={layout} tabId={String(active.id)} />}
