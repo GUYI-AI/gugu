@@ -909,11 +909,16 @@ export default {
       "categoryResults": "导入结果",
       "configurationImported": "已导入 {{count}} 项配置",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",
+
+      "machineList": "设备",
       "appTab": "导入其他应用数据",
       "deviceTab": "导入其他电脑数据",
       "sessions": "会话",
       "sessionCount": "会话（{{count}}）",
+      "noDevices": "暂未发现同账号下的其他电脑数据。",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
+      "onlineStatus": "在线",
+      "offlineStatus": "离线",
       "deviceUnavailable": "当前设备离线，无法获取可导入的数据。",
       "groupPick": {
         "title": "把 {{count}} 个 {{source}} agent 放到哪",

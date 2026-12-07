@@ -10,7 +10,8 @@ import { importSourceCounts } from './import-replicas'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
-import { SettingsGroup, SettingsRow, type SettingsRowProps } from '../SettingsPrimitives'
+import { SettingsGroup, SettingsNote, SettingsRow, type SettingsRowProps } from '../SettingsPrimitives'
+import { SettingsSelect } from '../SettingsSelect'
 import { Collapse } from '@/components/ui/Collapse'
 import { AppIcon } from '@renderer/lib/components/app-icon'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
@@ -256,12 +257,23 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
   })]
 }
 
-/** Another machine picked in the settings' machine picker: that machine's app rows, the same rows as This computer. */
-export function RemoteImportSources({ machine, ...props }: RowsProps & { machine: MachineChoice | undefined }) {
+/** The Devices tab: pick a machine, then that machine's app rows, the same rows as This computer. */
+export function RemoteImportSources({ machines, selectedMachine, onMachineChange, ...props }: RowsProps & {
+  machines: readonly MachineChoice[]; selectedMachine?: string; onMachineChange?: (machine: string) => void
+}) {
   const { t } = useTranslation('main')
+  const [selected, setSelected] = useState<string | null>(null)
+  const machine = selectedMachine === undefined ? machines.find(({ id }) => id === selected) ?? machines[0] : machines.find(({ id }) => id === selectedMachine)
+  if (!machine) return <SettingsNote>{t('settings.dataImport.noDevices')}</SettingsNote>
   return (
     <SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
-      {machine?.isOnline && !machine.cloudComputer
+      <SettingsRow title={t('settings.dataImport.machineList')}
+        description={machine.isOnline ? t('settings.dataImport.onlineStatus') : t('settings.dataImport.offlineStatus')}
+        control={<SettingsSelect aria-label={t('settings.dataImport.machineList')} value={machine.id}
+          onChange={(event) => { setSelected(event.target.value); onMachineChange?.(event.target.value) }}>
+          {machines.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </SettingsSelect>} />
+      {machine.isOnline && !machine.cloudComputer
         ? <AppImportRows key={machine.id} {...props} deviceId={machine.id} deviceName={machine.label} />
         : <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />}
     </SettingsGroup>

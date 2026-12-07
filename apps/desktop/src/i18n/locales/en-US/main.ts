@@ -928,11 +928,16 @@ export default {
       "categoryResults": "Import results",
       "configurationImported": "Imported {{count}} configuration items",
       "configurationOnly": "Connector configuration imported; sign-in must be checked separately",
+
+      "machineList": "Devices",
       "appTab": "Import from other apps",
       "deviceTab": "Import from other computers",
       "sessions": "Sessions",
       "sessionCount": "Sessions ({{count}})",
+      "noDevices": "No other computers found on this account.",
       "remoteDescription": "Import from other computers on your account. Sessions stay on their original computer.",
+      "onlineStatus": "Online",
+      "offlineStatus": "Offline",
       "deviceUnavailable": "This device is offline. Its import sources are unavailable.",
       "groupPick": {
         "title": "Where should the {{count}} {{source}} agents go?",
