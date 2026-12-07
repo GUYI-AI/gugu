@@ -39,7 +39,7 @@ function runtime() {
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         if (at === 'platform') await platform();
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
-      }, dispatch, teardown: async () => {}, onExit: () => () => {} }),
+      }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, dispatch, chargesAtDispatch, platform: (next: () => Promise<void>) => { platform = next; } };

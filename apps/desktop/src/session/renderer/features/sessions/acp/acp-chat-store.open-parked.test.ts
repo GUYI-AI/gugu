@@ -208,6 +208,9 @@ type Store = InstanceType<typeof AcpChatStore>;
 
 const turn = (id: string, seq: number): TranscriptTurn =>
   ({ id, seq, initiator: 'user', items: [{ kind: 'message', id: `${id}-m`, seq: 0, role: 'user', text: id }] }) as unknown as TranscriptTurn;
+/** The turn that carries a sent message's own echo: its user message has that message's id. */
+const echoOf = (id: string): TranscriptTurn =>
+  ({ id: `${id}-turn`, seq: 0, initiator: 'user', startedAt: 5000, items: [{ kind: 'message', id, seq: 0, role: 'user', text: '说一句你好' }] }) as unknown as TranscriptTurn;
 const page = (...turns: TranscriptTurn[]): StoredPage => ({ turns, originTurnIds: turns.map((t) => `origin-${t.id}`), nextCursor: null });
 
 
@@ -260,6 +263,10 @@ function storeFor(record: Partial<Session> = { providerId: 'claude', providerSes
 }
 
 const committedIds = (store: Store) => store.chatState.transcript.state.committedTurns.map((t) => t.id);
+/** The one copy that draws the next message: the sender's own, or its host row once the host holds it (never both). */
+const drawnNext = (store: Store) => store.chatState.session.state.pendingPrompt ?? store.chatState.session.state.pendingMessages[0] ?? null;
+/** Every copy of this message the transcript draws as still on its way. */
+const drawnCopies = (store: Store, id: string) => [store.chatState.session.state.pendingPrompt, ...store.chatState.session.state.pendingMessages].filter(input => input?.id === id);
 /** 停下了:时间线画完、问完会话表。 */
 const parked = (store: Store) => vi.waitFor(() => {
   expect(store.historyLoading).toBe(false);
@@ -300,13 +307,13 @@ describe('a session this page created, before the host has prepared it', () => {
     expect(host.storedReads).toBe(0);
     expect(life.reads).toBe(0);
     expect(life.start).not.toHaveBeenCalled();
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe(`${store.sessionId}:creation:0`);
+    expect(drawnNext(store)?.id).toBe(`${store.sessionId}:creation:0`);
     runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
     await vi.waitFor(() => expect(host.storedReads).toBe(1));
     const id = `${store.sessionId}:creation:0`;
     life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes', text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe(id));
-    expect(store.chatState.session.state.pendingMessages).toEqual([]);
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe(id));
+    expect(drawnCopies(store, id), 'its host row draws it now, and nothing else does').toHaveLength(1);
     store.dispose();
   });
 
@@ -510,22 +517,23 @@ describe('sender custody uses the ordinary transcript row', () => {
       sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null, text: 'hello', createdAt: 5000,
       queued: false, baseline: ['s0-m', 's1-m'], afterTurnId: 's1' }] });
     inputsChanged();
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'sender-input', delivery: { state: 'sending' } });
+    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', delivery: { state: 'sending' } });
     const revision = store.transcriptRevision;
     inputsChanged();
     expect(store.transcriptRevision).toBe(revision);
     inputState().rows = [];
     inputsChanged();
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'sender-input', delivery: { state: 'receiving' } });
+    // Its sender let it go (the host acknowledged it), its host row is not seen yet: the copy holds its place, receiving.
+    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', held: true, delivery: { state: 'receiving' } });
     store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('extra-history', 2)]);
     runInAction(() => { store.transcriptRevision++; });
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('sender-input');
+    expect(drawnNext(store)?.id).toBe('sender-input');
     const echo = { ...turn('echo', 3), startedAt: 5001,
       items: [{ kind: 'message' as const, id: 'native-user', seq: 0, role: 'user' as const, text: 'hello' }] };
     store.chatState.transcript.activeTurn.set(echo);
     runInAction(() => { store.transcriptRevision++; });
     inputsChanged();
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
     store.dispose();
   });
 
@@ -613,9 +621,9 @@ describe('sender custody uses the ordinary transcript row', () => {
     const failure: Failure = { at: 'process', message: 'Provider unavailable', cause: { name: 'Error', message: 'Provider unavailable' } };
     life.pend(store.sessionId, 'failed', [pending], 'start-failed', failure);
     expect(store.loadError?.message).toBe(failure.message);
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: input.id, text: input.text,
-      delivery: senderRetained ? { state: 'waiting', retryable: false, error: 'connection refused' }
-        : { state: 'failed', retryable: false, error: failure.message } });
+    // The host holds it, so its failed start draws it, once, as its failed turn; the sender's copy, kept or not, draws nothing.
+    expect(drawnCopies(store, input.id)).toEqual([]);
+    await vi.waitFor(() => expect(committedIds(store)).toContain(`${input.id}:failed`));
     expect(store.affordances.isWorking).toBe(false);
 
     // The task action starts the existing host row; it never resends the message.
@@ -632,7 +640,7 @@ describe('sender custody uses the ordinary transcript row', () => {
     runInAction(() => { store.chatState.transcript.history.seed([echo]); store.transcriptRevision++; });
     life.pend(store.sessionId, 'ready', [{ ...pending, state: 'accepted' }]);
     expect(store.loadError).toBeNull();
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(drawnNext(store)).toBeNull();
     expect(store.chatState.transcript.state.committedTurns.flatMap(turn => turn.items).filter(item => item.id === input.id)).toHaveLength(1);
     store.dispose();
     if (machine) machineRegistry.forgetMachine(machine);
@@ -936,8 +944,8 @@ describe('#2558 新建会话带着第一句', () => {
 
     const first: PendingRow = { seq: 1, messageId: 'first', preview: '看看这个项目的启动流程', text: '看看这个项目的启动流程', kind: 'ordinary', sentAt: 5000, state: 'queued', failure: null };
     life.pend(store.sessionId, 'starting', [first]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('first'));
-    expect(store.chatState.session.state.pendingPrompt, '附件还在放、引擎还在起:那句话照样在页面上').toMatchObject({ text: '看看这个项目的启动流程', starting: 'starting' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('first'));
+    expect(drawnNext(store), '附件还在放、引擎还在起:那句话照样在页面上').toMatchObject({ text: '看看这个项目的启动流程', starting: 'starting' });
     expect(store.isEmpty).toBe(false);
 
     running.set(store.runtimeSessionId, 'running');
@@ -976,80 +984,81 @@ describe('the first message keeps one place while its session starts', () => {
     const { store } = storeFor(record as Partial<Session>);
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ starting: label, text: '说一句你好', sentAt: 5000 });
-    expect(store.transcriptPendingId).toBe('m-first');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)).toMatchObject({ starting: label, text: '说一句你好', sentAt: 5000 });
+    expect(drawnNext(store)?.id).toBe('m-first');
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
+    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
+    expect(drawnNext(store)?.id).toBe('m-first');
   });
 
   it('a dispatching message in a restoring session still shows restoring', async () => {
     const { store } = storeFor({ providerId: 'claude', providerSessionId: 'prov-old' });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'm-first', starting: 'restoring' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)).toMatchObject({ id: 'm-first', starting: 'restoring' });
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
+    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
   });
 
   it('the transcript draws the queued head as its next turn from the start, not the tray above the composer', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt?.text).toBe('说一句你好');
-    expect(store.transcriptPendingId, 'the tray leaves it out').toBe('m-first');
-    expect(store.chatState.session.state.pendingPrompt, 'its clock is the send; its label the lifecycle').toMatchObject({ sentAt: 5000, starting: 'starting' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.text).toBe('说一句你好');
+    expect(store.chatState.session.state.pendingMessages.map(input => input.id), 'drawn by its host row, so the tray leaves it out').toEqual(['m-first']);
+    expect(drawnNext(store), 'its clock is the send; its label the lifecycle').toMatchObject({ sentAt: 5000, starting: 'starting' });
     expect(store.isEmpty).toBe(false);
 
     // A history seed drops it (the transcript clears pendingPrompt on new committed turns): it is drawn again.
     runInAction(() => store.chatState.session.setPendingPrompt(null));
     store.transcriptRevision += 1;
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
 
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
-    expect(store.chatState.session.state.pendingPrompt?.sentAt, 'the same origin').toBe(5000);
+    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
+    expect(drawnNext(store)?.sentAt, 'the same origin').toBe(5000);
 
     life.pend(store.sessionId, 'ready', [row('accepted')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt, 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: undefined, held: false });
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
+    expect(drawnNext(store), 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: undefined });
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
 
   it('accepted means gone from the view (the real shape): kept, then taken once history has its turn', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
-    runInAction(() => { store.chatState.transcript.history.seed([{ ...turn('t', 0), startedAt: 5000 }]); store.transcriptRevision += 1; });
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
+    expect(drawnNext(store)?.id).toBe('m-first');
+    // Its own turn lands (the echo carries its id): that turn draws it from here.
+    runInAction(() => { store.chatState.transcript.history.seed([echoOf('m-first')]); store.transcriptRevision += 1; });
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
   });
 
   it('a seed that already holds its turn, then the acceptance: the row leaves at once, with no later change to trigger it', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    runInAction(() => store.chatState.transcript.history.seed([{ ...turn('t', 0), startedAt: 5000 }]));
-    expect(store.chatState.session.state.pendingPrompt?.held).toBe(true);
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    runInAction(() => store.chatState.transcript.history.seed([echoOf('m-first')]));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
   });
 
   it.each([undefined, 'prov-old'])('a failed startup or recovery keeps the queued input and redraws it once after retry (%s)', async (providerSessionId) => {
     const { store } = storeFor({ providerId: 'claude', providerSessionId, initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt?.starting).toBe(providerSessionId ? 'restoring' : 'starting');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.starting).toBe(providerSessionId ? 'restoring' : 'starting');
     life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
     expect(store.failedRowIds).toEqual(['m-first']);
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(drawnNext(store)).toBeNull();
     const failed = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:failed');
     await vi.waitFor(() => expect(failed()).toHaveLength(1));
     expect(failed()[0]).toMatchObject({ startedAt: 5000, initiator: 'user', outcome: { kind: 'error', reason: 'send_failed' }, items: [{ id: 'm-first', text: '说一句你好' }] });
@@ -1058,10 +1067,10 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
     expect(store.failedRowIds).toEqual([]);
     expect(failed()).toHaveLength(0);
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
+    expect(drawnNext(store)?.id).toBe('m-first');
     life.pend(store.sessionId, 'failed', [row('queued')], 'effect-fault');
     expect(failed()).toHaveLength(1);
-    expect(store.transcriptPendingId).toBeNull();
+    expect(drawnCopies(store, 'm-first'), 'drawn once, as its failed turn').toEqual([]);
     store.dispose();
   });
 
@@ -1124,8 +1133,8 @@ describe('the first message keeps one place while its session starts', () => {
 
     life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
     await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    expect(store.transcriptPendingId, 'never again says Starting').toBeNull();
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(drawnNext(store)?.starting, 'never again says Starting').toBeUndefined();
+    expect(drawnNext(store)).toBeNull();
     expect(store.affordances.isWorking).toBe(false);
     const stopped = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:stopped');
     await vi.waitFor(() => expect(stopped()).toHaveLength(1)); // The opening's history seed may land first: drawn again after it.
@@ -1137,7 +1146,7 @@ describe('the first message keeps one place while its session starts', () => {
 
     // The person continues: the hold is gone and the same row is on its way again.
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     expect(stopped(), 'the same words once').toHaveLength(0);
     expect(store.stoppedRowId).toBeNull();
   });
@@ -1214,20 +1223,21 @@ describe('the first message keeps one place while its session starts', () => {
     store.bootstrap();
     const { sentAt: _sentAt, ...old } = row('queued');
     life.pend(store.sessionId, 'starting', [old as PendingRow]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).not.toHaveProperty('sentAt');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.sentAt).toBeUndefined();
     life.pend(store.sessionId, 'stopping', [row('queued')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
   });
 
-  it('a row that fails goes back to the tray, where its failure and retry are', async () => {
+  // One owner: a typed row that fails stays where its host row draws it, with its failure and retry, as a delivered one does.
+  it('a row that fails stays where it is drawn, once, with its failure', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     life.pend(store.sessionId, 'starting', [row('failed')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('failed'));
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
 });
 

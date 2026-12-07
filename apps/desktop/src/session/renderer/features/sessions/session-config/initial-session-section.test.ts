@@ -91,6 +91,8 @@ const mocks = vi.hoisted(() => ({
   droppedPath: '',
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
   placeFolderFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name })),
+  /** A first turn's files go with it (`holdTurnFile`): put in the folder as it is sent, ❌ before. */
+  holdTurnFile: vi.fn((file: File, _where: unknown) => ({ itemId: `item-${file.name}`, name: file.name })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -551,6 +553,7 @@ vi.mock('@renderer/lib/ipc', () => {
 });
 
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -1071,7 +1074,7 @@ describe('useInitialSessionState', () => {
     await act(async () => latestState?.setPrompt('new caption'));
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('original caption\nnew caption');
-    expect(latestState?.attachments).toEqual([]);
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['original.txt']);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-send-failed');
     await remountCreation(key, true);
     await act(async () => latestCreation?.handleCreateSession());
@@ -1092,8 +1095,7 @@ describe('useInitialSessionState', () => {
     await act(async () => latestCreation?.handleCreateSession());
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('');
-    expect(latestState?.attachments).toEqual([]);
-    expect(composerDrafts.forKey(key).pendingMessage?.placed).toHaveLength(1);
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['image.png']);
     await remountCreation(key, true);
     await act(async () => latestState?.setPrompt('retry this image'));
     await act(async () => latestCreation?.handleCreateSession());
@@ -1122,29 +1124,22 @@ describe('useInitialSessionState', () => {
   const cardTurnText = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text;
   const bothFiles = '[first.txt](gugu-file://item-first.txt)\n[second.txt](gugu-file://item-second.txt)';
 
-  it('a first turn whose second file did not go in places only that one on retry and sends both once', async () => {
-    const key = 'partial-placement-retry';
+  it('a first turn\'s files go with it into its new session, held here, ❌ put in the folder before it is sent', async () => {
+    const key = 'first-turn-held-files';
     composerDrafts.set(key, 'two files');
     const pending = deferCreation();
-    const restore = failFirstPlacementOf('second.txt');
-    try {
-      await renderCreation(key, true);
-      const first = new File(['first'], 'first.txt');
-      const second = new File(['second'], 'second.txt');
-      await act(async () => latestState?.enqueueAttachments([first, second]));
-      await act(async () => latestCreation?.handleCreateSession());
-      await act(async () => pending.resolve());
-      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
-      expect(mocks.sendMessage).not.toHaveBeenCalled();
-      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
-      await act(async () => latestCreation?.handleCreateSession());
-      expect(mocks.createSession).toHaveBeenCalledOnce();
-      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
-      expect(mocks.sendMessage).toHaveBeenCalledOnce();
-      expect(mocks.sendMessage.mock.calls[0]?.[0].text).toBe(`two files\n\n${bothFiles}`);
-    } finally {
-      restore();
-    }
+    mocks.holdTurnFile.mockClear(); mocks.placeFolderFile.mockClear();
+    await renderCreation(key, true);
+    const first = new File(['first'], 'first.txt');
+    const second = new File(['second'], 'second.txt');
+    await act(async () => latestState?.enqueueAttachments([first, second]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(mocks.placeFolderFile).not.toHaveBeenCalled();
+    // Held when submitted (its agent's folder is named when it is sent), so the opened session draws them at once.
+    expect(mocks.holdTurnFile.mock.calls.map(([file, where]) => [file, where])).toEqual([[first, {}], [second, {}]]);
+    expect(mocks.sendMessage).toHaveBeenCalledOnce();
+    expect(mocks.sendMessage.mock.calls[0]?.[0]).toMatchObject({ text: `two files\n\n${bothFiles}`, folderChatId: expect.any(String) });
   });
 
   it('a card whose second file did not go into the chat places only that one on the next send', async () => {
@@ -1188,27 +1183,6 @@ describe('useInitialSessionState', () => {
       expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
     } finally {
       restore();
-    }
-  });
-
-  it('a first turn whose files all went in is resent after a failed send without placing them again', async () => {
-    const key = 'placed-send-retry';
-    composerDrafts.set(key, 'two files');
-    const pending = deferCreation();
-    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
-    await renderCreation(key, true);
-    const first = new File(['first'], 'first.txt');
-    const second = new File(['second'], 'second.txt');
-    await act(async () => latestState?.enqueueAttachments([first, second]));
-    await act(async () => latestCreation?.handleCreateSession());
-    await act(async () => pending.resolve());
-    expect(latestState?.attachments).toEqual([]);
-    await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
-    for (const [message] of mocks.sendMessage.mock.calls) {
-      expect(message.text).toBe(`two files\n\n${bothFiles}`);
     }
   });
 

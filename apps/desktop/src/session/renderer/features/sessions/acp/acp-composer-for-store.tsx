@@ -12,7 +12,6 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
@@ -181,7 +180,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
-  const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
+  const [sendHold, setSendHold] = useState<'blocked' | null>(null);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -206,8 +205,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [store, store.draftText, store.queuedPromptEdit?.id]);
 
   /**
-   * 发出去。附件还在传就先等(product spec:发送时还没传完就等它传完再发);有一件失败就不发,
-   * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
+   * 发出去。附件还在传 ❌ 等:交给这一轮带着走(`handOver`),气泡第一帧就画本机的图;有一件失败就不发,
+   * 那一件的 chip 上写着为什么、能重试。
    */
   const sendWhenReady = useCallback(
     async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
@@ -220,13 +219,15 @@ export const ComposerForStore = observer(function ComposerForStore({
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
         await sendComposerInput(annotatedSend(value, annotated, locale), {
-          started: onScrollToBottom, unsettled: () => fileUploads.unsettled(),
-          waitForUploads: async () => { await fileUploads.waitForUploads(); },
+          started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
-          placedFiles: () => fileUploads.files(attachmentsRef.current.map(att => att.id)).length,
+          attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
           status: setSendHold,
-          deliver: (text, annotations) => deliver(composerTurnText(text, attachmentsRef.current.map(att => att.id), id => fileUploads.files([id])[0],
-            translate('composer.inlineImage')), annotations),
+          deliver: async (text, annotations) => {
+            const ids = attachmentsRef.current.map(att => att.id);
+            const files = await fileUploads.handOver(ids);
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations);
+          },
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
@@ -1088,7 +1089,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection life={life}
-        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.filter(input => isTranscriptDelivery(input)).map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
+        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       {promptEditor.preview}
@@ -1096,7 +1097,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        attachmentStatus={sendHold === 'waiting' ? translate('composer.attachmentWaiting') : undefined}
         notice={
           sendHold === 'blocked'
             ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
@@ -1106,7 +1106,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
         canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
-          attachmentWaiting: sendHold === 'waiting', membershipLocked: membershipLockedModel !== null })}
+          membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
         onSubmit={handleSubmit}
         editorOptions={{ clearOnSubmit: false }}
@@ -1191,7 +1191,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
         }}
-        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={sendHold !== 'waiting' && membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
+        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}
         onAttachmentsChange={handleAttachmentsChange}
         inlineImages
@@ -1205,13 +1205,12 @@ export const ComposerForStore = observer(function ComposerForStore({
         onDirectoriesDropped={attachDirectories}
         onRetryAttachment={fileUploads.retry}
         onAttachmentQualityChange={id => { if (!sendingRef.current) fileUploads.toggleQuality(id); }}
-        attachmentQualityLocked={sendHold === 'waiting'}
         dataDropTypes={dataDropTypes}
         onDataDropped={onDataDropped}
         onViewAttachment={(att, cell) => {
           const source = fileUploads.draftFile(att.id);
           if (openComposerImage(att, cell, source && ((file, caption) => {
-            if (sendingRef.current) throw new Error(translate('composer.attachmentWaiting'));
+            if (sendingRef.current) throw new Error(translate('composer.stillSending'));
             fileUploads.replaceImage(att.id, source, file);
             if (caption) editorApiRef.current?.insertText(caption, 'end');
           }))) return;

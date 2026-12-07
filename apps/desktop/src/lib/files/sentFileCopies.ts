@@ -101,6 +101,14 @@ export function adoptSentFile(messageId: string, committed: MessageItem, sha256:
   void lease.release()
 }
 
+/** Its sender let go: it stays readable for the usual idle interval (THUMB_GC_MS), as a delivered one does. */
+export function releaseSentFile(messageId: string): void {
+  const pending = sending.get(messageId)
+  if (!pending) return
+  sending.delete(messageId)
+  void pending.lease.release()
+}
+
 export function dropSentFile(messageId: string): void {
   sending.delete(messageId)
   void files.invalidate(messageId)

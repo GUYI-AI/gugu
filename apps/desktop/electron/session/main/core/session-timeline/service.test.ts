@@ -140,6 +140,7 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 
+vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,

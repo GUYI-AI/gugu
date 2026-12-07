@@ -126,6 +126,7 @@ const detachedPromptInputSchema = z.object({
   sessionId: z.string(),
   prompt: promptInputSchema,
   steerIfBusy: z.boolean().optional(),
+  noQueue: z.boolean().optional(),
 });
 const detachedPromptResponseSchema = z.object({
   requestId: z.string(),
@@ -134,6 +135,8 @@ const detachedPromptResponseSchema = z.object({
   steered: z.boolean().optional(),
   declined: z.boolean(),
   missing: z.literal(true).optional(),
+  /** The agent is busy and the caller asked not to queue (noQueue): it keeps the prompt. */
+  busy: z.literal(true).optional(),
   /** Why the runtime declined before admission (a failed live setting), shown on the refused input. */
   reason: z.string().optional(),
 });

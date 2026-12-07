@@ -70,6 +70,7 @@ import { openDiagramViewer } from '@/lib/imageViewer';
 import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
+import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
@@ -715,6 +716,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       resolveAttachment: (attachment) =>
         store ? resolveAttachmentDataUrl(store, attachment.id) : Promise.resolve(null),
+      heldAttachment: (attachment) => heldDeliveredAttachment(attachment.id),
       onViewMermaid: (arg) => {
         if (!store) return;
         mermaidViewerRender.current?.abort();
