@@ -32,7 +32,10 @@ vi.mock('@/components/settings/ModelSection', () => ({ ModelSection: () => null 
 const state = vi.hoisted(() => ({ imports: [] as (string | null)[], diffs: [] as (string | null)[], imported: new Set<string>() }))
 vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async original => { const actual = await original<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hosts: observable.map(), start: vi.fn() } }))
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => { const hosts = observable.map<string, { device: RemoteHostDevice }>(); return { remoteHostsStore: {
+  hosts, start: vi.fn(), canAddMachine: false, device: (id: string) => hosts.get(id)?.device,
+  connectionState: (id: string) => hosts.get(id)?.device.isOnline ? 'connected' : 'offline', cloudScope: () => null, wakeCloudComputer: vi.fn(),
+} } })
 const icon = vi.hoisted(() => ({ kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] }))
 vi.mock('@renderer/lib/ipc', async original => ({ ...await original<typeof import('@renderer/lib/ipc')>(),
   // Provider ids come from this computer's icon table (`agentIcons`), ❌ the machine's.
@@ -79,10 +82,15 @@ beforeEach(async () => {
   await i18n.changeLanguage('zh-CN'); await page.viewport(1280, 900); document.documentElement.dataset.theme = 'light'
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SettingsPanel initialSection="data-import" onClose={vi.fn()} />, { auth: { id: 'remote-import-3515', nickname: '测试账号', avatarUrl: '' }, contacts: {} })
-  await expect.element(page.getByRole('tab', { name: '设备', exact: true })).toBeVisible()
+  await expect.element(page.getByTestId('machine-picker')).toBeVisible()
 })
 afterEach(() => { harness?.cleanup(); settingsDeviceStore.select('local') })
 async function click(locator: ReturnType<typeof page.getByTestId>) { await act(async () => { await userEvent.click(locator) }) }
+// The settings' one machine picker (DeviceScopePicker), as on the model page.
+async function pickMachine(label: string) {
+  await click(page.getByTestId('machine-picker'))
+  await click(page.getByRole('menuitem', { name: new RegExp(label) }))
+}
 async function capture(name: string) {
   if (import.meta.env.VITE_IMPORT_MACHINE_CAPTURE !== '1') return
   await document.fonts.ready
@@ -99,7 +107,7 @@ async function unfold(name: string) {
   await expect.poll(() => configurationRow()).toBeTruthy()
 }
 it('shows a machine as This computer shows itself: one row per app, its terminal configuration a category inside', async () => {
-  await click(page.getByRole('tab', { name: '设备', exact: true }))
+  await pickMachine('开发机 A')
   await expect.poll(() => document.querySelectorAll('.gg-import-source').length).toBe(2)
   expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group-title, h2, h3'))).toHaveLength(0)
   await unfold('Codex')
@@ -109,8 +117,8 @@ it('shows a machine as This computer shows itself: one row per app, its terminal
 it('imports and reopens the diff on A, then switches the same rows to B without importing on mount', async () => {
   await capture('local')
   expect(state.imports).toEqual([])
-  await click(page.getByRole('tab', { name: '设备', exact: true }))
-  await expect.element(page.getByRole('combobox', { name: '设备', exact: true })).toHaveValue('remote-a')
+  await pickMachine('开发机 A')
+  expect(settingsDeviceStore.selected).toBe('remote-a')
   await unfold('Codex')
   await capture('remote-first-import')
   await act(async () => { button(configurationRow(), '导入')!.click() })
@@ -122,7 +130,7 @@ it('imports and reopens the diff on A, then switches the same rows to B without 
   expect(state.diffs).toContain('remote-a')
   expect(state.diffs).not.toContain(null)
   await click(page.getByRole('button', { name: '取消', exact: true }))
-  await act(async () => { await userEvent.selectOptions(page.getByRole('combobox', { name: '设备', exact: true }), 'remote-b') })
+  await pickMachine('开发机 B')
   expect(settingsDeviceStore.selected).toBe('remote-b')
   await unfold('Codex')
   await expect.poll(() => button(configurationRow(), '导入')).toBeTruthy()
