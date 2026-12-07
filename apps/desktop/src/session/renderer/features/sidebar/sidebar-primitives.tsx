@@ -71,7 +71,7 @@ export const sidebarRowShortcutClass =
 /**
  * 行尾动作(置顶 / 归档)与它底下那格时间的显隐 —— **两者互为补集**,所以配方写在一起。
  *
- * 判据只有两条:**指针落在这一行**,或**这两枚钮里有一枚真的拿到了焦点**。
+ * 判据只有两条:**指针落在这一行**,或**键盘焦点落在这两枚钮之一**(鼠标点过留下的焦点不算,@@@focus-modality)。
  *
  * ❌ 不认「这一行是键盘光标」,❌ 不认「这一行被选中」。#5642 想守的是「看不见却能 Enter 触发归档」,
  * 而焦点那一条已经守住了它 —— 按不到看不见的按钮,因为 Tab 到它的同一刻它就现形了。
@@ -84,16 +84,16 @@ export const sidebarRowShortcutClass =
  * 一层亮的条件就是另一层灭的条件,不会再出现两层同时缺席的缝。
  *
  * 两层都保留挂载以便键盘能到达按钮;只有此刻可见的那层参与宽度布局。
- * 静止时标题只让出时间/状态的宽度,悬浮或按钮获得焦点时才让出动作的实际宽度。
+ * 静止时标题只让出时间/状态的宽度,悬浮或键盘焦点落在钮上时才让出动作的实际宽度。
  */
 export const sidebarRowActionsSlotClass =
   'group/row-actions relative ml-2 flex h-6 shrink-0 items-center justify-end';
 
 export const sidebarRowHoverActionsClass =
-  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row-actions:relative group-focus-within/row-actions:pointer-events-auto group-focus-within/row-actions:translate-x-0 group-focus-within/row-actions:opacity-100';
+  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-row-actions-kbd-focus:relative group-row-actions-kbd-focus:pointer-events-auto group-row-actions-kbd-focus:translate-x-0 group-row-actions-kbd-focus:opacity-100';
 
 export const sidebarRowRestActionsClass =
-  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 group-hover/row:absolute group-hover/row:opacity-0 group-focus-within/row-actions:absolute group-focus-within/row-actions:opacity-0';
+  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 group-hover/row:absolute group-hover/row:opacity-0 group-row-actions-kbd-focus:absolute group-row-actions-kbd-focus:opacity-0';
 
 export const SidebarContainer = React.forwardRef<
   HTMLDivElement,

@@ -26,7 +26,7 @@ export function TabCloseButton({
     <div
       className={cn(
         'relative flex size-5 shrink-0 items-center justify-center',
-        floating && 'absolute top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-within:opacity-100',
+        floating && 'absolute top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 kbd-focus-within:opacity-100',
         floating && (centered ? 'left-1/2 -translate-x-1/2' : 'right-1')
       )}
       data-tab-close-floating={floating ? '' : undefined}
