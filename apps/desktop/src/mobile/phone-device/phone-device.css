@@ -86,6 +86,7 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 .gg-phone-setup-field-title { display: flex; align-items: center; gap: var(--spacing-xs); color: var(--fg); font-size: var(--font-prose); line-height: var(--lh-prose); font-weight: var(--font-weight-medium); }
 .gg-phone-setup-field-title > svg { color: var(--muted-fg); }
 .gg-phone-setup-field-purpose { color: var(--muted-fg); font-size: var(--phone-font-note); line-height: var(--lh-body); white-space: normal; overflow-wrap: anywhere; }
+.gg-phone-setup-field-main > [data-slot='button']:not(.gg-phone-setup-disclosure) { border-radius: var(--phone-setup-pill); }
 .gg-phone-setup-field-main > [data-slot='button'][data-variant='secondary'] { border-color: var(--border-strong); background: transparent; }
 .gg-phone-setup-field > .gg-settings-note { margin: 0 var(--spacing-lg) var(--spacing-md); }
 .gg-phone-setup .gg-settings-card > .gg-phone-setup-field + .gg-phone-setup-field { margin-top: var(--spacing-sm); }
