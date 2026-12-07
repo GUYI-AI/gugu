@@ -5,7 +5,6 @@ export default {
   "previous": "上一步",
   "next": "下一步",
   "done": "完成",
-  "saveFailed": "导览进度保存失败，请重试。",
   "featureHeader": "三项常用功能",
   "featuresProgress": "功能短片（{{current}}/{{total}}）",
   "filmProgress": "动画播放进度",

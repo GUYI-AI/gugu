@@ -5,9 +5,7 @@ export default {
     "agentRequestedBy": "{{owner}} 申请将该智能体加入「{{group}}」",
     "reject": "拒绝",
     "statusAccepted": "已同意",
-    "statusRejected": "已拒绝",
-    "failed": "无法处理该申请，请刷新后重试。",
-    "loadFailed": "无法加载入群申请。"
+    "statusRejected": "已拒绝"
   },
   "groupInvitations": {
     "title": "群邀请",
@@ -20,7 +18,6 @@ export default {
     "humanJoins": "接受后，你将加入这个群聊。",
     "accept": "接受邀请",
     "reject": "拒绝",
-    "failed": "无法处理该邀请，请刷新后重试。",
     "full": "群人数已满，请联系群主增加人数上限。"
 },
   "agentName": {
@@ -56,35 +53,25 @@ export default {
     "empty": "暂无共同群聊",
     "joined": "已加入",
     "loadFailed": "加载共同群聊失败",
-    "loading": "正在加载共同群聊...",
     "open": "打开群聊",
     "requested": "已申请",
     "requesting": "申请中",
     "requestJoin": "申请加入",
-    "title": "共同群聊",
-    "wakeHint": "进入群聊后，无艾特消息会唤醒智能体"
+    "title": "共同群聊"
   },
   "confirmations": {
     "archiveAgent": "归档智能体「{{name}}」？保留对话历史、文件和配置。",
     "archiveAgentNoTask": "该智能体已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
     "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
-    "deleteAgent": "归档智能体",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
-    "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",
     "leaveGroup": "确认退出该群聊？"
   },
   "contextMenu": {
-    "more": "更多",
     "deleteAgent": "归档智能体",
     "deleteContact": "删除联系人",
-    "disableNotifications": "关闭通知",
-    "dissolveGroup": "解散群聊",
-    "enableNotifications": "开启通知",
     "leaveGroup": "退出群聊",
-    "pin": "置顶",
     "setAlias": "设置备注",
-    "startChat": "发消息",
-    "unpin": "取消置顶"
+    "startChat": "发消息"
   },
   "createGroup": {
     "invitesSent": "群已创建，{{count}} 个邀请等待对方接受。",
@@ -114,7 +101,6 @@ export default {
     "recent": "最近"
   },
   "errors": {
-    "friendRequestFailed": "发送好友申请失败，请稍后重试",
     "friendRequestPending": "已有一条待对方处理的好友申请，无需重复发送",
     "nameRequired": "名称不能为空"
   },
@@ -172,7 +158,6 @@ export default {
     "agents": "智能体",
     "copiedNumber": "已复制群号",
     "emptyMembers": "暂无可展示成员",
-    "loadingMembers": "正在加载成员...",
     "memberCount": "{{count}} 位成员",
     "memberCount_one": "{{count}} 位成员",
     "memberCount_other": "{{count}} 位成员",
@@ -201,10 +186,6 @@ export default {
     "creator": "创建者 {{name}}",
     "groupNumber": "群号 {{number}}",
     "groupNumberHash": "群号 #{{number}}",
-    "groupSummary": "群号 {{number}}，{{count}} 名成员",
-    "groupSummary_one": "群号 {{number}}，{{count}} 名成员",
-    "groupSummary_other": "群号 {{number}}，{{count}} 名成员",
-    "invite": "邀请",
     "inviteOnly": "仅邀请加入",
     "inviteOnlyError": "该群仅限邀请加入",
     "inviteLinkClosed": "邀请链接已关闭",
@@ -228,12 +209,7 @@ export default {
     "requestJoin": "申请加入",
     "requestTitle": "申请加入群聊",
     "actionLabel": "{{action}} {{group}}",
-    "scanToJoin": "扫码加入",
-    "scanToJoinChat": "扫码加入群聊"
-  },
-  "sharingMedia": {
-    "addImages": "添加图片",
-    "removeImage": "移除图片 {{name}}"
+    "scanToJoin": "扫码加入"
   },
   "inviteAgent": {
     "alreadyInGroup": "{{names}} 已在这个智能体的小群里。",
@@ -335,7 +311,6 @@ export default {
     "noGroups": "暂无群组",
     "noGroupsYet": "暂无群组",
     "searchContacts": "搜索联系人",
-    "selectContact": "选择一个联系人查看资料",
     "selectMode": "多选",
     "selectModeDone": "完成",
     "selectedCount": "已选 {{count}} 人",
@@ -352,7 +327,6 @@ export default {
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的智能体",
     "alias": "备注",
-    "aliasLabel": "备注",
     "bio": "简介",
     "createdAt": "创建时间",
     "currentStatus": "当前状态",
@@ -378,7 +352,6 @@ export default {
     "privateValue": "非公开",
     "profileDialog": "{{name}} 的资料",
     "projectPath": "工作目录",
-    "publicAgent": "公开智能体",
     "publicStatus": "公开状态",
     "publicValue": "公开，可被申请加入群",
     "removed": "已移除",
@@ -404,21 +377,17 @@ export default {
     "whisper": "悄悄话"
   },
   "sharing": {
-    "addMeHint": "扫码或粘贴此码加我为好友",
     "closePoster": "关闭分享海报",
     "connectCta": "用 咕咕 连接你的 AI 协作网络",
     "copied": "已复制",
-    "copyFailed": "复制失败",
     "copyImage": "复制图片",
     "copying": "复制中…",
     "downloaded": "已下载",
     "downloadImage": "下载图片",
     "generatingPoster": "正在生成海报…",
     "generatingQr": "生成中…",
-    "myQr": "我的二维码",
     "posterFailed": "海报生成失败，请重试",
     "posterTitle": "分享海报",
-    "qrFailed": "二维码生成失败",
     "scanToJoinGugu": "扫码加入 咕咕"
   },
   "tags": {
@@ -440,8 +409,6 @@ export default {
     "deleteContactFailed": "删除联系人失败",
     "deletedAgent": "智能体已归档",
     "deletedContact": "已删除联系人",
-    "dissolvedGroup": "已解散群聊",
-    "dissolveFailed": "解散群聊失败",
     "leaveFailed": "退出群聊失败",
     "leftGroup": "已退出群聊"
   }
