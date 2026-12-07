@@ -7,6 +7,7 @@ import { createFileSink } from './fileSnapshot'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { FileIntegrityError, fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision, type FileStageCommand } from '@gugu/core/shared/fileResolver'
 
 type NativeFileHostDependencies = {
@@ -447,7 +448,14 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       throw error
     }
   })
-  ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
+  ipc.handle('attachments:declare', async (event, row: AttachmentDeclareRequest) => {
+    try { return await host.attachment(scope(event), { ...row, op: 'declare' }) } catch (error) {
+      // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
+      // rule's does on publish: the sender is told why this file did not go.
+      if (!(error instanceof AttachmentsError)) throw error
+      return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details } }
+    }
+  })
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,

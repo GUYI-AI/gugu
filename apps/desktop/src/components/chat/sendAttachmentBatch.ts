@@ -135,13 +135,24 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
   const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
+  // The words go with the files that are sent: a file the server refuses fails on its own row and goes later on its own,
+  // so the words ride on the last file of the last send that the server took (its own row, if it took none).
+  const lastSend = args.files.length - (sendGroups.at(-1)?.size ?? 1)
   void (async () => {
+    let captioned = captionIndex
     // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
     for (const [index, row] of rows.entries()) {
-      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captionIndex ? words : undefined, sendGroups[index])
+      if (index === lastSend) captioned = await lastTaken(prepared, lastSend) ?? captionIndex
+      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
     }
   })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
   return rows.at(-1)?.message.id
+}
+
+/** The last of the files from `from` on whose declaring the server took, if any. */
+async function lastTaken(prepared: Promise<PreparedChatAttachment>[], from: number): Promise<number | undefined> {
+  const index = (await Promise.allSettled(prepared.slice(from))).findLastIndex(result => result.status === 'fulfilled')
+  return index === -1 ? undefined : from + index
 }
 
 async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, preparing: Promise<PreparedChatAttachment>, timing: AttachmentSendTiming, words: Words | undefined, sendGroup: SendGroup | undefined): Promise<void> {

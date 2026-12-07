@@ -486,7 +486,7 @@ export default {
     "filesSendFailed_one": "{{count}} file was not sent: {{guidance}}",
     "filesSendFailed_other": "{{count}} files were not sent: {{guidance}}",
     "failureReason": {
-      "tooLarge": "The file is too large. Reduce its size and send it again.",
+      "tooLarge": "The file is larger than the server allows. Reduce its size and send it again.",
       "signIn": "Your sign-in expired. Sign in and send again.",
       "denied": "You do not have permission to send. Check the conversation permissions before sending again.",
       "busy": "Too many sends. Wait a moment and send again.",
