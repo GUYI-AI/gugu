@@ -7,6 +7,7 @@ import { parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink
  * 真的打开过它(session-timeline service `readOpenedFile`)。
  */
 import { catalogCall } from './tool-calls';
+import { toolAnswer } from '../../../session-record/send-receipt';
 import type { TranscriptItem } from './turn';
 
 /** 打开过的一份东西。宿主给每条会话记的「输出」(desktop `sessions/session-outputs.ts`)就是这个形状:点卡片与从「输出」重开是同一份。 */
@@ -68,11 +69,17 @@ export function openedOutputOf(item: TranscriptItem): OpenedOutput | null {
   if (item.kind !== 'mcp-tool-call') return null;
   if (item.tool !== OPEN_IN_TAB_TOOL || !isGuguServer(item.server) || item.status !== 'done') return null;
   const input = parseObject(item.rawInput);
-  const answer = parseObject(item.outputText) ?? parseObject(item.rawOutput);
+  const answer = answerOf(item, ['url', 'path']);
   const url = stringField(answer, 'url') ?? stringField(input, 'url');
   if (url) return parseGuguLink(url) !== null ? null : { kind: 'page', url };
   const path = stringField(answer, 'path') ?? absolutePath(stringField(input, 'path'));
   return path ? { kind: 'file', path } : null;
+}
+
+/** The tool's answer naming one of `fields`, from its kept result or its text (`toolAnswer`: either may wrap the JSON). */
+function answerOf(item: { rawOutput?: string; outputText?: string }, fields: readonly string[]): Record<string, unknown> | null {
+  const names = (value: Record<string, unknown>) => fields.some((field) => typeof value[field] === 'string');
+  return toolAnswer(item.rawOutput, names, fields) ?? toolAnswer(item.outputText, names, fields);
 }
 
 /** POSIX `/x`、Windows `C:\x` / `C:/x` / `\\server\x`。其余 → null。 */
@@ -93,7 +100,7 @@ export function sentFileKeys(items: readonly TranscriptItem[]): Set<string> {
     const viaCatalog = catalogCall(item.tool, item.rawInput);
     const args = viaCatalog ? viaCatalog.args as Record<string, unknown> | null : parseObject(item.rawInput);
     const tool = viaCatalog?.tool ?? item.tool;
-    return [{ tool, args: args && typeof args === 'object' ? args : null, answer: parseObject(item.outputText) ?? parseObject(item.rawOutput) }];
+    return [{ tool, args: args && typeof args === 'object' ? args : null, answer: answerOf(item, ['file']) }];
   });
   const putPaths = new Map<string, string>();
   for (const call of calls) {

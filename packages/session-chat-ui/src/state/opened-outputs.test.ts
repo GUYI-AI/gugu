@@ -38,6 +38,18 @@ describe('opened-file cards and the files a turn sent', () => {
       send({ file: 'gugu-file://0f2d3c4b-1a2b-4c3d-8e9f-0a1b2c3d4e5f' })])).toEqual([]);
   });
 
+  it('Codex: the answer is read from the kept MCP result, not the "Wall time … Output:" text beside it', () => {
+    const codex = (item: ReturnType<typeof call>) => {
+      const answer = item.outputText;
+      return { ...item, rawOutput: JSON.stringify({ content: [{ type: 'text', text: answer }] }), outputText: `Wall time: 0.4991 seconds\nOutput:\n${answer}` };
+    };
+    const id = '0f2d3c4b-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
+    // Opened by a relative path: only the answer says where it is.
+    const opened = codex(call('session_open_in_tab', { path: 'image.jpeg' }, { opened: true, path: PICTURE, intent: 'pinned' }));
+    expect(cards([opened])).toEqual([{ kind: 'file', path: PICTURE }]);
+    expect(cards([codex(put(PICTURE, id)), opened, codex(send({ file: `gugu-file://${id}` }))])).toEqual([]);
+  });
+
   it('sending another file, or a send that failed, leaves the card', () => {
     expect(cards([open({ path: PICTURE }), send({ file_path: '/Users/me/other.jpeg' })])).toEqual([{ kind: 'file', path: PICTURE }]);
     expect(cards([open({ path: PICTURE }), send({ file_path: PICTURE }, { status: 'error' })])).toEqual([{ kind: 'file', path: PICTURE }]);
