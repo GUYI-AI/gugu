@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
@@ -150,12 +150,14 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
             </span>
           </MenuItem>
         ))}
-        <MenuSeparator />
         {/* The folder says its computer, so there is no computer picker beside it: another folder is browsed on the computer
-            picked here, and a computer is added here too (owner 12-03, one menu). */}
-        <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
-          <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
-        </MenuSubmenu>
+            picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
+            folders there are, a new one is always one click away. */}
+        <div className={pinnedMenuFooterClassName}>
+          <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
+            <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
+          </MenuSubmenu>
+        </div>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

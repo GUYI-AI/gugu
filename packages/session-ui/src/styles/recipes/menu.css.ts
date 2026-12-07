@@ -188,6 +188,20 @@ export const menuSearch = style(inRecipes({
   color: 'var(--menu-icon)',
 }));
 
+/**
+ * The search field's twin at the bottom: an action a long list must not scroll away (the folder menu's 「选其他文件夹…」).
+ * It stays at the foot of the surface while the rows above it scroll, over the surface's padding as the field is.
+ */
+export const menuPinnedFooter = style(inRecipes({
+  position: 'sticky',
+  bottom: 'calc(-1 * var(--gg-menu-padding, 4px))',
+  zIndex: 1,
+  margin: '4px calc(-1 * var(--gg-menu-padding, 4px)) calc(-1 * var(--gg-menu-padding, 4px))',
+  padding: 'var(--gg-menu-padding, 4px)',
+  borderTop: '1px solid var(--border)',
+  backgroundColor: 'inherit',
+}));
+
 // The magnifier fills the rows' 20px icon slot (a 14px glyph, centred), so the typed text starts where a row's label does.
 globalStyle(`${menuSearch} > svg:first-child`, inRecipes({ boxSizing: 'content-box', flexShrink: 0, width: 14, height: 14, paddingInline: 3 }));
 

@@ -219,6 +219,8 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
 /** The height cap of a long menu (@@@menu-long-list). Goes on the menu's popup. */
 export const searchableMenuClassName = menu.menuLongList
+/** An action pinned under a long menu's rows, the search field's twin at the bottom (menu.css.ts `menuPinnedFooter`). */
+export const pinnedMenuFooterClassName = menu.menuPinnedFooter
 const searchableSubmenuPopupStyle: CSSProperties = { width: 260 }
 
 /**
