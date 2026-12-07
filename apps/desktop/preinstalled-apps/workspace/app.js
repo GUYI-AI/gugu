@@ -588,6 +588,7 @@ const state = {
   backWanted: false, // a folder is open: the host's Back should be a folder up (holdBack)
   releaseBack: null, // the held claim's release, once it has succeeded
   folder: null, // the folder the list shows (子文件夹): a folder entry's id, null for the top
+  reveal: null, // a file of that folder the host asked to show (「在群文件夹中显示」): picked and scrolled to once drawn
   listed: new Set(), // the folders whose contents are known ('' the top): both roots are read one folder at a time
   more: new Map(), // the chat folders read so far ('' the top): { last } the last row read; the rest is read when wanted
   searched: null, // a search's answer from the whole chat: { needle, entries, full } (full: there may be more)
@@ -755,7 +756,7 @@ async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
   hearOpenInApps()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder ? ctx.viewState : undefined
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
@@ -766,6 +767,7 @@ async function applyContext(ctx) {
     state.picked = new Set(Array.isArray(restored.picked) ? restored.picked.filter((id) => typeof id === 'string') : [])
     state.selecting = restored.selecting === true
     state.pickFrom = typeof restored.pickFrom === 'string' ? restored.pickFrom : null
+    state.reveal = typeof restored.reveal === 'string' ? restored.reveal : null
     $('filter').value = state.filter
     $('filter-clear').hidden = !state.filter
     showSearch(!!state.filter, false)
@@ -808,6 +810,7 @@ async function applyContext(ctx) {
     // The same place, more said of it (its path, its machine): the line that says where it is says so.
     renderCrumbs()
     if (restored && inWorkspace() && !ctx.file) void listDownTo(state.folder ?? '')
+    else if (restored && state.root === 'chat' && !ctx.file) void refreshList()
   }
   // The host hands this page a file when it picked this App for it (真源 §2.6: a click goes to the host,
   // which picks the most specific claim; .md and plain .json are this App's). The host's header then has
@@ -1287,7 +1290,9 @@ function renderList() {
   const filtering = Object.values(state.filters).some(Boolean)
   // Another order, a kind or a filter is about every file of the folder: the rest of it is read first.
   // (One whose read failed says so in the banner, and shows what it has.)
-  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering)
+  // A file asked to be shown (`state.reveal`) and not read yet is further down the folder: the rest is read for it too.
+  const revealed = state.reveal && !needle ? state.entries.find((e) => e.id === state.reveal && (e.parentId ?? '') === here) : undefined
+  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering || (!!state.reveal && !revealed))
   if (wantsAll) void readMore(here, true)
   if (wantsAll || (!shown.length && canRead() && !state.listError && !state.listed.has(state.folder ?? ''))) {
     list.replaceChildren()
@@ -1313,6 +1318,12 @@ function renderList() {
   // other orders: every file, one list. A long section shows its first SECTION_ROWS with 「再显示 N 条」 under them.
   const drawn = []
   const draw = (entries) => { for (const entry of entries) { rows.push(item(entry)); drawn.push(entry) } }
+  // Its section is opened for it, in full: it is drawn wherever it falls.
+  if (revealed) {
+    const key = fileUnavailable(revealed) ? unavailableState(revealed) : sectionOf(changedAt(revealed), now).key
+    state.closedSections.delete(key)
+    state.openSections.add(key)
+  }
   if (state.sort === 'recent') {
     const sections = []
     for (const entry of files) {
@@ -1348,8 +1359,13 @@ function renderList() {
   // 多选: what is picked stays picked while it is on screen; the order a range runs along is the order drawn (a folded
   // section, or the rows past 「再显示」, are not on screen: neither picked nor in a range).
   state.order = drawn.map((e) => e.id)
+  // The file asked to be shown, drawn (or the folder read to its end without it): it is the one picked, in sight.
+  const shownRow = revealed && state.order.includes(revealed.id) ? revealed.id : null
+  if (shownRow) state.picked = new Set([shownRow])
+  if (revealed || (state.reveal && !partial && !state.listing)) state.reveal = null
   for (const id of state.picked) if (!state.order.includes(id)) state.picked.delete(id)
   renderPicks()
+  if (shownRow) [...list.querySelectorAll('li.file')].find((li) => li.dataset.id === shownRow)?.scrollIntoView({ block: 'center' })
   // A row's menu goes with its row (the list is drawn anew when the workspace changes).
   if (state.menuAnchor && !state.menuAnchor.isConnected) closeMenu()
   if (state.details) {
