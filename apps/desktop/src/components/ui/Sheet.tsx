@@ -46,6 +46,7 @@ export const PAGE_MODAL_FRAME = {
   desktopMaxHeight: 'calc(100dvh - 64px)',
   desktopHeight: '760px',
   zIndex: 'var(--z-settings)',
+  focusFrame: true,
 } as const satisfies Partial<SheetProps>
 
 interface SheetProps {
@@ -92,6 +93,11 @@ interface SheetProps {
   /** Explicit focus target for a nested sheet to restore when it closes. */
   finalFocus?: DialogPrimitive.Popup.Props['finalFocus']
   /**
+   * Focus the sheet itself when it opens, not its first control. A whole page (PAGE_MODAL_FRAME) opens this way: its
+   * first control is the ✕, and a page reopened at startup (no click yet) drew the focus ring on it.
+   */
+  focusFrame?: boolean
+  /**
    * Id of a Dialog.Title supplied by the caller inside the popup. When present, the caller's
    * visible title is the dialog's accessible name and Sheet does not add a second hidden title.
    */
@@ -114,7 +120,7 @@ export function Sheet({
   desktopMaxHeight = 'min(560px, calc(100dvh - 32px))',
   desktopHeight,
   mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
-  testId, ariaLabel, finalFocus, titleId,
+  testId, ariaLabel, finalFocus, focusFrame = false, titleId,
   closeOnBackdrop = true, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
@@ -198,6 +204,7 @@ export function Sheet({
             ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
             aria-modal="true"
+            initialFocus={focusFrame ? { current: popup } : undefined}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
             data-testid={testId}
