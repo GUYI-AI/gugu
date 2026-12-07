@@ -17,7 +17,7 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  *
  * Narrow (the container queries in app-store.css): the search box gives up its width first; narrower still, the rail
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
- * itself as a panel.
+ * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
 type Slot = 'rail' | 'search' | 'tools';
 type Shell = { places: Record<Slot, HTMLElement | null>; setRailLabel: (label: string | null) => void };
