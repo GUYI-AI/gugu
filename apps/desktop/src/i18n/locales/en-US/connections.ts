@@ -1,7 +1,6 @@
 export default {
   "device": "Device",
   "allDevices": "All devices",
-  "chooseDevice": "Choose a device before connecting this app.",
   "platform": "Platform",
   "accounts": "Accounts",
   "disconnect": "Disconnect",
@@ -174,29 +173,6 @@ export default {
     }
   },
   "machine": {
-    "stale": "This resource has not been updated to its current version.",
-    "applicationFailed": "{{domain}} “{{resource}}” could not be applied.",
-    "changed": "This item has changed. Reopen it before editing.",
-    "authorizationUnavailable": "Authorization could not start because its execution environment is unavailable.",
-    "accessFailed": "Access to this resource could not be verified.",
-    "identityFailed": "The owner of this assistant resource could not be determined.",
-    "invalidResource": "The resource name or content is invalid.",
-    "tooLarge": "This resource exceeds the save limit.",
-    "unprepared": "Not prepared yet",
-    "readTimedOut": "This content could not be read in time. It will refresh automatically.",
-    "collectionFailed": "This resource could not be read. It will refresh automatically.",
-    "openFailed": "Could not open {{name}}'s files",
-    "readFailed": "Could not read: {{message}}",
     "retry": "Retry"
-  },
-  "resourceKinds": {
-    "memory": "Memory",
-    "personality": "Personality",
-    "files": "Files",
-    "skills": "Skills",
-    "schedules": "Scheduled task",
-    "integrations": "Application",
-    "voice-notes": "Voice note",
-    "tasks": "Task"
   }
 } as const;

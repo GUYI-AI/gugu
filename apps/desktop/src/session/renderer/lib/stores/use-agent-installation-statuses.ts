@@ -103,6 +103,34 @@ export function useBusyInstallAgents(): ReadonlySet<string> {
   return useMemo(() => new Set<string>(key ? key.split(',') : []), [key]);
 }
 
+/** The notice key of one agent's install / update: its update notice, and the failure that takes that notice's place. */
+export function agentOperationNoticeKey(id: string): string {
+  return `agent-operation:${id}`;
+}
+
+/**
+ * Each agent's last install or update failure on this host, until its next attempt — the same reading the agent's own
+ * source list shows (`pickLastInstallError` / `pickLastUpdateError`), for the agents that have one.
+ */
+export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErrorPresentation> {
+  const host = useLibraryHost();
+  const { translate } = useSessionMessages();
+  const busy = useBusyInstallAgents();
+  const installs = useMutationState({ filters: { mutationKey: opKey('install', host.key) }, select: selectOpState });
+  const updates = useMutationState({ filters: { mutationKey: opKey('update', host.key) }, select: selectOpState });
+  const failures = new Map<string, AgentInstallErrorPresentation>();
+  for (const id of new Set([...installs, ...updates].flatMap((entry) => entry.vars ? [entry.vars.id] : []))) {
+    // The later of the two attempts is the one that counts: an update that succeeded after a failed install is not failed.
+    const lastInstall = Math.max(0, ...installs.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
+    const lastUpdate = Math.max(0, ...updates.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
+    const failure = lastInstall > lastUpdate
+      ? pickLastInstallError(installs, id, busy.has(id), { translate })
+      : pickLastUpdateError(updates, id, busy.has(id), { translate });
+    if (failure) failures.set(id, failure);
+  }
+  return failures;
+}
+
 export function useUninstallingAgents(): ReadonlySet<string> {
   const host = useLibraryHost();
   const pending = useMutationState({
@@ -216,8 +244,9 @@ export function useAgentInstallationStatuses() {
    * 什么都不知道(既不知道是没有安装命令、还是命令跑挂了、还是装完探测不到)。
    * 文案由 `getAgentInstallErrorPresentation` 按错误类型写,这里把它接上。
    */
-  const failureToast = (title: string, description: ReactNode) =>
-    toast({ title, description, variant: 'destructive' });
+  // Under the agent's operation key: where that agent's update notice is up, the notice shows the failure in place of it.
+  const failureToast = (id: string, title: string, description: ReactNode) =>
+    toast({ key: agentOperationNoticeKey(id), title, description, variant: 'destructive' });
 
   const diagnosticToastDescription = (presentation: AgentInstallErrorPresentation): ReactNode =>
     createElement(
@@ -242,6 +271,7 @@ export function useAgentInstallationStatuses() {
         toast({ title: translate('agentsPage.installSucceeded', { name }) });
       } else {
         failureToast(
+          vars.id,
           translate('agentsPage.installFailedTitle', { name }),
           diagnosticToastDescription(
             getAgentInstallErrorPresentation(result.error, { translate }),
@@ -251,6 +281,7 @@ export function useAgentInstallationStatuses() {
     },
     onError: (error, vars) => {
       failureToast(
+        vars.id,
         translate('agentsPage.installFailedTitle', { name: nameOf(vars.id) }),
         error.message,
       );
@@ -287,12 +318,13 @@ export function useAgentInstallationStatuses() {
             toast({ title: translate('agentsPage.updateUnverified', { name }) });
           }
         } catch (error) {
-          failureToast(translate('agentsPage.updateUnverified', { name }), messageForUser(error));
+          failureToast(vars.id, translate('agentsPage.updateUnverified', { name }), messageForUser(error));
         }
       } else if (result.error.type === 'cancelled') {
         toast({ title: translate('agentsPage.updateCancelled') });
       } else {
         failureToast(
+          vars.id,
           translate('agentsPage.updateFailedTitle', { name }),
           diagnosticToastDescription(
             getAgentUpdateErrorPresentation(result.error, { translate }),
@@ -302,6 +334,7 @@ export function useAgentInstallationStatuses() {
     },
     onError: (error, vars) => {
       failureToast(
+        vars.id,
         translate('agentsPage.updateFailedTitle', { name: nameOf(vars.id) }),
         error.message,
       );

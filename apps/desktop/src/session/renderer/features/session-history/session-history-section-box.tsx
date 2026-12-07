@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -63,7 +63,7 @@ export function SessionHistorySectionBox({
             className="flex h-10 items-center justify-center"
             data-testid="session-history-section-loading"
           >
-            <Spinner size="sm" />
+            <LoadingIndicator size="inline" />
           </div>
         ) : null}
       </div>
