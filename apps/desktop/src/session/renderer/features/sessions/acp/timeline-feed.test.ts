@@ -30,7 +30,7 @@ vi.mock('@renderer/lib/machine-clients', () => {
     },
   };
 });
-const { RemoteTimelineFeed } = await import('./remote-timeline-feed');
+const { TimelineFeed } = await import('./timeline-feed');
 
 function setLink(state: string) {
   link.state = state;
@@ -42,7 +42,7 @@ describe('the history of a session on another machine', () => {
     host.snapshot.mockResolvedValue({ ok: true, value: { cursor: { epoch: 'e1', seq: 1 }, turns: [], settlements: [], hasOlder: false } });
     host.subscribe.mockImplementation(async (input: { subscriptionId: string }) => ({ ok: true, value: { subscriptionId: input.subscriptionId } }));
     host.unsubscribe.mockResolvedValue(undefined);
-    const feed = new RemoteTimelineFeed('S', 'machine', vi.fn(), vi.fn());
+    const feed = new TimelineFeed('S', 'machine', vi.fn(), vi.fn());
     await feed.open();
     expect(host.subscribe).toHaveBeenCalledTimes(1);
 

@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { fetch, relay, credential } = vi.hoisted(() => ({
+const { fetch, relay, credential, spendBlocked } = vi.hoisted(() => ({
   fetch: vi.fn<(_url: string, _init: RequestInit) => Promise<Response>>(),
   relay: vi.fn<(_session: string, _route: string, _models: string[]) => string | undefined>(),
   credential: vi.fn<() => Promise<string>>(),
+  spendBlocked: vi.fn<(_session: string) => string | undefined>(),
 }))
 
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch } }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
-  credentialForRuntimeRequest: credential, platformToolRelayForSession: relay,
+  credentialForRuntimeRequest: credential, platformToolRelayForSession: relay, platformSpendBlockedForSession: spendBlocked,
 }))
 
 import { platformAudioTranscriptionForSession } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-transcription'
@@ -66,8 +67,22 @@ describe('platform audio transcription', () => {
   test('does not report a provider error body or emit a malformed transcript', async () => {
     relay.mockReturnValue('https://staging.example.test')
     fetch.mockResolvedValueOnce(new Response('private provider detail', { status: 403 }))
-    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^The transcription service refused the request \(HTTP 403\)\. This was not charged\. Try again in a moment; if it keeps failing, the recording may be unsupported or too long\.$/)
+    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^The transcription service refused the request \(HTTP 403\)\. This was not charged\. Try again in a moment\.$/)
     fetch.mockResolvedValueOnce(Response.json({ text: 'Hello.', segments: [] }))
     await expect(tool().run(audio, true, signal())).rejects.toThrow('invalid transcript')
+  })
+
+  test('says the gateway\'s own words for a refusal (gugu-dev#2368)', async () => {
+    relay.mockReturnValue('https://staging.example.test')
+    fetch.mockResolvedValueOnce(Response.json({ error: { message: 'The file is too long.', type: 'invalid_request_error' } }, { status: 400 }))
+    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^The file is too long\.$/)
+  })
+
+  test('an account with no credit to spend hears the gateway\'s sentence before anything is sent (gugu-dev#2368)', async () => {
+    relay.mockReturnValue('https://staging.example.test')
+    spendBlocked.mockReturnValue('咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。')
+    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。$/)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(credential).not.toHaveBeenCalled()
   })
 })

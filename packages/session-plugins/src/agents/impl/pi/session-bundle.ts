@@ -15,6 +15,7 @@ import type {
 } from '@gugu/session-core/agents/plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization, sessionMcpStdioEnv } from '../../helpers/session-mcp';
 import { definedEnv } from '../../helpers/session-bundle-env';
+import { sessionConfigRootView } from '../../helpers/session-bundle';
 import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
@@ -350,16 +351,14 @@ function childEnv(
 }
 
 function modelArtifact(
-  surface: SessionpageSessionSurface,
-  bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>
+  bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>,
+  agentDir: string,
 ): SessionMaterialization['artifacts'][number] | null {
   const model = bundle.model;
   if (!model) return null;
   if (model.dialect !== 'pi-models-json' || !model.platformProvider || !model.model) {
     throw new Error('Pi platform model requires pi-models-json, a selected model and relay credentials');
   }
-  const guguHome = bundle.env.GUGU_HOME?.trim();
-  if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
   const entries = [
     {
       id: model.model,
@@ -398,7 +397,7 @@ function modelArtifact(
     }));
     if (!providers[piProviderId(model)]) throw new Error('The selected custom Pi provider is missing from the catalog');
     return {
-      path: join(piAgentDir(surface, guguHome), PI_MODELS_RELATIVE),
+      path: join(agentDir, PI_MODELS_RELATIVE),
       mode: 0o600,
       target: 'gugu-home',
       content: `${JSON.stringify({ providers }, null, 2)}\n`,
@@ -406,7 +405,7 @@ function modelArtifact(
   }
   const api = piProviderApi(model.wireProtocol);
   return {
-    path: join(piAgentDir(surface, guguHome), PI_MODELS_RELATIVE),
+    path: join(agentDir, PI_MODELS_RELATIVE),
     mode: 0o600,
     target: 'gugu-home',
     content: `${JSON.stringify({
@@ -536,31 +535,38 @@ function acpSettingsArtifact(
   };
 }
 
-/** Shared model files and environment for sessions and isolated catalog probes. */
+/**
+ * Model files and environment for sessions and isolated catalog probes. `models.json` (and on the ACP leg
+ * `settings.json`: default model, thinking level) are this session's, so they go into its view of the Pi config root
+ * (`sessionConfigRootView`); everything else, `sessions/` included, is the shared root through links.
+ */
 export function materializePiModelConfig(
   surface: SessionpageSessionSurface,
   bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>
-): Pick<SessionMaterialization, 'env' | 'artifacts'> {
+): Pick<SessionMaterialization, 'env' | 'artifacts' | 'symlinks' | 'directorySymlinkOverlays'> {
   const env: Record<string, string> = {};
   const model = bundle.model;
   if (model) {
     if (model.dialect !== 'pi-models-json' || !model.platformProvider || !model.model) {
       throw new Error('Pi platform model requires pi-models-json, a selected model and relay credentials');
     }
-    const guguHome = bundle.env.GUGU_HOME?.trim();
-    if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
-    env[PI_AGENT_DIR_ENV] = piAgentDir(surface, guguHome);
     env.GUGU_PI_API_KEY = model.platformProvider.apiKey;
   }
-  const agentDir = surface === 'acp' ? acpAgentDir(bundle) : null;
-  if (agentDir) env[PI_AGENT_DIR_ENV] = agentDir;
-  const models = modelArtifact(surface, bundle);
+  // The terminal leg without a platform model runs on the person's own Pi root: nothing of Gugu's to write.
+  if (surface === 'tui' && !model) return { env, artifacts: [] };
+  const guguHome = bundle.env.GUGU_HOME?.trim();
+  if (!guguHome) throw new Error('Pi session requires GUGU_HOME');
+  const view = sessionConfigRootView(bundle, 'Pi', `pi-${PI_AGENT_DIR_LEAF[surface]}`, piAgentDir(surface, guguHome), ['sessions']);
+  env[PI_AGENT_DIR_ENV] = view.dir;
+  const models = modelArtifact(bundle, view.dir);
   return {
     env,
     artifacts: [
-      ...(agentDir ? [acpSettingsArtifact(bundle, agentDir)] : []),
+      ...(surface === 'acp' ? [acpSettingsArtifact(bundle, view.dir)] : []),
       ...(models ? [models] : []),
     ],
+    symlinks: view.symlinks,
+    directorySymlinkOverlays: view.directorySymlinkOverlays,
   };
 }
 
@@ -591,6 +597,8 @@ function materializeSessionAcp(
       })),
       ...modelConfig.artifacts,
     ],
+    symlinks: modelConfig.symlinks,
+    directorySymlinkOverlays: modelConfig.directorySymlinkOverlays,
     report: acpReport(base, autonomy),
   };
 }
@@ -634,6 +642,8 @@ export function materializePiSessionBundle(
       })),
       ...modelConfig.artifacts,
     ],
+    symlinks: modelConfig.symlinks,
+    directorySymlinkOverlays: modelConfig.directorySymlinkOverlays,
     report: report(ctx, promptValue, bundle),
   };
 }
