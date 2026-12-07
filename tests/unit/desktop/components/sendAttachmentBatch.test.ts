@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Read-only is decided when a message is sent (the chip's 「只读」): the files picked read-only commit with read_only,
-// the others commit without it.
+// Sending several files: read-only is decided when a message is sent (the chip's 「只读」), and the send comes on screen
+// whole (its rows appended only once all are staged).
 import { expect, it, vi } from 'vitest'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({
   attachmentsEndpoint: async () => ({}),
@@ -28,4 +29,19 @@ it('commits the files picked read-only with read_only, and only those', async ()
   expect(commits[1]).toMatchObject({ file_name: 'notes.txt' })
   expect(commits[1]).not.toHaveProperty('read_only')
   expect(outbox.failAttachmentUpload).not.toHaveBeenCalled()
+})
+
+it('puts every row of a send on screen only once all of them are staged', async () => {
+  if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
+  const files = ['a.pdf', 'b.pdf', 'c.mp4'].map(name => new File([name], name))
+  const events: string[] = []
+  const outbox = {
+    stageAttachment: vi.fn(async (message: MessageItem) => { events.push(`stage ${message.id}`) }),
+    commitAttachment: vi.fn(async () => {}),
+    failAttachmentUpload: vi.fn(async () => {}),
+    outbox: { discard: vi.fn(async () => {}) },
+  }
+  await sendAttachmentBatch({ files, chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox,
+    appendMessage: message => { events.push(`append ${message.id}`) } })
+  expect(events.map(event => event.split(' ')[0])).toEqual(['stage', 'stage', 'stage', 'append', 'append', 'append'])
 })

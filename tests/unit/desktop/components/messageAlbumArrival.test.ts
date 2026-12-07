@@ -1,30 +1,7 @@
-// @vitest-environment jsdom
-// A send of several files is drawn whole from its first frame: the sender's rows come on screen together, and a reader
-// draws a send only once it is whole (@@@whole-send).
-import { expect, it, vi } from 'vitest'
+// A reader draws a send of several files only once it is whole (@@@whole-send): its first drawn frame is its final shape.
+import { expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { collapseSendGroups, SEND_ARRIVAL_WAIT_MS } from '../../../../apps/desktop/src/components/chat/messageAlbum'
-
-vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({
-  attachmentsEndpoint: async () => ({}),
-  prepareChatAttachment: async (_endpoint: unknown, file: File) => ({ staging_key: `staged-${file.name}`, sha256: 'ab'.repeat(32), size_bytes: file.size }),
-}))
-const { sendAttachmentBatch } = await import('../../../../apps/desktop/src/components/chat/sendAttachmentBatch')
-
-it('puts every row of a send on screen only once all of them are staged', async () => {
-  if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
-  const files = ['a.pdf', 'b.pdf', 'c.mp4'].map(name => new File([name], name))
-  const events: string[] = []
-  const outbox = {
-    stageAttachment: vi.fn(async (message: MessageItem) => { events.push(`stage ${message.id}`) }),
-    commitAttachment: vi.fn(async () => {}),
-    failAttachmentUpload: vi.fn(async () => {}),
-    outbox: { discard: vi.fn(async () => {}) },
-  }
-  await sendAttachmentBatch({ files, chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox,
-    appendMessage: message => { events.push(`append ${message.id}`) } })
-  expect(events.map(event => event.split(' ')[0])).toEqual(['stage', 'stage', 'stage', 'append', 'append', 'append'])
-})
 
 const T = Date.parse('2026-12-07T00:00:00Z')
 const row = (id: string, seq: number, over: Partial<MessageItem> = {}): { type: 'message'; message: MessageItem } => ({ type: 'message', message: {
