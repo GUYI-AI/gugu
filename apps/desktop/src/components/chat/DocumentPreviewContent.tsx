@@ -47,6 +47,10 @@ const DOCX_ZIP_LIMITS: ZipLimits = {
 /**
  * xlsx 一张大表的 XML 解压后动辄几十 MB(本机样本:50 万格 ≈ 11 MB),docx 那份 32 MB 的单项上限会把
  * 「先显示前面一部分」的大表整个挡掉 —— 单项放到与 `@silurus/ooxml` 自己的默认预算一致(128 MiB)。
+ *
+ * 群聊里点开 Office 走的是「咕咕办公」App,它页内自己读包、按真实字节计数,ceiling 与这里对齐
+ * (单项 128 MiB、单次打开累计 256 MiB):gugu-apps `sources/office/app/skills/office/lib/ooxml-read.js`
+ * (MAX_PART_BYTES / MAX_OPEN_BYTES)。两仓没法共用常量,改一边记得同步另一边。
  */
 const XLSX_ZIP_LIMITS: ZipLimits = { ...DOCX_ZIP_LIMITS, maxEntryUncompressedBytes: 128 * 1024 * 1024 }
 
