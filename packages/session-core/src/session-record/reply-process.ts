@@ -37,7 +37,7 @@ export function sourceChatMatches(facts: DeliveryReadFacts, chatId: unknown): bo
 }
 
 function isRootGuguTool(item: ToolCallItem, tool: string): item is McpToolCall {
-  return item.kind === 'mcp-tool-call' && (item.tool === tool || item.tool.endsWith(`__${tool}`)) && isGuguServer(item.server) && !item.parentToolCallId;
+  return item.kind === 'mcp-tool-call' && item.tool === tool && isGuguServer(item.server) && !item.parentToolCallId;
 }
 
 // @@@send-read-once — reuse parsed fields across transcript rebuilds until the running call changes them.

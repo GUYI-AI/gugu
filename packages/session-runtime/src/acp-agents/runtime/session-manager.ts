@@ -1,4 +1,4 @@
-import { mcpToolNamesOn, type IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import { noteCodexPreparation } from './codex-preparation-progress';
 import type { AcpPermissionParams } from '@gugu/session-core/agents/plugins';
 import { trimItemsForTransport } from '@gugu/session-core/session-record';
@@ -1933,8 +1933,6 @@ export class SessionManager implements InboundRouter {
       ...(provider?.capabilities.acp.sessionModes
         ? { sessionModes: provider.capabilities.acp.sessionModes }
         : {}),
-      // How Gugu's tools are spelled on this leg (`withGuguToolIdentity`): the harness's own declaration.
-      toolSpelling: provider?.capabilities.mcp.kind === 'supported' ? mcpToolNamesOn(provider.capabilities.mcp.toolNames, 'acp') : { kind: 'unmeasured' },
       historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
       revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
       ...this.cellTurnFailure(input.providerId),

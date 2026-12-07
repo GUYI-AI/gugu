@@ -12,17 +12,17 @@ import type { TranscriptItem } from './turn';
 export type OpenedOutput = { kind: 'file'; path: string } | { kind: 'page'; url: string };
 
 /**
- * 咕咕给 agent 的那台 MCP server 的名字。gugu 拉起的会话叫 `gugu`(electron/mcp/gugu-mcp-name.mjs);
- * 用户自己装的 Claude Code 插件形态叫 `plugin_<插件名>_gugu`。只认这两种,❌ 按 `open_in_tab` 子串猜 ——
- * 别的 server 恰好有个同名工具,猜错就凭空多一张卡。
+ * 咕咕给 agent 的那台 MCP server 的名字:`gugu`。各家自己的写法(Claude Code 插件形态的 `plugin_<插件名>_gugu`
+ * 也在内)进来时就已按这家的声明改成 `mcp__gugu__<tool>`(`guguToolEvent`),这里只认这一个名字;
+ * ❌ 按 `open_in_tab` 子串猜 —— 别的 server 恰好有个同名工具,猜错就凭空多一张卡。
  */
 export function isGuguServer(server: string | undefined): boolean {
-  return server === 'gugu' || (server?.startsWith('plugin_') === true && server.endsWith('_gugu'));
+  return server === 'gugu';
 }
 
 /**
  * An MCP call's server and tool, from its canonical name `mcp__<server>__<tool>`. Each harness's own spelling of Gugu's
- * tools is turned into that name before the fold reads it (`withGuguToolIdentity`, by the session's declaration), so
+ * tools is turned into that name where it enters (`guguToolEvent`, by the session's declaration), so
  * this knows one spelling and no harness. Any other name stays unrecognized: ❌ guessing a server would invent one that
  * does not exist. It goes by name because ACP's tool kinds have no MCP kind (owner, 2026-09-05).
  */

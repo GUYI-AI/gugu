@@ -103,9 +103,9 @@ async function read(input) {
   if (!cached) {
     let sink, settlementAt = null
     // The phone runs Pi with Gugu's tools and no others, each by its bare name: Gugu's spelling here is `host`.
-    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [] },
+    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [], toolNames: { kind: 'host' } },
       async start(events) { sink = events; events.onEntries(entries) }, async catchUp() {}, stop() {},
-    }, { sessionId, toolSpelling: { kind: 'host' }, now: () => settlementAt ?? Date.now() })
+    }, { sessionId, now: () => settlementAt ?? Date.now() })
     cached = { timeline, sink, entries, revision, settle: value => {
       settlementAt = value.resolvedAt
       try { timeline.settle({ itemId: value.itemId, optionId: value.optionId, by: value.resolvedBy }) }

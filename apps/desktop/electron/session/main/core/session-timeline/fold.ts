@@ -8,7 +8,6 @@ import {
   TIMELINE_ARCHIVE_VERSION,
   type TimelineArchive,
 } from '@gugu/session-core/session-record';
-import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
 
 export type FoldRequest = {
@@ -16,8 +15,6 @@ export type FoldRequest = {
   parentLineage?: readonly RecordLineageNode[];
   sessionId: string;
   answerableQuestions?: boolean;
-  /** How Gugu's tools are spelled in this session (`toolSpellingFor`). */
-  toolSpelling: GuguToolSpelling;
   /** The checkpoint file: read before the fold, written after it. */
   checkpoint: string;
   /** The session's turn store (`turn-store.ts`): the turns the checkpoint does not hold. */
@@ -52,7 +49,6 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
     onError: (error) => { failure ??= error; },
     turnStore: createTurnStore(request.turns),
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
-    toolSpelling: request.toolSpelling,
   });
   if (started) {
     // Asked once the source has found its record: before that, naming the file means searching the roots for it.

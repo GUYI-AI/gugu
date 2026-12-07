@@ -14,7 +14,7 @@ import {
   type SessionMaterializationField,
   mcpToolNamesOn,
 } from '@gugu/session-core/agents/plugins';
-import { AcpTranscriptParser, decodeSessionUpdate } from '@gugu/session-core/acp';
+import { AcpTranscriptParser, decodeSessionUpdate, guguToolEvent } from '@gugu/session-core/acp';
 import { INSTALL_METHODS } from '@gugu/session-core/deps';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -235,17 +235,17 @@ describe('pluginRegistry', () => {
     for (const [harness, names] of declared) {
       const call = callOf(names);
       if (!call) continue;
-      const parser = new AcpTranscriptParser({ sessionId: 's', toolSpelling: names });
-      parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: call.title, kind: 'other', status: 'completed', rawInput: JSON.parse(call.rawInput) }));
+      const parser = new AcpTranscriptParser({ sessionId: 's' });
+      parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: call.title, kind: 'other', status: 'completed', rawInput: JSON.parse(call.rawInput) }), names));
       const items = parser.activeTurn?.items ?? [];
-      expect(items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: expect.stringMatching(/^(gugu|plugin_.+_gugu)$/), tool: 'widget_send' }]);
+      expect(items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: 'gugu', tool: 'widget_send' }]);
       expect(JSON.parse((items[0] as { rawInput?: string }).rawInput ?? 'null'), harness).toEqual({ x: 1 });
     }
   });
 
   it('reads no spelling the session did not declare', () => {
-    const parser = new AcpTranscriptParser({ sessionId: 's', toolSpelling: { kind: 'unmeasured' } });
-    parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: 'gugu_widget_send', kind: 'other', status: 'completed' }));
+    const parser = new AcpTranscriptParser({ sessionId: 's' });
+    parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: 'gugu_widget_send', kind: 'other', status: 'completed' }), { kind: 'unmeasured' }));
     expect(parser.activeTurn?.items).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
   });
 

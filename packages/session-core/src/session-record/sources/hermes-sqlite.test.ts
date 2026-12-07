@@ -225,8 +225,9 @@ describe('hermes state.db 记录源', () => {
     ];
     const { path } = await stageDb(fixture, rows, true);
     const timeline = await createSessionTimeline(
-      createHermesSqliteSource({ harness: 'hermes', providerSessionId: fixture.session.id, roots: [path] }),
-      { sessionId: 'conv-hermes', toolSpelling: { kind: 'proxied', prefix: 'mcp__gugu__', proxyTool: 'tool_call', callsArg: 'calls', toolArg: 'name', argsArg: 'arguments', evidence: 'test' } },
+      createHermesSqliteSource({ harness: 'hermes', providerSessionId: fixture.session.id, roots: [path],
+        toolNames: { kind: 'proxied', prefix: 'mcp__gugu__', proxyTool: 'tool_call', callsArg: 'calls', toolArg: 'name', argsArg: 'arguments', evidence: 'test' } }),
+      { sessionId: 'conv-hermes' },
     );
     disposers.push(() => timeline.dispose());
     const send = collectItems(timeline.getSnapshot().turns).find((item) => item.kind === 'mcp-tool-call');

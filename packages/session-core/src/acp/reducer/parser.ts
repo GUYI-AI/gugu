@@ -1,5 +1,4 @@
 import { findEntityOwner } from './entity-owner';
-import type { GuguToolSpelling } from './gugu-tool-spelling';
 import { messageEntityId } from './ids';
 /** Stateful projection of domain events. Protocol decoding belongs to transport/history ingress. */
 
@@ -17,8 +16,6 @@ export interface AcpTranscriptParserDeps {
   newTurnReference?: () => string;
   /** See `ReducerDeps.turnIndexBase`. */
   turnIndexBase?: number;
-  /** How Gugu's tools are spelled in this session (`withGuguToolIdentity`); absent: unmeasured, only `mcp__<server>__<tool>`. */
-  toolSpelling?: GuguToolSpelling;
 }
 
 export type ReplayResult = {

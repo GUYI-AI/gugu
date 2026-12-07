@@ -1,4 +1,4 @@
-import type { AttachmentRef, GuguToolSpelling, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
+import type { AttachmentRef, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
 import type {
   AcpAgentApi,
   AcpRevert,
@@ -65,8 +65,6 @@ export interface SessionCellDeps {
   sessionId: string;
   projectId: string;
   providerId: string;
-  /** How Gugu's tools are spelled in this session's transcript: the harness's declaration on the ACP leg. */
-  toolSpelling?: GuguToolSpelling;
   acpSessionId: string;
   /**
    * 这条会话的凭据由宿主提供(咕咕平台票,或模型连接里用户自己的 key)。那时被鉴权拒说的是那份凭据,

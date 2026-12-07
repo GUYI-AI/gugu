@@ -441,7 +441,6 @@ export function testPluginHost(
         ...(options.autoApproveModes ? { modes: options.autoApproveModes } : {}),
       },
       auth: options.authProvider?.auth ?? { kind: 'none' },
-      mcp: { kind: 'none' },
       hostDependency: {
         binaryNames: [providerId],
         installCommands: {},

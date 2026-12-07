@@ -1,6 +1,6 @@
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
-import type { GuguToolSpelling } from '../acp/reducer/gugu-tool-spelling';
 import { withJournalTurns } from './journal-turns';
+import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -136,8 +136,6 @@ export type SessionTimelineDeps = {
    * 能 ⇒ 提问结算带上整份 `questions`(契约里「有 questions 就能代答」)。
    */
   answerableQuestions?: boolean;
-  /** How Gugu's tools are spelled in this session: its harness's declaration on its leg, resolved by the host. */
-  toolSpelling?: GuguToolSpelling;
   /** Gugu's journal of this session (`sources/gugu-journal.ts`): its whole turns go among the record's by start time. */
   journal?: SessionRecordSource | null;
   /** What the person sent with the prompts the record holds as sent natively (`host-prompts.ts`), kept by the host. */
@@ -355,7 +353,7 @@ class RecordTimeline implements SessionTimeline {
     this.newEpoch = deps.newEpoch ?? defaultNewEpoch;
     this.defaultLimit = deps.defaultLimit ?? DEFAULT_LIMIT;
     this.epochValue = this.newEpoch();
-    this.parser = new AcpTranscriptParser({ sessionId: deps.sessionId, ...(deps.toolSpelling ? { toolSpelling: deps.toolSpelling } : {}) });
+    this.parser = new AcpTranscriptParser({ sessionId: deps.sessionId });
     this.hostEnds = deps.hostTurnEnds?.read() ?? [];
     this.sent = new HostPrompts(deps.hostPrompts, deps.promptTurns);
   }
@@ -933,11 +931,12 @@ class RecordTimeline implements SessionTimeline {
         // 没有活着的一轮时 reducer 自己 no-op，所以重复的边界是安全的。
         this.parser.settleTurn(outcomeOf(entry.boundary), at);
       } else if (entry.event) {
-        this.keepImageOrigins(entry.imageOrigins, entry.event);
+        const event = guguToolEvent(entry.event, this.source.locator.toolNames);
+        this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
-        this.trackSettlement(entry.event, at);
+        this.trackSettlement(event, at);
       }
       changed = true;
     }
@@ -1119,7 +1118,7 @@ class RecordTimeline implements SessionTimeline {
     this.epochValue = this.newEpoch();
     this.lastResetReason = reason;
     this.seq = 0;
-    this.parser = new AcpTranscriptParser({ sessionId: this.deps.sessionId, ...(this.deps.toolSpelling ? { toolSpelling: this.deps.toolSpelling } : {}) });
+    this.parser = new AcpTranscriptParser({ sessionId: this.deps.sessionId });
     this.seenKeys = new Set();
     this.published = new Map();
     this.publishedSteps = new Map();

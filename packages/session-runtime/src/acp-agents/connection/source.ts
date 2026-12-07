@@ -1,7 +1,7 @@
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { AcpPlatformInjection, AdapterExit, AgentRunContext } from '@gugu/session-core/acp';
-import { acpErr } from '@gugu/session-core/acp';
+import { acpErr, withGuguToolNames, type GuguToolSpelling } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type {
   AcpAgentApi,
@@ -9,7 +9,7 @@ import type {
   AgentPluginHost,
   IAcpBehavior,
 } from '@gugu/session-core/agents/plugins';
-import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
+import { mcpToolNamesOn, SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
 import { isErr, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { createManagedSource, type ManagedSource, type Scope } from '@gugu/session-wire/util';
@@ -185,6 +185,9 @@ async function provisionAcpConnection(
     });
 
   input.onStage?.('starting-engine', spawn.data.command);
+  const mcp = deps.agentHost.get(input.providerId)?.capabilities.mcp;
+  // How this harness spells Gugu's tools on this leg: every event and approval enters under the canonical name.
+  const toolNames: GuguToolSpelling = mcp?.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, 'acp') : { kind: 'unmeasured' };
   const connection = await createAcpAgentConnection(
     {
       host: deps.host,
@@ -197,13 +200,13 @@ async function provisionAcpConnection(
       spawn: spawn.data,
       scope,
       buildClient: (agent, process) =>
-        input.buildClient(agent, {
+        withGuguToolNames(input.buildClient(agent, {
           key,
           providerId: input.providerId,
           workspaceId: input.workspaceId,
           cwd: input.cwd,
           process,
-        }),
+        }), toolNames),
       onClosed: (exit) => deps.onClosed(key, exit),
       ...(input.onStderrLine ? { onStderrLine: input.onStderrLine } : {}),
     }

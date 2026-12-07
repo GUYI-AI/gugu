@@ -87,7 +87,11 @@ const plugin = definePlugin(
       scope: 'global',
       supportedTransports: ['stdio', 'http'],
       // V3 loads MCP tools on demand: the model calls `load_resource`, then `tool_call {tool_id:'tool::gugu::<tool>', arguments}`
-      // (3.0.0 spelled it `gugu::<tool>` with the arguments beside tool_id).
+      // (3.0.0 spelled it `gugu::<tool>` with the arguments beside tool_id). This is what its model is told. Its ACP stream
+      // does not show it: the proxy's steps arrive titled `Tool Load` / `Tool Call` with no tool name, and the call itself
+      // as one more tool call titled `@gugu/<tool>` with `_meta.kiro.serverName`, which the decoder names
+      // `mcp__gugu__<tool>` (`serverTitledToolName`). So Kiro's calls are read on that one path; this declaration names
+      // nothing the stream carries (3.8.2 real turn, 2026-12-06).
       toolNames: {
         kind: 'proxied',
         prefix: 'tool::gugu::',

@@ -40,7 +40,7 @@ describe('fold off the main thread', () => {
   it('the archive it hands over restores the timeline a fold on the main thread gives', async () => {
     const { record, locator, checkpoint, turns } = await stage();
     const sizes: Array<number | null> = [];
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } }, bytes => sizes.push(bytes));
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns }, bytes => sizes.push(bytes));
     expect(sizes).toEqual([(await stat(record)).size]);
     expect(archive?.parser.transcript.committed.length).toBeGreaterThan(0);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
@@ -50,21 +50,21 @@ describe('fold off the main thread', () => {
     const { locator, checkpoint, turns } = await stage();
     const polls = vi.spyOn(globalThis, 'setInterval');
     try {
-      await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } })).write();
+      await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
       expect(polls).not.toHaveBeenCalled();
     } finally { polls.mockRestore(); }
   });
 
   it('writes the archive as the checkpoint, rewrites it only after the record grew, and goes on from it', async () => {
     const { record, locator, checkpoint, turns } = await stage();
-    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } })).write();
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
     const written = await stat(checkpoint);
-    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } })).write();
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
     expect((await stat(checkpoint)).mtimeMs).toBe(written.mtimeMs);
 
     const lines = (await readFile(record, 'utf8')).trim().split('\n');
     await appendFile(record, userLine(JSON.parse(lines.at(-1)!).uuid) + '\n');
-    const grown = await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } });
+    const grown = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     await grown.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).sourceBytes).toBe((await stat(record)).size);
     const restored = shown(await open(locator, grown.archive));
@@ -76,7 +76,7 @@ describe('fold off the main thread', () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     await writeFile(checkpoint, '{"epoch":');
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } });
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });
@@ -86,7 +86,7 @@ describe('fold off the main thread', () => {
     await mkdir(join(checkpoint, '..'), { recursive: true });
     // What a build before the turn store wrote: no `stored`.
     await writeFile(checkpoint, JSON.stringify({ version: 10, sourceBytes: 10, resume: null, epoch: 'old-epoch', seq: 3, turns: [] }));
-    const folded = await foldRecord({ locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } });
+    const folded = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     expect(shown(await open(locator, folded.archive))).toEqual(shown(await open(locator)));
     await folded.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
@@ -96,7 +96,7 @@ describe('fold off the main thread', () => {
 
   it('a checkpoint whose stored turns are gone is reported, rewritten by the next fold, and gone on from after that', async () => {
     const { locator, checkpoint, turns } = await stageLong(400);
-    const request = { locator, sessionId: 'session', checkpoint, turns, toolSpelling: { kind: 'unmeasured' as const } };
+    const request = { locator, sessionId: 'session', checkpoint, turns };
     // Two folds at once (an open and the index) once left this: each write kept only its own stored turns.
     const [first, second] = await Promise.all([foldRecord(request), foldRecord(request)]);
     await first.write();

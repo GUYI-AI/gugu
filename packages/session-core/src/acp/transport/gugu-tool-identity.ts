@@ -1,5 +1,6 @@
 import type { McpSurfaceToolNames } from '../../agents/plugins/capabilities/mcp';
-import type { NormalizedEvent } from './normalized-event';
+import type { AcpClient } from '../../agents/plugins/capabilities/acp';
+import type { NormalizedEvent } from '../reducer/normalized-event';
 
 /**
  * How Gugu's tools are spelled in one session's transcript: its harness's declaration on that leg
@@ -13,19 +14,10 @@ type ToolEvent = Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>
 /** The one spelling every reader knows: `mcp__gugu__<tool>`. */
 const canonical = (tool: string) => `mcp__gugu__${tool}`;
 
-function parsed(raw: string | null | undefined): Record<string, unknown> | null {
-  if (typeof raw !== 'string') return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A proxied call's own tool and arguments, when the proxy names exactly one Gugu tool. */
 function proxiedCall(spelling: Extract<McpSurfaceToolNames, { kind: 'proxied' }>, rawInput: string | null | undefined) {
-  const input = parsed(rawInput);
+  let input: Record<string, unknown> | null;
+  try { input = JSON.parse(rawInput ?? '') as Record<string, unknown> | null; } catch { return null; }
   const calls = spelling.callsArg ? input?.[spelling.callsArg] : [input];
   // A batch of several is several calls under one row: it stays the proxy's own row, not one of them.
   if (!Array.isArray(calls) || calls.length !== 1) return null;
@@ -41,12 +33,12 @@ function proxiedCall(spelling: Extract<McpSurfaceToolNames, { kind: 'proxied' }>
  * every harness, no harness named here. A name the spelling does not cover is left as it came (`mcp__<server>__<tool>`
  * is already canonical; anything else is the harness's own tool).
  */
-export function withGuguToolIdentity<Event extends ToolEvent>(event: Event, spelling: GuguToolSpelling): Event {
+function withGuguToolIdentity<Event extends ToolEvent>(event: Event, spelling: GuguToolSpelling): Event {
   const name = event.toolName ?? event.title;
-  if (!name || name.startsWith('mcp__')) return event;
+  if (!name) return event;
   switch (spelling.kind) {
     case 'host':
-      return { ...event, toolName: canonical(name) };
+      return name.startsWith('mcp__') ? event : { ...event, toolName: canonical(name) };
     case 'listed':
       return name.startsWith(spelling.prefix) && name.length > spelling.prefix.length
         ? { ...event, toolName: canonical(name.slice(spelling.prefix.length)) } : event;
@@ -62,4 +54,24 @@ export function withGuguToolIdentity<Event extends ToolEvent>(event: Event, spel
     case 'unmeasured':
       return event;
   }
+}
+
+/**
+ * An event as every reader past ingress knows it: a Gugu tool call under `mcp__gugu__<tool>`. Applied where events
+ * enter, never later: the live connection's client (`withGuguToolNames`) and a record source's entries (its locator's
+ * `toolNames`).
+ */
+export function guguToolEvent(event: NormalizedEvent, spelling: GuguToolSpelling | undefined): NormalizedEvent {
+  return spelling && (event.kind === 'tool_call' || event.kind === 'tool_update') ? withGuguToolIdentity(event, spelling) : event;
+}
+
+/** The live leg's ingress: session updates and approval cards both carry the canonical name. */
+export function withGuguToolNames(client: AcpClient, spelling: GuguToolSpelling): AcpClient {
+  return {
+    ...client,
+    sessionEvent: (params) => client.sessionEvent({ ...params, event: guguToolEvent(params.event, spelling) }),
+    requestPermission: (params) => client.requestPermission(
+      params.toolCall ? { ...params, toolCall: withGuguToolIdentity(params.toolCall, spelling) } : params,
+    ),
+  };
 }
