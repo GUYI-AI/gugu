@@ -23,7 +23,7 @@ type DeviceRowKind = 'this' | 'desktop' | 'server' | 'cloud' | 'cloudComputer' |
 /**
  * 这台是怎么连着的:经 SSH(这台桌面用 SSH 装上的)/ 别的电脑用 SSH 装上的、这里经云端 / 经云端 / 就是本机。
  */
-export type DeviceConnection =
+type DeviceConnection =
   | { via: 'this' }
   | { via: 'ssh'; address: string }
   | { via: 'sshElsewhere' }

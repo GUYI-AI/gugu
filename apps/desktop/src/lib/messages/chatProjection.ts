@@ -92,7 +92,7 @@ const STORED_VALUE_STAMP = '0'
 type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
-export type ChatProjectionLedgerEntry = {
+type ChatProjectionLedgerEntry = {
   trigger: string[]
   revisions: [string, string]
   keysDirty: number
@@ -171,7 +171,7 @@ const CHAT_SCOPED_EVENTS = [
  * 投影认领的 event。⚠️ presence 不在其中:在线状态的属主是 agentPresenceStore,
  * `ChatItem` 里也没有在线字段 —— 投影再拉一遍就是第二个属主(spec I7 反过来也成立)。
  */
-export const PROJECTED_REVISION_EVENTS = [
+const PROJECTED_REVISION_EVENTS = [
   ...CHAT_SCOPED_EVENTS, 'agent_changed', 'friendship_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
