@@ -18,7 +18,7 @@ import { packModes, themePackStylesheet, type ThemeMode, type ThemePack } from '
 
 const IMPORTED_KEY = 'app-theme-packs-imported';
 
-/** 内置七族的上游配色:数据文件,由 scripts/theme-packs/generate-builtin-theme-packs.ts 从上游 .vsix 生成,❌ 手改。 */
+/** 内置各族的上游配色:数据文件,由 scripts/theme-packs/generate-builtin-theme-packs.ts 从上游 .vsix 生成,❌ 手改。 */
 export const BUILTIN_THEME_PACKS = builtinThemePacks as readonly ThemePack[];
 
 export type ThemePackSlots = Partial<Record<ThemeMode, string>>;

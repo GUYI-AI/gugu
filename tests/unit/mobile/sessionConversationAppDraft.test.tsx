@@ -161,9 +161,13 @@ it('does not republish transcript commands while typing or clearing a phone draf
   expect(replacementStop).toHaveBeenCalledTimes(1)
 })
 
-it('shows an online host refusal through the existing input queue failure status and retry action', async () => {
+it.each([
+  ['still retried: one sending ring, its reason in the tooltip', undefined],
+  ['refused by its host: failed with its resend in place', 'rejected'],
+] as const)('a queued input whose send failed is %s', async (_, admission) => {
   const failure = { code: 'send-failed' as const, message: 'Provider login expired' }
-  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure }
+  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure,
+    ...(admission ? { admission } : {}) }
   core = installOutboxCore({ accountId: 'owner' })
   const retryInput = vi.spyOn(core.outbox, 'retry').mockResolvedValue(undefined)
   Object.assign(state(), { accountId: 'owner', rows: [input], valid: () => true })
@@ -175,10 +179,17 @@ it('shows an online host refusal through the existing input queue failure status
     footerNotice: createNode(SessionInputQueue, { sessionId: 'failure-1451', waitingForConnection: false }),
   }))
   await waitForCondition(() => !!harness.container.querySelector('[data-testid="prompt-editor"]'), 'phone composer ready')
-  const status = harness.container.querySelector('[data-native-input-id="failed-local"] [data-send-state="failed"]')
-  expect(status?.textContent).toContain(failure.message)
   expect(harness.container.querySelector('[data-queued-prompt-id="failed-local"]')).toBeNull()
   expect(state().rows).toEqual([input])
+  const row = harness.container.querySelector('[data-native-input-id="failed-local"]')!
+  if (!admission) {
+    expect(row.querySelector('[data-send-state="sending"] title')?.textContent).toContain(translateSessionMessage('transcript.waitingSendInterrupted'))
+    expect(row.querySelector('[role="alert"], button')).toBeNull()
+    return
+  }
+  const status = row.querySelector('[data-send-state="failed"]')
+  expect(status?.textContent).toContain(failure.message)
+  expect(row.querySelector('[data-send-state="sending"]')).toBeNull()
   const retry = [...status!.querySelectorAll('button')].find(button => button.textContent === translateSessionMessage('transcript.retrySend'))!
   await act(async () => retry.click())
   expect(retryInput).toHaveBeenCalledExactlyOnceWith(input.id)

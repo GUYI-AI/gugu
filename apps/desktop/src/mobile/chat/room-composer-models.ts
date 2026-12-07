@@ -1,5 +1,5 @@
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
-import { chatAttention, compareByRecentActivity, comparePinnedFirst } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, compareAskingYouFirst, compareByRecentActivity, comparePinnedFirst } from '@gugu/core/shared/ui/chatModels'
 import { chatLineNews } from '@/lib/chatLineUnread'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 
@@ -13,14 +13,13 @@ export function phoneTopicsWithPins(topics: readonly TopicSummary[], chatsById: 
 /** Each row's mark follows the chat-list rule: calls you (red @N, chatAttention.callsYou), else news (grey dot). */
 export function roomTopicChoices(chatId: string, topics: readonly TopicSummary[], chats: readonly ChatItem[]) {
   const byId = new Map(chats.map(chat => [chat.id, chat]))
-  const asking = (id: string) => { const chat = byId.get(id); return chat ? chatAttention(chat).askingYou : 0 }
   const mark = (id: string) => {
     const chat = byId.get(id)
     const calls = chat ? chatAttention(chat).callsYou : 0
     return { calls, news: !!chat && chatLineNews(chat, calls) }
   }
   const main = mark(chatId)
-  const rows = phoneTopicsWithPins(topics, byId).sort((a, b) => Number(asking(b.chat_id) > 0) - Number(asking(a.chat_id) > 0))
+  const rows = phoneTopicsWithPins(topics, byId).sort((a, b) => compareAskingYouFirst(byId.get(a.chat_id), byId.get(b.chat_id)))
     .map(topic => ({ ...topic, ...mark(topic.chat_id) }))
   const all = [main, ...rows]
   return {

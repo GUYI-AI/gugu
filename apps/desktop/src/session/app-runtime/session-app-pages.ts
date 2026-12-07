@@ -88,7 +88,7 @@ export function taskPagesApi(host: SessionAppPageHost) {
             page.closures.add(listener);
             return () => { page.closures.delete(listener); };
           },
-          /** `{ page: true }` also closes the page itself (its tab), inside a call of the task (API 77). */
+          /** `{ page: true }` also closes the page itself (its tab), inside a call of the task (API 78). */
           async close(options: { page?: boolean } = {}) {
             if (page.closed) return;
             const closePage = options.page === true;

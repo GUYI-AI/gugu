@@ -3,6 +3,7 @@ import './chatFileReadsStub'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createReactHarness } from '../../../support/testHarness'
+import { i18n } from '../../../../apps/desktop/src/i18n'
 
 /**
  * 「在本群打开」(app-redesign §5, 统筹 10-05): one way to open an App from a chat. A card's 「打开」 asks it (`openApp`) and the
@@ -143,6 +144,21 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     })
     expect(refused).toHaveBeenCalledOnce()
     expect(harness.container.querySelector('[data-testid="group-app-slot-unopened"]')).not.toBeNull()
+  })
+
+  it('an App whose file a folder rule refuses to bring in says that rule, not that the file is gone', async () => {
+    const { appsHere } = await import('../../../../apps/desktop/src/components/appSlot/appsHere')
+    const detail = { reason: 'folder-rule', op: 'delete', line: 3, match: '/**', path: '/其它文件/x.board.json', message: '这里不许删' }
+    Object.assign(appsHere!, { appInChat: vi.fn(async () => ({ success: false, error: 'refused by a folder rule', detail })) })
+    install(app([OWN_PAGE, { ...GROUP_FILES, name: 'file', chatFile: 'x.board.json' } as Tab]))
+    function Refused() { return useChatOpener('rule-1').overlay }
+    await harness.render(createElement(Refused))
+    askNow('rule-1', { app: 'board' })
+    await act(async () => { await Promise.resolve() })
+    const said = harness.container.querySelector('[data-testid="group-app-slot-unopened"]')?.textContent ?? ''
+    expect(said).toContain('这里不许删')
+    expect(said).toContain('3')
+    expect(said).not.toContain(i18n.t('chatArea.openWith.fileUnavailable', { ns: 'messaging' }))
   })
 
   it('a page beside the chat asked: the tab on screen is the 上一页 of what it opens; an App asked there has none (owner 10-24)', async () => {

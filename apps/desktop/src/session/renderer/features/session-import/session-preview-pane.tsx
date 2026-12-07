@@ -1,6 +1,6 @@
 import { refreshFailure, useReplica } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
   LOCAL_SESSION_ENGINE_LABEL,
@@ -70,7 +70,7 @@ export function SessionPreviewPane({
 
       {reading.state === 'unknown' ? (
         <div className="flex items-center gap-2 text-xs text-foreground-muted">
-          <Spinner size="sm" />
+          <LoadingIndicator size="inline" />
           {translate('sessionImport.previewLoading')}
         </div>
       ) : null}

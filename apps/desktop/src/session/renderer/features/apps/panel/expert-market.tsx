@@ -3,6 +3,8 @@ import { Check, CircleAlert, Search, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
+import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
+import { Illustration } from '@/components/ui/Illustration';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
@@ -97,9 +99,10 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
         {cards.length === 0 && !query.trim() ? (
-          // Nothing searched: one line, as Connectors says it. 「换个词试试」 belongs to a search that found nothing.
+          // Nothing searched: the ink drawing and one line. 「换个词试试」 belongs to a search that found nothing.
           <div className="mk-empty" data-testid="expert-market-empty">
-            {translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')}
+            <PaneEmptyState art={<Illustration name="expert-empty" className="w-[120px]" />}
+              caption={translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')} />
           </div>
         ) : cards.length === 0 ? (
           <div className="mk-empty" data-testid="expert-market-empty">

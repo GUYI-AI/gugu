@@ -13,6 +13,7 @@ import { openAttachmentImages } from '../../lib/attachmentBytes'
 import { fetchInstalledApps, peekInstalledApps, WORKSPACE_APP_ID, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { APP_OPEN_WITH_EVENT, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf } from '../../session/shared/extensions/file-openers'
+import type { ErrorDetail } from '../../session/shared/extensions/bridge-protocol'
 import { folderItem, isWaitingItem, waitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { openPanelItem, panelTabsOf, chatPaneOf, takeChatAsk, peekChatAsk, askedOnSessionPage, noteAsk, type ChatFileOpenReceipt, type ChatOpenAsk } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
@@ -59,7 +60,8 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   /** 摩擦单 F51: the files of the App whose card was opened, when there are several. */
   const [appFiles, setAppFiles] = useState<{ chatId: string; appName: string; from: OpenFrom; files: { itemId: string; displayName: string }[] } | null>(null)
   /** Why a file asked for could not be opened (gone, or not this group's): said here, not a click that does nothing. */
-  const [unopened, setUnopened] = useState<string | null>(null)
+  // Why it did not open (main's log has it); `refusal`: a folder rule of the chat refused it (its words and line).
+  const [unopened, setUnopened] = useState<{ why: string; refusal?: ErrorDetail } | null>(null)
   useEffect(() => {
     setPrompt(null)
     setAppFiles(null)
@@ -121,7 +123,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       // The person asked this chat for it (an App's page beside it): a link still waiting on its host gives way (`noteAsk`).
       noteAsk(chatId ?? detail.chatId)
       asking.current += 1
-      void Promise.resolve(openResolved(detail, from ? { from } : {})).catch((error: unknown) => setUnopened(String(error)))
+      void Promise.resolve(openResolved(detail, from ? { from } : {})).catch((error: unknown) => setUnopened({ why: String(error) }))
     },
     [chatId, resourceChatId, openResolved],
   )
@@ -139,7 +141,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         setAppFiles(null)
         await openResolved(result.data, from)
       } catch (error) {
-        if (asked === asking.current) setUnopened(String(error) || 'no answer')
+        if (asked === asking.current) setUnopened({ why: String(error) || 'no answer' })
       }
     },
     [chatId, resourceChatId, openResolved],
@@ -183,7 +185,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           } else window.dispatchEvent(new CustomEvent<AppOpenWithDetail>(APP_OPEN_WITH_EVENT, { detail: ask.opener }))
         } else {
           asking.current += 1
-          void Promise.resolve(openResolved(ask.opener, from)).then(() => ask.receipt?.resolve(), (error: unknown) => { if (!ask.receipt) setUnopened(String(error)); ask.receipt?.reject(error) }).finally(() => { if (ask.receipt) receipts.current.delete(ask.receipt) })
+          void Promise.resolve(openResolved(ask.opener, from)).then(() => ask.receipt?.resolve(), (error: unknown) => { if (!ask.receipt) setUnopened({ why: String(error) }); ask.receipt?.reject(error) }).finally(() => { if (ask.receipt) receipts.current.delete(ask.receipt) })
         }
         return
       }
@@ -195,7 +197,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       setUnopened(null)
       setAppFiles(null)
       if (ask.app === WORKSPACE_APP_ID) {
-        void Promise.resolve(show(chatId, folderItem(), from)).catch((error: unknown) => setUnopened(String(error)))
+        void Promise.resolve(show(chatId, folderItem(), from)).catch((error: unknown) => setUnopened({ why: String(error) }))
         return
       }
       // Decided on what is installed here once known (❌ "no such page" while unknown).
@@ -204,19 +206,19 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         const page = ask.tab ? installed.allTabContributions.find((entry) => entry.kind === `${ask.app}.${ask.tab}`) : installed.mainTabOf(ask.app)
         // A link naming the App's own page asks the same as its card's 「打开」: the file already open here is the tab shown, not a second one.
         if (ask.tab && !page) {
-          setUnopened(`${installed.appName(ask.app) ?? ask.app} has no page named ${ask.tab}`)
+          setUnopened({ why: `${installed.appName(ask.app) ?? ask.app} has no page named ${ask.tab}` })
           return
         }
         const main = installed.mainTabOf(ask.app)
         const namesFile = (!ask.tab || page?.kind === main?.kind) && installed.isEnabled(ask.app) && installed.manifestFor(ask.app)?.contributes.tabs.some((tab) => tab.chatFile)
         if (page?.enabled && !namesFile) {
-          void Promise.resolve(show(chatId, { kind: page.kind, title: page.title }, from)).catch((error: unknown) => setUnopened(String(error)))
+          void Promise.resolve(show(chatId, { kind: page.kind, title: page.title }, from)).catch((error: unknown) => setUnopened({ why: String(error) }))
           return
         }
         void appsHere!.appInChat({ chatId: resourceChatId ?? chatId, extensionId: ask.app }).then((result) => {
           if (!live || asked !== asking.current) return
-          if (!result.success || !result.data) setUnopened(result.error || 'no answer')
-          else if ('open' in result.data) void Promise.resolve(openResolved(result.data.open, from)).catch((error: unknown) => setUnopened(String(error)))
+          if (!result.success || !result.data) setUnopened({ why: result.error || 'no answer', ...(result.detail?.reason === 'folder-rule' ? { refusal: result.detail } : {}) })
+          else if ('open' in result.data) void Promise.resolve(openResolved(result.data.open, from)).catch((error: unknown) => setUnopened({ why: String(error) }))
           // One opens; several, or none yet, are said in the same sheet — a click never comes to nothing.
           else if (result.data.files.length === 1) void openGroupFile(result.data.files[0]!.itemId, from)
           else setAppFiles({ chatId, from, appName: installed.appName(ask.app) ?? ask.app, files: result.data.files })
@@ -224,7 +226,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       }
       const known = peekInstalledApps(HERE_HOST!)
       if (known) decide(known)
-      else void fetchInstalledApps(HERE_HOST!).then(decide, (error: unknown) => { if (live && asked === asking.current) setUnopened(String(error)) })
+      else void fetchInstalledApps(HERE_HOST!).then(decide, (error: unknown) => { if (live && asked === asking.current) setUnopened({ why: String(error) }) })
     }
     take()
     window.addEventListener(UI_EVENTS.chatAsked, take)
@@ -241,8 +243,10 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
     <div className="flex flex-col gap-3 !p-4" data-testid="group-app-open-with-sheet">
       {unopened ? (
         <div className="flex items-center gap-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="group-app-slot-unopened">
-          {/* Why is in main's log; the person reads what can be the case here. */}
-          <span className="min-w-0 flex-1">{t('chatArea.openWith.fileUnavailable')}</span>
+          {/* Why is in main's log; the person reads what can be the case here, or the folder rule that refused it in the words the Files App says it. */}
+          <span className="min-w-0 flex-1">{unopened.refusal
+            ? t('chatArea.openWith.folderRule', { said: unopened.refusal.message ?? unopened.refusal.rule ?? '', line: unopened.refusal.line ?? '' })
+            : t('chatArea.openWith.fileUnavailable')}</span>
           <Button size="sm" variant="ghost" onClick={() => setUnopened(null)}>{t('common.close')}</Button>
         </div>
       ) : null}
@@ -263,7 +267,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           onCancel={() => setPrompt(null)}
           onPick={(candidate) => {
             setPrompt(null)
-            void Promise.resolve(show(prompt.chatId, { kind: candidate.tabKind, itemId: prompt.itemId, title: displayNameOf(prompt.name, candidate.suffix), fileName: prompt.name, typedName: prompt.typedName }, prompt)).catch((error: unknown) => setUnopened(String(error)))
+            void Promise.resolve(show(prompt.chatId, { kind: candidate.tabKind, itemId: prompt.itemId, title: displayNameOf(prompt.name, candidate.suffix), fileName: prompt.name, typedName: prompt.typedName }, prompt)).catch((error: unknown) => setUnopened({ why: String(error) }))
           }}
         />
       ) : null}
