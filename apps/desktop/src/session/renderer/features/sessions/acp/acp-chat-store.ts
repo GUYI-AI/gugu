@@ -49,7 +49,7 @@ import { sessionInputBubbles } from '@/lib/sessionInput';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { SessionInput } from '@/lib/sessionInput';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
-import { isTranscriptDelivery, loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
+import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
 import { batch } from 'solid-js';
 import { AcpLiveSession, asValueSource } from '@renderer/lib/acp/acp-live-session';
 import { attachAcpSessionWhenReady } from '@renderer/lib/acp/acp-session-attachment';
@@ -128,31 +128,9 @@ function agentIsWorking(state: SessionState | undefined): boolean {
   return state ? state.lifecycle === 'working' || state.lifecycle === 'cancelling' : false;
 }
 
-function ordinaryLifeInputIds(
-  prior: ChatState['session']['state']['pendingPrompt'],
-  sender: readonly SessionInput[],
-): ReadonlySet<string> {
-  const replacingTerminal = (prior?.delivery?.state === 'failed' || prior?.delivery?.state === 'unknown')
-    && sender.some(input => !input.sendQueue && input.queued === false && input.id !== prior.id);
-  return new Set([...sender.filter(input => !input.sendQueue && input.queued === false).map(input => input.id),
-    ...(prior?.delivery && !replacingTerminal ? [prior.id] : [])]);
-}
-
 /** A session this page created, still being created or prepared by the host (@@@creation-before-the-host). */
 function preparingBornHere(page: SessionPageStore): boolean {
   return page.bornHere && ((isUnregistered(page) && page.phase === 'creating') || (page.state === 'unprovisioned' && page.phase === 'provision'));
-}
-
-function startingLifePrompt(
-  pending: ReturnType<typeof projectSessionPendingInput>,
-  starting: PendingPrompt['starting'],
-  view: LifeView | null,
-  sender: readonly SessionInput[],
-): PendingPrompt | null {
-  return pending ? { ...pending, starting,
-    // Sender custody keeps its delivery status; host-owned startup failures recover through the task action.
-    ...(view?.kind === 'failed' && view.failure && !sender.some(row => row.id === pending.id) && view.pending.items.some(row => row.messageId === pending.id)
-      ? { delivery: { state: 'failed' as const, retryable: false, error: view.failure.message } } : {}) } : null;
 }
 
 type StoredPromptAttachment = Extract<PromptAttachment, { type: 'attachment' }>;
@@ -887,19 +865,15 @@ export class AcpChatStore {
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
-    const ordinaryIds = ordinaryLifeInputIds(prior, sender);
     const projectionView = this._lifeViewWithRuntimeWaiting(view);
     const starting = startPhase(view);
-    this._projectIncomingLifeInputs(session, sender, ordinaryIds, projectionView, starting);
+    this._projectIncomingLifeInputs(session, sender, projectionView, starting);
     if (this._projectOrdinaryLifeInput(session, prior, sender, view, starting)) return;
     const drawn = this.transcriptPendingId;
     const bubbles = view ? sessionInputBubbles([], view.pending.items, view.hold) : [];
-    const head = bubbles[0]?.state === 'sending' && view?.pending.items.some(row => row.messageId === bubbles[0]?.id && !isTranscriptDelivery(row))
-      && (starting || view?.kind === 'ready') ? bubbles[0] : null;
     runInAction(() => {
-      this._settleDrawnLifeInput(session, view, head, drawn);
+      this._settleDrawnLifeInput(session, view, drawn);
       this._drawQueuedTurns(bubbles[0]?.state === 'stopped' ? bubbles[0] : null, view);
-      this._showLifeHead(session, view, head, starting);
     });
   }
 
@@ -920,7 +894,6 @@ export class AcpChatStore {
   private _projectIncomingLifeInputs(
     session: ChatState['session'],
     sender: readonly SessionInput[],
-    ordinaryIds: ReadonlySet<string>,
     projectionView: LifeView | null,
     starting: PendingPrompt['starting'],
   ): void {
@@ -928,8 +901,7 @@ export class AcpChatStore {
     const turns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     const projections = new Set([...(this.stoppedRowId ? [stoppedTurnId(this.stoppedRowId)] : []), ...this.failedRowIds.map(failedTurnId)]);
     const nativeTurns = turns.filter(turn => !projections.has(turn.id));
-    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.senderRejected), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
-      .filter(input => !ordinaryIds.has(input.id));
+    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.senderRejected), projectionView, nativeTurns, starting, this.canLoadOlderHistory);
     const unresolved = projected.filter(input => {
       if (input.delivery?.state !== 'unknown' || this._incomingHistoryResolved.has(input.id)) return false;
       if (session.state.pendingMessages.some(previous => previous.id === input.id) || pendingPromptLanded(input, turns)) {
@@ -962,7 +934,7 @@ export class AcpChatStore {
         [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])]);
       runInAction(() => {
         this.transcriptPendingId = pending?.id ?? ordinarySender.find(row => row.queued === false)?.id ?? null;
-        const next = startingLifePrompt(pending, starting, view, sender);
+        const next = pending ? { ...pending, starting } : null;
         if (!isDeepEqual(prior, next)) {
           session.setPendingPrompt(next);
           this._syncMessageCount();
@@ -976,18 +948,16 @@ export class AcpChatStore {
   private _settleDrawnLifeInput(
     session: ChatState['session'],
     view: LifeView | null,
-    head: { id: string } | null,
     drawn: string | null,
   ): void {
-    if (drawn && head?.id !== drawn) {
+    if (drawn) {
       this.transcriptPendingId = null;
       const shown = session.state.pendingPrompt;
-      const row = view?.pending.items.find(item => item.messageId === drawn);
       if (shown?.id === drawn) {
-        // Accepted: its turn is on its way to this page, and takes the row over when it lands (no empty frame between).
-        // A failed start is drawn below as a transcript turn; other host row failures remain in the tray.
-        if (!row || row.state === 'accepted') session.setPendingPrompt({ ...shown, starting: undefined, held: false });
-        else { session.setPendingPrompt(null); this._syncMessageCount(); }
+        // The host holds it: its row draws it from here (`projectSessionPendingDeliveries`). Not held yet: its turn is
+        // on its way to this page, and takes it over when it lands (no empty frame between).
+        if (view?.pending.items.some(item => item.messageId === drawn)) { session.setPendingPrompt(null); this._syncMessageCount(); }
+        else session.setPendingPrompt({ ...shown, starting: undefined, held: false });
       }
     }
     // An accepted row whose turn already finished before this page saw it: history has it, nothing will take it over.
@@ -997,28 +967,6 @@ export class AcpChatStore {
       session.setPendingPrompt(null);
       this._syncMessageCount();
     }
-  }
-
-  private _showLifeHead(
-    session: ChatState['session'],
-    view: LifeView | null,
-    head: ReturnType<typeof sessionInputBubbles>[number] | null,
-    starting: PendingPrompt['starting'],
-  ): void {
-    if (!head || this.chatState.transcript.state.activeTurnSnapshot) return;
-    if (session.state.pendingPrompt && session.state.pendingPrompt.id !== head.id) return;
-    this.transcriptPendingId = head.id;
-    const shown = session.state.pendingPrompt;
-    if (shown) {
-      if (shown.starting !== starting) session.setPendingPrompt({ ...shown, starting });
-      return;
-    }
-    // Same origin as the turn that takes this row over (`SessionCell`): the send, or the end of the turn it waited behind.
-    const row = view!.pending.items.find(item => item.messageId === head.id)!;
-    const sentAt = row.sentAt === undefined ? undefined : Math.max(row.sentAt, this.chatState.transcript.state.committedTurns.at(-1)?.endedAt ?? 0);
-    session.setPendingPrompt({ id: head.id, text: head.text,
-      ...(row.annotations?.length ? { annotations: row.annotations } : {}), ...(sentAt !== undefined ? { sentAt } : {}), starting, held: true });
-    this._syncMessageCount();
   }
 
   /** A row came on screen from behind a fold of a turn another machine sent folded: read that turn whole (`folded-pages`). */
@@ -1184,7 +1132,7 @@ export class AcpChatStore {
     void this._open();
   }
 
-  /** The first message of a session the host has not prepared yet, drawn as `_showLifeHead` draws its pending row. */
+  /** The first message of a session the host has not prepared yet: its host row draws it once the host holds it. */
   private _drawCreationTurn(data: Session): void {
     const text = data.firstUtterance;
     if (!text) return;

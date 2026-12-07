@@ -127,9 +127,9 @@ export function endedDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
 }
 
-/** The host settled this incoming delivery as taken by the agent: it waits for nothing, its native echo found or not. */
+/** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
 export function takenDelivery(input: PendingPrompt): boolean {
-  return input.received === true && input.delivery?.state === 'accepted' && !input.stopped;
+  return input.delivery?.state === 'accepted' && !input.stopped;
 }
 
 /**
@@ -179,7 +179,7 @@ export function latestVisibleTurnId(active: TranscriptTurn | null, committed: re
 
 /** Incoming deliveries occupy their native position after the current turn's already visible items. */
 export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, incoming: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
-  const waiting = incoming.filter(input => input.id !== prompt?.id && !pendingPromptLanded(input, turn ? [turn] : []));
+  const waiting = incoming.filter(input => !pendingPromptLanded(input, turn ? [turn] : []));
   const active = activeTurnWithPending(turn, prompt, committed);
   if (!waiting.length) return active;
   if (!active) return { ...pendingPromptTurn(waiting[0]), items: waiting.flatMap(input => pendingPromptTurn(input).items) };

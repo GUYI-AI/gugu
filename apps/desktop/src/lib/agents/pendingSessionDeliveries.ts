@@ -5,11 +5,6 @@ import { sessionInputBaseline } from '../pendingSessionInput'
 import { messageForUser } from '../userFacingError'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
-// Existing-session human sends also use session-direct; only envelopes identify an agent delivery.
-export function isTranscriptDelivery(input: Pick<LifeView['pending']['items'][number], 'kind' | 'state' | 'text'>): boolean {
-  return input.kind === 'inbox-batch' || input.kind === 'session-direct'
-}
-
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
 export function settledHostRow(view: LifeView | null | undefined, messageId: string): boolean {
   return !!view?.pending.items.some(row => row.messageId === messageId && row.discardable && (row.state === 'failed' || row.state === 'unknown'))
@@ -32,12 +27,13 @@ function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boo
   return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
 }
 
-/** The receiver's host queue and native transcript share one incoming-delivery projection on every surface. */
+/** Every row the host holds, typed or delivered, has this one projection on every surface: the sender's copy gives it up once
+ * the host holds it (`projectSessionPendingInput`). */
 export function projectSessionPendingDeliveries(previous: readonly PendingPrompt[], view: LifeView | null,
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
-  const rows = view.pending.items.filter(isTranscriptDelivery)
+  const rows = view.pending.items
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
   const tail = turns.at(-1)
   return [...ids].flatMap(id => {
@@ -46,7 +42,8 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
     // Discarded/settled host rows leave the projection; new rows need a prompt to track their echo.
     if (!row && (!prior || prior.delivery?.state === 'unknown' || prior.delivery?.state === 'failed')) return []
     const input: PendingPrompt = prior ?? { id, text: row!.text, sentAt: row!.sentAt, received: readDeliveryEnvelope(row!.text) !== null,
-      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true, position: pendingInputPosition(tail) }
+      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true, position: pendingInputPosition(tail),
+      ...(row!.annotations?.length ? { annotations: row!.annotations } : {}) }
     const stopped = view.hold === 'user-stop' && row?.state === 'queued'
     const delivery = deliveryReceipt(row, view, prior, stopped)
     const nativeEcho = pendingPromptNativeEcho(input, turns)

@@ -21,7 +21,6 @@ import type { OutboxStorage } from '@/lib/outbox/core';
 import { installSessionInputOutbox } from '../../../../../../../tests/helpers/sessionInputOutbox';
 import { state as outboxState, releaseQueuedSessionInput, retrySessionInputs, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue';
-import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { sessionLifeView } from '@renderer/features/sessions/stores/session-life-views';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -193,7 +192,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     };
     return <MessageProvider locale="zh-CN" translate={(key, values) => t(key, { ...values, interpolation: { prefix: '{', suffix: '}' } })}>
       <SessionInputQueue sessionId={sessionId} waitingForConnection life={currentLife}
-        inTranscript={[...(store.transcriptPendingId ? [store.transcriptPendingId] : []), ...currentLife?.pending.items.filter(isTranscriptDelivery).map(row => row.messageId) ?? []]} />
+        inTranscript={[...(store.transcriptPendingId ? [store.transcriptPendingId] : []), ...currentLife?.pending.items.map(row => row.messageId) ?? []]} />
       <ChatComposer isWorking={store.affordances.isWorking} canSubmit queuedPrompts={store.queuedPrompts}
         editorApiRef={editorApiRef} editorOptions={{ clearOnSubmit: false }}
         onSubmit={submit} onSubmitWhileWorking={submit} onStop={() => store.stop()}
