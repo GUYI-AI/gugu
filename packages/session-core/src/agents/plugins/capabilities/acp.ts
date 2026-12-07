@@ -272,7 +272,7 @@ export interface AcpAgentApi {
     channel: LiveSettingChannel;
     configId?: string;
   }): Promise<{
-    status: 'applied' | 'pending_next_turn';
+    status: 'applied';
     effectiveValue?: string;
     configOptions?: readonly SessionConfigOption[] | null;
   }>;

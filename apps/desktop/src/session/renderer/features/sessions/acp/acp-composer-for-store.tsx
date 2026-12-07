@@ -805,7 +805,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleModelChange = useCallback(
     (optionId: string, effort?: string, effortPicked?: boolean) => {
       if (writingModel.current) {
-        toast({ title: translate('composer.modelBusy') });
+        toast({ title: translate('composer.settingChanging') });
         return;
       }
       // gugu-dev#1579 A level picked on the model being switched to is the person's: it follows later switches.
@@ -1170,7 +1170,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         pickedEffort={pickedEffort(store.sessionId)}
         onEffortChange={effortId => {
           if (writingModel.current) {
-            toast({ title: translate('composer.modelBusy') });
+            toast({ title: translate('composer.settingChanging') });
             return;
           }
           // gugu-dev#1579 Picked by hand: this level follows a model switch ('' = reset to the app's level).

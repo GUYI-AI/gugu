@@ -1948,10 +1948,9 @@ describe('SessionCell config options', () => {
     options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }],
   }];
 
-  it('blocks input until the native setting provider confirms the pending model', async () => {
+  it('applies a model through the native setting provider', async () => {
     const agent = new FakeAcpAgent();
     const applyLiveSetting = vi.fn<NonNullable<AcpAgentApi['applyLiveSetting']>>()
-      .mockResolvedValueOnce({ status: 'pending_next_turn' })
       .mockResolvedValueOnce({ status: 'applied', effectiveValue: 'model-b' });
     Object.assign(agent, { applyLiveSetting });
     const { cell } = makeCell(agent, {
@@ -1959,17 +1958,10 @@ describe('SessionCell config options', () => {
     });
     cell.applySessionMeta({ configOptions: modelOptions('model-a') });
     try {
-      expect(await cell.setConfigOption('model', 'model-b')).toEqual({
-        success: true, data: { status: 'pending_next_turn', requestedValue: 'model-b', channel: 'provider-thread-settings' },
-      });
+      expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'model-b' } });
       expect(applyLiveSetting).toHaveBeenCalledWith({
         providerSessionId: 'session-1', dimension: 'model', value: 'model-b', channel: 'provider-thread-settings', configId: 'model',
       });
-      expect(cell.liveSettingBlock).toContain('pending_next_turn');
-      expect(await cell.prompt({ text: 'waiting for confirmation' })).toMatchObject({ success: false });
-      expect(agent.prompt).not.toHaveBeenCalled();
-
-      expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'model-b' } });
       expect(cell.liveSettingBlock).toBeNull();
       expect(await cell.prompt({ text: 'confirmed model' })).toMatchObject({ success: true });
     } finally { cell.dispose(); }

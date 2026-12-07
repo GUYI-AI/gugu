@@ -167,19 +167,6 @@ describe('changing the model on a live session', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  // #4846: a model the provider took for the next turn is the session's model from then on, so its record follows.
-  it('forwards a model accepted for the next turn like an applied one', async () => {
-    const { store, setModelOption, toastError } = setupModelChange();
-    setModelOption.mockResolvedValueOnce({
-      success: true,
-      data: { status: 'pending_next_turn', requestedValue: 'requested-model', channel: 'acp-config-option' },
-    });
-
-    await expect(store.setModel('requested-model')).resolves.toEqual({ kind: 'applied', effectiveValue: 'requested-model' });
-    expect(store.modelSettingError).toBeNull();
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
 
   it('routes an ordinary failure through the shared setting error path', async () => {
     const { store, setModelOption, toastError } = setupModelChange();

@@ -40,8 +40,7 @@ type LiveSessionSetting =
  *
  * ## ❌ 不乐观写
  *
- * 只由「provider 回了 applied 或 pending_next_turn」的调用方来调。后者是 provider 已接下、从下一轮起用的那一档
- * (#4846),重开后照它起正是用户要的。`restart_required` / 失败都不是事实:把没生效的值写进记录,
+ * 只由「provider 回了 applied」的调用方来调。`restart_required` / 失败都不是事实:把没生效的值写进记录,
  * 重开后记录说 A、上一段实际跑的是 B。
  * 唯一的例外是**停下的会话**(#7342,渲染层 `setMode` 在没有进程、也不在起时):那时没有在跑的那一段可以
  * 说「实际是 B」,记录本身就是下一次起的那一档 —— 写它不是乐观,是这一维唯一的事实。
