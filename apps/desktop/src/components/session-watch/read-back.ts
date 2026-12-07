@@ -66,8 +66,9 @@ export function cutsThrough(known: readonly string[], every: number): string[] {
 /**
  * Reads back from `before` to the turn `to.reach` says: one stretch per `every` turns of `to.through` and one from
  * the last of them on, at most `width` at a time. Hands them to `land` newest first, each as soon as it and all the
- * newer ones are in. `land` says whether the stretch joined what is held; when it did not (the history moved on
- * meanwhile), or a stretch held the turn to reach or the top, nothing older is landed. Without `to`: the page before.
+ * newer ones are in, at most `piece` turns a time (a stretch is several pages, and a reader draws what lands in one
+ * go). `land` says whether the turns joined what is held; when they did not (the history moved on meanwhile), or a
+ * stretch held the turn to reach or the top, nothing older is landed. Without `to`: the page before.
  */
 export async function readBack(input: {
   read: ReadPage
@@ -75,7 +76,8 @@ export async function readBack(input: {
   to?: ReadBackTo
   every: number
   width: number
-  land: (stretch: TimelineOlderResult) => boolean
+  piece: number
+  land: (turns: TimelineOlderResult) => boolean | Promise<boolean>
 }): Promise<void> {
   const { read, width, land } = input
   // Nothing to reach: any turn will do, and the stretch is the first page.
@@ -96,7 +98,14 @@ export async function readBack(input: {
   try {
     for (const reading of stretches) {
       const stretch = await reading
-      if (!stretch || !land(stretch) || !stretch.hasOlder || stretch.turns.some(reach)) return
+      if (!stretch) return
+      for (let end = stretch.turns.length; ;) {
+        const from = Math.max(0, end - input.piece)
+        if (!(await land({ epoch: stretch.epoch, turns: stretch.turns.slice(from, end), hasOlder: from > 0 || stretch.hasOlder }))) return
+        if (from === 0) break
+        end = from
+      }
+      if (!stretch.hasOlder || stretch.turns.some(reach)) return
     }
   } finally {
     stopped = true

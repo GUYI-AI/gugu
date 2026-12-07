@@ -83,7 +83,7 @@ it('stretches read at the same time and joined in order are the turns from the t
     const width = 1 + Math.floor(random() * 6)
     const landed: string[] = []
     let joinAt = h.turns[b]!.id
-    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through, reach: is(h.turns[target]!.id) }, every, width, land: (stretch) => {
+    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through, reach: is(h.turns[target]!.id) }, every, width, piece: Infinity, land: (stretch) => {
       // Each stretch ends where the one before it began.
       expect(stretch.turns.at(-1)?.id, `seed ${seed}`).toBe(h.turns[h.turns.findIndex((one) => one.id === joinAt) - 1]!.id)
       landed.unshift(...ids(stretch.turns))
@@ -107,22 +107,33 @@ it('with nothing known of the way it is one stretch, the pages one after another
     const b = h.turns.length - 1
     const target = Math.floor(random() * (b - 1))
     const landed: TranscriptTurn[][] = []
-    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through: [], reach: is(h.turns[target]!.id) }, every: 300, width: 6, land: (stretch) => { landed.push(stretch.turns); return true } })
+    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through: [], reach: is(h.turns[target]!.id) }, every: 300, width: 6, piece: Infinity, land: (stretch) => { landed.push(stretch.turns); return true } })
     const sequential = pageByPage(h.page, h.turns[b]!.id, h.turns[target]!.id)
     expect(landed.map(ids), `seed ${seed}`).toEqual([sequential.held.slice(sequential.held.indexOf(h.turns[target]!.id))])
     expect(h.log.length, `seed ${seed}`).toBe(sequential.pages)
     expect(h.most()).toBe(1)
     const page: TranscriptTurn[][] = []
-    await readBack({ read: h.read, before: h.turns[b]!.id, every: 300, width: 6, land: (stretch) => { page.push(stretch.turns); return true } })
+    await readBack({ read: h.read, before: h.turns[b]!.id, every: 300, width: 6, piece: Infinity, land: (stretch) => { page.push(stretch.turns); return true } })
     expect(page.map(ids)).toEqual([ids(h.page(h.turns[b]!.id).turns)])
     expect(h.log.length).toBe(sequential.pages + 1)
   }
 })
 
+it('a stretch lands a piece at a time, newest first, and only the oldest piece says whether more is older', async () => {
+  const h = host(100, rng(9), 10)
+  const landed: TimelineOlderResult[] = []
+  await readBack({ read: h.read, before: 't90', to: { through: ['t60'], reach: is('t20') }, every: 300, width: 6, piece: 25, land: async (piece) => { landed.push(piece); return true } })
+  expect(landed.map((piece) => `${piece.turns[0]!.id}-${piece.turns.at(-1)!.id}:${piece.hasOlder}`)).toEqual(['t65-t89:true', 't60-t64:true', 't35-t59:true', 't20-t34:true'])
+  // A piece that does not join ends it there.
+  let lands = 0
+  await readBack({ read: h.read, before: 't90', to: { through: [], reach: is('t20') }, every: 300, width: 6, piece: 25, land: () => { lands += 1; return lands < 2 } })
+  expect(lands).toBe(2)
+})
+
 it('a turn that is nowhere is read for up to the top, once', async () => {
   const h = host(120, rng(5), 10)
   const landed: string[] = []
-  await readBack({ read: h.read, before: 't100', to: { through: ['t80', 't50', 't20'], reach: is('gone') }, every: 1, width: 3, land: (stretch) => { landed.unshift(...ids(stretch.turns)); return true } })
+  await readBack({ read: h.read, before: 't100', to: { through: ['t80', 't50', 't20'], reach: is('gone') }, every: 1, width: 3, piece: Infinity, land: (stretch) => { landed.unshift(...ids(stretch.turns)); return true } })
   expect(landed).toEqual(ids(h.turns.slice(0, 99)))
 })
 
@@ -131,7 +142,7 @@ it('cuts stale or out of order never land a turn out of place: the join ends whe
   const landed: string[] = []
   let joinAt = 't100'
   // t40 was cut before t70 (out of order): the first stretch runs from t40 up, the second finds no t70 below t40.
-  await readBack({ read: h.read, before: 't100', to: { through: ['t40', 't70'], reach: is('t10') }, every: 1, width: 3, land: (stretch) => {
+  await readBack({ read: h.read, before: 't100', to: { through: ['t40', 't70'], reach: is('t10') }, every: 1, width: 3, piece: Infinity, land: (stretch) => {
     if (stretch.turns.at(-1)?.id !== h.turns[h.turns.findIndex((one) => one.id === joinAt) - 1]?.id) return false
     landed.unshift(...ids(stretch.turns))
     joinAt = stretch.turns[0]!.id
@@ -143,13 +154,13 @@ it('cuts stale or out of order never land a turn out of place: the join ends whe
 it('stops reading when a stretch does not join, and a failed read is the read back\'s failure', async () => {
   const h = host(300, rng(11), 10)
   let lands = 0
-  await readBack({ read: h.read, before: 't300', to: { through: ['t250', 't200', 't150', 't100'], reach: is('t50') }, every: 1, width: 2, land: () => { lands += 1; return false } })
+  await readBack({ read: h.read, before: 't300', to: { through: ['t250', 't200', 't150', 't100'], reach: is('t50') }, every: 1, width: 2, piece: Infinity, land: () => { lands += 1; return false } })
   expect(lands).toBe(1)
   const asked = h.log.length
   await new Promise((resolve) => setTimeout(resolve, 5))
   // No page is asked for after the join ended: the stretch in flight stops at the page it was on, the rest never start.
   expect(h.log.length).toBe(asked)
-  await expect(readBack({ read: async () => { throw new Error('line down') }, before: 't9', to: { through: ['t5'], reach: is('t1') }, every: 1, width: 2, land: () => true })).rejects.toThrow('line down')
+  await expect(readBack({ read: async () => { throw new Error('line down') }, before: 't9', to: { through: ['t5'], reach: is('t1') }, every: 1, width: 2, piece: Infinity, land: () => true })).rejects.toThrow('line down')
 })
 
 it('cuts are one every so many known turns, and the last of them', () => {

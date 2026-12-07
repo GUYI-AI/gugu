@@ -76,6 +76,8 @@ type SessionFollow = {
  */
 const STRETCH_TURNS = 300
 const STRETCHES_AT_ONCE = 6
+/** A stretch lands this many turns at a time when the reader names no page size: a page's worth, what one read lands. */
+const LANDING_TURNS = 100
 
 // One follow per session stream (the entry it writes): ❌ per client object or `enabled`.
 const follows = new Map<string, SessionFollow>()
@@ -126,7 +128,7 @@ function createFollow(first: FollowParams): SessionFollow {
       // Each page (or stretch) joins at the oldest turn held when the one before it joined.
       let joinAt = oldest.id
       const added = new Set<string>()
-      const land = (page: TimelineOlderResult) => {
+      const land = async (page: TimelineOlderResult) => {
         const before = state.stream.timeline
         follow.dispatch({ kind: 'older', oldest: joinAt, epoch, page })
         const now = state.stream.timeline
@@ -134,11 +136,13 @@ function createFollow(first: FollowParams): SessionFollow {
         const held = new Set(before.turns.map((turn) => turn.id))
         for (const turn of now.turns) if (!held.has(turn.id)) added.add(turn.id)
         joinAt = now.turns.at(0)?.id ?? joinAt
+        // Whoever shows the stream draws these turns before the next ones land: a far read back is not one long task.
+        await new Promise<void>((drawn) => { const beat = new MessageChannel(); beat.port1.onmessage = () => { beat.port1.close(); drawn() }; beat.port2.postMessage(null) })
         return true
       }
       // The known turns still above what is held (the outline may be older than the pages read since).
       const above = new Set(pinned.turns.map((turn) => turn.id))
-      const reading = readBack({ read, before: oldest.id, to: to && { ...to, through: to.through.filter((id) => !above.has(id)) }, every: STRETCH_TURNS, width: STRETCHES_AT_ONCE, land })
+      const reading = readBack({ read, before: oldest.id, to: to && { ...to, through: to.through.filter((id) => !above.has(id)) }, every: STRETCH_TURNS, width: STRETCHES_AT_ONCE, piece: client.pages.older ?? LANDING_TURNS, land })
         .then(() => state.stream.timeline.turns.filter((turn) => added.has(turn.id)))
         .finally(() => { olderReads.delete(asked) })
       olderReads.set(asked, reading)
