@@ -12,7 +12,9 @@ import { DropdownMenu, searchableMenuClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
 import { ChatAppsPicker } from './ChatAppsPicker'
 import { useChatFolderName } from './chatFolderName'
-import { GroupTopicsRows } from './GroupTopicsRows'
+import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { GroupTopicsRows, TopicAttention } from './GroupTopicsRows'
+import { useGroupTopics } from './useGroupTopics'
 
 /**
  * The 详情 page's four tiles (第 16 版设计稿 .qa): what used to sit at the far end of the chat's strip — search, its
@@ -29,6 +31,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
   const folderName = useChatFolderName()
   const appsAnchor = useRef<HTMLButtonElement>(null)
   const [appsOpen, setAppsOpen] = useState(false)
+  const topicCalls = useGroupTopics(isGroup ? chatId : null).reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   return (
     <DetailsTiles>
       <DetailsTile icon={<Search />} label={t(isGroup ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
@@ -38,7 +41,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
         {appsOpen ? <ChatAppsPicker chatId={chatId} anchor={appsAnchor} onOpen={(app) => openApp(app.extensionId, chatId)} onClose={() => setAppsOpen(false)} /> : null}
       </Popover.Root>
       {isGroup ? <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" />} />
+        <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" mark={<TopicAttention calls={topicCalls} unread={false} />} />} />
         <DropdownMenu.Content className={`w-[320px] max-w-[min(320px,var(--available-width))] ${searchableMenuClassName}`} align="end">
           <GroupTopicsRows chatId={chatId} />
         </DropdownMenu.Content>
