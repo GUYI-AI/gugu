@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { notify } from '@/lib/notices';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import type { TabOpenIntent } from '@shared/view-state';
-import { closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
+import { browserTabId, closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { when } from 'mobx';
 import {
@@ -377,7 +377,7 @@ export function makeFileLinkHandlers(
 }
 
 export function manageSessionTabsWhenReady(request: {
-  projectId: string; sessionId: string; tabId?: string;
+  projectId: string; sessionId: string; tabId?: string; browserId?: string;
   onResult: (result: { success: boolean; tabs?: SessionPaneTab[]; closed?: boolean; error?: string }) => void;
 }): () => void {
   return when(sessionPaneReady(request.projectId, request.sessionId), () => {
@@ -385,9 +385,12 @@ export function manageSessionTabsWhenReady(request: {
     if (!view) { request.onResult({ success: false, error: 'target session pane is unavailable' }); return; }
     void (async () => {
       try {
-        const result = request.tabId === undefined
-          ? { tabs: sessionPaneTabs(view.paneLayout) }
-          : await closeSessionPaneTab(view.paneLayout, request.tabId);
+        const tabId = request.browserId === undefined ? request.tabId : browserTabId(view.paneLayout, request.browserId);
+        const result = request.browserId !== undefined && tabId === undefined
+          ? { closed: true, tabs: sessionPaneTabs(view.paneLayout) }
+          : tabId === undefined
+            ? { tabs: sessionPaneTabs(view.paneLayout) }
+            : await closeSessionPaneTab(view.paneLayout, tabId);
         request.onResult({ success: true, ...result });
       } catch (error) {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });

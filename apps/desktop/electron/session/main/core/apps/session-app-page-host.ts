@@ -20,7 +20,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
 }, async ({ sessionId, url, signal }) => {
   if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
   const { agentSessionContext } = await import('./app-agent-context');
-  const [{ openSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
+  const [{ openSessionBrowserPane, closeSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
@@ -56,7 +56,8 @@ export const appSessionAppPages = new SessionAppPages(appId => {
         try { layout(firstRect); } catch (error) { mount.close(); throw error; }
         return { layout, close: () => mount.close() };
       },
-      setActive: (active: boolean) => page.setActive(active), release: () => page.dispose() };
+      setActive: (active: boolean) => page.setActive(active), release: () => page.dispose(),
+      closePage: () => closeSessionBrowserPane({ projectId, sessionId }, browserId) };
   } catch (error) { page.dispose(); throw error; }
 }, error => log.warn('Task page cleanup failed', { error: String(error) }),
 async (caller, refs, signal) => readSessionFilePayloads(caller, refs, signal, await sessionFilePayloadSource()));
@@ -113,5 +114,6 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
     onPresentation: () => () => {},
     setActive: () => {},
     // The page is the task's: releasing a lease hands it back, it does not close it.
-    release: () => {} };
+    release: () => {},
+    closePage: async () => { await serverBrowser?.closeSession(sessionId); } };
 }

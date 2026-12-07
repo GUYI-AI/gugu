@@ -219,7 +219,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // link, with `stamp` (when it was read) its own field for a replacement; a place is `folder`, a path from the top.
 // download_file and file_put answer `file` and `stamp`; workspace__edit / delete take `file` / `files` and `folder`;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
-export const EXTENSION_API_VERSION = 76;
+// 77 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
+// on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
+export const EXTENSION_API_VERSION = 77;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

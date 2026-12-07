@@ -19,6 +19,8 @@ export interface SessionAppPageNative {
   protocol: PageProtocol;
   setActive(active: boolean): void;
   release(): void;
+  /** Close the page itself (its tab), after the lease is released. */
+  closePage?(): Promise<void>;
   cleanup?(): Promise<void>;
   presentation?(): SessionAppPagePresentation | null;
   onPresentation?(listener: (value: SessionAppPagePresentation | null) => void): () => void;
@@ -235,12 +237,18 @@ export class SessionAppPages {
     return payloads;
   }
 
-  release(caller: BridgeCaller, id: unknown): Promise<void> {
+  async release(caller: BridgeCaller, id: unknown, closePage: unknown = false): Promise<void> {
     const page = typeof id === 'string' ? this.pages.get(id) : undefined;
     // Cleanup grants no new input. It must remain available after this call was cancelled or completed.
     if (caller.kind !== 'program' || !page || page.owner !== caller.pageId || page.extensionId !== caller.extensionId
       || caller.callingSession && caller.callingSession !== page.sessionId) throw new Error('This task page is not owned by this program');
-    return this.close(page, 'Released by its App');
+    if (typeof closePage !== 'boolean') throw new Error('Invalid task page release');
+    // Closing the page itself is an action on the person's tab: it needs the task's current call, like any command.
+    if (closePage) this.caller(caller);
+    const native = page.native;
+    if (closePage && !native.closePage) throw new Error('This host cannot close a task page');
+    await this.close(page, closePage ? 'Closed by its App' : 'Released by its App');
+    if (closePage) await native.closePage!();
   }
 
   mount(caller: BridgeCaller, args: Record<string, unknown>): void {
