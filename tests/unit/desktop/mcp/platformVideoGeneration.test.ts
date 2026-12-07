@@ -117,6 +117,15 @@ describe('platform video generation', () => {
     expect(ports.invoke).toHaveBeenCalledOnce()
   })
 
+  test('says the gateway\'s own words for a refused submission (gugu-dev#2368)', async () => {
+    grantVideo()
+    ports.invoke.mockResolvedValue({
+      jobId: 'video-job', status: 'failed', error: { code: 'submission_rejected', message: 'The prompt was refused.' },
+    })
+    await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
+      .rejects.toThrow(/^The prompt was refused\. \(video job video-job\)$/)
+  })
+
   test('requires a video route on the active ticket', async () => {
     ports.session.mockReturnValue('ticket-1')
     const video = platformVideoGenerationForSession('conversation')

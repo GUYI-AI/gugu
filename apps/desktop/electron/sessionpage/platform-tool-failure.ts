@@ -18,11 +18,24 @@ export function platformToolFailure(what: string, charge: PlatformToolCharge, ne
 }
 
 /**
+ * A gateway route that answered non-2xx: the gateway's own `error.message` when it gave one (it already says what happened
+ * and what to do), otherwise a plain line with the status. ❌ Guess a cause the gateway did not name.
+ */
+export async function gatewayRefusal(response: Response, service: string): Promise<Error> {
+  const said = await response.json().then((body: { error?: { message?: unknown } }) => body?.error?.message, () => undefined)
+  return typeof said === 'string' && said.trim()
+    ? new Error(said.trim())
+    : platformToolFailure(`The ${service} service refused the request (HTTP ${response.status}).`, 'not-charged', 'Try again in a moment.')
+}
+
+/**
  * A video job that did not complete, by the reason model-access recorded (gugu-cloud video-jobs.ts). The job id stays
  * at the end for support; the reason code never stands in for a sentence.
  */
-export function videoJobFailure(jobId: string, status: string, code: string | undefined): Error {
+export function videoJobFailure(jobId: string, status: string, code: string | undefined, said?: string): Error {
   const job = `(video job ${jobId})`
+  // The gateway named why it refused the submission: its words, not a guess from the code.
+  if (said?.trim()) return new Error(`${said.trim()} ${job}`)
   switch (code ?? status) {
     case 'generation_failed':
       return platformToolFailure(

@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record'
 import type { RecordCursor, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
-import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/use-timeline-session'
+import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream'
 import { getAgentWatchStore } from '@renderer/lib/remote-sessions/local-store'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
 
@@ -55,12 +55,15 @@ async function setup(name: string) {
     deliver: true, acknowledge: true, rejectSnapshot: false,
   }
   const client = {
+    pages: { lean: 'folded' },
+    keeps: true,
     reconcileOnSubscribe: true,
     fetchSnapshot: vi.fn(async () => {
       await wire.snapshotGate
       if (wire.rejectSnapshot) throw Object.assign(new Error('Session history unavailable'), { code: 'session_not_found' })
       return host.getSnapshot()
     }),
+    fetchOlder: vi.fn(async (_device: string, _session: string, beforeTurnId: string) => host.getOlder({ beforeTurnId })),
     fetchAfter: vi.fn(async (_device: string, _session: string, cursor: RecordCursor) => {
       await host.catchUp()
       return host.getAfter(cursor)
@@ -81,7 +84,7 @@ async function setup(name: string) {
   } satisfies TimelineStreamClient
   const stream = () => sessionStreams.get()[sessionStreamKey({ deviceId, sessionId })]!
   const open = () => {
-    const reader = followSessionStream({ client, deviceId, sessionId, enabled: true, lean: 'folded' }, () => undefined)
+    const reader = followSessionStream({ client, deviceId, sessionId, enabled: true }, () => undefined)
     let attached = true
     const leave = () => { if (attached) { attached = false; reader.detach() } }
     disposers.push(leave)

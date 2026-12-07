@@ -63,8 +63,7 @@ import {
 } from '@renderer/lib/chat/advertised-command-provider';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { sideChatOwnTurns } from './history-composition';
-import { AcpTimelineFeed, type TimelineFeed } from './acp-timeline-feed';
-import { RemoteTimelineFeed } from './remote-timeline-feed';
+import { TimelineFeed } from './timeline-feed';
 import { projectOwnerNotifications } from '@gugu/session-core/session-record/owner-notifications';
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -290,7 +289,7 @@ export class AcpChatStore {
   private _forkOpened: Promise<void> | null = null;
   private _lastActiveTurnId: string | null = null;
   /**
-   * The history on screen: the session's timeline (`AcpTimelineFeed`; `RemoteTimelineFeed` for a session on another machine), opened with the page and followed until the
+   * The history on screen: the session's timeline (`TimelineFeed`), opened with the page and followed until the
    * transcript is released. It goes on while the runtime starts, stops or is attached again, so attaching reads none.
    * A side chat is a runtime-only fork with no record: its history is what its runtime holds (the fields below).
    * @internal Also read by acp-chat-store-history.ts.
@@ -343,13 +342,7 @@ export class AcpChatStore {
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
-    const historyMachine = machineRegistry.machineOf(sessionId);
-    this._history = runtimeView ? null : historyMachine
-      ? new RemoteTimelineFeed(sessionId, historyMachine, historyChanged, historyFailed)
-      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex', () => {
-        // A resume gave an old session its record: finish opening history and restore the runtime watch together.
-        void this._open();
-      });
+    this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
     registerSessionCommands(runtimeSessionId, () =>
       this.commands.map((command) => command.name)
@@ -1771,7 +1764,6 @@ export class AcpChatStore {
     clientSession: AcpLiveSession,
     history: Awaited<ReturnType<AcpLiveSession['getHistory']>> | null,
     session: ReturnType<AcpChatStore['_sessionRecord']>,
-    providerId: string | undefined,
     generation: number,
   ): boolean {
     if (history && !history.success) throw resultError(history.error);
@@ -1783,7 +1775,6 @@ export class AcpChatStore {
     const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
     if (
       childSession
-      && (providerId !== 'codex' || this._history?.opened)
       && session?.firstUtterance
       && turnCount === 0
       && stateAfterLoad.lifecycle === 'ready'
@@ -1925,10 +1916,9 @@ export class AcpChatStore {
       // 引擎这一路的错误统一在下面 await 时抛;这里只是别让它在等历史期间变成未处理拒绝。
       clientSessionReady.catch(() => {});
 
-      // 等它只为下面那条「派出的子会话不该是空的」判据,上屏在上面就做过了。
-      // Codex may not create a rollout until the first input. Its read-side barrier cannot hold the live client
-      // (and therefore that first input) behind the record it is waiting for.
-      if (providerId !== 'codex') await storedHistoryReady;
+      // 等它只为下面那条「派出的子会话不该是空的」判据,上屏在上面就做过了。A record its agent has not written yet
+      // does not hold this: the host answers the first read with an empty page and pushes the record when it is written.
+      await storedHistoryReady;
       const clientSession = await clientSessionReady;
       bootstrapSession = clientSession;
 
@@ -1939,7 +1929,7 @@ export class AcpChatStore {
         if (outcome === 'reset') return this._runBootstrapInner(options);
       } else {
         const history = this._history ? null : await clientSession.getHistory(undefined, 100);
-        if (!this._acceptBootstrapHistory(clientSession, history, session, providerId, generation)) return;
+        if (!this._acceptBootstrapHistory(clientSession, history, session, generation)) return;
       }
       this._mountBootstrapSession(clientSession);
     } catch (error) {

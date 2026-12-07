@@ -105,6 +105,7 @@ const {
   releasePlatformModelsAtExit,
   classifyCredentialIssueFailure,
   configurePlatformMembershipListener,
+  platformSpendBlockedForSession,
   configurePlatformCredentialRefusalSink,
   credentialIssueBackoffMs,
   renewedLifetimeMs,
@@ -473,6 +474,31 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await releasePlatformModelForSession(SESSION).catch(() => undefined)
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }
+  })
+  // gugu-dev#2368: the ticket's spend_blocked sentence is what host tools on multipart routes say instead of calling.
+  it('keeps the ticket\'s spend-blocked sentence for the session\'s host tools', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    const relayUrl = 'http://127.0.0.1:1'
+    resolveAgentModelLaunch.mockResolvedValue({
+      selection: { source: 'platform', modelId: 'glm-5.3-flash', protocol: 'openai-responses' },
+      model: 'glm-5.3-flash',
+      env: { OPENAI_BASE_URL: `${relayUrl}/v1`, OPENAI_API_KEY: 'sk-empty' },
+      access: {
+        accessSessionId: 'sess-empty', relayUrl, token: 'sk-empty', model: 'glm-5.3-flash', modelId: 'glm-5.3-flash',
+        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        contextWindow: 1_000_000, reasoningEfforts: null, membershipLocked: [], switchableModels: [],
+        spendBlocked: '咕咕积分不足。',
+      },
+    })
+    try {
+      expect(platformSpendBlockedForSession(SESSION)).toBeUndefined()
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      expect(platformSpendBlockedForSession(SESSION)).toBe('咕咕积分不足。')
+    } finally {
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+    }
+    expect(platformSpendBlockedForSession(SESSION)).toBeUndefined()
   })
   it('answers a relay request it cannot get a ticket for with a 4xx reason, not a retryable 5xx (codex / opencode)', async () => {
     agentOnThisSession()
