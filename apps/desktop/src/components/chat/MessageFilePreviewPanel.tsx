@@ -188,29 +188,41 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
       }
       if (request.action !== 'snapshot') return
       pending = undefined
-      const open = (at: Range | DOMRect, text: string, places: ReturnType<typeof linesPlace>[] = []) => {
-        request.commentable = true
-        pending = { id: request.requestId, open: () => {
-          openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
-          if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
-        } }
-      }
-      if (kind === 'html' && request.htmlSelectionPoint && request.selection.text.trim()) {
-        const { x, y } = request.htmlSelectionPoint, { text } = request.selection
-        const frame = body.ownerDocument.elementFromPoint(x, y)
-        const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
-        open(rect ?? new DOMRect(x, y, 0, 0), text)
-      } else if (isTextKind(kind) && typeof content === 'string') {
-        const selected = body.ownerDocument.getSelection()
-        const range = selected?.rangeCount ? selected.getRangeAt(0) : null
-        const text = body.querySelector<HTMLElement>('[data-file-cite]')
-        const pick = text && range && fileTextRange(text, range, content, kind)
-        if (pick?.text.trim() && range) open(range.cloneRange(), pick.text, [linesPlace(pick.startLine, pick.endLine)])
-      }
+      const target = commentTarget(kind, request, body, content)
+      if (!target) return
+      const { at, text, places } = target
+      request.commentable = true
+      pending = { id: request.requestId, open: () => {
+        openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
+        if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
+      } }
     }
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
   }, [commentContainer, commentFile, content, conversation, kind, selectionRoot, sends])
+}
+
+/** Where a selection in the preview is, what it says and which places it names: what a comment on it is about. */
+function commentTarget(kind: DocumentPreviewKind, request: FileViewerMenuRequest, body: HTMLElement, content: string | ArrayBuffer | null): { at: Range | DOMRect; text: string; places: ReturnType<typeof linesPlace>[] } | null {
+  const { text } = request.selection
+  if (kind === 'html') return request.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
+  const selected = body.ownerDocument.getSelection()
+  const range = selected?.rangeCount ? selected.getRangeAt(0) : null
+  if (!range || !body.contains(range.commonAncestorContainer)) return null
+  if (isTextKind(kind) && typeof content === 'string') {
+    const cite = body.querySelector<HTMLElement>('[data-file-cite]')
+    const pick = cite && fileTextRange(cite, range, content, kind)
+    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, places: [linesPlace(pick.startLine, pick.endLine)] } : null
+  }
+  // A document drawn in this page (docx, pdf, pptx, xlsx) has no lines to name: its words are the place, as in html.
+  return lazyKinds.has(kind) && text.trim() ? { at: range.cloneRange(), text, places: [] } : null
+}
+
+/** The html preview's selection is in its sandboxed frame: the box is found by its words, else the point it was taken at. */
+function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, body: HTMLElement): { at: DOMRect; text: string; places: [] } {
+  const frame = body.ownerDocument.elementFromPoint(x, y)
+  const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
+  return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
 }
 
 function PreviewVideo({ src, onError }: { src: string | undefined; onError?: (video: HTMLVideoElement) => void }) {
