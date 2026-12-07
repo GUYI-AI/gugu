@@ -216,6 +216,19 @@ function fileSendRoute(record: OutboxRecord): 'commit' | 'forward' | 'share' | u
   return undefined
 }
 
+/**
+ * The route of a record that sends a file; sendTogether takes no other. Each route is written out as a literal so
+ * the Edge Function routes the client calls can be read from source (the release contract checks every one).
+ */
+function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
+  switch (fileSendRoute(record)) {
+    case 'commit': return 'commit'
+    case 'share': return 'share'
+    case 'forward': return 'forward'
+    default: throw new Error(`outbox record ${record.clientMessageId} sends no file`)
+  }
+}
+
 /** A record's file message as its route takes it. */
 function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArgs {
   const operation = record.operation!
@@ -387,7 +400,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   /** The copies of a forwarded send queued so far, by the send they land as (released when all of them are queued). */
   const forwardsHeld = new Map<string, OutboxRecord[]>()
   async function sendTogether(record: OutboxRecord, signal: AbortSignal): Promise<Record<string, unknown>> {
-    const route = fileSendRoute(record)!
+    const route = sendRouteOf(record)
     const group = record.preview?.send_group_id
     const members = !group ? [record] : outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
       member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
