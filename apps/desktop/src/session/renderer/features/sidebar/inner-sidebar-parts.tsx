@@ -40,8 +40,8 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
   );
 }
 
-/** 分区里什么都没有时那一行字。 */
-export const innerSectionEmptyClass = 'pe-2 ps-[26px] py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-muted';
+/** 分区里什么都没有时那一行字:提示，不是标题 —— 比标题小一档、淡一档，缩进到行名那一列(inner-sidebar-head.css 三种行)。 */
+export const innerSectionEmptyClass = 'pe-2 ps-[42px] py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-passive';
 
 /**
  * 头一行:这个群 / 项目自己 —— 头像 + 名字(+ 标签,示例的「示例」),点它做什么由调用方给(群 / 项目 = 回到它的主群聊)。
