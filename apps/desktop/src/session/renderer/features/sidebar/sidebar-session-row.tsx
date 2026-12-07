@@ -163,8 +163,10 @@ export function SessionRowShell({
           }}
         >
           {/* @@@face-is-the-twisty — the face's cell is the row's only leading cell. A row with sub-agents shows its
-              chevron there while the pointer is on the row, its keyboard cursor is on it or focus is inside it; at rest
-              the cell is the face, so the name has the width a separate chevron lane took. */}
+              chevron there while the pointer is on the row or the keyboard is on it (the row or its chevron); at rest
+              the cell is the face, so the name has the width a separate chevron lane took. ❌ Plain focus: a click leaves
+              focus on the chevron, and the face stayed a chevron after the pointer left. ❌ The nav cursor: it is the
+              open conversation, so the open row's face was a chevron for as long as it stayed open. */}
           <LeadingCell
             agent={agent}
             harness={harness}
@@ -226,8 +228,8 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
   onToggle?: () => void;
   label: string;
 }) {
-  const swaps = 'group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-data-[nav-cursor=true]/row:opacity-0';
-  const shown = 'group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[nav-cursor=true]/row:opacity-100';
+  const swaps = 'group-hover/row:opacity-0 group-row-kbd-focus:opacity-0';
+  const shown = 'group-hover/row:opacity-100 group-row-kbd-focus:opacity-100';
   const face = agent ? <span className="flex" data-row-agent-avatar={agent.userId}>
     <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={ROW_FACE_PX} isAgent />
   </span> : harness ? <AgentIcon id={harness.id} size={14} /> : null;
@@ -241,7 +243,7 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
       {onToggle ? (
         <button
           type="button"
-          className={cn('absolute inset-0 flex items-center justify-center rounded-sm text-foreground-tertiary-passive opacity-0 focus:opacity-100 hover:bg-row-hover hover:text-foreground active:bg-row-press', shown)}
+          className={cn('absolute inset-0 flex items-center justify-center rounded-sm text-foreground-tertiary-passive opacity-0 hover:bg-row-hover hover:text-foreground active:bg-row-press', shown)}
           aria-label={label}
           aria-expanded={expanded}
           onMouseDown={(event) => event.stopPropagation()}

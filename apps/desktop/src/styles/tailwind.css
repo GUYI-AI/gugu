@@ -16,7 +16,8 @@
  * message list: one click re-styled the whole chat). Spelled out, only elements with the utility are touched.
  * check-focus-modality.mjs rejects the group-/peer- form. */
 @custom-variant group-kbd-focus (:where(.group):focus-visible:not([data-pointer-focus]) &);
-@custom-variant group-row-kbd-focus (:where(.group\/row):focus-visible:not([data-pointer-focus]) &);
+/* The row's keyboard focus: on the row itself or on a control inside it (a row's chevron, its pin). */
+@custom-variant group-row-kbd-focus (:where(.group\/row):is(:focus-visible:not([data-pointer-focus]), :has(:focus-visible:not([data-pointer-focus]))) &);
 @custom-variant group-sep-kbd-focus (:where(.group\/sep):focus-visible:not([data-pointer-focus]) &);
 
 /* Tailwind v4 otherwise uses currentColor for unspecified borders.

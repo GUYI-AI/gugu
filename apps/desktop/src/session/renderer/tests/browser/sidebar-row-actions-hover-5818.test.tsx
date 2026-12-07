@@ -149,11 +149,11 @@ afterEach(() => {
   sidebarIdentityCard.close(sidebarIdentityCard.activeKey ?? '')
 })
 
-function mount(): void {
+function mount(tree?: { expanded: boolean; onToggle: () => void }): void {
   root.render(
     <QueryClientProvider client={new QueryClient()}>
       <SessionLocalizationProvider>
-        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" />
+        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" {...(tree ? { hasChildren: true, ...tree } : {})} />
       </SessionLocalizationProvider>
     </QueryClientProvider>
   )
@@ -274,6 +274,70 @@ it('#5642 键盘 Tab 到归档,它当场现形(不许为了 #5818 把这条弄�
   }
   await until('Tab reaches the archive button', () => document.activeElement === archive)
   await settled(actions, 1)
+})
+
+/**
+ * A row with sub-agents draws its chevron in the face's cell (@@@face-is-the-twisty): the chevron on hover or keyboard
+ * focus, the face otherwise. Regression from the row redesign: a click left focus on the chevron (and opening the row made
+ * it the nav cursor), and both kept the chevron after the pointer left.
+ */
+function twisty(): { chevron: HTMLButtonElement; face: HTMLElement; row: HTMLElement } {
+  const row = host.querySelector<HTMLElement>('[data-session-id="conv-1"]')!
+  const chevron = row.querySelector<HTMLButtonElement>('button[aria-expanded]')
+  expect(chevron, 'a row with sub-agents has the chevron').not.toBeNull()
+  return { chevron: chevron!, face: chevron!.previousElementSibling as HTMLElement, row }
+}
+
+/** Remount with the toggled state, as the list does. */
+function treeRow(): { toggles: () => number } {
+  let expanded = false
+  let count = 0
+  const render = () => mount({ expanded, onToggle: () => { expanded = !expanded; count += 1; render() } })
+  render()
+  return { toggles: () => count }
+}
+
+it('sub-agent row: expand, collapse, pointer leaves -> the face is back, not the chevron', async () => {
+  const tree = treeRow()
+  await mounted()
+  const { chevron, face } = twisty()
+  await userEvent.hover(chevron)
+  await settled(chevron, 1)
+  await settled(face, 0)
+
+  await userEvent.click(chevron)
+  await userEvent.click(twisty().chevron)
+  expect(tree.toggles()).toBe(2)
+  expect(document.activeElement, 'the click leaves focus on the chevron: the state the owner saw').toBe(twisty().chevron)
+  await userEvent.hover(park())
+
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: the open row (nav cursor) shows its face once the pointer leaves', async () => {
+  treeRow()
+  await mounted()
+  await clickThenPark(twisty().row)
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: Tab onto the row shows the chevron, Tab onto the chevron keeps it, Enter toggles', async () => {
+  const tree = treeRow()
+  await mounted()
+  await userEvent.click(document.body)
+  for (let i = 0; i < 8 && document.activeElement !== twisty().row; i += 1) await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the row', () => document.activeElement === twisty().row)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+
+  await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the chevron', () => document.activeElement === twisty().chevron)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+  await userEvent.keyboard('{Enter}')
+  expect(tree.toggles()).toBe(1)
 })
 
 it('行尾的归档:按下后指针挪了几个像素再松开,仍是一次点击,不会变成拖走这一行', async () => {
