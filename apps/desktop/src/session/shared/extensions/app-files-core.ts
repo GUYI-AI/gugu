@@ -280,7 +280,7 @@ export function tooLargeError(names: readonly string[]): AppFileError {
  * its content then, an opaque string handed back as given. Needed: a replacement that does not know what it replaces is
  * the one that wipes another's change. `invalid` without it.
  */
-export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
+function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
   const at = options.expectedUpdatedAt;
   if (typeof at !== 'string' || !at) {
     throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) needs what you started from: the entry\'s updatedAt, as files.list or files.open gave it', { reason: 'expected-updated-at' });
@@ -294,7 +294,7 @@ export function readOnlyError(name: string): AppFileError {
 }
 
 /** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
-export function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
+function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
   // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
   return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that${said ? ` (the server said: ${said})` : ''}`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
