@@ -31,6 +31,8 @@ function noticeKeyFor(machine: string | null, accountId?: string): string {
 export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string, modelCount = 0): void {
   const noticeKey = noticeKeyFor(machine, accountId)
   if ((!homes.length && !modelCount) || shown.has(noticeKey)) return
+  // Closed under an older build: that build wrote these flags. Nothing writes them now; a card closed now stays in the bell.
+  try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* No older flag to read. */ }
   shown.add(noticeKey)
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.

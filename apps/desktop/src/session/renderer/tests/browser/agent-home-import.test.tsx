@@ -293,6 +293,17 @@ it('deduplicates the existing prompt by account and machine and routes its actio
   localStorage.removeItem(notice.key)
 })
 
+// Builds before the notification centre wrote these flags when the prompt was closed; they are still read, never written.
+it('does not show a prompt an older build recorded as closed', () => {
+  localStorage.setItem('gugu.firstInstallImport.v1:old-account:local', '1')
+  localStorage.setItem('gugu.firstInstallImport.v1', '1')
+  showFirstInstallImportNotice([home], null, 'old-account')
+  showFirstInstallImportNotice([home])
+  expect(calls.notice).not.toHaveBeenCalled()
+  localStorage.removeItem('gugu.firstInstallImport.v1:old-account:local')
+  localStorage.removeItem('gugu.firstInstallImport.v1')
+})
+
 it('uses connected-machine discovery for the existing prompt and stops publishing after unmount', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   const stop = watchFirstInstallImportNotices('watch-account')

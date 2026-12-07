@@ -54,6 +54,8 @@ function showCodexReloginNotice(codex: AgentHomeScan): void {
   // Reach people who already dismissed the former "sign-in copied" notice.
   const key = `gugu.codexUpgradeRelogin:${codex.importedAt}`
   if (!claimNotice(key)) return
+  // Closed under an older build: that build wrote this flag. Nothing writes it now; a card closed now stays in the bell.
+  try { if (localStorage.getItem(key)) return } catch { /* No older flag to read. */ }
   const t = i18n.getFixedT(null, 'main')
   // Read the standing notice's text again when the language changes.
   notify({ key, title: () => t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
