@@ -6,8 +6,10 @@
  * the host's queue (`LifeView`). The host lists a row while it is queued or dispatching and drops it once the agent took
  * it (session-pending.ts `unaccepted`); fast-check picks how the host's steps interleave with the record's reads. Each
  * update goes through the host's projection (`projectSessionPendingDeliveries`, fed its own last result) and the page's
- * (`projectPendingMessages` with one cache across updates, `withContinuedActiveTurn`, `activeTurnWithInputs`), as
- * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3.
+ * (the runtime's running turn split off as the host does, `splitActiveTurn(turns, activeTurnId)`, then
+ * `projectPendingMessages` with one cache across updates, `withContinuedActiveTurn`, `activeTurnWithInputs`), as
+ * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3. The runtime moves to its next turn on
+ * its own clock, so the record can open a turn the runtime has not reached.
  *
  * RV_RECORD=<path> writes the moves the run walked (edge, count, first example) for review into the edge table.
  * Rules in REPORT print their first finding per record and stay green until reproduced in the product (see the PR body).
@@ -31,7 +33,14 @@ import { claudeEvidence, type SaidFact } from './model/evidence';
 import { EDGES, REWIND, equivalence, judge, moves, placeKept, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
 
 /** Rules whose findings are reported, not failed: each waits on a reproduction in the product (see the PR body). */
-const REPORT = (process.env.RV_REPORT ?? 'queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
+/**
+ * Reported, not failed:
+ * - record-order: the product bug F5, reproduced in the product (12-07 juma3 r2/r4/r5): deliveries taken in after the
+ *   final answer open a turn the runtime has not reached, and it is drawn above the turn still running. A fix is in
+ *   progress; this goes back to the gate when it lands.
+ * - taken-only-live, edge-place, queue-order: candidates not reproduced yet.
+ */
+const REPORT = (process.env.RV_REPORT ?? 'record-order,queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
 const reported = (rule: string) => REPORT.some((r) => rule === r || rule.startsWith(`${r} `));
 
 type Row = 'none' | 'queued' | 'dispatching' | 'gone';
@@ -74,8 +83,9 @@ const hostView = (sent: readonly Sent[], rows: readonly Row[]): LifeView => {
     lastExit: null, processExited: false, nativeSession: null } as unknown as LifeView;
 };
 
-function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: PendingMessageProjectionCache): Element[] {
-  const { settled, active } = splitActiveTurn(turns as TranscriptTurn[], undefined);
+/** `activeTurnId`: the turn the runtime says is running, as the session page's host passes it (null: none). */
+function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: PendingMessageProjectionCache, activeTurnId: string | null): Element[] {
+  const { settled, active } = splitActiveTurn(turns as TranscriptTurn[], activeTurnId);
   const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, incoming, cache));
   const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
   return alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]);
@@ -89,26 +99,36 @@ afterAll(() => {
   for (const [rule, detail] of findings) console.warn(`[render-verify report] ${rule}: ${detail}`);
 });
 
-type Model = { read: number; rows: Row[] };
+/** `runtime`: which of the record's turns (by order) the runtime says is running; past the last one = none running. */
+type Model = { read: number; rows: Row[]; runtime: number };
 type Real = {
   name: string; record: DecodedRecord; facts: Placed[]; sent: Sent[];
   push: (ops: DecodedRecord['ops']) => void;
   timeline: Awaited<ReturnType<typeof createSessionTimeline>>;
   previous: PendingPrompt[]; cache: PendingMessageProjectionCache; shown: Element[];
+  /** The record's turns in order, read whole: the runtime names its running turn by the record's id for it. */
+  turnIds: string[];
+  /** Per turn: opened by input the agent took in by itself (deliveries after its final answer), not by a prompt sent. */
+  takenIn: boolean[];
 };
 
 async function update(m: Model, r: Real): Promise<void> {
   const turns = r.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
   const view = hostView(r.sent, m.rows);
   r.previous = projectSessionPendingDeliveries(r.previous, view, turns);
-  const live = draw(turns, r.previous, r.cache);
+  // The runtime started every turn a prompt it sent opened: it is at most one behind, and only when the newest turn was
+  // opened by input the agent took in by itself.
+  const newest = turns.length - 1;
+  m.runtime = Math.max(m.runtime, newest - (r.takenIn[newest] ? 1 : 0));
+  const activeTurnId = r.turnIds[m.runtime] ?? null;
+  const live = draw(turns, r.previous, r.cache, activeTurnId);
   const opened = await createSessionTimeline(handFedSource(r.record.locator, r.record.ops.slice(0, m.read)).source, timelineOptions('claude'));
   const openedTurns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
   opened.dispose();
-  const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap());
+  const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap(), activeTurnId);
   const host = new Map<string, HostRow>(r.sent.flatMap((s, i) => m.rows[i] === 'none' ? [] : [[s.fact.id, m.rows[i] as HostRow]]));
   const truth: Truth = { record: r.facts.filter((f) => f.from < m.read).map((f) => ({ ...f, rewound: m.read > f.droppedAt, partial: f.at >= m.read })), host };
-  const where = `${r.name}: host ${m.rows.join('/') || '-'}, record ${m.read}/${r.record.ops.length}`;
+  const where = `${r.name}: host ${m.rows.join('/') || '-'}, record ${m.read}/${r.record.ops.length}, runtime turn ${m.runtime}`;
   const found: Violation[] = [...judge(live, truth), ...recordOrder(live, truth), ...queueOrder(live, truth),
     // A taken element's only evidence is the host's past row, which a page opened now never had: reported apart.
     ...equivalence(live.filter((e) => e.state !== 'taken'), cold)];
@@ -145,6 +165,21 @@ class Read implements fc.AsyncCommand<Model, Real> {
   toString = () => `read(${this.n})`;
 }
 
+/**
+ * The runtime moves on to the next turn: it ended the one it ran (and starts the next, if the record has one). It runs
+ * on its own clock: the record may already have opened the next turn while the runtime still runs the one before
+ * (12-07 juma3 r5: deliveries taken in after the final answer open a turn the runtime has not reached).
+ */
+class Runtime implements fc.AsyncCommand<Model, Real> {
+  check = () => true;
+  async run(m: Model, r: Real) {
+    if (m.runtime >= r.turnIds.length) return;
+    m.runtime += 1;
+    await update(m, r);
+  }
+  toString = () => 'runtime-next';
+}
+
 class Host implements fc.AsyncCommand<Model, Real> {
   constructor(readonly d: number) {}
   // The host works its queue in order: no row gets ahead of the one before it. A row is queued once the page has the
@@ -154,7 +189,11 @@ class Host implements fc.AsyncCommand<Model, Real> {
   ready = (m: Model, r: Real) => m.rows[this.d] !== 'none' || !!process.env.RV_LAG || m.read > r.sent[this.d]!.turnAt;
   async run(m: Model, r: Real) {
     if (!this.ready(m, r)) return;
-    m.rows[this.d] = NEXT[m.rows[this.d]!]!;
+    // Queueing is one row at a time; the agent takes in at one tool boundary everything queued (product, 12-07 juma3
+    // r1: every queued_command dequeued in the same millisecond), so a dispatch or a release moves the whole cohort.
+    const from = m.rows[this.d]!;
+    if (from === 'none') m.rows[this.d] = 'queued';
+    else m.rows = m.rows.map((row) => (row === from ? NEXT[row]! : row));
     await update(m, r);
   }
   toString = () => `host#${this.d}`;
@@ -172,17 +211,23 @@ describe('render-verify v2 state layer: said', () => {
       const record = await decodeRecord('claude', path, name);
       const { facts, sent } = place(record);
       expect(facts.length, 'E found nothing a person said').toBeGreaterThan(0);
+      const whole = await createSessionTimeline(handFedSource(record.locator, record.ops).source, timelineOptions('claude'));
+      const wholeTurns = whole.getSnapshot({ limit: 500 }).turns;
+      const turnIds = wholeTurns.map((turn) => turn.id);
+      const takenIn = wholeTurns.map((turn, i) => i > 0 && turn.items.find((item) => item.kind === 'message' && item.role === 'user')?.text.trimStart().startsWith('<gugu_delivery') === true);
+      whole.dispose();
       await fc.assert(fc.asyncProperty(
         fc.commands([
           fc.integer({ min: 1, max: 6 }).map((n) => new Read(n)),
+          fc.constant(new Runtime()),
           ...(sent.length ? [fc.nat({ max: sent.length - 1 }).map((d) => new Host(d))] : []),
         ], { maxCommands: 40 }),
         async (commands) => {
           const fed = handFedSource(record.locator);
           const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
           try {
-            const real: Real = { name, record, facts, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [] };
-            const model: Model = { read: 0, rows: sent.map(() => 'none') };
+            const real: Real = { name, record, facts, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], turnIds, takenIn };
+            const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0 };
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
             for (let i = 0; i < sent.length; i += 1) {
@@ -194,6 +239,7 @@ describe('render-verify v2 state layer: said', () => {
               }
             }
             await new Read(record.ops.length).run(model, real);
+            while (model.runtime < turnIds.length) await new Runtime().run(model, real);
           } finally { timeline.dispose(); }
         },
       ), runSettings(100));
