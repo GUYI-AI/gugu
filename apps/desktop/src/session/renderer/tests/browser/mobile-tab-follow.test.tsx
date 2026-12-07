@@ -1,7 +1,7 @@
 /**
  * owner 10-07:顶层页左右拖时(比如从任务页滑到聊天页),「像微信那样……你一边滑,它就根据滑动的坐标实时变化底部的
  * 亮暗状态」,❌ 等完全滑过去高亮图标才变。分页器每一帧把连续位置写到 tab 栏上(TAB_POSITION_VAR),每格亮度
- * max(0, 1 - |位置 - 格号|),前景在 --text-tertiary 与 --text-primary 之间按亮度插值,头像格的环与透明度同理。
+ * max(0, 1 - |位置 - 格号|),前景在 --faint-fg 与 --fg 之间按亮度插值,头像格的环与透明度同理。
  * 真 Chromium、真 tokens.css、产品同一份样式(tabItemStyle / TAB_AVATAR_STYLE),读计算后的值。
  * (安卓 WebView 113 上的读数在车道证据里,这里跑的是 Playwright 的 Chromium。)
  */
@@ -35,8 +35,8 @@ async function mountBar(position: number | null, activeIndex: number) {
   root.render(
     <nav data-bar ref={(nav) => { if (nav && position !== null) nav.style.setProperty(TAB_POSITION_VAR, String(position)); }}>
       {/* 两端的参照色也过一道 srgb 的 color-mix:token 是 oklch,直接读计算值拿到的是 oklch()。 */}
-      <span data-ref="primary" style={{ color: 'color-mix(in srgb, var(--text-primary) 100%, var(--text-tertiary))' }} />
-      <span data-ref="tertiary" style={{ color: 'color-mix(in srgb, var(--text-primary) 0%, var(--text-tertiary))' }} />
+      <span data-ref="primary" style={{ color: 'color-mix(in srgb, var(--fg) 100%, var(--faint-fg))' }} />
+      <span data-ref="tertiary" style={{ color: 'color-mix(in srgb, var(--fg) 0%, var(--faint-fg))' }} />
       {SIDEBAR_TABS.map((tab, index) => (
         <button key={tab} type="button" data-tab={index} style={tabItemStyle(index, activeIndex)}>
           <span data-avatar={index} style={index === SIDEBAR_TABS.length - 1 ? TAB_AVATAR_STYLE : undefined}>{tab}</span>

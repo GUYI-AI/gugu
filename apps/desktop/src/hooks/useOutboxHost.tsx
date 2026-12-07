@@ -1,4 +1,4 @@
-import { state, changed, EMPTY, publishRows, sessionInputKind, sessionInputSteeringAvailable, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
+import { state, changed, EMPTY, publishRows, sessionInputKind, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { NativeConversationReadHost } from '@/components/chat/NativeConversationReadHost'
 import { ChatSummariesHost } from '@/components/chat/ChatSummariesHost'
@@ -13,8 +13,6 @@ import { type SessionInput, SessionInputFailureError } from '@/lib/sessionInput'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { rendererLogger } from '@/lib/log'
 import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
-import { watchSessionSendQueues } from '@/lib/sessionSendQueueHost'
-import { watchPhoneSessionSendQueues } from '@/components/session-watch/phone-send-queue-host'
 import { ensureKind, outbox } from '@/lib/outbox'
 import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { importLegacyWrites } from '@/lib/outbox/legacy'
@@ -26,7 +24,7 @@ function wireRequest(input: SessionInput) {
     .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
   // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
   const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
-  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
+  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras) }
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */
@@ -72,8 +70,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
         onSettled: input => clearFailure(input.id),
         send: async input => {
-          const { deviceId, sessionId, id, steerIfBusy } = input
-          if (steerIfBusy && !sessionInputSteeringAvailable(sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
+          const { deviceId, sessionId, id } = input
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
           if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
@@ -118,13 +115,6 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       for (const id of failures.keys()) clearFailure(id)
       if (own.accountId === accountId) { own.accountId = null; own.rows = EMPTY; changed() }
     }
-  }, [accountId])
-  useEffect(() => {
-    if (platform.kind !== 'electron') return watchPhoneSessionSendQueues(accountId)
-    const stopNative = watchSessionSendQueues(accountId, () => hosts.current.find(device => device.is_current_device)?.device_id,
-      input => { const device = hosts.current.find(device => device.device_id === input.deviceId); return !device || !isPhoneDevice(device) })
-    const stopPhone = watchPhoneSessionSendQueues(accountId, { phoneHostsOnly: true })
-    return () => { stopNative(); stopPhone() }
   }, [accountId])
   useEffect(() => { outbox().kick(SESSION_INPUT) }, [devices, phones])
   return <><ChatSummariesHost /><NativeConversationReadHost /></>

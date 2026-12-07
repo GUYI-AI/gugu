@@ -24,7 +24,7 @@ export function FreshAgentRow({ agent }: { agent: SidebarFreshAgent }) {
       selected={agent.lit}
       data-chat-row={`task:${agent.sessionId}`}
       data-fresh-agent-row={agent.sessionId}
-      onClick={() => agent.open()}
+      onClick={(event) => agent.open(event.metaKey || event.ctrlKey)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {

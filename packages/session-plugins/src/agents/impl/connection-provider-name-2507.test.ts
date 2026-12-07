@@ -22,8 +22,8 @@ const PLATFORM_INPUT: PlatformModelInput = {
   platformProvider: { baseUrl: 'https://relay.example/v1', apiKey: 'sk-session' },
   platformAccess: { relayUrl: 'https://relay.example', token: 'sk-session', contextWindow: 200_000 },
   platformModels: [
-    { id: 'glm-5.3', displayName: 'GLM 5.3', contextWindow: 200_000 },
-    { id: 'kimi-k3', displayName: 'Kimi K3', contextWindow: 256_000 },
+    { id: 'glm-5.3', displayName: 'GLM 5.3', contextWindow: 200_000, reasoningEfforts: ['low', 'high', 'max'] },
+    { id: 'kimi-k3', displayName: 'Kimi K3', contextWindow: 256_000, reasoningEfforts: ['low', 'high', 'max'] },
   ],
   contextWindow: 200_000,
   callableRoutes: {},

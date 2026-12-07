@@ -35,7 +35,7 @@ export async function importLegacyWrites(accountId: string): Promise<void> {
       for (const row of mine) {
         if (outbox().get(row.id)) continue
         const { id, accountId: _account, failure, admission, undelivered: _undelivered, ...send } = row
-        await outbox().enqueue<SessionSend>(SESSION_INPUT, send, { id, hold: !!row.sendQueue })
+        await outbox().enqueue<SessionSend>(SESSION_INPUT, send, { id })
         if (admission === 'rejected') await outbox().fail(id, { reason: 'rejected', message: failure?.code === 'send-failed' ? failure.message : 'rejected', code: 'send-failed' })
       }
       await new Promise<void>((resolve, reject) => {

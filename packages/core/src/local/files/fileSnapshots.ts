@@ -667,11 +667,15 @@ export async function storeBytes(guguHome: string, sha256: string, name: string,
   if (await storedCopy(guguHome, sha256)) return
   await storeFileBytes(fileStoreDirectory(guguHome), sha256, name, bytes.type, { size: bytes.size, read: async (offset, length) => new Uint8Array(await bytes.slice(offset, offset + length).arrayBuffer()) })
 }
-/** Bytes into the store or the file cache (`directory`), checked against the sha as they are written. */
-export async function storeFileBytes(directory: string, sha256: string, name: string, contentType: string, bytes: Pick<FileBytes, 'size' | 'read'>): Promise<void> {
+/**
+ * Bytes into the store or the file cache (`directory`), checked against the sha as they are written. `path`: where they are
+ * on this machine's disk, cloned from there rather than written again (and checked again after).
+ */
+export async function storeFileBytes(directory: string, sha256: string, name: string, contentType: string, bytes: Pick<FileBytes, 'size' | 'read'> & { path?: string }): Promise<SavedFile> {
   const revision = { source: 'managed-object' as const, file_name: name, content_type: contentType || 'application/octet-stream', size_bytes: bytes.size, sha256 }
   const source = async () => ({ size: bytes.size, read: bytes.read, dispose: async () => {} })
-  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, ssh: async () => null })
+  const here = async () => bytes.path ? { ...await source(), path: bytes.path } : null
+  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, here, ssh: async () => null })
   // The saver consumes these local bytes; its ref is a placeholder, never a cloud read or authorization.
-  await save(revision, { ref: { message_id: sha256 }, actor: { accountId: 'local', actorId: 'local' } }, directory, name, true)
+  return save(revision, { ref: { message_id: sha256 }, actor: { accountId: 'local', actorId: 'local' } }, directory, name, true)
 }

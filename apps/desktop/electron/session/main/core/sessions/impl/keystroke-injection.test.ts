@@ -11,7 +11,9 @@ import {
 import { getPlugin } from '@main/core/agents/plugin-registry';
 
 const agentRow = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }));
-vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
+// The roster read is faked; birthChatSeat, which reads the row, is the real one.
+vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@main/core/sessionpage/sessionpage-session-agent')>(),
   localAgentForSession: async () => ({ cache: agentRow.cache }),
 }));
 

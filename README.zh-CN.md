@@ -141,6 +141,12 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 欢迎贡献代码、文档、翻译和 App：[贡献指南](CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
 
+## 贡献者
+
+感谢所有为咕咕做过贡献的人。
+
+<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.png" width="640" alt="咕咕贡献者的头像"></a></p>
+
 ## 致谢
 
 首发于 [LINUX DO](https://linux.do)。

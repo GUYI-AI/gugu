@@ -30,7 +30,7 @@ patchedDependencies:
     hash: 67782042fc6b5f59e858c08a51d65bc9834be54fd0a06dbfe7212c43159d5d82
     path: patches/ssh2@1.17.0.patch
   vitest@4.1.10:
-    hash: 674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7
+    hash: ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5
     path: patches/vitest@4.1.10.patch
 
 importers:
@@ -149,9 +149,6 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.17)(date-fns@4.4.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      '@capacitor-mlkit/barcode-scanning':
-        specifier: ^8.1.0
-        version: 8.1.0(@capacitor/core@8.3.3)
       '@capacitor/android':
         specifier: ^8.3.3
         version: 8.3.3(@capacitor/core@8.3.3)
@@ -500,6 +497,9 @@ importers:
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       jszip:
         specifier: 3.10.1
         version: 3.10.1
@@ -634,7 +634,7 @@ importers:
         version: 2.11.12(@testing-library/jest-dom@6.9.1)(solid-js@1.9.14)(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
       vitest:
         specifier: ^4.1.10
-        version: 4.1.10(patch_hash=674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
+        version: 4.1.10(patch_hash=ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
       y-codemirror.next:
         specifier: 0.3.6
         version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.43.13(patch_hash=dd3bfd9ff09b760f91afc5dcbaf687a698969fce559e284e8c4eddd68df6d2e3))(yjs@13.6.33)
@@ -738,9 +738,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.4.0
         version: 1.4.0(@aws-sdk/credential-provider-node@3.972.88)(@modelcontextprotocol/sdk@1.29.0(zod@4.6.7))(@smithy/signature-v4@5.7.4)(ws@8.22.0)(zod@4.6.7)
-      '@img/sharp-wasm32':
-        specifier: 0.35.5
-        version: 0.35.5
+      '@silvia-odwyer/photon-node':
+        specifier: 0.3.4
+        version: 0.3.4
       '@supabase/supabase-js':
         specifier: ^2.39.0
         version: 2.103.0
@@ -1620,11 +1620,6 @@ packages:
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
-
-  '@capacitor-mlkit/barcode-scanning@8.1.0':
-    resolution: {integrity: sha512-lhOYHZINLOCT0i5YSbSMkouik3zh0BncJouumNTgXCT0/533Z4733jAX9zv+nEd++bE8QHeUl2g0NrewreumnQ==}
-    peerDependencies:
-      '@capacitor/core': '>=8.0.0'
 
   '@capacitor/android@8.3.3':
     resolution: {integrity: sha512-Km7/voqtWVrN+qDHktoYb7DIliW+eakglH4jyT7C0dxODW/gDrMi19yC0ATNM2+rtaj3e2i46pgZ3A5UCa+44Q==}
@@ -9078,6 +9073,9 @@ packages:
   jsonfile@6.2.0:
     resolution: {integrity: sha512-FGuPw30AdOIUTRMC2OMRtQV+jkVj2cfPqSeWXv1NEAJ1qZ5zb1X6z1mFhbfOB/iy3ssJCD+3KuZ8r8C3uVFlAg==}
 
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
+
   jstoxml@2.2.9:
     resolution: {integrity: sha512-OYWlK0j+roh+eyaMROlNbS5cd5R25Y+IUpdl7cNdB8HNrkgwQzIS7L9MegxOiWNBj9dQhA/yAxiMwCC5mwNoBw==}
 
@@ -11643,10 +11641,10 @@ packages:
 
   ts-pattern@5.9.0:
     resolution: {integrity: sha512-6s5V71mX8qBUmlgbrfL33xDUwO0fq48rxAu2LBE11WBeGdpCPOsXksQbZJHvHwhrd3QjUusd3mAOM5Gg0mFBLg==}
+
   tsconfig-paths-webpack-plugin@4.2.0:
     resolution: {integrity: sha512-zbem3rfRS8BgeNK50Zz5SIQgXzLafiHjOwUAvk/38/o1jHn/V5QAgVUcz884or7WYcPaH3N2CIfUc2u0ul7UcA==}
     engines: {node: '>=10.13.0'}
-
 
   tsconfig-paths@4.2.0:
     resolution: {integrity: sha512-NoZ4roiN7LnbKn9QqE1amc9DJfzvZXxF4xDavcOWt1BPkdx+m+0gJuPM+S0vCe7zTJMYUP0R8pO2XMr+Y8oLIg==}
@@ -12139,11 +12137,11 @@ packages:
 
   walker@1.0.8:
     resolution: {integrity: sha512-ts/8E8l5b7kY0vlWLewOkDXMmPdLcVV4GmOQLyxuSswIJsweeFZtAsMF7k1Nszz+TYBQrlYRmzOnr398y1JemQ==}
+
   watskeburt@6.0.0:
     resolution: {integrity: sha512-jfiuDABaxSkC71T6oZ3vCS99roYkSHm/+As+G0Dz8taAHQb+SJBvLEm5RlsgG71XdfAj3rv7eudUBTgwcQUPlQ==}
     engines: {node: ^22.13||^24||>=26}
     hasBin: true
-
 
   web-namespaces@2.0.1:
     resolution: {integrity: sha512-bKr1DkiNa2krS7qxNtdrtHAmzuYGFQLiQ13TsorsdT6ULTkPLKuu5+GsFpDlg6JFjUTwX2DyhMPG2be8uPrqsQ==}
@@ -13048,10 +13046,6 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@capacitor-mlkit/barcode-scanning@8.1.0(@capacitor/core@8.3.3)':
-    dependencies:
-      '@capacitor/core': 8.3.3
-
   '@capacitor/android@8.3.3(@capacitor/core@8.3.3)':
     dependencies:
       '@capacitor/core': 8.3.3
@@ -13738,6 +13732,7 @@ snapshots:
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.8.1
+    optional: true
 
   '@emnapi/runtime@1.9.2':
     dependencies:
@@ -14406,6 +14401,7 @@ snapshots:
   '@img/sharp-wasm32@0.35.5':
     dependencies:
       '@emnapi/runtime': 1.11.3
+    optional: true
 
   '@img/sharp-webcontainers-wasm32@0.35.5':
     dependencies:
@@ -17813,7 +17809,7 @@ snapshots:
       '@vitest/mocker': 4.1.10(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
       playwright: 1.59.1
       tinyrainbow: 3.1.0
-      vitest: 4.1.10(patch_hash=674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
+      vitest: 4.1.10(patch_hash=ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -17825,7 +17821,7 @@ snapshots:
       '@testing-library/dom': 10.4.1
       '@testing-library/user-event': 14.6.1(@testing-library/dom@10.4.1)
       '@vitest/browser': 4.1.10(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))(vitest@4.1.10)
-      vitest: 4.1.10(patch_hash=674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
+      vitest: 4.1.10(patch_hash=ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -17842,7 +17838,7 @@ snapshots:
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.1.0
-      vitest: 4.1.10(patch_hash=674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
+      vitest: 4.1.10(patch_hash=ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
       ws: 8.21.1
     transitivePeerDependencies:
       - bufferutil
@@ -17957,12 +17953,13 @@ snapshots:
   acorn-import-attributes@1.9.5(acorn@8.15.0):
     dependencies:
       acorn: 8.15.0
-  acorn-jsx-walk@2.0.0: {}
 
+  acorn-jsx-walk@2.0.0: {}
 
   acorn-jsx@5.3.2(acorn@8.16.0):
     dependencies:
       acorn: 8.16.0
+
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:
       acorn: 8.19.0
@@ -17975,12 +17972,11 @@ snapshots:
     dependencies:
       acorn: 8.19.0
 
-
   acorn@8.15.0: {}
 
   acorn@8.16.0: {}
-  acorn@8.19.0: {}
 
+  acorn@8.19.0: {}
 
   address@1.2.2: {}
 
@@ -18104,7 +18100,7 @@ snapshots:
       minimatch: 5.1.9
       read-config-file: 6.3.2
       sanitize-filename: 1.6.4
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 6.2.1
       temp-file: 3.4.0
     transitivePeerDependencies:
@@ -18765,8 +18761,8 @@ snapshots:
   commander@12.1.0: {}
 
   commander@14.0.3: {}
-  commander@15.1.0: {}
 
+  commander@15.1.0: {}
 
   commander@2.20.3: {}
 
@@ -19001,6 +18997,7 @@ snapshots:
   delayed-stream@1.0.0: {}
 
   depd@2.0.0: {}
+
   dependency-cruiser@18.8.0:
     dependencies:
       acorn: 8.19.0
@@ -19021,7 +19018,6 @@ snapshots:
       semver: 7.8.6
       tsconfig-paths-webpack-plugin: 4.2.0
       watskeburt: 6.0.0
-
 
   dequal@2.0.3: {}
 
@@ -19266,11 +19262,11 @@ snapshots:
     dependencies:
       graceful-fs: 4.2.11
       tapable: 2.3.3
+
   enhanced-resolve@5.27.0:
     dependencies:
       graceful-fs: 4.2.11
       tapable: 2.3.3
-
 
   entities@4.5.0: {}
 
@@ -20019,10 +20015,10 @@ snapshots:
       semver: 7.8.5
       serialize-error: 7.0.1
     optional: true
+
   global-directory@4.0.1:
     dependencies:
       ini: 4.1.1
-
 
   globals@13.24.0:
     dependencies:
@@ -20443,8 +20439,8 @@ snapshots:
   ieee754@1.2.1: {}
 
   ignore@5.3.2: {}
-  ignore@7.0.14: {}
 
+  ignore@7.0.14: {}
 
   ignore@7.0.8: {}
 
@@ -20483,8 +20479,8 @@ snapshots:
       wrappy: 1.0.2
 
   inherits@2.0.4: {}
-  ini@4.1.1: {}
 
+  ini@4.1.1: {}
 
   ini@4.1.3: {}
 
@@ -20500,8 +20496,8 @@ snapshots:
       run-async: 4.0.6
     optionalDependencies:
       '@types/node': 24.13.3
-  interpret@3.1.1: {}
 
+  interpret@3.1.1: {}
 
   inversify@7.11.0(reflect-metadata@0.2.2):
     dependencies:
@@ -20581,11 +20577,11 @@ snapshots:
   is-inside-container@1.0.0:
     dependencies:
       is-docker: 3.0.0
+
   is-installed-globally@1.0.1:
     dependencies:
       global-directory: 4.0.1
       is-path-inside: 4.0.0
-
 
   is-interactive@2.0.0: {}
 
@@ -20599,8 +20595,8 @@ snapshots:
   is-number@7.0.0: {}
 
   is-path-inside@3.0.3: {}
-  is-path-inside@4.0.0: {}
 
+  is-path-inside@4.0.0: {}
 
   is-plain-obj@4.1.0: {}
 
@@ -20669,7 +20665,7 @@ snapshots:
       '@babel/parser': 7.29.2
       '@istanbuljs/schema': 0.1.6
       istanbul-lib-coverage: 3.2.2
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -20854,7 +20850,7 @@ snapshots:
       jest-regex-util: 30.4.0
       jest-util: 30.4.1
       jest-worker: 30.4.1
-      picomatch: 4.0.5
+      picomatch: 4.0.7
       walker: 1.0.8
     optionalDependencies:
       fsevents: 2.3.3
@@ -20879,7 +20875,7 @@ snapshots:
       chalk: 4.1.2
       graceful-fs: 4.2.11
       jest-util: 30.4.1
-      picomatch: 4.0.5
+      picomatch: 4.0.7
       pretty-format: 30.4.1
       slash: 3.0.0
       stack-utils: 2.0.6
@@ -20989,7 +20985,7 @@ snapshots:
       jest-message-util: 30.4.1
       jest-util: 30.4.1
       pretty-format: 30.4.1
-      semver: 7.8.5
+      semver: 7.8.6
       synckit: 0.11.13
     transitivePeerDependencies:
       - supports-color
@@ -21001,7 +20997,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 4.4.0
       graceful-fs: 4.2.11
-      picomatch: 4.0.5
+      picomatch: 4.0.7
 
   jest-validate@30.4.1:
     dependencies:
@@ -21145,6 +21141,8 @@ snapshots:
       universalify: 2.0.1
     optionalDependencies:
       graceful-fs: 4.2.11
+
+  jsqr@1.4.0: {}
 
   jstoxml@2.2.9: {}
 
@@ -21412,7 +21410,7 @@ snapshots:
 
   make-dir@4.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   make-error@1.3.6: {}
 
@@ -22486,8 +22484,8 @@ snapshots:
   picomatch@4.0.4: {}
 
   picomatch@4.0.5: {}
-  picomatch@4.0.7: {}
 
+  picomatch@4.0.7: {}
 
   pidusage@4.0.1:
     dependencies:
@@ -23047,10 +23045,10 @@ snapshots:
       source-map: 0.6.1
       tiny-invariant: 1.3.3
       tslib: 2.8.1
+
   rechoir@0.8.0:
     dependencies:
       resolve: 1.22.12
-
 
   redent@3.0.0:
     dependencies:
@@ -23068,8 +23066,8 @@ snapshots:
   regex@6.1.0:
     dependencies:
       regex-utilities: 2.3.0
-  regexp-tree@0.1.27: {}
 
+  regexp-tree@0.1.27: {}
 
   rehype-harden@1.1.8:
     dependencies:
@@ -23340,10 +23338,10 @@ snapshots:
       call-bound: 1.0.4
       es-errors: 1.3.0
       is-regex: 1.2.1
+
   safe-regex@2.1.1:
     dependencies:
       regexp-tree: 0.1.27
-
 
   safe-stable-stringify@2.5.0: {}
 
@@ -23385,8 +23383,8 @@ snapshots:
   semver@7.8.1: {}
 
   semver@7.8.5: {}
-  semver@7.8.6: {}
 
+  semver@7.8.6: {}
 
   send@1.2.1:
     dependencies:
@@ -24043,13 +24041,13 @@ snapshots:
       jest-util: 30.4.1
 
   ts-pattern@5.9.0: {}
+
   tsconfig-paths-webpack-plugin@4.2.0:
     dependencies:
       chalk: 4.1.2
       enhanced-resolve: 5.27.0
       tapable: 2.3.3
       tsconfig-paths: 4.2.0
-
 
   tsconfig-paths@4.2.0:
     dependencies:
@@ -24491,7 +24489,7 @@ snapshots:
     optionalDependencies:
       vite: 6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1)
 
-  vitest@4.1.10(patch_hash=674ec9c6e04047f162a827e5b29e15cad00f7f5ae06c92d9d7df122a296502a7)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1)):
+  vitest@4.1.10(patch_hash=ead8bd230847d9dbed154b4f6fddad62dc04a45b1e96abfade179c678a3d13a5)(@types/node@24.13.3)(@vitest/browser-playwright@4.1.10)(@vitest/browser-preview@4.1.10)(jsdom@29.0.2(@noble/hashes@2.4.0))(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1)):
     dependencies:
       '@vitest/expect': 4.1.10
       '@vitest/mocker': 4.1.10(vite@6.4.1(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.8.1))
@@ -24533,6 +24531,8 @@ snapshots:
     dependencies:
       makeerror: 1.0.12
 
+  watskeburt@6.0.0: {}
+
   web-namespaces@2.0.1: {}
 
   web-streams-polyfill@3.3.3: {}
@@ -24548,8 +24548,6 @@ snapshots:
   webidl-conversions@3.0.1: {}
 
   webidl-conversions@8.0.1: {}
-  watskeburt@6.0.0: {}
-
 
   webpack-virtual-modules@0.6.2: {}
 

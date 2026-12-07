@@ -67,7 +67,7 @@ function computeReadReceipt(
   return { read: receipt.readCount, total: receipt.totalRecipients }
 }
 
-// @@@multi-select (#988) — 多选行首勾选框，沿用 ForwardMessageDialog 的圆形勾选样式（--accent / --accent-tint-row）。
+// @@@multi-select (#988) — 多选行首勾选框，沿用 ForwardMessageDialog 的圆形勾选样式（--primary / --accent-tint-row）。
 
 
 /**
@@ -145,8 +145,8 @@ const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
       height: 18,
       borderRadius: 'var(--radius-circle)',
       flexShrink: 0,
-      border: checked ? '2px solid var(--accent)' : '2px solid var(--border-subtle)',
-      background: checked ? 'var(--accent)' : 'var(--bg-transparent)',
+      border: checked ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
+      background: checked ? 'var(--primary)' : 'var(--bg-transparent)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -155,7 +155,7 @@ const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
   >
     {checked && (
       <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true">
-        <path d="M1 4l3 3 5-6" stroke="var(--surface-white)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M1 4l3 3 5-6" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     )}
   </div>

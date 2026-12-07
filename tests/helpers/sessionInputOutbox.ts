@@ -1,5 +1,5 @@
 // A real outbox (lib/outbox/core) with the sessionInput kind registered, installed as the window's one outbox, so the
-// session-input API (enqueueSessionInput, releaseQueuedSessionInput, state().rows …) drives it exactly as in the app.
+// session-input API (enqueueSessionInput, state().rows …) drives it exactly as in the app.
 // Only the transport (send) and the disk (storage) are the test's.
 import { createOutbox, type Outbox, type OutboxAccount, type OutboxItem, type OutboxStorage } from '@/lib/outbox/core'
 import { EMPTY, changed, publishRows, sessionInputKind, state } from '@/lib/outbox/kinds/sessionInput'

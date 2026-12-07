@@ -26,7 +26,7 @@ const WIDTH = 400
 /** Narrower conversation areas open a chat with its window folded into the tag. */
 const NARROW = 560
 const MAX_HEIGHT_SHARE = 0.6
-const shell = 'absolute z-20 rounded-[var(--radius-document)] bg-[var(--bg-elevated)] shadow-[var(--shadow-lift)]'
+const shell = 'absolute z-20 rounded-[var(--radius-document)] bg-[var(--card)] shadow-[var(--shadow-lift)]'
 /** The title bar's buttons: a 24 hit area around the small (16) icon. */
 const small = { width: 24, height: 24 }
 
@@ -92,7 +92,7 @@ const PinnedWindow = observer(function PinnedWindow({ chatId, widgetId, windows 
 /** The folded window: a tag in its corner, as opaque as the window itself. */
 function PinTag({ setElement, spot, title, reveal }: { setElement: (node: HTMLElement | null) => void; spot: PinSpot; title: string; reveal: () => void }) {
   return <Button ref={setElement} variant="ghost" data-widget-pin-tag
-    className={`${shell} !bg-[var(--bg-elevated)] min-h-8 max-w-60 gap-2 text-[var(--text-primary)] max-[719px]:min-h-8`}
+    className={`${shell} !bg-[var(--card)] min-h-8 max-w-60 gap-2 text-[var(--fg)] max-[719px]:min-h-8`}
     style={spot} onClick={reveal}>
     <Pin className="size-4 shrink-0" /><span className="truncate">{title}</span>
   </Button>
@@ -100,7 +100,7 @@ function PinTag({ setElement, spot, title, reveal }: { setElement: (node: HTMLEl
 
 function TitleBar({ title, drag, fold, close }: { title: string; drag: (event: ReactPointerEvent<HTMLDivElement>) => void; fold: () => void; close: () => void }) {
   const { t } = useTranslation('messaging')
-  return <div className="gg-focus-ring-ink flex h-8 shrink-0 cursor-grab touch-none items-center gap-1 pl-1 pr-1 text-[var(--text-primary)] active:cursor-grabbing" onPointerDown={drag}>
+  return <div className="gg-focus-ring-ink flex h-8 shrink-0 cursor-grab touch-none items-center gap-1 pl-1 pr-1 text-[var(--fg)] active:cursor-grabbing" onPointerDown={drag}>
     <GripVertical className="size-4 shrink-0" />
     <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)]">{title}</span>
     <IconButton size="sm" style={small} aria-label={t('message.widgetPin.fold')} title={t('message.widgetPin.fold')} onClick={fold}><Minus /></IconButton>

@@ -10,7 +10,7 @@ const disposers: (() => void)[] = [];
 afterEach(() => disposers.splice(0).forEach(dispose => dispose()));
 const nativeName = 'mcp__plugin_gugu-product_gugu__message_send';
 const pending: TranscriptItem = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send',
-  title: nativeName, tool: 'message_send', server: 'plugin_gugu-product_gugu', status: 'running',
+  title: nativeName, tool: 'message_send', server: 'gugu', status: 'running',
   rawInput: JSON.stringify({ chat_id: '977', text: 'Status update.' }) };
 
 function mount(items: TranscriptItem[], trigger?: TranscriptTurn['trigger']) {
@@ -53,7 +53,7 @@ describe('observable conversation process', () => {
     runs[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
     await v.settle();
     const tool = v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
-    expect(tool.textContent).toContain('plugin_gugu-product_gugu, message_send');
+    expect(tool.textContent).toContain('gugu, message_send');
     expect(tool.getAttribute('aria-expanded')).toBe('false');
     expect(tool.closest('[data-row-kind="tool"]')).not.toBeNull();
   });
@@ -67,7 +67,7 @@ describe('observable conversation process', () => {
     const tool = () => v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
     expect(tool()).toBeNull();
     run.click();
-    await until('the pending call is revealed', () => tool()?.textContent?.includes('plugin_gugu-product_gugu, message_send') === true);
+    await until('the pending call is revealed', () => tool()?.textContent?.includes('gugu, message_send') === true);
     expect(tool().getAttribute('aria-expanded')).toBe('false');
     expect(v.host.querySelector('[data-slot="tool-call-request"]')).toBeNull();
     tool().click();

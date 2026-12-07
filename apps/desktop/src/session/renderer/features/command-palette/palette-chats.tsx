@@ -1,17 +1,32 @@
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
-import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
+import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
+import { useEffect, useSyncExternalStore } from 'react';
 import { hasOneToOneOfMine, openMessageSender } from '@/lib/openMessageSender';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
 import { rankPaletteMatches } from './palette-rank';
 
-/** Conversations and people named by `query` in both search panels. `enabled` false: none, without ranking anything. */
+const noSubscribe = () => () => {};
+
+/**
+ * Conversations and people named by `query` in both search panels; a person is `agent` by the identity directory (the
+ * one avatars read), so a finder can sort it with the agents. `enabled` false: none, without ranking anything.
+ */
 export function useNameMatches(query: string, limit: number, enabled = true) {
   const summaries = useChatSummaries();
   const contacts = useContactSummaries();
-  if (!enabled) return { chats: [], people: [] };
+  const directory = readIdentityDirectoryBridge();
+  const identities = useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? null, () => null);
+  const found = enabled ? nameMatches(summaries, contacts, identities, query, limit) : { chats: [], people: [] };
+  const unknown = found.people.filter(person => !identities?.[person.id]).map(person => person.id).join();
+  useEffect(() => { if (unknown) directory?.ensure(unknown.split(',')); }, [directory, unknown]);
+  return found;
+}
+
+function nameMatches(summaries: ReturnType<typeof useChatSummaries>, contacts: ReturnType<typeof useContactSummaries>,
+  identities: IdentityDirectorySnapshot | null, query: string, limit: number) {
   const chats = rankPaletteMatches([...summaries].filter(([, chat]) => !!chat.name
     && (chat.kind === 'topic' || chat.kind === 'group')), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
   const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
@@ -21,7 +36,8 @@ export function useNameMatches(query: string, limit: number, enabled = true) {
       named.set(chat.peerUserId, { id: chat.peerUserId, name });
     }
   }
-  const people = rankPaletteMatches([...named.values()], query, (contact) => [contact.name]).slice(0, limit);
+  const people = rankPaletteMatches([...named.values()], query, (contact) => [contact.name]).slice(0, limit)
+    .map(person => ({ ...person, agent: identities?.[person.id]?.type === 'agent' }));
   return { chats, people };
 }
 

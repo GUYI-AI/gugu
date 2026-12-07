@@ -4,14 +4,14 @@ import { populateGlobal } from 'vitest/environments'
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
 // new worker gave them. Packages under node_modules stay loaded; re-importing them for every file was most of a run's time.
 // Everything else a file can leave on the worker's long-lived objects is taken back below.
-type Pending = { cancel: (handle: unknown) => void; handle: unknown }
 type WorkerStart = {
   env: NodeJS.ProcessEnv
   envValues: Record<string, string | undefined>
   process: [string, PropertyDescriptor | undefined][]
   /** Taken once the first file's setup files ran (file-start-globals.ts): packages they load install globals only once. */
   globals?: PropertyDescriptorMap
-  pending: Set<Pending>
+  /** Undoes what the file before left behind: the timers it scheduled, the listeners its modules added. */
+  pending: Set<() => void>
 }
 const start = (globalThis as { __guguWorkerStart?: WorkerStart }).__guguWorkerStart ??= {
   env: process.env,
@@ -21,8 +21,9 @@ const start = (globalThis as { __guguWorkerStart?: WorkerStart }).__guguWorkerSt
 }
 const tracked = Symbol.for('gugu.file-start-reset.tracked')
 
-// Timers the files before left pending would fire in this file (a dying worker took them along).
-for (const { cancel, handle } of start.pending) cancel(handle)
+// Timers the files before left pending would fire in this file (a dying worker took them along), and the listeners their
+// modules put on window or document would hear this file's events (both recorded at the end of this file).
+for (const undo of start.pending) undo()
 start.pending.clear()
 
 // Undo what vitest recorded first: its unstubs write back the values they saw, which the restores below then correct.
@@ -43,13 +44,17 @@ for (const [name, descriptor] of start.process) {
 
 // Globals the worker started with come back if a file replaced them: a spy taken on setTimeout while fake timers were on
 // restores the fake one after them (scrollbarAutoHide7641.test.ts).
-//   ❌ Nothing here removes what a file added (a global, a listener on window or document): a package loaded once per
-//   worker adds those too (Solid's click delegation on document, a validator's global registry), and the next file
-//   cannot tell the two apart. A file cleans up what it adds — vi.stubGlobal, or remove it in afterEach/afterAll.
+//   ❌ Nothing here removes a global a file added: a package loaded once per worker adds those too (a validator's global
+//   registry), and the next file cannot tell the two apart. A file cleans up what it adds — vi.stubGlobal, or remove it
+//   in afterEach/afterAll. Listeners on window and document are told apart by who added them (see the end of this file).
+//   ❌ Nor does anything here put back vitest's own `__vitest_*` globals: vitest installs a new worker state for every file
+//   (its file path, which keys the file's mock registry, and its RPC). Putting back the first file's ran every later file of
+//   the worker under the first file's state.
 vi.useRealTimers()
 const globals = start.globals
 if (globals) {
   for (const key of Reflect.ownKeys(globals)) {
+    if (typeof key === 'string' && key.startsWith('__vitest_')) continue
     const before = globals[key as string], now = Object.getOwnPropertyDescriptor(globalThis, key)
     if (now?.value !== before.value || now?.get !== before.get || now?.set !== before.set) Reflect.defineProperty(globalThis, key, before)
   }
@@ -72,6 +77,13 @@ if (globals && jsdom) {
   document.documentElement.replaceWith(root)
 }
 
+// What repo code leaves behind is undone by the next file; what code under node_modules leaves behind stays. That is the
+// line vi.resetModules() below draws: repo modules are evaluated anew per file, packages under node_modules once per
+// worker, and a package keeps its own state across files. React's scheduler is one: it captured setImmediate when it
+// loaded, and while a render is in flight it keeps exactly one setImmediate pending and schedules no other. Cancelling that
+// one left it waiting forever, and every React update outside act() in the rest of the worker never rendered.
+const fromNodeModules = () => new Error().stack!.split('\n')[3]?.includes('/node_modules/')
+
 // Record what this file schedules, for the next file to cancel.
 const schedulers = [['setTimeout', 'clearTimeout'], ['setInterval', 'clearInterval'], ['setImmediate', 'clearImmediate'],
   ['requestAnimationFrame', 'cancelAnimationFrame'], ['requestIdleCallback', 'cancelIdleCallback']] as const
@@ -81,12 +93,28 @@ for (const [name, cancelName] of schedulers) {
   if (typeof schedule !== 'function' || schedule[tracked]) continue
   const recording = function (this: unknown, ...args: unknown[]) {
     const handle = schedule.apply(this, args)
-    start.pending.add({ cancel: handle => cancel.call(globalThis, handle), handle })
+    if (!fromNodeModules()) start.pending.add(() => cancel.call(globalThis, handle))
     return handle
   }
   // Keeps what hangs off the original, util.promisify.custom included.
   for (const key of Object.getOwnPropertySymbols(schedule)) Object.defineProperty(recording, key, Object.getOwnPropertyDescriptor(schedule, key)!)
   scope[name] = Object.assign(recording, { [tracked]: true as const })
+}
+
+// Record the listeners repo code puts on window and document, for the next file to remove. vi.resetModules() below drops
+// the module instances that added them, but the window outlives them: a module that listens from its top level
+// (realtimeChannel's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
+// code under node_modules adds stays (Solid's click delegation on document). The window's functions are made anew per file
+// (populateGlobal above), so wrap them every time.
+if (jsdom) {
+  for (const target of [globalThis as unknown as EventTarget, document]) {
+    const add = target.addEventListener as EventTarget['addEventListener'] & { [tracked]?: true }, remove = target.removeEventListener
+    if (add[tracked]) continue
+    target.addEventListener = Object.assign((...args: Parameters<EventTarget['addEventListener']>) => {
+      if (args[1] && !fromNodeModules()) start.pending.add(() => remove.call(target, args[0], args[1], args[2]))
+      add.apply(target, args)
+    }, { [tracked]: true as const })
+  }
 }
 
 // The file's own module instances and mocks.

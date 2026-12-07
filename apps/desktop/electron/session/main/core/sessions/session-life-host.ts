@@ -22,7 +22,7 @@ export function setSessionLifeSourceHost(next: SessionLifeSourceHost | null): vo
 
 /**
  * What follows a row's accepted receipt (`markRead`, once per accepted row): a session-direct message is a task exchange
- * (its views and the delivery activity hear of it, as for the legacy outbox); a row's cloud sources are marked read.
+ * (its views and the delivery activity hear of it); a row's cloud sources are marked read.
  * A row without sources has nothing to mark or report outside this device; its receipt is the whole story.
  */
 export const sessionLifeSources: SessionLifeSourceHost = {

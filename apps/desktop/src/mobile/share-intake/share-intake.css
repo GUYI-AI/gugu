@@ -23,7 +23,7 @@
 .gg-si .gg-si-title {
   font-size: var(--font-title);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--fg);
 }
 
 .gg-si .gg-si-top {
@@ -86,7 +86,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-primary);
+  color: var(--fg);
 }
 
 .gg-si .gg-si-file-size {

@@ -181,7 +181,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const filtered = profiles[0].pathFiltered ?? {}
     const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed',
-      conclusion: filtered[name] && filtered[name].output !== 'unit-hosted' ? 'skipped' : 'success',
+      conclusion: filtered[name] && !['unit-hosted', 'tests'].includes(filtered[name].output) ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
     // session-db's route and child follow db, supabase-contract contract; no test job follows full alone any more.

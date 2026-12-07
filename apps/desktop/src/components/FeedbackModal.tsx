@@ -169,14 +169,14 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
-  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }
-  const required = <span style={{ color: 'var(--badge-red)' }}> *</span>
+  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)', marginBottom: 6 }
+  const required = <span style={{ color: 'var(--danger)' }}> *</span>
 
   const screenshots = () => <>
     {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
     <div style={fieldLabel}>
       {t('feedback.screenshots')}
-      <span style={{ fontWeight: 400, color: 'var(--faint-fg)' }}>
+      <span style={{ fontWeight: 400, color: 'var(--muted-fg)' }}>
         {shots.length > 0
           ? t('feedback.screenshotsAdded', { count: shots.length })
           : t('feedback.screenshotsOptional')}
@@ -191,7 +191,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
             onClick={() => removeShot(s.id)}
             title={t('feedback.removeScreenshot')}
             aria-label={t('feedback.removeScreenshotLabel', { name: s.name })}
-            style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--text-primary)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+            style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--fg)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
           >
             ×
           </button>
@@ -221,8 +221,8 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   const diagnostics = () => (
     <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
-      <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
-      {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
+      <div className="mb-1 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
+      {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
       {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
       {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
         <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
@@ -237,7 +237,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       </div>
       <label className="mt-2 flex items-center gap-2">
         <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
-        <span className="text-[var(--text-primary)]">{t('feedback.attachments.off')}</span>
+        <span className="text-[var(--fg)]">{t('feedback.attachments.off')}</span>
       </label>
     </div>
   )
@@ -264,12 +264,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
             style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 6px 4px', gap: 0 }}
           >
             <Illustration name="feedback-thanks" className="w-[112px]" />
-            <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
+            <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
-        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{context.summary}</div>}
+        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
@@ -281,9 +281,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
-            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--faint-fg)' }}>
+            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>

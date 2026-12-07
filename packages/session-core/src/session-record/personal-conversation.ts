@@ -10,16 +10,27 @@ export type PersonalConversationPreview = { text: string; at: number } & Preview
 // 未读、红点、预览、提醒，用户就会看到消不掉的标记（#4307 已被 owner 亲手 revert，#4332）。
 // 产品规则只能按「消息」本身来定（这条消息是谁发的、看没看过），❌ 按「轮」定。下面已有的按轮分类是历史债，
 // ❌ 在它上面再加任何新用途；要改它，只能往删掉的方向改。
-/** Owner steering can open a personal segment inside a delivery-started turn. */
+/**
+ * Typed by the person signed in here, in this session's own page: queued as 'manual' (`_meta.guguOrigin`, which every
+ * message carries) and not a delivery. Their own DM words are 'manual' too, but they arrive in an envelope and live in
+ * that chat. Decided by the message alone.
+ */
+export function isOwnerTypedInput(item: TranscriptMessage): boolean {
+  return item._meta?.guguOrigin === 'manual' && !isDeliveryEnvelope(item.text);
+}
+
+/** Each user message opens or closes a personal segment by `isOwnerTypedInput`; the replies after it follow it. */
 export function personalConversationMessages(turn: TranscriptTurn): TranscriptMessage[] {
+  // Records written before `guguOrigin` (gugu#4773): their steered input kept `guguOwnerInput`, the rest went by the turn.
   const legacyPersonal = turn.trigger ? turn.trigger.kind === 'owner' : turn.initiator === 'user';
   let personal = legacyPersonal;
   const selected: TranscriptMessage[] = [];
   for (const item of turn.items) {
     if (item.kind !== 'message') continue;
     if (item.role === 'user') {
-      const ownerInput = item._meta?.guguOwnerInput;
-      personal = typeof ownerInput === 'boolean' ? ownerInput : legacyPersonal && !isDeliveryEnvelope(item.text);
+      const legacyOwnerInput = item._meta?.guguOwnerInput;
+      personal = item._meta?.guguOrigin ? isOwnerTypedInput(item)
+        : typeof legacyOwnerInput === 'boolean' ? legacyOwnerInput : legacyPersonal && !isDeliveryEnvelope(item.text);
     }
     if (personal || item.ownerNotification) selected.push(item);
   }

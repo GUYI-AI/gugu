@@ -6,6 +6,7 @@ import type { PeekTarget } from '@shared/extensions/app-runtime-protocol';
 import { OpenWithSystemButton } from '@renderer/features/sessions/file-view/open-with-system-button';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WorkspaceFileView } from '@renderer/features/sessions/file-view/workspace-file-view';
+import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path';
 import { AppTabPane } from './app-tab-pane';
 import { pickSessionOpener, type SessionOpener } from './open-with';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
@@ -71,7 +72,8 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
       {...(chatId ? { chatId } : {})}
       path={target.path}
       absolutePath={target.absolutePath}
-      inWorkspace
+      // A file above the working copy (`@@@above-the-copy`) is named by its path there: only read.
+      inWorkspace={!isAbsolutePath(target.path)}
       takeBegunRead={() => peekStore.takeBegunRead(target)}
       onClose={() => undefined}
     />

@@ -2,6 +2,7 @@ import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { isOwnerTypedInput } from '@gugu/session-core/session-record/personal-conversation';
 import { currentAccountAccessToken } from '../apps/account-token';
 import { readActiveTurn } from './session-activity-source';
 
@@ -17,7 +18,7 @@ export interface OwnerAskedReads {
 
 /**
  * session_search answers only when every message the session is acting on now is its owner's own: one they typed in
- * the session page (no envelope, `_meta.guguOrigin` 'manual'), or a chat message whose sender the server reads as them. Decided by
+ * the session page (`isOwnerTypedInput`), or a chat message whose sender the server reads as them. Decided by
  * message, never by turn (personal-conversation.ts @@@no-turn-ownership): who opened a turn is not a fact anything can
  * rely on, a turn holds several messages, so a single message from anyone else refuses it. Nothing the agent passes is
  * read. Every step that cannot be read refuses too, and says which step it was.
@@ -32,14 +33,12 @@ export async function assertOwnerAsked(sessionId: string, reads: OwnerAskedReads
   if (!messages.length) refuse('this turn holds no message, so who asked is unknown');
   for (const message of messages) {
     const segments = readDeliveryEnvelope(message.text)?.segments ?? [];
-    // No envelope: typed in this session's page by the person signed in here (origin 'manual'), and nothing else.
     if (!segments.length) {
-      const origin = message._meta?.guguOrigin;
-      if (origin === 'manual') continue;
-      refuse(`a message of this turn was not typed by your owner in this session (origin ${String(origin ?? 'unrecorded')})`);
+      if (isOwnerTypedInput(message)) continue;
+      refuse(`a message of this turn was not typed by your owner in this session (origin ${String(message._meta?.guguOrigin ?? 'unrecorded')})`);
     }
-    // An envelope is checked whatever its origin: a person's direct message is queued as 'manual' too (inject-prompt.ts
-    // promptOrigin), and the sender it names is only what the envelope says. The server says who sent it.
+    // An envelope is checked whatever its origin: a human DM is queued as 'manual' (inject-prompt.ts promptOrigin; only an
+    // agent's owner can open one with it), and the sender it names is only what the envelope says. The server says who sent it.
     for (const { facts } of segments) {
       if (facts?.route !== 'chat' || !facts.messageId) refuse(`a message of this turn came by ${String(facts?.route ?? 'an unknown route')}, not from your owner in a chat`);
       const id = facts.messageId.replace(/^msg:/, '');

@@ -13,22 +13,8 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 export interface PendingCreationMessage {
   projectId: string;
   sessionId: string;
-  clientMessageId: string;
   prompt: string;
   text: string;
-  /**
-   * The first turn has files: they go into the agent's DM folder once it exists, then the turn is sent with their links
-   * after the words (`fileLinkLines`).
-   */
-  files?: {
-    /**
-     * Each of those files once it is in that folder, recorded as it goes in: a retry places only the files not here,
-     * ❌ these again. By the file itself, ❌ its chip's id: an edited picture keeps its chip and is a new file.
-     */
-    byFile: Map<File, LinkedFolderFile>;
-  };
-  /** All of those files once they are in, in the turn's order: their chips left the composer; a retry sends these. */
-  placed?: LinkedFolderFile[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
@@ -164,6 +150,10 @@ export const composerDrafts = {
     drafts.delete(key);
   }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
+  /** Unsent words or files are in this box. */
+  hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),
+  /** Whether the draft under this key is being sent; reading it never makes one. */
+  creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
   /** Move the object itself: a running request keeps the same lock, retry and error destination. */
   moveToEmpty: action((from: string, to: string): void => {

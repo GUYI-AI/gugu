@@ -993,8 +993,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
       contentStyle={{ minWidth: '12rem' }}
       openRequest={permissionMenuOpenRequest}
-      // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
-      // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
+      // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
       renderTrigger={(selected) => (
         <span

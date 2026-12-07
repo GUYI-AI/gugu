@@ -179,6 +179,18 @@ export function directoryRows(devices: readonly Device[], liveSessions: Readonly
 }
 
 /**
+ * Every session this person has anywhere, this machine included: the published devices' rows, then each device's live
+ * list. The two overlap on purpose — a device's list can arrive before the device itself is published (this machine's
+ * own does, useLocalSessionDirectory), and a session missing from the directory for that moment is read as a session
+ * whose agent has no identity. Readers that want one session take the first match.
+ */
+export function allDirectoryRows(): SessionDirectoryRow[] {
+  const live = liveDeviceSessions()
+  const current = Object.entries(live).flatMap(([id, value]) => value.sessions.map((session) => ({ deviceId: id, session })))
+  return [...directoryRows(directoryDevices(), live), ...current]
+}
+
+/**
  * 这一行点不点得开(手机任务 tab 的行与 `gugu.showSession` 同一条):那台机器认得它(`supported`),或报了它的
  * 记录状态(新宿主,spec session-always-openable)。离线机器的行来自心跳摘要,两样都没有 ⇒ 点不开。
  */

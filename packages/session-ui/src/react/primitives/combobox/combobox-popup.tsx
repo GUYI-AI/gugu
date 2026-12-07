@@ -203,9 +203,20 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 
     // Bring the highlighted item into view (it may not be mounted: the list mounts its visible window, @@@growing-list).
     const lineWindowRef = React.useRef<GrowingListWindow | null>(null);
+    // A section title is its own line, not part of the item under it: a line's height is then the same wherever the
+    // filter puts it, so the size the list measured for a key stays true (a title inside the first item made that
+    // item 24px taller only while it was first, and the rows under it were drawn over it until it was measured again).
+    const lines: { item: number; section?: string }[] = [];
+    const lineOfItem: number[] = [];
+    items.forEach((item, index) => {
+      if (item.section && item.section !== items[index - 1]?.section) lines.push({ item: index, section: item.section });
+      lineOfItem.push(lines.length);
+      lines.push({ item: index });
+    });
+    const selectedLine = selectedIndex >= 0 ? lineOfItem[selectedIndex] : undefined;
     React.useEffect(() => {
-      if (selectedIndex >= 0) lineWindowRef.current?.scrollToIndex(selectedIndex, { align: 'auto' });
-    }, [selectedIndex]);
+      if (selectedLine !== undefined) lineWindowRef.current?.scrollToIndex(selectedLine, { align: 'auto' });
+    }, [selectedLine]);
 
     React.useImperativeHandle(ref, () => ({
       onKeyDown(event: KeyboardEvent): boolean {
@@ -274,98 +285,98 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
         ) : (
           <GrowingList
             className={styles.popupList}
-            count={items.length}
-            getKey={(index) => items[index]!.id}
-            estimateSize={(index) => (stacked || items[index]!.stacked ? 52 : 36) + (items[index]!.section && items[index]!.section !== items[index - 1]?.section ? 24 : 0)}
+            count={lines.length}
+            getKey={(line) => (lines[line]!.section === undefined ? '' : 'section:') + items[lines[line]!.item]!.id}
+            estimateSize={(line) => (lines[line]!.section !== undefined ? 24 : stacked || items[lines[line]!.item]!.stacked ? 52 : 36)}
             overscan={6}
             padding={4}
             windowRef={(lineWindow) => { lineWindowRef.current = lineWindow; }}
-            renderLine={(index) => {
+            renderLine={(line) => {
+              const { item: index, section } = lines[line]!;
+              if (section !== undefined) {
+                return (
+                  <div className={menu.menuGroupLabel} role="presentation">
+                    {section}
+                  </div>
+                );
+              }
               const item = items[index]!;
-              const showSection = item.section && item.section !== items[index - 1]?.section;
               const itemStacked = stacked || item.stacked;
               const descriptionClass = item.descriptionMono || item.avatarLabel
                 ? styles.popupItemDescriptionMono
                 : styles.popupItemDescription;
               return (
-                <>
-                  {showSection && (
-                    <div className={menu.menuGroupLabel} role="presentation">
-                      {item.section}
-                    </div>
+                <div
+                  role="option"
+                  id={`${listboxId}-opt-${index}`}
+                  aria-selected={index === selectedIndex}
+                  aria-disabled={item.disabled || undefined}
+                  data-disabled={item.disabled || undefined}
+                  data-slot={slot ? `${slot}-item` : undefined}
+                  // 上游用 `data-active` 标高亮那一条；`aria-selected` 说给读屏器，
+                  // `data-active` 说给样式与判据，两者不互相替代。
+                  data-active={index === selectedIndex || undefined}
+                  // 上游 mentions 解剖:键盘走位时高亮那条另带 `data-highlighted`。
+                  // 与 `data-active` 同源但分工不同 —— 前者是「键盘停在这」,后者是「当前选中」;
+                  // 本仓两者同时成立,仍然两个都写,好让抄上游样式的选择器直接命中。
+                  data-highlighted={index === selectedIndex || undefined}
+                  data-popup-item-index={index}
+                  onMouseDown={(e) => {
+                    // Prevent editor blur before select fires.
+                    e.preventDefault();
+                    if (!item.disabled) onSelect(item);
+                  }}
+                  onPointerMove={() => {
+                    if (!item.disabled) setSelectedIndex(index);
+                  }}
+                  className={cx(
+                    menu.menuRow,
+                    itemStacked && styles.popupItemStacked,
+                    !item.disabled && index !== selectedIndex && styles.popupItemHover
                   )}
-                  <div
-                    role="option"
-                    id={`${listboxId}-opt-${index}`}
-                    aria-selected={index === selectedIndex}
-                    aria-disabled={item.disabled || undefined}
-                    data-disabled={item.disabled || undefined}
-                    data-slot={slot ? `${slot}-item` : undefined}
-                    // 上游用 `data-active` 标高亮那一条；`aria-selected` 说给读屏器，
-                    // `data-active` 说给样式与判据，两者不互相替代。
-                    data-active={index === selectedIndex || undefined}
-                    // 上游 mentions 解剖:键盘走位时高亮那条另带 `data-highlighted`。
-                    // 与 `data-active` 同源但分工不同 —— 前者是「键盘停在这」,后者是「当前选中」;
-                    // 本仓两者同时成立,仍然两个都写,好让抄上游样式的选择器直接命中。
-                    data-highlighted={index === selectedIndex || undefined}
-                    data-popup-item-index={index}
-                    onMouseDown={(e) => {
-                      // Prevent editor blur before select fires.
-                      e.preventDefault();
-                      if (!item.disabled) onSelect(item);
-                    }}
-                    onPointerMove={() => {
-                      if (!item.disabled) setSelectedIndex(index);
-                    }}
-                    className={cx(
-                      menu.menuRow,
-                      itemStacked && styles.popupItemStacked,
-                      !item.disabled && index !== selectedIndex && styles.popupItemHover
-                    )}
-                  >
-                    {item.avatarLabel ? (
-                      <span className={styles.popupItemAvatar} aria-hidden="true">
-                        {item.avatarLabel}
-                      </span>
-                    ) : item.icon ? (
-                      <span className={menu.menuRowIcon}>{item.icon}</span>
-                    ) : null}
-                    {itemStacked ? (
-                      <span className={styles.popupItemTextStack}>
-                        <span
-                          className={cx(styles.popupItemLabel, item.strong && styles.popupItemLabelStrong)}
-                        >
-                          {item.labelContent ?? item.label}
-                        </span>
-                        {item.description && (
-                          <span className={descriptionClass}>
-                            {item.description}
-                          </span>
-                        )}
-                      </span>
-                    ) : (
-                      <>
-                        <span
+                >
+                  {item.avatarLabel ? (
+                    <span className={styles.popupItemAvatar} aria-hidden="true">
+                      {item.avatarLabel}
+                    </span>
+                  ) : item.icon ? (
+                    <span className={menu.menuRowIcon}>{item.icon}</span>
+                  ) : null}
+                  {itemStacked ? (
+                    <span className={styles.popupItemTextStack}>
+                      <span
                         className={cx(styles.popupItemLabel, item.strong && styles.popupItemLabelStrong)}
                       >
                         {item.labelContent ?? item.label}
-                        </span>
-                        {item.description && (
-                          <span className={descriptionClass}>
-                            {item.description}
-                          </span>
-                        )}
-                      </>
-                    )}
-                    {/* 上游:高亮那一行右侧给一个 ↵ 提示,告诉用户回车就是选它。
-                        `aria-hidden` —— 读屏器已经从 `aria-selected` 知道这一条被选中了。 */}
-                    {index === selectedIndex && !item.disabled && (
-                      <span aria-hidden className={menu.menuRowTrailing}>
-                        ↵
                       </span>
-                    )}
-                  </div>
-                </>
+                      {item.description && (
+                        <span className={descriptionClass}>
+                          {item.description}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                      className={cx(styles.popupItemLabel, item.strong && styles.popupItemLabelStrong)}
+                    >
+                      {item.labelContent ?? item.label}
+                      </span>
+                      {item.description && (
+                        <span className={descriptionClass}>
+                          {item.description}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {/* 上游:高亮那一行右侧给一个 ↵ 提示,告诉用户回车就是选它。
+                      `aria-hidden` —— 读屏器已经从 `aria-selected` 知道这一条被选中了。 */}
+                  {index === selectedIndex && !item.disabled && (
+                    <span aria-hidden className={menu.menuRowTrailing}>
+                      ↵
+                    </span>
+                  )}
+                </div>
               );
             }}
           />

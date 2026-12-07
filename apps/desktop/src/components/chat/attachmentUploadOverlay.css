@@ -24,7 +24,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-overlay-modal);
-  color: var(--surface-white);
+  color: var(--card);
   font-size: var(--font-caption);
 }
 @keyframes attachment-awaiting { from { background-position: 100% 0 } to { background-position: 0 0 } }

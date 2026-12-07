@@ -6,6 +6,7 @@ import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
@@ -120,7 +121,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
         {onBack ? <IconButton size="md" aria-label={t('common.back')} onClick={onBack}><ChevronLeft size={18} /></IconButton> : <FileMark name={file.fileName} mime={file.mimeType} size={18} />}
         <span className="flex min-w-0 flex-col">
-          <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', fontSize: 'var(--font-title)' }}>{file.fileName}</strong>
+          <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--fg)', fontSize: 'var(--font-title)' }}>{file.fileName}</strong>
           {connection ? <span className="flex min-w-0 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
         </span>
       </div>
@@ -134,7 +135,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       {onOpenExternal ? <Button variant="secondary" size="sm" aria-label={t('chatArea.filePreview.openExternal')} title={t('chatArea.filePreview.openExternal')} onClick={onOpenExternal}><ExternalLink size={15} />{t('chatArea.filePreview.openExternal')}</Button> : null}
       {tabbed && connection ? <span className="flex min-w-0 items-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
     </div>
-    {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
+    {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
@@ -145,7 +146,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
-    if (kind === 'video') return <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
+    if (kind === 'video') return <PreviewVideo src={videoUrl} onError={onVideoError} />
     // A picture is never drawn here (an image tab an older layout kept, an agent's): it says so, its next step the viewer.
     if (kind === 'unsupported' || kind === 'image') return <div style={statusStyle}>{t(kind === 'image' ? 'chatArea.filePreview.imageInViewer' : 'chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
@@ -153,10 +154,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
-    <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg-primary)' }}>
+    <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
       {renderHeader()}
       {renderActions()}
-      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--text-primary)' }}>
+      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
         {lazyKinds.has(kind) && !failure && <Suspense fallback={loading ? null : quietPreview}>
           <DocumentPreviewContent kind={kind} content={loading ? null : content} title={file.fileName} onOpenExternally={onOpenExternal} registerHtml={registerHtml} at={at} htmlAnnotation={htmlAnnotation && { ...htmlAnnotation, toolbar: annotationToolbar }} />
@@ -187,27 +188,45 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
       }
       if (request.action !== 'snapshot') return
       pending = undefined
-      const open = (at: Range | DOMRect, text: string, places: ReturnType<typeof linesPlace>[] = []) => {
-        request.commentable = true
-        pending = { id: request.requestId, open: () => {
-          openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
-          if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
-        } }
-      }
-      if (kind === 'html' && request.htmlSelectionPoint && request.selection.text.trim()) {
-        const { x, y } = request.htmlSelectionPoint, { text } = request.selection
-        const frame = body.ownerDocument.elementFromPoint(x, y)
-        const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
-        open(rect ?? new DOMRect(x, y, 0, 0), text)
-      } else if (isTextKind(kind) && typeof content === 'string') {
-        const selected = body.ownerDocument.getSelection()
-        const range = selected?.rangeCount ? selected.getRangeAt(0) : null
-        const text = body.querySelector<HTMLElement>('[data-file-cite]')
-        const pick = text && range && fileTextRange(text, range, content, kind)
-        if (pick?.text.trim() && range) open(range.cloneRange(), pick.text, [linesPlace(pick.startLine, pick.endLine)])
-      }
+      const target = commentTarget(kind, request, body, content)
+      if (!target) return
+      const { at, text, places } = target
+      request.commentable = true
+      pending = { id: request.requestId, open: () => {
+        openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
+        if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
+      } }
     }
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
   }, [commentContainer, commentFile, content, conversation, kind, selectionRoot, sends])
+}
+
+/** Where a selection in the preview is, what it says and which places it names: what a comment on it is about. */
+function commentTarget(kind: DocumentPreviewKind, request: FileViewerMenuRequest, body: HTMLElement, content: string | ArrayBuffer | null): { at: Range | DOMRect; text: string; places: ReturnType<typeof linesPlace>[] } | null {
+  const { text } = request.selection
+  if (kind === 'html') return request.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
+  const selected = body.ownerDocument.getSelection()
+  const range = selected?.rangeCount ? selected.getRangeAt(0) : null
+  if (!range || !body.contains(range.commonAncestorContainer)) return null
+  if (isTextKind(kind) && typeof content === 'string') {
+    const cite = body.querySelector<HTMLElement>('[data-file-cite]')
+    const pick = cite && fileTextRange(cite, range, content, kind)
+    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, places: [linesPlace(pick.startLine, pick.endLine)] } : null
+  }
+  // A document drawn in this page (docx, pdf, pptx, xlsx) has no lines to name: its words are the place, as in html.
+  return lazyKinds.has(kind) && text.trim() ? { at: range.cloneRange(), text, places: [] } : null
+}
+
+/** The html preview's selection is in its sandboxed frame: the box is found by its words, else the point it was taken at. */
+function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, body: HTMLElement): { at: DOMRect; text: string; places: [] } {
+  const frame = body.ownerDocument.elementFromPoint(x, y)
+  const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
+  return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
+}
+
+function PreviewVideo({ src, onError }: { src: string | undefined; onError?: (video: HTMLVideoElement) => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  useReleaseMediaOnUnmount(video)
+  return <video ref={video} data-testid="message-file-preview-video" src={src} onError={event => onError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
 }

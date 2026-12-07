@@ -1,15 +1,10 @@
-.gg-installed-body {
-  display: grid;
-  min-height: 0;
-  grid-template-columns: minmax(0, 208px) minmax(0, 1fr);
-}
+.gg-installed-body { display: contents; }
 .gg-installed-inventory {
   display: grid;
   min-width: 0;
   min-height: 0;
   align-content: start;
   gap: var(--spacing-md);
-  padding: var(--spacing-xl);
 }
 .gg-installed-bar,
 .gg-installed-tools,
@@ -21,11 +16,15 @@
 }
 .gg-installed-tools { margin-inline-start: auto; }
 .gg-installed-toggle {
+  /* As tall as the bar's other controls and the Market/Installed switch: 32 overall, 2 inside the border, so each
+     button is the 26 that is left, kept square. */
+  height: var(--control-h-md);
   gap: 0;
-  padding: var(--spacing-xs);
+  padding: 2px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
+.gg-installed-toggle .gg-icon-btn { width: auto; height: 100%; aspect-ratio: 1; }
 .gg-installed-toggle [aria-pressed="true"] { background: var(--hover); }
 .gg-installed-grid {
   display: grid;
@@ -104,7 +103,6 @@
 .gg-installed-confirm h3 { font-weight: var(--font-weight-semibold); }
 .gg-installed-confirm p { color: var(--text-secondary); }
 @media (max-width: 780px) {
-  .gg-installed-body { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
   .gg-installed-bar { flex-wrap: wrap; }
 }
 
@@ -116,7 +114,7 @@
 .gg-installed-connector-footer { padding: var(--spacing-lg) var(--spacing-xl); border-top: 1px solid var(--border); }
 .gg-installed-connector-detail { min-height: 0; overflow-y: auto; padding: var(--spacing-xl); }
 .gg-installed-connector-detail > button { margin-block-end: var(--spacing-md); }
-.gg-installed-connector-detail > h3 { margin: 0 0 var(--spacing-xs); color: var(--text-primary); font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
+.gg-installed-connector-detail > h3 { margin: 0 0 var(--spacing-xs); color: var(--fg); font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
 .gg-installed-connector-detail > p { margin: 0; color: var(--text-secondary); font-size: var(--font-caption); overflow-wrap: anywhere; }
 .gg-installed-connector-detail > code { display: block; margin-block-start: var(--spacing-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-caption); overflow-wrap: anywhere; }
 .gg-installed-connector-icon {
@@ -126,15 +124,6 @@
   border-radius: var(--radius-xl);
 }
 .gg-installed-danger { color: var(--danger); }
-.gg-installed-side {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow-y: auto;
-  border-inline-end: 1px solid var(--border);
-}
-.gg-installed-side > .gg-machine-list { border-inline-end: 0; overflow: visible; }
 .gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-group {
   margin: var(--spacing-md) 0 var(--spacing-xs);
@@ -163,7 +152,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-primary);
+  color: var(--fg);
   font: inherit;
   text-align: start;
   cursor: pointer;

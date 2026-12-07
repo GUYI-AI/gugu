@@ -11,7 +11,7 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
 import { rpc } from '@renderer/lib/ipc'
 import { homeDirectory } from '@renderer/lib/machine-paths'
-import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
+import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
@@ -82,7 +82,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
             <Monitor size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
             <h3 className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</h3>
             {group.online
-              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--green)]" />
+              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" />
               : <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offline')}</span>}
             <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.folderCount', { count: group.folders.length })}</span>
           </div>
@@ -118,9 +118,9 @@ function FolderRow({ mount, path, agentCount, offline, busy, onRemove }: {
   // the menu, off the row). The open state is the row's own: a `:has()` off the styled element widens invalidation.
   const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
+    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/row relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
       <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
-        onRemove && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-data-[menu-open]/folder:pe-9')}>
+        onRemove && 'group-hover/row:pe-9 group-row-kbd-focus:pe-9 group-data-[menu-open]/row:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
@@ -158,8 +158,8 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
           {t('group.folders.local')}
         </MenuItem>
         {choices.map(device => (
-          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!device.isOnline}
-            icon={<Monitor size={14} />} shortcut={device.isOnline ? t('group.folders.online') : t('group.folders.offline')}
+          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
+            icon={<Monitor size={14} />} shortcut={hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
             onClick={() => onPick(device.id)}>
             {device.label}
           </MenuItem>
@@ -179,7 +179,7 @@ function RemoveFolderMenu({ name, busy, onRemove, onOpenChange }: { name: string
     <DropdownMenu.Root onOpenChange={open => onOpenChange(open)}>
       <DropdownMenu.Trigger data-testid="group-folder-more"
         render={<IconButton size="sm" aria-label={t('group.folders.more', { name })} disabled={busy}
-          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
+          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-row-kbd-focus:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
       <DropdownMenu.Content align="end">
         <MenuItem danger icon={<Folder size={14} />} onClick={onRemove}>{t('group.folders.remove')}</MenuItem>
       </DropdownMenu.Content>

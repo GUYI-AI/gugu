@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { directoryDevices, directoryRows, liveDeviceSessions, subscribeDeviceSessions, type SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { allDirectoryRows, subscribeDeviceSessions, type SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * The conversation a session's tab is in (`AppWhere.conversation`): the person's private chat with that session's agent, as
@@ -13,19 +13,12 @@ export function useSessionConversation(sessionId: string | null | undefined, dev
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
 
-/** The same row useConversationSessionSummary finds: the directory's rows, then each device's live sessions. */
-function sessionRows(): SessionDirectoryRow[] {
-  const live = liveDeviceSessions()
-  const current = Object.entries(live).flatMap(([id, value]) => value.sessions.map((session) => ({ deviceId: id, session })))
-  return [...directoryRows(directoryDevices(), live), ...current]
-}
-
 function sessionRow(rows: readonly SessionDirectoryRow[], sessionId: string, deviceId?: string | null): SessionDirectoryRow | undefined {
   return rows.find((row) => row.session.conversationId === sessionId && (!deviceId || row.deviceId === deviceId))
 }
 
 export function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  return sessionId ? sessionRow(sessionRows(), sessionId, deviceId)?.session.chatId ?? null : null
+  return sessionId ? sessionRow(allDirectoryRows(), sessionId, deviceId)?.session.chatId ?? null : null
 }
 
 /**
@@ -48,13 +41,13 @@ export function usePrivateChatFolderChat(chatId: string | null | undefined): str
 
 /** A private chat's agent folder (`agentFolderChat` of the session that talks in it); null when no listed session does. */
 export function privateChatFolderChat(chatId: string): string | null {
-  const row = sessionRows().find((candidate) => candidate.session.chatId === chatId)
+  const row = allDirectoryRows().find((candidate) => candidate.session.chatId === chatId)
   return row ? agentFolderChat(row.session.conversationId, row.deviceId) : null
 }
 
 export function agentFolderChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   if (!sessionId) return null
-  const rows = sessionRows()
+  const rows = allDirectoryRows()
   const own = sessionRow(rows, sessionId, deviceId)?.session
   const seen = new Set<string>()
   for (let at = own; at && !seen.has(at.conversationId); at = at.parentConversationId ? sessionRow(rows, at.parentConversationId)?.session : undefined) {

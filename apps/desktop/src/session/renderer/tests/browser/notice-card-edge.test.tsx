@@ -20,7 +20,7 @@ it.each(['light', 'dark'] as const)('paints the real notice lower outline and sa
   writeThemePreference(theme)
   harness = createReactHarness()
   await harness.render(<><NoticeHost />
-    <div style={{ position: 'fixed', inset: 0, background: 'var(--bg-primary)' }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'var(--bg)' }}>
       <div data-slot="composer" style={{ position: 'absolute', left: 200, right: 24, bottom: 8, height: 110 }}>
         <textarea aria-label="Message" style={{ width: '100%', height: '100%' }} />
       </div>
@@ -58,7 +58,7 @@ it('persistent notices float as one deck at the top-right under the window-contr
   harness = createReactHarness()
   const pageClosed = vi.fn(), dialogClosed = vi.fn()
   await harness.render(<><NoticeHost />
-    <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)' }}>
+    <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       <div style={{ flex: 1, position: 'relative' }}>
         <header style={{ height: 40, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', padding: '0 12px' }}>
           <button type="button" aria-label="Close page" onClick={pageClosed} style={{ width: 28, height: 28 }} />
@@ -88,7 +88,7 @@ it('persistent notices float as one deck at the top-right under the window-contr
   // A settings-style dialog over the deck's very spot (#3501): the dialog's close button wins, by the layer order alone.
   await harness.render(<><NoticeHost />
     <div style={{ position: 'fixed', inset: 0 }} />
-    <div role="dialog" style={{ position: 'fixed', inset: '32px 0', zIndex: 'var(--z-settings)', background: 'var(--bg-primary)' }}>
+    <div role="dialog" style={{ position: 'fixed', inset: '32px 0', zIndex: 'var(--z-settings)', background: 'var(--bg)' }}>
       <button type="button" aria-label="Close settings" onClick={dialogClosed} style={{ position: 'absolute', top: 30, right: 30, width: 32, height: 32 }} />
     </div>
   </>)

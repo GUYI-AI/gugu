@@ -52,7 +52,7 @@ describe('historical process disclosure after new turns', () => {
     expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
     run.click();
     const trigger = () => v.steps()?.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]');
-    await until('the recorded MCP row shows its server and tool', () => trigger()?.textContent?.includes('plugin_gugu-product_gugu, message_conversations') === true);
+    await until('the recorded MCP row shows its server and tool', () => trigger()?.textContent?.includes('gugu, message_conversations') === true);
     const tool = trigger()!;
     expect(tool.getAttribute('aria-expanded')).toBe('false');
     tool.click();

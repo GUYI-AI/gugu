@@ -49,7 +49,7 @@ describe('permission band title', () => {
     const toolCall = {
       kind: 'mcp-tool-call',
       title: 'mcp__plugin_gugu-product_gugu__catalog_call',
-      server: 'plugin_gugu-product_gugu',
+      server: 'gugu',
       tool: 'catalog_call',
       rawInput: JSON.stringify({ tool: 'dice__roll', args: {} }),
     };
@@ -58,7 +58,7 @@ describe('permission band title', () => {
         current: () => ({ pendingPermissions: [{ requestId: 'r1', toolCall, options: [{ optionId: 'a', name: 'Allow', kind: 'allow_once' }] }] }),
       },
     } as never;
-    expect(store.permissionQueue[0]?.title).toBe('plugin_gugu-product_gugu, dice__roll');
+    expect(store.permissionQueue[0]?.title).toBe('gugu, dice__roll');
   });
 });
 
