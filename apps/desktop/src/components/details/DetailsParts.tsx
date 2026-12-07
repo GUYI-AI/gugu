@@ -44,10 +44,12 @@ export function DetailsTiles({ children }: { children: ReactNode }) {
   return <div data-testid="details-tiles" className="mb-5 grid grid-cols-4 gap-2">{children}</div>
 }
 
-export function DetailsTile({ icon, label, testId, ...props }: { icon: ReactNode; label: string; testId?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+/** `mark`: what the tile's place holds for you (the topics tile: the calls on you as a red @N), in its top-right corner. */
+export function DetailsTile({ icon, label, testId, mark, ...props }: { icon: ReactNode; label: string; testId?: string; mark?: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <ButtonPrimitive data-testid={testId} {...props}
-      className="flex h-[62px] min-w-0 cursor-pointer flex-col items-center justify-center gap-[5px] rounded-xl bg-[var(--muted)] text-[length:var(--font-caption)] text-[var(--fg)] hover:bg-[color-mix(in_oklab,var(--fg)_6%,var(--muted))]">
+      className="relative flex h-[62px] min-w-0 cursor-pointer flex-col items-center justify-center gap-[5px] rounded-xl bg-[var(--muted)] text-[length:var(--font-caption)] text-[var(--fg)] hover:bg-[color-mix(in_oklab,var(--fg)_6%,var(--muted))]">
+      {mark ? <span className="absolute top-1.5 right-1.5 flex">{mark}</span> : null}
       <span className="flex shrink-0 [&_svg]:size-[18px]">{icon}</span><span className="line-clamp-2 max-w-full px-[2px] text-center leading-[14px] break-words [text-wrap:balance]">{label}</span>
     </ButtonPrimitive>
   )
