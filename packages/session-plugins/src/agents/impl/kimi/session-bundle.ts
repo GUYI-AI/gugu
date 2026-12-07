@@ -9,6 +9,7 @@ import {
 } from 'node:path';
 import {
   materializeAcpSessionBundle,
+  sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
 import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
@@ -118,15 +119,22 @@ export const KIMI_HOME_ENV = 'KIMI_CODE_HOME';
  * 一条连不通的 server(kimi 的 MCP 条目 schema 里只有静态 `enabled`,没有 hook 那样的
  * `if [ -n "$GUGU_HOOK_PORT" ]` 自我禁用闸)。
  *
- * **独立 home 把这个前提整个换掉了**:咕咕现在写的是自己那份
- * `<GUGU_HOME>/agent-homes/kimi/.kimi-code/mcp.json`。用户自己敲 `kimi` 读的仍是他自己的
- * `~/.kimi-code/mcp.json`,**一个字节没动**。⇒ 那笔取舍不存在了,不需要再等谁拍板。
+ * **独立 home 把这个前提整个换掉了**:咕咕写的是这次会话自己那份配置根视图里的 `mcp.json`
+ * (`sessionConfigRootView`,`<GUGU_HOME>/runtime-sessions/kimi-home/<uuid>/`)。用户自己敲 `kimi`
+ * 读的仍是他自己的 `~/.kimi-code/mcp.json`,**一个字节没动**。
  *
- * ⚠️ 每会话整份重写(artifact,不是 merge):这份文件从头到尾就是咕咕的,里面只有咕咕的
- * server。❌ 不要改成合并 —— 合并意味着上一次会话的**过期地址与令牌**会一直留着,
- * 而那正是「连不通的 server」那个症状本身,只不过换了个目录。
+ * ⚠️ 每会话一份、整份写(artifact,不是 merge),里面只有这条会话的 server。❌ 别写回共用的配置根:
+ * 那份里装的是**最后一个**起来的会话的地址与令牌,两条会话一起起时,先起的那条读到的是后一条的身份。
  */
 const KIMI_MCP_CONFIG_BASENAME = 'mcp.json';
+
+/**
+ * What a session's view keeps in the shared config root even on Kimi's first run: its session history (Gugu reads it
+ * there, `historySession`), the session locks, and the workspace trust Gugu seeds. Measured on kimi-code 2.9.0 over a
+ * linked view: sessions, session_index.jsonl, logs and caches were written through the links; only `projects.json`
+ * (rewritten by rename, last-opened times) became the view's own, and a session begun in one view resumed in another.
+ */
+const KIMI_SHARED_DIRS = ['sessions', 'locks', 'workspace-trust'] as const;
 
 const unverifiedAutonomy = {
   kind: 'none',
@@ -630,8 +638,8 @@ export const kimiSessionBundleDescriptor = {
         path: 'mcp.json',
         evidence:
           '这一条不是「派生物」,是**咕咕自己会写它**:见本文件「终端腿的 MCP」抬头 ——'
-          + '每会话整份重写(artifact,不是 merge),里面只有咕咕的 server。带用户那份过来只会被'
-          + '覆盖,而覆盖之前那个窗口里咕咕的 home 挂着用户的 server(连不通,且带着他的令牌)。',
+          + '每条会话在自己的配置根视图里写一份,里面只有这条会话的 server。带用户那份过来,'
+          + '咕咕的 home 就挂着用户的 server(连不通,且带着他的令牌)。',
       },
     ],
     seedFiles: [
@@ -692,20 +700,21 @@ function guguKimiConfigPath(bundle: SessionCapabilityBundle, basename: string): 
 }
 
 /**
- * 终端腿的 MCP —— 把这一次会话的咕咕 server 整份写进
- * `<咕咕的 kimi 配置根>/mcp.json`(理由与「为什么现在能写了」见 `KIMI_MCP_CONFIG_BASENAME`)。
+ * 终端腿的 MCP —— 把这一次会话的咕咕 server 整份写进这条会话视图里的 `mcp.json`
+ * (理由与「为什么现在能写了」见 `KIMI_MCP_CONFIG_BASENAME`)。
  *
- * ⚠️ 只在**终端腿**产出:协议腿的载体是 `session/new` 的 `mcpServers`,两条都产出等于
- * 同一批 server 注册两遍。
+ * ⚠️ server 只在**终端腿**写:协议腿的载体是 `session/new` 的 `mcpServers`,两条都写等于
+ * 同一批 server 注册两遍。协议腿(或一个 server 都没有)写一份空的:视图里总有自己这份,
+ * 共用配置根里旧版本留下的那份(别的会话的令牌)就永远不会被链进来。
  * ⚠️ 令牌落在 0600 的文件里 —— 与 env 同级(只有本进程够得着),❌ 不进 argv(进程表人人可读)。
  */
 function mcpConfigArtifact(
   ctx: SessionMaterializationContext,
-  bundle: SessionCapabilityBundle
-): GeneratedArtifact | null {
-  if (ctx.surface !== 'tui') return null;
+  bundle: SessionCapabilityBundle,
+  sessionRoot: string,
+): GeneratedArtifact {
   const servers: Record<string, unknown> = {};
-  for (const server of bundle.mcpServers) {
+  for (const server of ctx.surface === 'tui' ? bundle.mcpServers : []) {
     if (server.transport === 'stdio') {
       assertSessionMcpStdioEnv(server, bundle, 'Kimi');
       servers[server.name] = sessionMcpStdioConfig(server);
@@ -718,11 +727,8 @@ function mcpConfigArtifact(
       ...(authorization ? { headers: { Authorization: authorization } } : {}),
     };
   }
-  // 一个 server 都没有时**不写文件**:写一份空的 `{"mcpServers":{}}` 会把咕咕这份配置根里
-  // 上一次会话留下的那份**清空**,而它可能正被另一条会话读着。
-  if (Object.keys(servers).length === 0) return null;
   return {
-    path: guguKimiConfigPath(bundle, KIMI_MCP_CONFIG_BASENAME),
+    path: join(sessionRoot, KIMI_MCP_CONFIG_BASENAME),
     content: `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`,
     mode: 0o600 as const,
   };
@@ -821,7 +827,7 @@ function tuiEditorOverlay(bundle: SessionCapabilityBundle): TomlOverlay {
   };
 }
 
-function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null {
+function modelConfigOverlay(bundle: SessionCapabilityBundle, sessionRoot: string): TomlOverlay | null {
   const model = bundle.model;
   if (!model) return null;
   if (model.dialect !== 'kimi-model-env') {
@@ -870,8 +876,9 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
 
   return {
     sourcePath: configFile,
-    path: configFile,
-    // 「读写咕咕自己那份」⇒ 补丁赢。第二次会话把 default_model / 凭据改成新值是正常的。
+    // This session's copy: the model and the ticket are this session's (`sessionConfigRootView`).
+    path: join(sessionRoot, 'config.toml'),
+    // 「读写咕咕自己那份」⇒ 补丁赢。
     conflict: 'gugu-owns',
     mode: 0o600,
     patch: {
@@ -1029,8 +1036,8 @@ function deliversAgentFile(ctx: SessionMaterializationContext): boolean {
  *
  * MCP 那一维由通用物化直接兑现（`units.mcp.channel === 'acp-session'`，形状恰好同形）。
  *
- * ❌ 这里**不写** `KIMI_CODE_HOME`：会话声明了就由通用物化原样透传，没声明就不存在 ——
- *    咕咕不替用户改他的家。理由与逐条出处见 `KIMI_HOME_ENV` 抬头。
+ * `KIMI_CODE_HOME` 指向这条会话的配置根视图(`sessionConfigRootView`):链回咕咕那份托管配置根,
+ *    只有 `mcp.json` 与 `config.toml` 是这条会话自己的。❌ 永远不指用户自己的 `~/.kimi-code`(见 `KIMI_HOME_ENV` 抬头)。
  * ❌ 也不再落 `SYSTEM.md`：宿主的 artifact 落点被钳在 `within(guguHome, …)`
  *    （`electron/session-materialization.ts`），而 kimi 只从 `<KIMI_CODE_HOME>/SYSTEM.md` 读 ——
  *    不合成 home 就没有一条它会去读的路径。写一份没人读的文件 = 假投递。
@@ -1039,19 +1046,23 @@ export function materializeKimiSessionBundle(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle,
 ): SessionMaterialization {
-  // 终端腿的 MCP 由本文件自己物化(写咕咕那份 mcp.json,见 `mcpConfigArtifact`)——
+  // 终端腿的 MCP 由本文件自己物化(写这条会话视图里的 mcp.json,见 `mcpConfigArtifact`)——
   // 通用物化器只会填 `acp.mcpServers`,那是协议腿的载体。
   const base = materializeAcpSessionBundle('kimi', kimiSessionBundleDescriptor, ctx, bundle, {
     mcpMaterializedByProvider: ctx.surface === 'tui',
   });
 
   const env: Record<string, string> = { ...base.env };
+  // mcp.json and config.toml carry this session's token and model, and Kimi reads them only from KIMI_CODE_HOME:
+  // they go into this session's view of the config root (Kimi 2.9.0 has no flag for either file).
+  const view = sessionConfigRootView(bundle, 'Kimi', 'kimi-home', guguKimiConfigPath(bundle, ''), KIMI_SHARED_DIRS);
   // 模型不再走 `KIMI_MODEL_*` env —— 那条路拿不到档位(实测四格矩阵见 `modelConfigOverlay`)。
-  const modelOverlay = modelConfigOverlay(bundle);
+  const modelOverlay = modelConfigOverlay(bundle, view.dir);
   // 终端腿的编辑器偏好:关掉粘贴突发判定,否则注入的首句只会变成一个换行(见 `tuiEditorOverlay`)。
   const editorOverlay = ctx.surface === 'tui' ? tuiEditorOverlay(bundle) : null;
-  // 终端腿的 MCP:整份写进咕咕自己那份 mcp.json(协议腿走 `session/new`,不产出这个)。
-  const mcpArtifact = mcpConfigArtifact(ctx, bundle);
+  // 这条会话视图里的 mcp.json:终端腿是它的 server,协议腿(走 `session/new`)是空的。
+  const mcpArtifact = mcpConfigArtifact(ctx, bundle, view.dir);
+  env[KIMI_HOME_ENV] = view.dir;
 
   // 终端腿的身份自述:写一份 agent 档到咕咕自己的目录 + `--agent-file` 指过去。
   // ⚠️ 只在 `tui` + `fresh` 上产出 —— 见 `deliversAgentFile` 抬头,那两个条件
@@ -1081,8 +1092,10 @@ export function materializeKimiSessionBundle(
     artifacts: [
       ...base.artifacts,
       ...(agentFile ? [agentFile.artifact] : []),
-      ...(mcpArtifact ? [mcpArtifact] : []),
+      mcpArtifact,
     ],
+    symlinks: [...(base.symlinks ?? []), ...view.symlinks],
+    directorySymlinkOverlays: view.directorySymlinkOverlays,
     // ⚠️ 顺序有意:模型那条放最后 —— 既有用例用 `.at(-1)` 拿它当读数锚。
     tomlOverlays: [
       ...(base.tomlOverlays ?? []),
