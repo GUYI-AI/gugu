@@ -130,7 +130,6 @@ export default {
       "modelUnavailable": "The model service is unavailable. Retry later or choose another model.",
       "changeModel": "Change model",
       "close": "Close",
-      "generic": "This Agent could not complete the reply",
       "deliveryRejected": "This message did not reach the assistant and will not be resent automatically.",
       "notAdmitted": "Messages retained. Your assistant will reply when ready.",
       "outcomeUnknown": "Failed to send this message.",
@@ -170,7 +169,7 @@ export default {
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "loading": "Reading file…", "stalled": "The connection is stuck; reading resumes where it stopped once it recovers…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "The connection is stuck; reading resumes where it stopped once it recovers…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "imageInViewer": "Pictures open in the image viewer.", "openInViewer": "Open in image viewer", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -347,6 +346,7 @@ export default {
     "searchMessagesTitle": "Search messages",
     "listLabel": "Chats",
     "pin": "Pin",
+    "pinned": "Pinned",
     "scan": "Scan",
     "search": "Search",
     "unpin": "Unpin"
@@ -403,7 +403,7 @@ export default {
     "send": "Send",
     "settings": "Settings"
   },
-  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
+  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
   "chatPreview": {"dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
@@ -534,7 +534,7 @@ export default {
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
     "disabled": "You cannot send messages in this chat",
-    "exitWhisper": "Exit whisper mode",
+    "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
     "file": "File",
     "photos": "Photos",
@@ -569,8 +569,9 @@ export default {
       "timeout": "The send timed out. Try sending again later.",
       "unavailable": "The send did not finish. Try sending again later."
     },
-    "whisperBanner": "Whisper to {{name}}, visible only to you both.",
-    "whisperPlaceholder": "Whisper to {{name}}…"
+    "whisperOnlyYouTwo": "Only you two can see it",
+    "whisperPlaceholder": "Whisper to {{name}}…",
+    "whisperTo": "Whisper to {{name}}"
   },
   "emoji": {
     "moreReactions": "More reactions",
@@ -585,7 +586,7 @@ export default {
     "send": "Send",
     "sendTo": "Send to:",
     "several": "Select several",
-    "fileFailed": "{{name}} could not be forwarded with the task",
+    "fileGone": "That file is not in its folder any more: it was deleted",
     "batchPreview": "Forward {{count}} messages",
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",
@@ -681,6 +682,9 @@ export default {
     },
     "memberList": {
       "agentLeave": "Remove the Agent from this group",
+      "removeOwnAgentTitle": "Remove {{name}} from this group?",
+      "removeOwnAgentConfirm": "Remove",
+      "removeOwnAgentStays": "It stays in \"{{group}}\".",
       "clearSearch": "Clear search",
       "add": "Add",
       "addMembers": "Add members",
@@ -992,7 +996,7 @@ export default {
     "webhookCardManage": "View in group management",
     "agentOwnerUnavailableTag": "owner unavailable",
     "agentOwnerTag": "{{owner}}'s agent",
-    "agentOwnerSuffix": " ({{owner}}'s agent)",
+    "agentOwner": "{{owner}}'s agent",
     "actions": {
       "copy": "Copy",
       "copyLink": "Copy link",
@@ -1032,6 +1036,7 @@ export default {
       "title": "Read receipt"
     },
     "retracted": "Message retracted",
+    "unreadable": "Message can't be shown",
     "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
@@ -1097,6 +1102,7 @@ export default {
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
+    "widgetPin": { "pinned": "Pinned", "open": "Open in window", "inWindow": "In the window", "fold": "Collapse", "close": "Don't show again (only you)" },
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
     "widgetUnavailable": enUSWidgetUnavailable
   },

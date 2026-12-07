@@ -19,6 +19,7 @@ import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-pe
 import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
+import { customComposerOptions } from './custom-model-options';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
@@ -217,6 +218,11 @@ export type InitialSessionState = {
   retryPlatformCatalog?: () => void;
   /** harness 模型目录拿不到时的那句话（没装 / 没登录 / 坏了）。 */
   harnessNotice: string | null;
+  /**
+   * 本机这份 harness 低于这条腿的版本下限:建了也起不来,所以不让建,由 harnessNotice 给出去升级的路。
+   * 目录探针核对的是 ACP 那一面的下限,所以只挡「通用」;终端那一面的下限可以不同(Codex)。
+   */
+  engineOutdated: boolean;
   /** Diagnostic reason, only passed to the local log. */
   harnessNoticeDetail: string | null;
   connectionPanel: ReactNode;
@@ -773,6 +779,8 @@ function initialSessionCatalogStatus({
   remoteHost,
   needsVendorLogin,
   platformModel,
+  customSelection,
+  customModelsAvailable,
   harnessCatalogState,
   harnessDefaultCredential,
   agentDisplayName,
@@ -785,6 +793,9 @@ function initialSessionCatalogStatus({
   remoteHost: ReturnType<typeof useLibraryHost>['remote'];
   needsVendorLogin: boolean;
   platformModel: string | null;
+  customSelection: string | undefined;
+  /** 用户自己的 API key 模型里有这家能跑的(清单里没置灰的那几条)。 */
+  customModelsAvailable: boolean;
   harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
   harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>;
   agentDisplayName: string;
@@ -801,10 +812,11 @@ function initialSessionCatalogStatus({
    * ⇒ 这时**不占工具栏那一格**,改成一次短时提示(下面的 toast),而且措辞只陈述选择,
    *   ❌ 不催人去登录。
    *
-   * ⚠️ 判据是「咕咕有没有模型给这家」,❌ 不是「用户挑没挑」:挑之前 `platformModel` 恒为 null,
+   * ⚠️ 判据是「有没有不走厂商账号的模型给这家」,❌ 不是「用户挑没挑」:挑之前 `platformModel` 恒为 null,
    *    照那个判就等于这句误导永远都在 —— 那正是实测到的现象。
+   * 用户自己的 API key 模型同样不走厂商账号(Antigravity 没登 Google 照样经它的网关跑完一轮),算进来。
    */
-  const guguModelsAvailable = platformCatalog.models.length > 0;
+  const guguModelsAvailable = platformCatalog.models.length > 0 || customModelsAvailable;
   /**
    * ⚠️ `!needsVendorLogin` 这一项不是防御性写法,它挡的是一句**假话**:
    *    强制登录那一家(qoder)没有厂商账号**什么都跑不起来**,咕咕的模型也一样 ——
@@ -815,7 +827,6 @@ function initialSessionCatalogStatus({
     harnessCatalogState.kind === 'auth-required' && guguModelsAvailable && !needsVendorLogin;
   // 真机验收抓到的缺口：这个 composer 原先只显示「Model — Not selected」，一句解释都没有。
   // 没装 / 没登录 / 坏了是三件不同的事，用户得知道下一步该干什么。
-  // 选了平台模型就闭嘴：那条会话根本不经过本机 harness，「尚未安装 X」在那时是句噪音。
   // ⚠️ `!providerId` 这一项挡的是一句**假话**:还没选 agent 时根本没有目录要读,
   //    `harnessCatalogState` 恒停在 `'unknown'`,这一格就会永远显示「正在读取可用模型…」——
   //    一个不会结束的进度。从前它被 providerError 顺带挡住了(那时「没选」是一条错误);
@@ -835,10 +846,31 @@ function initialSessionCatalogStatus({
    */
   const guguRouteUnknown = Boolean(providerId) && !machineUnreachable
     && !platformCatalog.settled && platformCatalog.catalogError === null;
-  const harnessNoticeMessage = !providerId || providerError || platformModel || byokLoginOptional || machineUnreachable || guguRouteUnknown
-    ? null
-    : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
-  return { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage };
+  const engineOutdated = harnessCatalogState.kind === 'unavailable' && Boolean(harnessCatalogState.upgrade);
+  const quiet = !providerId || providerError || machineUnreachable || guguRouteUnknown
+    || quietForGuguModel(engineOutdated, platformModel, customSelection, byokLoginOptional);
+  const harnessNoticeMessage = quiet ? null : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
+  return { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated };
+}
+
+/**
+ * 选了平台模型或自己的 API key 模型就不说「读不到 X 的模型 / 要先登录 X」:模型不由 X 的账号给,这两件不挡路。
+ * 版本低于下限例外:平台模型照样由本机这份 harness 跑,太旧照样起不来(owner 12-06,Kilo 7.5.6)。
+ */
+function quietForGuguModel(
+  engineOutdated: boolean, platformModel: string | null, customSelection: string | undefined, byokLoginOptional: boolean,
+): boolean {
+  return !engineOutdated && (Boolean(platformModel || customSelection) || byokLoginOptional);
+}
+
+/** 用户自己的 API key 模型里有没有这家能跑的(清单里没置灰的那几条)。 */
+function customModelsUsableBy(
+  reading: ReturnType<typeof useInitialSessionCustomSelection>['customReading'],
+  agent: Parameters<typeof customComposerOptions>[1],
+  translate: InitialSessionTranslate,
+): boolean {
+  if (reading.state !== 'value') return false;
+  return Object.values(customComposerOptions(reading.value, agent, translate)).some((option) => !option.disabled);
 }
 
 function useInitialSessionAccountPanel(
@@ -1660,9 +1692,10 @@ export function useInitialSessionState(
   });
   // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.
   const agentDisplayName = composerOwnTierAgentName(agents ?? null, providerId);
-  const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage } = initialSessionCatalogStatus({
+  const customModelsAvailable = customModelsUsableBy(customReading, selectedAgent, translate);
+  const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated } = initialSessionCatalogStatus({
     providerKnown, providerId, providerError, platformCatalog, remoteHost, needsVendorLogin,
-    platformModel, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
+    platformModel, customSelection, customModelsAvailable, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
   });
 
   // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。
@@ -1778,6 +1811,7 @@ export function useInitialSessionState(
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
     harnessNoticeDetail,
+    engineOutdated: engineOutdated && sessionpageSurface === 'acp',
     connectionPanel: connections.panel,
     setPlatformModel,
     effortOptions,
@@ -1895,7 +1929,7 @@ function useInitialSessionAgentOptions(
         .map((a) => ({
           id: a.id,
           name: a.name,
-          icon: <AgentIcon id={a.id} size={14} className="rounded-sm" />,
+          icon: <AgentIcon id={a.id} size={16} className="rounded-sm" />,
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);

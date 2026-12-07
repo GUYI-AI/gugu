@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,8 +113,8 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 vi.mock('@renderer/lib/drop-highlight', async (original) => ({ ...(await original<object>()), showDropHighlight: (...args: unknown[]) => state.showDropHighlight(...args) }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: (...args: unknown[]) => state.moveSessionUnder(...args) }));
 vi.mock('./sidebar-session-item', () => ({
-  SidebarSessionItem: ({ sessionId, agentAvatar }: { sessionId: string; agentAvatar?: boolean }) => (
-    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} />
+  SidebarSessionItem: ({ sessionId, agentAvatar, joined }: { sessionId: string; agentAvatar?: boolean; joined?: { chatId: string; home: { chatId: string; name: string } | null } }) => (
+    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={joined ? true : undefined} data-joined-to={joined?.chatId} data-home-group={joined?.home ? `${joined.home.chatId}:${joined.home.name}` : undefined} />
   ),
 }));
 
@@ -163,7 +165,9 @@ type ScreenBlockContent = import('@renderer/app/screen-layout').ScreenBlockConte
 let host: HTMLDivElement;
 let root: Root;
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
-const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].map((row) => row.dataset.sessionRow);
+// The rows of 「My agents」 (created here); 「From other groups」 is its own block below them (joinedRows).
+const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].filter((row) => !row.closest('[data-inner-joined-agents]')).map((row) => row.dataset.sessionRow);
+const joinedRows = () => [...host.querySelectorAll<HTMLElement>('[data-inner-joined-agents] [data-session-row]')].map((row) => row.dataset.sessionRow);
 const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')].map((row) => row.textContent);
 // The screen's one column, attached to the stable navigation entry.
 const FocusedBlock = observer(function FocusedBlock() {
@@ -279,6 +283,59 @@ describe('inner sidebar', () => {
     expect(sessionRows()).toEqual(['shop-chat-agent', 'shop-idle', 'shop-task']);
   });
 
+  it('「From other groups」: my agents created elsewhere and pulled into this group, in their own block under My agents; not anyone else\'s, not mine that are not members (owner 12-05)', async () => {
+    openChat('group');
+    await render();
+    // member-only was created in a DM and is a member of Planning; mine-elsewhere (agent-b) is not a member; someone-elses-agent is not mine.
+    expect(sessionRows()).toEqual(['mine-in-group']);
+    expect(joinedRows()).toEqual(['member-only']);
+    expect(host.querySelector('[data-inner-joined-agents]')?.textContent).toContain('sidebar.joinedAgents');
+    expect(host.querySelector('[data-inner-joined-agents] [data-session-row]')?.getAttribute('data-stays-in-group'), 'its row opens inside this group').toBe('true');
+    expect(host.querySelector('[data-session-row="mine-in-group"]')?.getAttribute('data-stays-in-group'), 'the rows created here open as before').toBeNull();
+    openChat('shop-chat');
+    await render();
+    // An agent created in Planning and pulled into Shop is joined in Shop.
+    expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
+    // Each row knows the group it is in here and the group it lives in: Planning for mine-in-group; none for member-only
+    // (created in a DM, not a group).
+    const rowOf = (id: string) => host.querySelector<HTMLElement>(`[data-inner-joined-agents] [data-session-row="${id}"]`)!;
+    expect(rowOf('mine-in-group').dataset.joinedTo).toBe('shop-chat');
+    expect(rowOf('mine-in-group').dataset.homeGroup).toBe('group:Planning');
+    expect(rowOf('member-only').dataset.homeGroup).toBeUndefined();
+  });
+
+  it('「From other groups」 lists the joined agent alone, not its sub-sessions: they were not added to this group (owner 12-06)', async () => {
+    state.items = [...state.items, item('member-only-child', 'p-y', running, 0, 'member-only'), item('member-only-grandchild', 'p-y', idle, 0, 'member-only-child')];
+    state.agents = new Map([...state.agents, ['member-only-child', 'agent-m-child'], ['member-only-grandchild', 'agent-m-grandchild']]);
+    sidebarStore.expandedSessionIds.add('member-only'); // even with the joined row expanded
+    openChat('group');
+    await render();
+    expect(joinedRows()).toEqual(['member-only']);
+    sidebarStore.expandedSessionIds.delete('member-only');
+  });
+
+  it('the 「From other groups」 sub-title sits below 「My agents」 in the hierarchy: same left edge, not the section-title type (owner 12-07)', async () => {
+    openChat('group');
+    await render();
+    // jsdom lays nothing out, so the check is which of the column's rules select each title row.
+    const css = readFileSync(join(process.cwd(), 'apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-head.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
+    const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
+    const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
+    for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
+      expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
+      expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
+    }
+    expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
+  });
+
+  it('no 「From other groups」 block when none of my agents was pulled in', async () => {
+    state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b']]);
+    openChat('group');
+    await render();
+    expect(host.querySelector('[data-inner-joined-agents]')).toBeNull();
+  });
+
   it('lists an Agent in its birth group when it works in another group’s folder', async () => {
     state.items = [...state.items, item('borrowed-folder', 'p-shop', idle, 0, null, 'group')];
     openChat('group');
@@ -314,8 +371,9 @@ describe('inner sidebar', () => {
   it("agent rows lead with the agent's own avatar: every row asks the session row for it (mock v33)", async () => {
     openChat('shop-chat');
     await render();
+    // Both blocks: the three created in Shop and the two pulled in from other groups.
     const rows = [...host.querySelectorAll<HTMLElement>('[data-session-row]')];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.dataset.agentAvatar === 'true')).toBe(true);
   });
 

@@ -95,9 +95,7 @@ export function byLastActiveDesc(a: { session_id: string; last_active_at: string
 export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
-  if (transportOf(row) === 'acp') return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
-  if (row.config?.spawnStartupState === 'starting') return 'starting';
-  return parseAgentStatus(row.agentStatus);
+  return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
 }
 
 // Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.

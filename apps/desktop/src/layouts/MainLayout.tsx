@@ -66,6 +66,7 @@ import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
+import { AgentSettingsHost } from '../components/AgentSettingsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
@@ -88,6 +89,7 @@ import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { openOwnedAgentResource } from '../lib/ownedAgentConversation'
+import { hostOwnedAgentResources } from '../lib/ownedAgentResources'
 import { filePillText } from '../components/markdown/filePills'
 import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -338,6 +340,13 @@ function useShellLinkRoutes({
       openSettings('apps')
     },
     openFile: async (chatId, target, source, opener) => {
+      // Clicked on a session page: the chat's files show in that page's own tab beside it, ❌ the chat in place of the page.
+      const page = source.from && 'kind' in source.from ? source.from : undefined
+      if (page) {
+        hostOwnedAgentResources(user.id, chatId, { projectId: page.projectId, sessionId: page.sessionId })
+        await askChatFile(chatId, { itemId: target.itemId, opener, asked: page, ...(target.at ? { at: target.at } : {}), ...(source.restore ? { restore: source.restore } : {}) })
+        return
+      }
       let asked = chatId
       if (!await openOwnedAgentResource(chatId)) {
         openChatTarget(chatId, 'resource')
@@ -736,6 +745,7 @@ type ShellView = {
   phoneLayerOpen: boolean
   phoneChatShown: boolean
   tabBarVisible: boolean
+  tabBarMounted: boolean
   chatsAreBlocks: boolean
   activeTab: SidebarTab
   showCreateSurface: boolean
@@ -798,11 +808,12 @@ function renderPagerChatList({
               mobile={mobile}
               hidden={chatListHidden}
               headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
-              onChatSelected={(focusTarget = 'composer') => navigateMobile(() => {
+              onChatSelected={(focusTarget = 'composer') => {
+                // The conversation page brings its own slide (PhoneChatPage); a page transition here was only cancelled by it.
                 setSessionCreateOpen(false)
                 shellTab.setChatFrom('chats')
                 if (focusTarget === 'composer') focusComposerForUserEntry('chat-entry')
-              }, 'push')}
+              }}
               onScan={handleScan}
               onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
             />
@@ -937,7 +948,7 @@ function renderPhoneShellLayers({
 function renderShellBody(view: ShellView) {
   const {
     mobile, sessionHostAvailable, sessionSlotRef, screenTab, tabs, pagerTab,
-    phoneLayerOpen, phoneChatShown, tabBarVisible, selectTab, tabBarRef, emdashFrameHomeRef,
+    phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, selectTab, tabBarRef, emdashFrameHomeRef,
     effectsActive, user, openScanRoute, pendingRequestCount,
   } = view
   return (
@@ -983,6 +994,19 @@ function renderShellBody(view: ShellView) {
         pages={renderPagerPages(view)}
       />
 
+      {/* The list pages' navigation: shell chrome, not state of a retained tab subtree. It belongs to the list layer, so an
+          open conversation slides over it and off it again (it stays mounted underneath, inert, and moves with the list). */}
+      {tabBarMounted && (
+        <MobileTabBar
+          activeTab={pagerTab}
+          onTabChange={selectTab}
+          pendingContactsCount={pendingRequestCount}
+          barRef={tabBarRef}
+          tabs={tabs}
+          covered={!tabBarVisible}
+        />
+      )}
+
       {/* The one chat tree stays outside the pager: the actual origin list remains underneath,
           including a conversation entered from Partners. Resizing never reparents/remounts it. */}
       {renderShellChatPage(view)}
@@ -1017,16 +1041,6 @@ function renderShellBody(view: ShellView) {
       {effectsActive && <PasswordDeviceHost />}
       {mobile && platform.kind === 'capacitor' && <PhoneDeviceRoot />}
 
-      {/* The mobile navigation is shell chrome, not state owned by a retained tab subtree. */}
-      {tabBarVisible && (
-        <MobileTabBar
-          activeTab={pagerTab}
-          onTabChange={selectTab}
-          pendingContactsCount={pendingRequestCount}
-          barRef={tabBarRef}
-          tabs={tabs}
-        />
-      )}
 
     </div>
   )
@@ -1169,6 +1183,7 @@ function renderMainShell(view: ShellView) {
       <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
+      <AgentSettingsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
       <ChatFileForwardHost />
@@ -1287,9 +1302,12 @@ function usePhoneShellVisibility({
   // 返回一步回到有底栏的那层。列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
   // 横滑切 tab 用同一份判据(#6730):tab 栏在,点和滑都能换 tab;钻进全屏子页两样都不行 —— 横滑归子页所有,
   // 全屏创建页的出口只有左上返回箭头(#2525),横滑会把草稿连页一起掀掉。
-  const tabBarVisible = mobile && !chatListHidden && !phoneLayerOpen && !partnersPushed
+  // An open conversation covers the list instead of replacing it: the bar stays mounted under it (inert), so it is already
+  // there while the conversation slides off on Back, and is not removed mid-way through the slide in (owner 12-06).
+  const tabBarMounted = mobile && !showCreateSurface && !phoneLayerOpen && !partnersPushed
+  const tabBarVisible = tabBarMounted && !phoneChatShown
   useMobileShellDiagnostics(mobile, user.id, shellRootRef, { activeTab, pagerTab, mobilePane: phoneChatShown ? 'chat' : 'list', phoneLayerOpen, chatListHidden, tabBarVisible })
-  return { chatListHidden, tabBarVisible }
+  return { chatListHidden, tabBarVisible, tabBarMounted }
 }
 
 function shellPagerState(
@@ -1467,7 +1485,7 @@ function InnerLayout({
   }, [team.status, openSettingsSection]))
 
   useRememberedAssistantTab(activeTab, setActiveTab)
-  const { chatListHidden, tabBarVisible } = usePhoneShellVisibility({
+  const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
     mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
   })
   // 手机上四个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
@@ -1531,7 +1549,7 @@ function InnerLayout({
   return renderMainShell({
     user, t, mobile, effectsActive, shellRootRef, tabBarRef,
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
-    phoneLayerOpen, phoneChatShown, tabBarVisible, chatsAreBlocks, activeTab, showCreateSurface,
+    phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
     phoneRootTab, watchParentTab, externalContactId, setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,

@@ -117,7 +117,7 @@ function ReadReceiptList({ readers, unreaders, testId }: {
     }
     const all = line.group === 'all'
     return (
-      <SectionLabel style={{ background: 'var(--bg-elevated)' }} trailing={all ? <Check size={14} aria-hidden /> : <span className="tabular-nums">{line.count}</span>}>
+      <SectionLabel style={{ background: 'var(--card)' }} trailing={all ? <Check size={14} aria-hidden /> : <span className="tabular-nums">{line.count}</span>}>
         {all ? t('message.receipt.allRead') : t(line.group === 'read' ? 'message.read' : 'message.unread')}
       </SectionLabel>
     )
@@ -141,14 +141,14 @@ function ReadReceiptList({ readers, unreaders, testId }: {
           aria-label={t('message.receipt.title')}
           data-testid={testId}
           style={{
-            // 与 AgentSharePopover / ui/Menu 同一种浮层皮:--bg-elevated 底 + --shadow-popover(hairline 在投影里),❌ 再叠一圈边框。
+            // 与 AgentSharePopover / ui/Menu 同一种浮层皮:--card 底 + --shadow-popover(hairline 在投影里),❌ 再叠一圈边框。
             width: 'max-content',
             minWidth: 200,
             maxWidth: 'min(320px, calc(100vw - 16px))',
-            background: 'var(--bg-elevated)',
+            background: 'var(--card)',
             borderRadius: 'var(--radius-xl)',
             boxShadow: 'var(--shadow-popover)',
-            color: 'var(--text-primary)',
+            color: 'var(--fg)',
             padding: 4,
           }}
         >

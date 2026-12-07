@@ -3,7 +3,7 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 registerLocaleNamespace('mobileCreateControls', {
   'zh-CN': {
     modelDevice: '工作', folder: '文件夹', skills: '技能',
-    close: '关闭', back: '返回', device: '运行设备', agent: '智能体', model: '模型', effort: '思考强度', permission: '权限',
+    close: '关闭', back: '返回', device: '运行设备', agent: '智能体', agentAndModel: '智能体和模型', model: '模型', effort: '思考强度', permission: '权限',
     switchingFast: '切换中…',
     modelRecommended: '默认（推荐）',
     modelDescription: {
@@ -21,7 +21,6 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56luna: '适合简单任务',
     },
     searchSkills: '搜索技能', emptySkills: '没有可用的技能', noMatches: '没有匹配的技能', loadingSkills: '正在读取技能',
-    searchModels: '搜索模型', clearModelSearch: '清空模型搜索', noMatchingModels: '没有匹配的模型',
     failedSkills: '暂时无法读取这台设备的技能', retry: '重试',
     skillsHostUpdateRequired: '{{device}}上的咕咕版本暂不支持读取技能，请更新后重试',
     skillsHostMethodUnavailable: '{{device}}未提供技能读取接口，请检查该设备的咕咕版本后重试',
@@ -63,7 +62,7 @@ registerLocaleNamespace('mobileCreateControls', {
   },
   'en-US': {
     modelDevice: 'Work', folder: 'Folder', skills: 'Skills',
-    close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
+    close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', agentAndModel: 'Agent and model', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
     switchingFast: 'Switching…',
     modelRecommended: 'Default (recommended)',
     modelDescription: {
@@ -81,7 +80,6 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56luna: 'For simple tasks',
     },
     searchSkills: 'Search skills', emptySkills: 'No skills available', noMatches: 'No matching skills', loadingSkills: 'Reading skills',
-    searchModels: 'Search models', clearModelSearch: 'Clear model search', noMatchingModels: 'No matching models',
     failedSkills: 'Could not read skills from this device', retry: 'Retry',
     skillsHostUpdateRequired: 'Gugu on {{device}} does not support reading skills yet. Update it, then retry.',
     skillsHostMethodUnavailable: '{{device}} did not provide the skill-reading method. Check the Gugu version on the device, then retry.',

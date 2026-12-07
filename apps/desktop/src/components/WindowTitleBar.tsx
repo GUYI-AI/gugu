@@ -110,7 +110,7 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
 
       <Menubar
         ref={menubarRef}
-        className="gg-titlebar-menubar"
+        className="gg-titlebar-menubar gg-focus-ring-ink"
         modal={false}
         aria-label={t('shell.titlebar.menubar')}
         onPointerDownCapture={rememberFocus}

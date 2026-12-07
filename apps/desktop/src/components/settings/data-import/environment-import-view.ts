@@ -3,9 +3,8 @@ import { ENVIRONMENT_IMPORT_CATEGORIES, type EnvironmentImportCategory } from '@
 import type { ImportProvider } from './import-providers'
 
 export const categoryLabelKey = (category: EnvironmentImportCategory) => ({
-  tasks: 'settings.dataImport.tasks', projects: 'settings.dataImport.projects',
-  memories: 'settings.dataImport.memories', skills: 'settings.dataImport.skills',
-  connectors: 'settings.dataImport.connectors',
+  tasks: 'settings.dataImport.tasks', configuration: 'settings.dataImport.configuration',
+  skills: 'settings.dataImport.skills', connectors: 'settings.dataImport.connectors',
 } as const)[category]
 
 export function groupImportProviders(providers: readonly ImportProvider[]) {
@@ -19,11 +18,11 @@ export function groupImportProviders(providers: readonly ImportProvider[]) {
   return [...groups.values()]
 }
 
-/** The category rows a source shows: a source with tasks shows every category; one without (Grok Bot, WorkBuddy) only its own. */
+/** The category rows a source shows: the categories it has a provider for, in the page's order. */
 export function groupCategories(providers: readonly ImportProvider[]): readonly EnvironmentImportCategory[] {
   if (providers[0]?.historyOnly) return ['tasks']
   const has = (category: EnvironmentImportCategory) => providers.some(provider => (provider.category ?? 'tasks') === category)
-  return has('tasks') ? ENVIRONMENT_IMPORT_CATEGORIES : ENVIRONMENT_IMPORT_CATEGORIES.filter(has)
+  return ENVIRONMENT_IMPORT_CATEGORIES.filter(has)
 }
 
 export function outcomeLabelKey(status?: string, reason?: string) {

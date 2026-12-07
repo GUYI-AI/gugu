@@ -134,7 +134,7 @@ it.each(['light', 'dark'] as const)('renders the selection menu in the %s test t
   const oldTheme = document.documentElement.dataset.theme;
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.backgroundColor = 'var(--bg)';
-  document.documentElement.style.color = 'var(--text-primary)';
+  document.documentElement.style.color = 'var(--fg)';
   try {
     const { selection } = await openSelectedTextMenu();
     await act(async () => window.scrollTo(0, 0));

@@ -5,7 +5,7 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
+import { openCodeFamilyImageInput, openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
 
 /** The id Gugu gives the provider block it injects into an opencode session. */
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
@@ -104,6 +104,7 @@ function openCodeFamilyModelEntry(
   }
   return {
     ...(positiveWindow(context) ? { limit: { output: custom?.maxOutput ?? OPENCODE_PLATFORM_OUTPUT_LIMIT, context } } : {}),
+    ...openCodeFamilyImageInput(model, id),
     // 自定义模型在「默认」档整个不声明 variants:opencode 的 ACP 腿会把第一个 variant(low)当成当前档送出去。
     ...reasoningEntry,
   }

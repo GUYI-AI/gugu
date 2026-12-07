@@ -20,6 +20,10 @@ import { setSessionHostLocale } from '../host-locale';
 import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
+  /** The task search the panel runs (search-service); its own index is covered by its own tests. */
+  searchSessionTurns: vi.fn(),
+  /** The owner check reads the live runtime and the server; its rules are pinned in session-search-gate.test.ts. */
+  ownerAsked: vi.fn(async (_sessionId: string, _reads: unknown) => {}),
   db: undefined as AppDb | undefined,
   groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
   startSession: vi.fn(),
@@ -52,7 +56,6 @@ const mocks = vi.hoisted(() => ({
     }
   },
   recordDeliveredSessionDirectMessage: vi.fn(),
-  drainSessionMessageOutbox: vi.fn(),
   /** 挂载着的会话(按会话 id):pty 会话的进程经它起停。 */
   mounted: new Map<string, { sessionPath: string | undefined; sessions: { startSession: unknown; stopSession: unknown; sendMessage: unknown; ownsSession: (id: string) => boolean } }>(),
   ensureSessionMounted: vi.fn(),
@@ -75,7 +78,7 @@ const mocks = vi.hoisted(() => ({
   openProjects: new Set<string>(),
   tmuxEnabled: vi.fn(async () => true),
   tmuxSessionNames: new Set<string>(),
-  listTmuxSessionNames: vi.fn(),
+  listTmuxSessionNames: vi.fn(async (): Promise<Iterable<string>> => []),
   killTmuxSession: vi.fn(async (_ctx: unknown, _name: string): Promise<void> => undefined),
   readSessionPreview: vi.fn(async (_sessionId: string): Promise<unknown> => ({
     ok: true,
@@ -91,6 +94,8 @@ vi.mock('@main/core/agents/controller', async (importOriginal) => {
   };
 });
 
+vi.mock('@main/core/search/search-service', () => ({ searchService: { searchSessionTurns: mocks.searchSessionTurns } }));
+vi.mock('./session-search-gate', () => ({ assertOwnerAsked: mocks.ownerAsked, liveOwnerAskedReads: { live: true } }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -140,6 +145,8 @@ vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit, on: mocks.on } 
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   interrupt: mocks.lifeInterrupt, restore: mocks.lifeRestore, enqueue: mocks.lifeEnqueue, start: mocks.lifeStart,
   recoverQueuedDelivery: mocks.lifeRecover,
+  // A terminal session's start is Life's; the provider start stands in for the engine it spawns.
+  startAndAwait: (sessionId: string) => mocks.ptyStartSession(sessionId),
   // The projection an ACP session's status is composed from: at rest unless a case says otherwise.
   status: (sessionId: string) => ({ kind: mocks.lifeKinds[sessionId] ?? 'dormant', stage: null }),
 }) }));
@@ -158,7 +165,6 @@ vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: mocks.readAcceptedMessage,
   recordDeliveredSessionDirectMessage: mocks.recordDeliveredSessionDirectMessage,
-  drainSessionMessageOutbox: mocks.drainSessionMessageOutbox,
   SessionDirectDeliveryError: mocks.SessionDirectDeliveryError,
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
@@ -327,7 +333,6 @@ describe('session orchestration', () => {
       meta: { available: false, reason: null },
     });
     mocks.recordDeliveredSessionDirectMessage.mockReset();
-    mocks.drainSessionMessageOutbox.mockReset();
     mocks.sendMessage.mockResolvedValue({ id: 'delegation', status: 'accepted' });
     mocks.ptyStartSession.mockResolvedValue(undefined);
     mocks.ptyStopSession.mockResolvedValue(undefined);
@@ -473,7 +478,7 @@ describe('session orchestration', () => {
   }
 
   /**
-   * stop 那一端交给状态写入者的「被打断」(真实产品里是 stopSession → settleSessionExited)。
+   * stop 那一端交给状态写入者的「被打断」(真实产品里是 session-life 的停 → settleSessionExited)。
    * 本文件把 pty provider 整个桩掉了,所以这里直接写写入者会落下的那一句 —— **写**那一端由
    * `impl/session-provider-respawn.test.ts` 判,两边合起来才是一条链。
    */
@@ -559,7 +564,7 @@ describe('session orchestration', () => {
             async run<K extends Stage>(at: K, _have: unknown, ctx: { gen: import('@gugu/core/local/session-life/types').Gen }): Promise<Out[K]> {
               if (at === 'platform') await platform();
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
-            }, dispatch, teardown: async () => {}, onExit: () => () => {} }),
+            }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
           forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
           markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
@@ -634,7 +639,7 @@ describe('session orchestration', () => {
       }
     });
 
-    it('recovers the same host update twice through real orchestration and persists one accepted notice', async () => {
+    it('recovers the same host update twice through real orchestration and queues one notice', async () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       mocks.sendMessage.mockImplementation(actual.sendMessage);
       mocks.readAcceptedMessage.mockImplementation(actual.readAcceptedMessage);
@@ -647,7 +652,9 @@ describe('session orchestration', () => {
         await resumeHostUpdate(['caller'], lastExit, '0.3.1-beta.1129');
         await resumeHostUpdate(['caller'], lastExit, '0.3.1-beta.1129');
         expect(sessionBootTasks.snapshot().filter(failure => failure.operation === 'update-resume')).toEqual([]);
-        expect(receive).toHaveBeenCalledOnce();
+        // A terminal caller is Life's: the notice is its one pending row, delivered when Life runs it.
+        expect(fixture.sqlite.prepare("SELECT count(*) FROM session_pending WHERE session_id='caller'").pluck().get()).toBe(1);
+        expect(receive).not.toHaveBeenCalled();
         const rows = fixture.sqlite.prepare("SELECT content FROM messages WHERE session_id='caller'").all() as { content: string }[];
         expect(rows).toHaveLength(1);
         expect(rows[0].content).toContain('Your work was interrupted');
@@ -1520,7 +1527,7 @@ describe('session orchestration', () => {
       await expect(stopExactSessionpageSession(exactTarget)).rejects.toThrow('ACP stop exploded');
     });
 
-    it('stops the exact PTY conversation through its mount', async () => {
+    it('stops the exact PTY conversation through session-life', async () => {
       fixture.sqlite
         .prepare(
           `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, config)
@@ -1533,8 +1540,8 @@ describe('session orchestration', () => {
         projectId: 'project-1',
         sessionId: 'pty-exact',
       })).resolves.toBe(true);
-      expect(mocks.ptyStopSession).toHaveBeenCalledWith('pty-exact');
-      expect(mocks.lifeInterrupt).not.toHaveBeenCalled();
+      expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('pty-exact', { k: 'interrupt', reason: 'user-stop' });
+      expect(mocks.ptyStopSession).not.toHaveBeenCalled();
       // 挂载会广播 session:provisioned,渲染层据此把会话准备起来、把刚停的进程又拉起来(#4377)。
       expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
     });
@@ -1577,7 +1584,8 @@ describe('session orchestration', () => {
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).not.toHaveBeenCalled();
-        expect(mocks.settleSessionExited).not.toHaveBeenCalled();
+        // The stop itself still records the interrupt, once.
+        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1' });
       });
 
       it('stops the tmux engine even when the task mount exists but has not reattached its process', async () => {
@@ -1812,11 +1820,8 @@ describe('session orchestration', () => {
     // 升档为 serve/attach 后,attach 的 argv 是 `attach <url> --session <id>`,没有 prompt 槽:
     // opencode tui 的首轮不再烤进 spawn argv,而是与后续消息一样走 router 的 session-direct 投递。
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
-    const [, , isResuming, initialPrompt] = mocks.ptyStartSession.mock.calls[0] ?? [];
-    expect(isResuming).toBe(false);
-    expect(initialPrompt).toBeUndefined();
 
-    // 首轮经普通 outbox(session-direct)投递,不是 argv 快捷路径的 recordDelivered。
+    // 首轮经 session-direct 排进 session-life 的队列,不是 argv 快捷路径的 recordDelivered。
     expect(mocks.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
       projectId: 'project-1',
       sessionId: result.session_id,
@@ -1934,7 +1939,7 @@ describe('session orchestration', () => {
     expect(childRows()).toHaveLength(1);
     const sessionId = childRows()[0]!.id;
     expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      sessionId, kind: 'session-direct', queuedStartupDelegation: true, text: expect.stringContaining('Queue the first turn.'),
+      sessionId, kind: 'session-direct', text: expect.stringContaining('Queue the first turn.'),
     }));
     expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
       .toEqual({ archived_at: expect.any(String) });
@@ -2200,14 +2205,12 @@ describe('session orchestration', () => {
     });
   });
 
-  // ACP spawn writes no spawnStartupState gate; get projects starting from session-life's projection.
+  // get projects starting from session-life's projection.
   it('projects starting through get while the provider startup is still pending', async () => {
     const child = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Keep the stable id while starting.',
     })) as { session_id: string; status: string };
-    const { config } = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(child.session_id) as { config: string | null };
-    expect(config ? JSON.parse(config) : {}).not.toHaveProperty('spawnStartupState');
 
     mocks.lifeKinds = { [child.session_id]: 'starting' };
     await expect(runSessionAction(context, {
@@ -2656,16 +2659,16 @@ describe('session orchestration', () => {
 
   it('reports a target removed while its terminal stop was in flight', async () => {
     insertPtyChild('removed');
-    mocks.ptyStopSession.mockImplementationOnce(async () => {
+    mocks.lifeInterrupt.mockImplementationOnce(async () => {
       fixture.sqlite.prepare("DELETE FROM sessions WHERE id = 'removed'").run();
     });
     await expect(runSessionAction(context, {
       action: 'stop', session_id: 'removed',
     })).rejects.toThrow('session disappeared after stop');
-    expect(mocks.ptyStopSession).toHaveBeenCalledOnce();
+    expect(mocks.lifeInterrupt).toHaveBeenCalledOnce();
   });
 
-  it('reads a pty child status from its agent-hook row and stops it through its mount', async () => {
+  it('reads a pty child status from its agent-hook row and stops it through session-life', async () => {
     insertPtyChild('pty-child', 'working', 'caller');
     // An ACP summary carrying the same id must not be able to speak for a pty session — that is the
     // whole point of routing status by transport rather than by whatever signal happens to be present.
@@ -2693,7 +2696,7 @@ describe('session orchestration', () => {
     ).resolves.toEqual(expect.objectContaining({ status: 'needs_user' }));
 
     await runSessionAction(context, { action: 'stop', session_id: 'pty-child' });
-    expect(mocks.ptyStopSession).toHaveBeenCalledWith('pty-child');
+    expect(mocks.lifeInterrupt).toHaveBeenCalledWith('pty-child', { k: 'interrupt', reason: 'user-stop' });
   });
 
   // #6095 —— stop 之后进程已经没了,而 `session_stop` / `session_children` / `session_get` 三个读数
@@ -2709,7 +2712,7 @@ describe('session orchestration', () => {
 
     // transport 那一步把「被打断」交给写入者 —— 顺序就是判据:stop 的回执必须是这一步**之后**读的行,
     // 读了旧快照就还是 working。
-    mocks.ptyStopSession.mockImplementation(async (id: string) => {
+    mocks.lifeInterrupt.mockImplementation(async (id: string) => {
       markInterrupted(id);
     });
 
@@ -2775,6 +2778,39 @@ describe('session orchestration', () => {
       await client.close();
       await server.close();
       await forgetReportedSessionModel(id);
+    }
+  });
+
+  it('session_search answers with the task search people use, typed session ids, and no local project id', async () => {
+    mocks.searchSessionTurns.mockResolvedValueOnce([{ sessionId: 'searched', projectId: 'local-project', title: 'Release notes', archived: false,
+      itemId: 'searched:creation:0', role: 'user', excerpt: 'notes about faster search', at: '2026-12-06 00:12:00', activity: null }]);
+    const server = new McpServer({ name: 'session-search', version: '1' });
+    registerGuguSessionTools(server, (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal), work => work);
+    const client = new Client({ name: 'session-search-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const response = await client.callTool({ name: 'session_search', arguments: { query: 'faster', limit: 5 } });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      const text = (response.content as Array<{ type: string; text?: string }>).filter(block => block.type === 'text').map(block => block.text).join('\n');
+      expect(JSON.parse(text)).toEqual({ hits: [{ session_id: 'session:searched', title: 'Release notes', archived: false, role: 'user',
+        excerpt: 'notes about faster search', at: '2026-12-06 00:12:00' }] });
+      expect(mocks.searchSessionTurns).toHaveBeenCalledWith('faster', 5);
+      // Asked about the caller's own running turn, with the live reads (never anything the agent passed).
+      expect(mocks.ownerAsked).toHaveBeenCalledWith('caller', { live: true });
+      expect(text).not.toContain('local-project');
+      expect((await client.callTool({ name: 'session_search', arguments: { query: '  ' } })).isError).toBe(true);
+      // Refused: the search never runs and the agent reads why.
+      mocks.searchSessionTurns.mockClear();
+      mocks.ownerAsked.mockRejectedValueOnce(new Error('session_search: message msg:m2 of this turn was sent by someone other than your owner. It answers only when every message of this turn is your owner\'s own.'));
+      const refused = await client.callTool({ name: 'session_search', arguments: { query: 'faster' } });
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain('sent by someone other than your owner');
+      expect(mocks.searchSessionTurns).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await server.close();
     }
   });
 
@@ -2889,28 +2925,6 @@ describe('session orchestration', () => {
     } finally {
       mocks.readSessionPreview.mockImplementation(original!);
     }
-  });
-
-  // 停在启动途中的那一格:`spawnStartupState` 还挂着 starting,而传输已经没了。
-  // 报 starting 会让编排方以为再等等就好了 ⇒ stop 连同起动门一起关上。
-  it('closes the startup gate when a spawning pty child is stopped mid-startup', async () => {
-    insertPtyChild('pty-child', 'working', 'caller');
-    fixture.sqlite
-      .prepare('UPDATE sessions SET config = ? WHERE id = ?')
-      .run(JSON.stringify({ version: '1', type: 'pty', agentDisplayName: 'Terminal child', spawnStartupState: 'starting' }), 'pty-child');
-    await expect(
-      runSessionAction(context, { action: 'get', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'starting' }));
-
-    mocks.ptyStopSession.mockImplementation(async (id: string) => {
-      markInterrupted(id);
-    });
-    await expect(
-      runSessionAction(context, { action: 'stop', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'idle' }));
-    await expect(
-      runSessionAction(context, { action: 'get', session_id: 'pty-child' })
-    ).resolves.toEqual(expect.objectContaining({ status: 'idle' }));
   });
 
   // 同一条规则的 ACP 面:它有一份真的 live summary,所以 stop 的回执要读**那一份**。

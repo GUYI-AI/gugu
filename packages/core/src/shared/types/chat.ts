@@ -137,6 +137,8 @@ export interface MessageItem {
   annotations?: import('../turnAnnotations').TurnAnnotation[] | null
   seq: number
   content: string | null
+  /** The row is in the conversation but a field could not be read: why. It keeps its place behind a placeholder; the reason goes to the log and the error summary, not to the screen. */
+  unreadable?: string
   content_type: MessageContentType
   reply_to_message_id: string | null
   reply_to_sender_user_id?: string | null
@@ -157,6 +159,8 @@ export interface MessageItem {
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
   local_timeline?: { afterSeq: number; createdAt: string }
+  /** A new-agent card drawn from its send before the host writes it (@@@pending-agent-card); the host's row of this id takes over; its harness when known. */
+  local_agent_card?: true | string
   forwarded_from_message_id?: string | null
   // @@@threads (#957) — 非空 = 此消息是某话题(thread_root_id 指向的 root)下的回复；
   // 主时间线过滤掉这些(不刷屏主线)、thread 视图按 root 聚合。root 消息本身 thread_root_id 为 null。

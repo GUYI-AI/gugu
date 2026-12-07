@@ -38,7 +38,7 @@ it('keeps an explicit first message while filtering empty ACP queue entries', ()
   expect(row.config).not.toHaveProperty('initialPrompt');
 });
 
-it('keeps the provider fork source only on the deferred ACP leg', () => {
+it('keeps the provider fork source on both legs: each first start runs later, under session-life', () => {
   const forkedFrom = { sessionId: 'prior' };
   const input = {
     ...base,
@@ -49,8 +49,7 @@ it('keeps the provider fork source only on the deferred ACP leg', () => {
   const acp = buildSessionRow({ ...input, runtime: 'acp' });
   const pty = buildSessionRow({ ...input, runtime: 'pty' });
   expect(acp.config).toMatchObject({ type: 'acp', forkedFrom, forkFromProviderSessionId: 'provider-prior' });
-  expect(pty.config).toMatchObject({ type: 'pty', forkedFrom });
-  expect(pty.config).not.toHaveProperty('forkFromProviderSessionId');
+  expect(pty.config).toMatchObject({ type: 'pty', forkedFrom, forkFromProviderSessionId: 'provider-prior' });
   expect(acp.providerSessionId).toBeNull();
   expect(pty.providerSessionId).toBe(base.id);
   expect(acp.agentStatus).toBe('idle');

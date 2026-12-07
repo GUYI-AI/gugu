@@ -32,6 +32,7 @@ import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
 import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 const log = rendererLogger('chat/member-picker')
 
@@ -80,6 +81,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
+  const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
   const live = useLiveDeviceSessions()
@@ -89,9 +91,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   // 打开时再取一次权威快照(通讯录那份 replica 经它的 store 读),在第一次渲染里就发出(❌ 等挂载后的 effect)。
   useState(() => { void reload() })
 
-  const model = useMemo(() => pickerModel({ contacts, currentUserId, devices, live,
+  const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
-  [contacts, currentUserId, devices, live, chats, openedAt, peopleDenied])
+  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
     if (source.kind === 'recent') return t('memberPicker.recent')
@@ -234,7 +236,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}
       renderLine={(line) => {
         const one = lines[line]!
-        if (one.kind === 'head') return <SectionLabel data-letter-section={one.letter} className="bg-[var(--modal-bg)]">{one.letter}</SectionLabel>
+        if (one.kind === 'head') return <SectionLabel data-letter-section={one.letter} className="bg-[var(--card)]">{one.letter}</SectionLabel>
         const { index } = one
         const row = visibleRows[index]!
         const id = row.entry.contact.id
@@ -303,7 +305,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
       <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
         {backButton ?? (mobile ? closeButton : null)}
-        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{title}</h3>
+        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{title}</h3>
         {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
       </div>
       {pickerBody()}

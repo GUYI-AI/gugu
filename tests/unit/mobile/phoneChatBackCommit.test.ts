@@ -12,7 +12,7 @@ vi.mock('framer-motion', () => ({
 }))
 const { installPhoneChatMotion } = await import('../../../apps/desktop/src/mobile/phoneChatMotion')
 
-window.matchMedia = ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia
+vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
 afterEach(() => { document.body.innerHTML = '' })
 
 // The list under the chat gets its tab bar back when the chat leaves (onBack). The page is out of sight once less than a
@@ -23,7 +23,7 @@ it('back leaves the chat the frame its page is out of sight, not when the spring
   Object.defineProperty(page, 'offsetWidth', { value: 400 })
   document.body.append(page, underlay, dim)
   const onBack = vi.fn()
-  const controller = installPhoneChatMotion(page, underlay, dim, () => ({ shown: true, enabled: true, place: 'chat-1', onBack }), false)
+  const controller = installPhoneChatMotion(page, () => [underlay], dim, () => ({ shown: true, enabled: true, place: 'chat-1', onBack }), false)
   expect(controller.back()).toBe(true)
   spring.onUpdate(250)
   spring.onUpdate(398.9)

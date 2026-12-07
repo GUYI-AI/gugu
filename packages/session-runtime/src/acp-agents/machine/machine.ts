@@ -100,6 +100,8 @@ export type Command =
       type: 'Prompt';
       prompt: QueuedPrompt;
       steerIfBusy?: boolean;
+      /** Refuse (`session_busy`) instead of queueing: the caller keeps the input until the agent is idle. */
+      noQueue?: boolean;
     }
   | { type: 'QueuePrompt'; prompt: QueuedPrompt; retainIdentity?: boolean }
   | { type: 'ReserveQueuedPrompt'; id: string }
@@ -225,9 +227,11 @@ function decidePrompt(
     if (cmd.steerIfBusy && s.phase.kind !== 'cancelling') {
       return ok([{ type: 'PromptSteered', prompt: cmd.prompt }]);
     }
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is working');
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
   }
   if (s.phase.kind === 'starting') {
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is starting');
     // A session cell exists before provider session/new completes. Hold manual prompts in the
     // same runtime queue as every other queued prompt; SessionReady owns the first drain.
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);

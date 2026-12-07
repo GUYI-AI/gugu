@@ -21,12 +21,12 @@ import { chatLineCalls, chatLineIsUnread, latestLineCalls } from '@/lib/chatLine
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
-import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
+import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
-import { oneListAgentRows, oneListShows, sidebarPinnedRows, useAgentHomes } from '../lib/sidebarOneList'
+import { oneListAgentRows, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
-import { installOneListNeighbour, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -42,6 +42,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
 import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
+import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 
 
@@ -109,6 +110,13 @@ function scrollingAncestor(node: HTMLElement): HTMLElement {
 }
 const NO_JOINED_GROUPS: readonly JoinedGroup[] = []
 
+/** A line of the desktop sidebar's list: a conversation, or a task just created whose conversation is not here yet (#2304). */
+type SidebarLine =
+  | { readonly row: ChatItem; readonly join?: SidebarJoin; readonly fresh?: undefined }
+  | { readonly fresh: SidebarFreshAgent; readonly row?: undefined; readonly join?: undefined }
+
+const sidebarLineKey = (line: SidebarLine) => line.fresh ? `task:${line.fresh.sessionId}` : line.row.id
+
 const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: 'center', color: COLOR_PLACEHOLDER, fontSize: 'var(--font-body)' }
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
@@ -144,6 +152,7 @@ export function ChatListPanel({
   // #2548 the desktop sidebar is one list: the task page's left sidebar publishes that it is mounted (never on the phone).
   // Agents pinned to it (固定到左侧栏) are published by the task page, which knows the sessions and where they live.
   const sidebarPins = useSidebarPinnedAgents()
+  const freshAgents = useSidebarFreshAgents()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
@@ -208,7 +217,7 @@ export function ChatListPanel({
   const isListed = (chat: ChatItem) =>
     (hasSearchQuery || visibleIds.has(chat.id))
       && chat.id !== shownAsLead
-      && oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
+      && oneListShows(chat, listedByActivity(chat), agentHomes)
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
   const isTopLevel = (c: ChatItem) => isListed(c) && matchesSearch(c)
@@ -221,10 +230,15 @@ export function ChatListPanel({
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedRows = joinRows(pinnedChats, (chat) => blockKey.chat(chat.id), joinedGroups)
   const normalLines = joinRows(normalChats, (chat) => blockKey.chat(chat.id), joinedGroups)
+  // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
+  // these by time, where that conversation will land, so it stays put when the conversation takes its place.
+  const normalAndFresh: SidebarLine[] = oneList && freshAgents.length > 0
+    ? sidebarFreshLines(freshAgents, normalLines, ({ row }) => activityOf(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
+    : normalLines
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
+  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), identitiesById) : null)
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
 
@@ -233,7 +247,7 @@ export function ChatListPanel({
     const visible = new Set(visibleChatIds), source = new Map(imChats.map(chat => [chat.id, chat]))
     mobileListDiagnostics.rows(chats.map(chat => ({ id: chat.id, facts: {
       kind: chat.kind, listed: isListed(chat), rendered: visible.has(chat.id), searchMatch: matchesSearch(chat),
-      owned: isOwnedAgentPeer(chat.peer_user_id), imActivity: !!source.get(chat.id)?.last_message_at,
+      owned: agentConversationOf(chat.kind, chat.peer_user_id) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
       projectedActivity: !!chat.last_message_at, selected: chat.id === selectedChatId, draft: !!drafts[chat.id]?.trim(),
     } })), loadingChats)
     // Read the exact render predicates; the diagnostic never changes their decisions.
@@ -300,7 +314,7 @@ export function ChatListPanel({
   // its line to the top; with every line mounted React re-inserted every line above it, so a message to the k-th
   // conversation restyled k whole lines. Now only the mounted window can move. The phone and the conversation page keep
   // their full lists.
-  const sidebarLines: { row: ChatItem; join?: SidebarJoin }[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalLines] : []
+  const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndFresh] : []
   const hasSidebarLines = sidebarLines.length > 0
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
   const windowRef = useRef<HTMLDivElement>(null)
@@ -311,7 +325,7 @@ export function ChatListPanel({
   const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [hasSidebarLines])
   const lineWindow = useGrowingList({
     count: sidebarLines.length,
-    getKey: (index) => sidebarLines[index]!.row.id,
+    getKey: (index) => sidebarLineKey(sidebarLines[index]!),
     scroller: sidebarScroller,
     estimateSize: () => SIDEBAR_ENTRY_ESTIMATE,
     scrollMargin: windowMargin,
@@ -327,7 +341,7 @@ export function ChatListPanel({
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
     if (inSidebar) {
       const target = visibleChats.find((chat) => chat.id === chatId)
-      const line = sidebarLines.findIndex(({ row }) => row.id === (target?.kind === 'topic' ? target.source_chat_id : chatId))
+      const line = sidebarLines.findIndex(({ row }) => row?.id === (target?.kind === 'topic' ? target.source_chat_id : chatId))
       if (line >= 0) lineWindow.scrollToIndex(line, { align: 'auto' })
     }
     requestAnimationFrame(() => {
@@ -383,14 +397,19 @@ export function ChatListPanel({
   // skips the rest and, with one of them open, starts over from an end.
   type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: (focus: 'composer' | 'sidebar') => void }
   const walkRows = (): WalkRow[] => {
-    const rows: WalkRow[] = visibleChats.map((chat) => ({ id: chat.id, chat, lit: () => chat.id === selectedChatId, open: (focus) => {
+    const chatRow = (chat: ChatItem): WalkRow => ({ id: chat.id, chat, lit: () => chat.id === selectedChatId, open: (focus) => {
       selectChat(chat, focus)
       if (focus === 'sidebar') focusChatRow(chat.id)
-    } }))
-    if (!oneList) return rows
+    } })
+    if (!oneList) return visibleChats.map(chatRow)
     const { head, tail } = readOneListEnds()
     const end = (row: OneListEndRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
-    return [...head.map(end), ...rows, ...tail.map(end)]
+    // #2304 a just-created agent's row is walked where it is drawn, among the conversations — ❌ at an end, which is
+    // neither where the eye finds it nor where its conversation will be.
+    const body: WalkRow[] = sidebarLines.map((line) => line.fresh
+      ? { id: `task:${line.fresh.sessionId}`, lit: () => Boolean(line.fresh?.lit), open: () => line.fresh?.open() }
+      : chatRow(line.row))
+    return [...head.map(end), ...body, ...tail.map(end)]
   }
   /** The lit row: a pinned agent / task / sample row lit by its open page first (the chat list may still hold a chat lit). */
   const litAt = (rows: readonly WalkRow[]) => {
@@ -502,7 +521,7 @@ export function ChatListPanel({
           style={EMPTY_STATE_WRAP_STYLE}
         >
           <PaneEmptyState
-            icon={<MessageCircle size={26} color="var(--text-tertiary)" />}
+            icon={<MessageCircle size={26} color="var(--faint-fg)" />}
             caption={t('chatList.empty')}
             hint={t(mobile ? 'chatList.emptyHintMobile' : 'chatList.emptyHint')}
           />
@@ -517,10 +536,10 @@ export function ChatListPanel({
       {hasSidebarLines && (
         <div ref={windowRef} style={windowStyle}>
           {lineWindow.getVirtualItems().map((item) => {
-            const { row, join } = sidebarLines[item.index]!
+            const line = sidebarLines[item.index]!
             return (
               <div key={item.key} data-index={item.index} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
-                {renderChatRow(row, join)}
+                {line.fresh ? <FreshAgentRow agent={line.fresh} /> : renderChatRow(line.row, line.join)}
               </div>
             )
           })}

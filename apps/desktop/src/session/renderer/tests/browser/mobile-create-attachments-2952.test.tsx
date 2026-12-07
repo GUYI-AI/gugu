@@ -36,7 +36,7 @@ const fixture = vi.hoisted(() => ({
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
-// A first turn with files on a host whose configuration is already ready: create, place into its DM, then send.
+// A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [fixture.device], phones: [] }) }))
@@ -60,7 +60,9 @@ vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<objec
     : { state: 'unknown' },
 }))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
-vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
+// A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
+vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
+  holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
 vi.mock('@/lib/voice/voice-access', async original => ({
   ...(await original<typeof import('@/lib/voice/voice-access')>()),
@@ -109,7 +111,6 @@ beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
-  fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
   fixture.create.mockResolvedValue(created)
   fixture.chat.mockResolvedValue('actual-dm')
   fixture.place.mockImplementation(async (file: File) => folderFile(file))
@@ -162,8 +163,9 @@ async function send() {
 }
 
 // Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
-// state (ink illustration, one hint, starters into the composer), and the machine control names the machine, not 「工作」.
-it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the machine', async theme => {
+// state (ink illustration, one hint, starters into the composer). Owner 12-06: the folder control names the computer and
+// the folder, as in a group; the work control names the agent.
+it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
   const surface = await mount(theme)
   expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
@@ -172,10 +174,11 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  const machine = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  expect(machine.textContent).toBe('Test device')
-  await page.elementLocator(machine).click()
-  await expect.element(page.getByRole('heading', { name: '在哪台电脑上干活', exact: true })).toBeVisible()
+  expect(surface.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('Test device · fixture')
+  const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
+  await until('the work control names the agent', () => work.textContent === 'Codex')
+  await page.elementLocator(work).click()
+  await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   await page.elementLocator(starter).click()
@@ -293,12 +296,12 @@ it('replaces only the chosen draft image and places the edited File on first sen
     await send()
     await until('first turn sent', () => fixture.created.mock.calls.length === 1)
     expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second) })
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second), queued: false, id: `${created.conversationId}:creation:0` })
   } finally {
     unregister()
   }
 })
-it('a first turn with files: the session is made with none, its files go into its DM, then the turn is sent; a failed file retries into the same session', async () => {
+it('a first turn with files: the session is made with none, then the turn is sent, its files to go into its DM; a send that failed retries into the same session', async () => {
   await mount('dark')
   fixture.place.mockRejectedValueOnce(new Error('Upload disconnected'))
   const file = new File(['original bytes'], 'retry.txt', { type: 'text/plain' })
@@ -313,7 +316,7 @@ it('a first turn with files: the session is made with none, its files go into it
   await send()
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
@@ -331,47 +334,7 @@ it('in a group, files with no words: the agent is born in that group, so they go
   await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
   expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
   expect(fixture.chat).not.toHaveBeenCalled()
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
-})
-
-async function chooseBoth(first: File, second: File) {
-  await choose(first); await choose(second)
-  await until('both files staged', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-}
-it('two files, the second did not go into the DM: the retry places only that one and sends both once', async () => {
-  await mount('dark')
-  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
-  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
-  let failSecond = true
-  fixture.place.mockImplementation(async (file: File) => {
-    if (file === second && failSecond) { failSecond = false; throw new Error('Upload disconnected') }
-    return folderFile(file)
-  })
-  await chooseBoth(first, second); await send()
-  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
-    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
-  expect(fixture.enqueue).not.toHaveBeenCalled()
-  await send()
-  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second, second])
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) })
-})
-it('two files that both went into the DM are not placed again when the turn is resent', async () => {
-  await mount('dark')
-  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
-  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
-  fixture.enqueue.mockRejectedValueOnce(new Error('Outbox unavailable'))
-  await chooseBoth(first, second); await send()
-  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
-    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
-  await send()
-  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
-  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) }
-  expect(fixture.enqueue.mock.calls).toEqual([[turn], [turn]])
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.
@@ -455,26 +418,4 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     composerDrafts.discard(mobileCreationDraftKey(ownerA))
     composerDrafts.discard(mobileCreationDraftKey(ownerB))
   }
-})
-
-it('keeps a missing skill method distinct from empty skills and retries the same selected target', async () => {
-  await mount('dark')
-  await page.getByTestId('agent-watch-create-skills').click()
-  await until('host compatibility error is visible', () => document.querySelector('[data-testid="agent-watch-create-skills-error"]')?.getAttribute('data-failure') === 'method-unavailable')
-  expect(fixture.skills).toHaveBeenCalledExactlyOnceWith('attachment-device', { harness: 'codex' })
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Test device')
-  await expect.element(page.getByRole('alert')).toHaveTextContent('检查该设备的咕咕版本后重试')
-  expect(document.body.textContent).not.toContain('没有可用的技能')
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-unsupported-host.png' })
-  fixture.skills.mockResolvedValueOnce({ ok: true, value: { skills: [
-    { id: '/native/code/SKILL.md', name: '代码检查', description: '检查所选项目' },
-    { id: '/native/notes/SKILL.md', name: '会议记录', description: '整理会议记录' },
-  ] } })
-  await page.getByRole('button', { name: '重试', exact: true }).click()
-  await until('selected host catalog is available after retry', () => !!document.querySelector('[data-skill-id="/native/code/SKILL.md"]'))
-  expect(fixture.skills.mock.calls[1]).toEqual(fixture.skills.mock.calls[0])
-  await page.getByRole('searchbox', { name: '搜索技能' }).fill('检查')
-  await expect.element(page.getByRole('checkbox', { name: /代码检查/ })).toBeVisible()
-  expect(document.querySelector('[data-skill-id="/native/notes/SKILL.md"]')).toBeNull()
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-retry-search-transport-fixture.png' })
 })

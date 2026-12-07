@@ -14,7 +14,7 @@ import { fetchInstalledApps, peekInstalledApps, WORKSPACE_APP_ID, type Installed
 import { APP_OPEN_WITH_EVENT, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf } from '../../session/shared/extensions/file-openers'
 import { folderItem, isWaitingItem, waitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
-import { openPanelItem, panelTabsOf, chatPaneOf, takeChatAsk, noteAsk, type ChatFileOpenReceipt } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { openPanelItem, panelTabsOf, chatPaneOf, takeChatAsk, peekChatAsk, askedOnSessionPage, noteAsk, type ChatFileOpenReceipt, type ChatOpenAsk } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
@@ -48,7 +48,7 @@ function noteOpened(itemId: string): void {
  * claims the file, the one kept for its kind (「始终用它」), or the person picks — and it opens as a tab beside the chat
  * (`openPanelItem`). The pick, an App's several files and a file that cannot open are said over the chat (`overlay`).
  */
-export function useChatOpener(chatId: string | null, onShow?: (chatId: string, tabId: string) => void | Promise<void>, canTake?: () => boolean, resourceChatId = chatId): { overlay: ReactNode; openWith: (detail: AppOpenWithDetail, from?: string) => void } {
+export function useChatOpener(chatId: string | null, onShow?: (chatId: string, tabId: string) => void | Promise<void>, canTake?: (ask: ChatOpenAsk) => boolean, resourceChatId = chatId): { overlay: ReactNode; openWith: (detail: AppOpenWithDetail, from?: string) => void } {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const asking = useRef(0)
@@ -84,10 +84,9 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       from = { ...from, from: detail.from ?? from.from, intent: detail.intent ?? from.intent, ...(detail.wait ? { wait: detail.wait } : {}) }
       if (from.from && detail.viewState) chatPaneOf(chatId, from.from)?.setPageViewState(from.from, detail.viewState)
       if (detail.choice.kind === 'none') {
-        // An image opens over the chat in the shared viewer — an attachment, a card, an App's page (whose images it pages
-        // through, `among`); the page under it stays as it was. A tab only when one was asked for, or when it was clicked
-        // in a message's body: that one shows in the panel, in the tab already waiting for it (owner 2026-12-05).
-        if (detail.via !== 'message-body' && opensInImageViewer(detail.name, detail.file.contentType, from.intent)) {
+        // An image opens over the chat in the shared viewer, whoever asked and however (a tab asked for too) — a link, a
+        // card, an App's page (whose images it pages through, `among`); the page under it stays as it was.
+        if (opensInImageViewer(detail.name, detail.file.contentType)) {
           const clicked = { itemId: detail.itemId, name: detail.name, contentType: detail.file.contentType }
           const images = detail.among?.length ? detail.among : [clicked]
           await openAttachmentImages(images, Math.max(0, images.findIndex((image) => image.itemId === detail.itemId)), from.message ? { chatId: from.message.chat_id, messageId: from.message.id } : { chatId: detail.chatId }, detail.origin)
@@ -151,7 +150,10 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
     let live = true
     const pendingReceipts = receipts.current
     const take = () => {
-      if (canTakeRef.current && !canTakeRef.current()) return
+      // A chat's openers share its asks: whose this one is is read before it is taken. A file asked on a session page is
+      // that page's (its resource host, `canTake`); a chat's own panel leaves it.
+      const peeked = peekChatAsk(chatId)
+      if (!peeked || (canTakeRef.current ? !canTakeRef.current(peeked) : askedOnSessionPage(peeked))) return
       const ask = takeChatAsk(chatId)
       if (!ask) return
       for (const receipt of receipts.current) receipt.reject(new OpenSuperseded())
@@ -238,7 +240,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   const content = chatId && (prompt?.choice.kind === 'choose' || unopened || (appFiles && appFiles.chatId === chatId)) ? (
     <div className="flex flex-col gap-3 !p-4" data-testid="group-app-open-with-sheet">
       {unopened ? (
-        <div className="flex items-center gap-2 text-[length:var(--font-caption)] text-[var(--text-error)]" data-testid="group-app-slot-unopened">
+        <div className="flex items-center gap-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="group-app-slot-unopened">
           {/* Why is in main's log; the person reads what can be the case here. */}
           <span className="min-w-0 flex-1">{t('chatArea.openWith.fileUnavailable')}</span>
           <Button size="sm" variant="ghost" onClick={() => setUnopened(null)}>{t('common.close')}</Button>
@@ -271,7 +273,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   const overlay = !content ? null : mobile ? (
     <Sheet mobileFitContent onClose={() => { setPrompt(null); setAppFiles(null); setUnopened(null) }}>{content}</Sheet>
   ) : (
-    <div className="absolute inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--bg-primary)] shadow-lift">{content}</div>
+    <div className="absolute inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] shadow-lift">{content}</div>
   )
 
   return { overlay, openWith }

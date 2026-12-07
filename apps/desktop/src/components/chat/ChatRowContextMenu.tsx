@@ -3,7 +3,6 @@ import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
-import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction } from '@renderer/lib/conversation-row-menu'
@@ -16,6 +15,7 @@ import { MoreHorizontal } from '@/lib/icons'
 import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
+import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
 
 const log = rendererLogger('chat/row-menu')
 
@@ -39,14 +39,14 @@ type ChatRowContextMenuProps = {
 export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
-  const { user } = useAuth()
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
   const peer = chat.peer_user_id ? identitiesById[chat.peer_user_id] : undefined
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
-  const ownedAgent = agent && user && peer.owner_user_id === user.id && !peer.removed_at ? peer : undefined
+  // Rename and archive are for an agent of mine as the owned agent entry says: not the retired assistant, whose chat stays an archive to read.
+  const ownedAgent = agent && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
   const canArchive = !!ownedAgent && !ownedAgent.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)

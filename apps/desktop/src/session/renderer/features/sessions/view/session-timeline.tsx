@@ -63,7 +63,7 @@ function useSessionTimelineProjection<T>(
   const store = sessionId ? findAcpChatStore(sessionId) : undefined;
   void store?.messageCount;
   // The turns older than the loaded ones come from their outline, so the rail covers the whole conversation.
-  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true);
+  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns, store?.canLoadOlderHistory === true);
   return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline);
 }
 

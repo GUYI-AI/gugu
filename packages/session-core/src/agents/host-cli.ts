@@ -11,7 +11,8 @@ import { z } from 'zod';
  */
 export const hostCliSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('resolved'), path: z.string().min(1) }),
-  z.object({ kind: z.literal('unresolved'), message: z.string().min(1) }),
+  // `missing`: the resolver proved the CLI absent (not broken, not mid-update) — callers show "not installed".
+  z.object({ kind: z.literal('unresolved'), message: z.string().min(1), missing: z.literal(true).optional() }),
 ]);
 type HostCli = z.infer<typeof hostCliSchema>;
 

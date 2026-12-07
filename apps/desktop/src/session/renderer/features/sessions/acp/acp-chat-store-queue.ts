@@ -1,39 +1,36 @@
-import { isDeepEqual } from '@gugu/session-shared';
-import type { PromptInput, QueuedPrompt, QueuedPromptEdit } from '@gugu/session-core/acp/client';
+import type { QueuedPrompt, QueuedPromptEdit } from '@gugu/session-core/acp/client';
+import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components';
 import { runInAction } from 'mobx';
-import { deleteQueuedSessionInput, editQueuedSessionInput, reorderQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import { sessionSendQueueOrder } from '@/lib/sessionSendQueueOrder';
-import { conversationQueueText, editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
+import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import type { AcpChatStore } from './acp-chat-store';
-import { sendHeldInputNow } from './send-held-input-now';
+import { changeSessionQueue, sessionLifeView } from '../stores/session-life-views';
+import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries';
 
 /**
- * `AcpChatStore`'s queued prompts: the queue shown above the composer (the runtime's queue, the stored one while the
- * session is stopped, and this computer's unsent entries), editing an entry in the composer, deleting, reordering and
- * sending one now. The store keeps a same-named delegate for each exported function here, with its MobX annotation, so
- * actions, computeds and `this` are what they were. Calls back into the group go through the store.
+ * `AcpChatStore`'s queued prompts: the queue shown above the composer, editing an entry in the composer, deleting,
+ * reordering and sending one now. The waiting messages are their host's rows; a message this computer sent while the
+ * agent worked is drawn here (locked) only until its host holds it; an older runtime may still hold a queue of its own.
+ * Every change goes to the host (`changeSessionQueue`), which sorts out which owner the message has. The store keeps a
+ * same-named delegate for each exported function here, with its MobX annotation, so actions, computeds and `this` are
+ * what they were.
  */
 type QueueHost = Pick<AcpChatStore,
   | 'session' | 'runtimeSessionId' | 'draftText' | 'queuedEditDraft' | 'queueEditPending'
   | 'queuedPrompts' | 'queuedPromptEdit' | 'editQueuedPrompt'
-  | '_senderInputs' | '_storedQueue' | '_queueEditTimer' | '_requireSession' | '_toastError'>;
+  | '_senderInputs' | '_storedQueue' | '_queueEditTimer' | '_toastError'>;
 
 export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
-  const local = queuedPromptModels(store).filter(prompt => store._senderInputs.some(input => input.id === prompt.id && input.sendQueue));
-  if (!store.session) return [
-    ...store._storedQueue.flatMap((prompt, index): ComposerQueuedPrompt[] => {
-      if (!prompt.origin) throw new Error(`Stored queued prompt ${index} has no explicit origin`);
-      return prompt.origin === 'communication' ? [] : [{
-        id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true,
-      }];
-    }),
-    ...local.map(prompt => ({ id: prompt.id, text: conversationQueueText(prompt.text), origin: 'manual' as const })),
-  ];
-  return queuedPromptModels(store).filter(isVisibleQueuedPrompt).map(
-    (prompt) => ({ id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin })
-  );
+  const stored = store.session ? [] : store._storedQueue.flatMap((prompt, index): ComposerQueuedPrompt[] => {
+    if (!prompt.origin) throw new Error(`Stored queued prompt ${index} has no explicit origin`);
+    return prompt.origin === 'communication' ? [] : [{ id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true }];
+  });
+  return [...stored, ...queuedPromptModels(store).filter(isVisibleQueuedPrompt).map(prompt => ({
+    id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin,
+    ...(sending(store).some(input => input.id === prompt.id) ? { locked: true } : {}),
+  }))];
 }
 
 export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEdit'] {
@@ -47,36 +44,35 @@ export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEd
   };
 }
 
-function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
-  return [...store.session?.sessionState.current().queuedPrompts ?? [],
-    ...store._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => ({
-      id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt,
-      ...(input.attachments ? { attachments: input.attachments } : {}),
-      ...(input.annotations ? { annotations: input.annotations } : {}),
-      ...(input.sendQueue!.edit ? { queueEdit: input.sendQueue!.edit } : {}),
-    }))];
+/** The host's waiting rows, in the order they go. */
+function hostedPrompts(store: QueueHost): QueuedPrompt[] {
+  return (sessionLifeView(store.runtimeSessionId)?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
+    id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
+    ...(row.annotations?.length ? { annotations: [...row.annotations] } : {}),
+    ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}),
+  }));
 }
 
-export async function editQueuedPrompt(store: QueueHost, id: string, text: string, queueEdit?: QueuedPromptEdit | null): Promise<boolean> {
-  if (store._senderInputs.some(input => input.id === id && input.sendQueue)) {
-    return editQueuedSessionInput(id, text, queueEdit).catch((error: unknown) => { store._toastError('acpFailure.editQueued', error); return false; });
-  }
-  const session = store._requireSession('acpFailure.editQueued');
-  if (!session) return false;
-  const existing = session.sessionState.current().queuedPrompts.find((prompt) => prompt.id === id);
-  if (!existing) return false;
-  const input: PromptInput = {
-    text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, annotations: existing.annotations,
-    ...(existing.origin ? { origin: existing.origin } : {}),
-  };
-  try {
-    const result = await session.editQueuedPrompt(id, input, queueEdit);
-    if (!result.success) store._toastError('acpFailure.editQueued', result.error);
-    return result.success;
-  } catch (error: unknown) {
+/** Sent from here while the agent worked, not yet held by the host: its place at the end of the queue until it is. */
+function sending(store: QueueHost) {
+  const hosted = sessionLifeView(store.runtimeSessionId)?.pending.items ?? [];
+  return store._senderInputs.filter(input => input.queued === true && input.admission !== 'rejected' && !input.failure && !hosted.some(row => row.messageId === input.id));
+}
+
+function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
+  return [...store.session?.sessionState.current().queuedPrompts ?? [], ...hostedPrompts(store),
+    ...sending(store).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt }))];
+}
+
+function change(store: QueueHost, action: SessionpageQueueAction): Promise<boolean> {
+  return changeSessionQueue(store.runtimeSessionId, action).then(() => true, (error: unknown) => {
     store._toastError('acpFailure.editQueued', error);
     return false;
-  }
+  });
+}
+
+export function editQueuedPrompt(store: QueueHost, id: string, text: string, queueEdit?: QueuedPromptEdit | null): Promise<boolean> {
+  return change(store, { kind: 'edit', id, text, ...(queueEdit === undefined ? {} : { queueEdit }) });
 }
 
 export async function beginQueuedPromptEdit(store: QueueHost, id: string): Promise<void> {
@@ -124,88 +120,24 @@ export async function finishQueuedPromptEdit(store: QueueHost, text: string | nu
 }
 
 export function deleteQueuedPrompt(store: QueueHost, id: string): void {
-  if (store._senderInputs.some(input => input.id === id && input.sendQueue)) {
-    void deleteQueuedSessionInput(id).catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
-    return;
-  }
-  const session = store._requireSession('acpFailure.editQueued');
-  if (!session) return;
-  void session
-    .deleteQueuedPrompt(id)
-    .then((result) => {
-      if (!result.success) store._toastError('acpFailure.editQueued', result.error);
-    })
-    .catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
+  void change(store, { kind: 'delete', id });
 }
 
 export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
-  const local = store._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => input.id);
-  // Local unsent entries remain editable without an attached native session.
-  // A host-owned reorder still needs that session, including stale/unknown ids.
-  if (!store.session && (!local.length || ids.some(id => !local.includes(id)))) {
-    store._requireSession('acpFailure.editQueued');
-    return;
-  }
-  const order = sessionSendQueueOrder(store.queuedPrompts.map(prompt => prompt.id), new Set(local), ids);
+  const hosted = new Set(hostedPrompts(store).map(prompt => prompt.id));
+  const locked = new Set(store.queuedPrompts.filter(prompt => prompt.locked).map(prompt => prompt.id));
+  // A locked row (stored, or not yet held by its host) keeps its place.
+  if (ids.some((id, index) => locked.has(id) && store.queuedPrompts[index]?.id !== id)) return;
+  const current = store.queuedPrompts.map(prompt => prompt.id).filter(id => !locked.has(id));
+  const order = sessionSendQueueOrder(current, hosted, ids.filter(id => !locked.has(id)));
   if (!order) return;
-  if (!isDeepEqual(local, order.local)) {
-    void reorderQueuedSessionInputs(store.runtimeSessionId, order.local).catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
-  }
-  ids = order.host;
-  if (isDeepEqual(ids, store.session?.sessionState.current().queuedPrompts.filter(isVisibleQueuedPrompt).map(prompt => prompt.id) ?? [])) return;
-  const session = store._requireSession('acpFailure.editQueued');
-  if (!session) return;
-  const current = session.sessionState.current().queuedPrompts;
-  const visibleIds = current.filter(isVisibleQueuedPrompt).map((prompt) => prompt.id);
-  if (ids.length !== visibleIds.length || ids.some((id) => !visibleIds.includes(id))) {
-    store._toastError('acpFailure.editQueued', new Error('Visible queue ids do not match visible prompts'));
-    return;
-  }
-  const byId = new Map(current.map((prompt) => [prompt.id, prompt]));
-  const visibleSlots = current
-    .map((prompt, index) => (isVisibleQueuedPrompt(prompt) ? index : -1))
-    .filter((index) => index >= 0);
-  const reordered = [...current];
-  visibleSlots.forEach((slot, index) => {
-    const prompt = byId.get(ids[index]);
-    if (!prompt) return;
-    reordered[slot] = prompt;
-  });
-  void session
-    .changeQueuePromptOrder(reordered.map((prompt) => prompt.id))
-    .then((result) => {
-      if (!result.success) store._toastError('acpFailure.editQueued', result.error);
-    })
-    .catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
+  // Each owner hears only of an order of its own that changed.
+  const changed = (next: string[]) => next.some((id, index) => id !== current.filter(each => next.includes(each))[index]);
+  if (changed(order.hosted)) void change(store, { kind: 'reorder', ids: order.hosted });
+  if (changed(order.runtime)) void change(store, { kind: 'reorder', ids: order.runtime });
 }
 
-/** `steers`:这家能插话(#6574)⇒ 交给运行时插进当前回合;否则挪到队首,在跑就取消当前回合。 */
+/** `steers`: this harness takes a message mid-reply (#6574), so it goes into the running turn; otherwise it goes next and the running turn is cancelled. */
 export function sendQueuedPromptNow(store: AcpChatStore, id: string, opts: { steers: boolean }): void {
-  void store._messageAction(id, () => sendNow(store, id, opts.steers));
-}
-
-async function sendNow(store: AcpChatStore, id: string, steers: boolean): Promise<void> {
-  if (store._senderInputs.some(input => input.id === id && input.sendQueue)) {
-    await sendHeldInputNow(store, id, steers);
-    return;
-  }
-  const session = store.session;
-  if (!session) throw new Error('ACP session is not connected');
-  const current = session.sessionState.current().queuedPrompts;
-  if (!current.some((prompt) => prompt.id === id)) return;
-
-  if (steers) {
-    // 在不在跑由运行时当场判:这里读到的「在跑」可能已经过时,插不进就留在队首。
-    const steerResult = await session.steerQueuedPrompt(id);
-    if (!steerResult.success) throw steerResult.error;
-    return;
-  }
-
-  const ids = [id, ...current.map((prompt) => prompt.id).filter((promptId) => promptId !== id)];
-  const reorderResult = await session.changeQueuePromptOrder(ids);
-  if (!reorderResult.success) throw reorderResult.error;
-
-  if (!store.affordances.isWorking) return;
-  const cancelResult = await session.cancelTurn();
-  if (!cancelResult.success) throw cancelResult.error;
+  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id, steers: opts.steers }));
 }

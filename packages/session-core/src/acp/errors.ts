@@ -3,7 +3,7 @@
  */
 
 import type { BaseError, SerializedError } from '@gugu/session-shared';
-import { fail } from '@gugu/session-shared';
+import { errorDetail, fail } from '@gugu/session-shared';
 
 /** Provider does not support the ACP transport. */
 export type ProviderUnsupportedError = BaseError<'provider_unsupported'>;
@@ -48,7 +48,6 @@ export type CancelFailedError = BaseError<'cancel_failed', SerializedError>;
 /** Closing an ACP session or releasing its process failed. */
 export type StopFailedError = BaseError<'stop_failed', SerializedError>;
 /** Termination was requested but the bound process has not exited. */
-export type StopPendingError = BaseError<'stop_pending'>;
 
 /** 停某个后台任务(#5117)的请求没送到/被适配器拒了 —— 与 stop_failed(停整个会话)是两件事。 */
 export type StopSessionFailedError = BaseError<'stop_task_failed', SerializedError>;
@@ -86,7 +85,7 @@ export type AcpStartSessionError =
   | SetConfigFailedError
   | InvalidStateError;
 export type AcpResumeSessionError = AcpStartSessionError;
-export type AcpStopSessionError = StopFailedError | StopPendingError;
+export type AcpStopSessionError = StopFailedError;
 export type AcpSendPromptError =
   | SessionNotFoundError
   | InvalidStateError
@@ -143,7 +142,6 @@ export const acpErr = {
   cancelFailed: (cause: SerializedError) => fail('cancel_failed', { cause }),
 
   stopFailed: (cause: SerializedError) => fail('stop_failed', { cause }),
-  stopPending: () => fail('stop_pending'),
 
   stopSessionFailed: (cause: SerializedError) => fail('stop_task_failed', { cause }),
 
@@ -165,3 +163,12 @@ export const acpErr = {
 
   setModeFailed: (cause: SerializedError) => fail('set_mode_failed', { cause }),
 } as const;
+
+/**
+ * What a typed ACP failure says, for a person: its cause in full (the stopper's or engine's own words), else its own
+ * message, else its type. Most failures carry their reason only in `cause`; reading `message ?? type` alone turned
+ * gd#2348's taskkill timeout into a bare type name.
+ */
+export function acpFailureReason(error: { type: string; message?: string; cause?: SerializedError }): string {
+  return (error.cause ? errorDetail(error.cause) : undefined) ?? error.message ?? error.type;
+}

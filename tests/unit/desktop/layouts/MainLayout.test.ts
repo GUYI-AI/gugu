@@ -423,6 +423,7 @@ beforeEach(() => {
 afterEach(() => {
   harness.cleanup()
   delete (window as unknown as Record<string, unknown>).__GUGU_SESSIONPAGE_VIEW_REQUESTS__
+  delete (window as unknown as Record<string, unknown>).__guguNativeBackHandled
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -606,7 +607,7 @@ describe('MainLayout', () => {
       expect(chatStoreMock.activeChatId).toBe('original-chat')
       expect(harness.container.querySelector('[data-testid="mock-chat-row"]')).toBe(listRow)
       expect(harness.container.querySelector('[data-mobile-tab-page="chats"]')?.hasAttribute('inert')).toBe(source === 'chat')
-      expect(harness.container.querySelector('nav') !== null).toBe(source === 'list')
+      expect(harness.container.querySelector('nav:not([inert])') !== null).toBe(source === 'list')
       expect(harness.container.querySelector('[data-testid="mock-chat-area"]')?.getAttribute('data-hidden')).toBe(String(source !== 'chat'))
     }
   })
@@ -678,10 +679,11 @@ describe('MainLayout', () => {
     chatStoreMock.activeChatId = 'project-chat'
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
-    expect(harness.container.querySelector('nav')).toBeNull()
+    // The tab bar stays under the conversation (it slides off over it on Back), inert while covered.
+    expect(harness.container.querySelector('nav')?.hasAttribute('inert')).toBe(true)
     await clickElement(harness.container.querySelector('[data-testid="mock-chat-area-back"]') as HTMLElement)
     expect(harness.container.querySelector('[data-testid="mock-chat-area"]')?.getAttribute('data-active-tab')).toBe('chats')
-    expect(harness.container.querySelector('nav')).not.toBeNull()
+    expect(harness.container.querySelector('nav')?.hasAttribute('inert')).toBe(false)
   })
   it('handles Android back from the mobile chat pane by returning to the chat list', async () => {
     platformMock.kind = 'capacitor'
@@ -717,7 +719,8 @@ describe('MainLayout', () => {
   describe('the phone chat page whose conversation goes away', () => {
     const user = { id: 'user-1', email: 'user@example.com', nickname: 'User' }
     const chatPageShown = () => chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden'
-    const tabBarShown = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileMessagesNav}"]`) !== null
+    // Under an open conversation the bar stays mounted but inert: shown = mounted and live.
+    const tabBarShown = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileMessagesNav}"]`)?.closest('[data-phone-tabbar]:not([inert])') != null
     const pageActive = (tab: string) => harness.container.querySelector(`[data-mobile-tab-page="${tab}"]`)?.hasAttribute('inert') === false
     async function openFromList(chatId = 'chat-1') {
       platformMock.kind = 'capacitor'
@@ -1017,10 +1020,10 @@ describe('MainLayout', () => {
     expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileAssistantNav}"]`)).toBeNull()
   })
-  it.each(['error', 'needs_user', null] as const)('keeps global notifications independent of the assistant without prepending attention rows (attention=%s)', async attention => {
+  it('keeps global notifications independent of the assistant without prepending attention rows', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], count: 0, attention, error: null, loading: false })
+    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], error: null, fresh: new Set() })
     try {
       await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
       expect(read).toHaveBeenCalled()
@@ -1213,7 +1216,8 @@ it.each(['owned', 'group'] as const)('opens a %s file on its file host and prese
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source }) })
+  // Named as the attachment's card names it: a file known not to be a picture waits in its chat (a picture opens the viewer).
+  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source, fileName: 'F1.md' }) })
   if (kind === 'owned') {
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'task-session', projectId: 'project', deviceId: 'host' })
@@ -1605,10 +1609,10 @@ describe('MainLayout: agent sender-name entry', () => {
     const peer = { id: 'sender-agent', type: 'agent', display_name: 'Sender agent', owner_user_id: scenario === 'owned' ? 'user-1' : 'other-owner' }
     sessionRoute.contacts = [peer]
     openNativeConversation.mockClear()
-    if (scenario === 'owned') Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+    if (scenario === 'owned') vi.stubGlobal('electronAPI', {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
       eventOn: () => () => {},
-    } })
+    })
     if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
     chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
@@ -1635,10 +1639,10 @@ it('opens an owned agent\'s task in a window of its own when asked for one', asy
   const { auxWindows } = await import('../../../../apps/desktop/src/session/renderer/app/aux-windows')
   sessionRoute.contacts = [{ id: 'window-agent', type: 'agent', owner_user_id: 'user-1' }]
   chatStoreMock.chats = [{ id: 'window-dm', kind: 'dm', peer_user_id: 'window-agent' }] as never
-  Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+  vi.stubGlobal('electronAPI', {
     invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
     eventOn: () => () => {},
-  } })
+  })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
   try {

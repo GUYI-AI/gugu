@@ -5,7 +5,7 @@ import { serializeWidgetMessage } from '@gugu/core/shared/ui/widgetModels';
 import type { TranscriptItem } from '../acp/models/turns/turn';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall } from '../acp/models/turns/tool-calls';
-import { sentMessageId } from './reply-process';
+import { sentMessageReceipt } from './reply-process';
 import { sendReceipt } from './send-receipt';
 
 type SentFields = Pick<MessageItem, 'id' | 'chat_id' | 'content' | 'content_type'>
@@ -21,49 +21,59 @@ export function sentChatMessage({ at, ...fields }: SentFields): MessageItem {
     created_at: new Date(at ?? 0).toISOString(), is_mine: false, delivered: true, delivery_status: null, ...fields };
 }
 
+/** The sends that write a message; `message_send_file` is the file send's old name (the gugu MCP's before 11-16, the
+ * phone runtime's before 12-06), in older transcripts. */
+const SEND_TOOLS = new Set(['message_send', 'message_send_file', 'widget_send']);
+
 /**
- * The chat message an agent's successful send put into a chat, rebuilt from that call's arguments and receipt. It is
- * the message as it was sent: a later retraction or edit is not followed.
+ * The chat messages an agent's successful send put into a chat, rebuilt from that call's arguments and receipt, in
+ * order: one, or each file of a `files` send (the text the last one's caption). They are the messages as they were
+ * sent: a later retraction or edit is not followed.
  *
- * A receipt from before the chat and file facts existed gives null, and the timeline keeps its older drawing for it.
+ * A receipt from before the chat and file facts existed gives none, and the timeline keeps its older drawing for it.
  */
-export function sentMessageOf(item: TranscriptItem): MessageItem | null {
-  if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)) return null;
+export function sentChatMessagesOf(item: TranscriptItem): MessageItem[] {
+  if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)) return [];
   // A tool not in the agent's native list is called through catalog_call: the same send, its arguments one level in.
   const viaCatalog = catalogCall(item.tool, item.rawInput);
-  // message_send_file: the phone runtime's own file send, and the gugu MCP's before 11-16 (older transcripts).
-  const tool = /(?:^|__)(widget_send|message_send_file|message_send)$/.exec(viaCatalog?.tool ?? item.tool)?.[1];
-  if (!tool) return null;
+  const tool = viaCatalog?.tool ?? item.tool;
+  if (!SEND_TOOLS.has(tool)) return [];
   const receipt = sendReceipt(item.rawOutput || item.outputText);
-  if (receipt?.delivery === 'owner-native') return null;
+  if (receipt?.delivery === 'owner-native') return [];
   let args: Record<string, unknown>;
-  try { args = (viaCatalog ? viaCatalog.args : JSON.parse(item.rawInput ?? '')) as Record<string, unknown>; } catch { return null; }
-  if (!args || typeof args !== 'object') return null;
+  try { args = (viaCatalog ? viaCatalog.args : JSON.parse(item.rawInput ?? '')) as Record<string, unknown>; } catch { return []; }
+  if (!args || typeof args !== 'object') return [];
   const linked = typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : undefined;
   const at = item.completedAt ?? item.at;
   const text = typeof args.text === 'string' ? args.text : undefined;
-  if (tool === 'message_send' && !args.file && !args.file_path) {
-    // Its receipt is the one-line `sent (id=…)`: the address the agent gave is the chat it named.
-    const id = sentMessageId(item)?.replace(/^msg:/, '');
-    const chatId = linked ?? (typeof args.chat_id === 'string' ? args.chat_id : null);
+  if (tool === 'message_send' && !args.file && !args.file_path && !args.files) {
+    // Its receipt is the one-line `sent (id=…, link=…)`, the link naming the chat the server resolved: the chat is only
+    // ever that, never the address the agent wrote (a public number or a name). A receipt without the link gives none.
+    const sent = sentMessageReceipt(item);
+    const id = sent?.id.replace(/^msg:/, '');
+    const chatId = sent?.chatId;
     return id && chatId && text?.trim()
-      ? sentChatMessage({ id, chat_id: chatId, content: text, content_type: 'text', at }) : null;
+      ? [sentChatMessage({ id, chat_id: chatId, content: text, content_type: 'text', at })] : [];
   }
-  if (!receipt || typeof receipt.message_id !== 'string' || !linked) return null;
-  const id = receipt.message_id.replace(/^msg:/, '');
+  if (!receipt || typeof receipt.message_id !== 'string' || !linked) return [];
   if (tool === 'widget_send') {
     const { app, view, height, data } = args;
-    if (typeof app !== 'string' || typeof view !== 'string' || text === undefined) return null;
+    if (typeof app !== 'string' || typeof view !== 'string' || text === undefined) return [];
     // The widget's identity is the receipt's, as in the message the chat holds (`send_widget` writes it into the body).
     const content = serializeWidgetMessage({ v: 2, text, app, view, ...(typeof receipt.widget_id === 'string' ? { wid: receipt.widget_id } : {}),
       ...(typeof height === 'number' ? { height } : {}), ...(data && typeof data === 'object' && !Array.isArray(data) ? { data: data as Record<string, unknown> } : {}) });
-    return sentChatMessage({ id, chat_id: linked, content, content_type: 'widget', at });
+    return [sentChatMessage({ id: receipt.message_id.replace(/^msg:/, ''), chat_id: linked, content, content_type: 'widget', at })];
   }
-  const name = receipt.file_name, size = receipt.size_bytes, mime = receipt.mime_type;
-  if (typeof name !== 'string' || typeof size !== 'number' || typeof mime !== 'string') return null;
-  const fileLink = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
   const caption = tool === 'message_send' ? text : undefined;
-  return sentChatMessage({ id, chat_id: linked, content: attachmentEnvelope(name, size, mime, caption), content_type: 'attachment', at,
-    ...(fileLink ? { file_item_id: fileLink.itemId } : {}),
-    ...(typeof receipt.file_blob_id === 'string' ? { file_blob_id: receipt.file_blob_id } : {}) });
+  const files = Array.isArray(receipt.files) ? receipt.files as Record<string, unknown>[] : [receipt];
+  const messages = files.flatMap((file, index) => {
+    const id = file.message_id, name = file.file_name, size = file.size_bytes, mime = file.mime_type;
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof size !== 'number' || typeof mime !== 'string') return [];
+    const fileLink = typeof file.file === 'string' ? parseGroupFileLink(file.file) : null;
+    return [sentChatMessage({ id: id.replace(/^msg:/, ''), chat_id: linked, at, content_type: 'attachment',
+      content: attachmentEnvelope(name, size, mime, index === files.length - 1 ? caption : undefined),
+      ...(fileLink ? { file_item_id: fileLink.itemId } : {}), ...(typeof file.file_blob_id === 'string' ? { file_blob_id: file.file_blob_id } : {}) })];
+  });
+  // A send is drawn whole or not at all: a file without its card facts leaves the older drawing for every file.
+  return messages.length === files.length ? messages : [];
 }

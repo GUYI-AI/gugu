@@ -23,11 +23,17 @@ type StandInTimelineInput = {
   sessionId: string;
   /** 第一句话;没有(存量空壳)就是空转录。 */
   firstMessage: string | null;
+  /**
+   * 这一句在别处用的那个 id(`creationMessageId`)。替身和宿主的首轮行、以及会话页从发送那一刻画的那条,
+   * 说的是**同一条消息**,所以必须是同一个 id —— ❌ 替身另起一个 `<turnId>-user`:两个 id 对不上,
+   * 按 id 归并的那几处全都匹配不上,同一句就会同时画两份(gd#2304:冷启动时并存最久 7.3 秒)。
+   */
+  firstMessageId: string;
   /** 会话行上的创建时间(epoch ms);拿不到就不标时间(缺席 = 不知道,❌ 冒充「现在」)。 */
   createdAt: number | null;
 };
 
-function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'createdAt'>): TranscriptTurn[] {
+function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'firstMessageId' | 'createdAt'>): TranscriptTurn[] {
   const text = input.firstMessage?.trim();
   if (!text) return [];
   const turnId = `stand-in-${input.sessionId}`;
@@ -45,7 +51,7 @@ function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMess
       items: [
         {
           kind: 'message',
-          id: `${turnId}-user`,
+          id: input.firstMessageId,
           seq: 0,
           role: 'user',
           text,

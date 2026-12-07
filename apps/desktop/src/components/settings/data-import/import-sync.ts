@@ -35,7 +35,7 @@ export async function syncImports(ownerId: string, signal?: AbortSignal): Promis
         const latestPreferences = latest.owners[ownerId]
         if (!latestPreferences?.automatic || !stillSignedIn()) break
         if (!syncCategoryEnabled(latestPreferences.categories, provider.category)) continue
-        if (reading?.count) enqueueImport(ownerId, {
+        if (reading?.count && !reading.manualOnly) enqueueImport(ownerId, {
           provider, automatic: true, seen: latestPreferences.categoryAttempts?.[provider.id],
           devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count: reading.count }],
         }, t)

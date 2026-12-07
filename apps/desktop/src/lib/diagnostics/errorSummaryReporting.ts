@@ -5,6 +5,7 @@ import { createErrorSummaryErrorEventReader } from '../errorSummaryErrorEvent'
 const OPERATIONS = {
   'settings.read': 'apps/desktop/src/session/renderer/features/settings/app-settings-client.ts',
   'query.read': 'apps/desktop/src/lib/replica.ts',
+  'message.read': 'packages/core/src/cloud/messageItem.ts',
 } as const
 
 let context: string | null = null

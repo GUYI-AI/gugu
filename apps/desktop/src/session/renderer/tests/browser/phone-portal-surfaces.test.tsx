@@ -37,14 +37,15 @@ it.each(['light', 'dark'] as const)('%s: an actual portalled menu keeps phone sp
   expect(getComputedStyle(probe).backgroundColor).toBe(theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 15, 15)')
 })
 
-it('desktop portalled menus preserve their original density', async () => {
+it('desktop portalled menus keep the desktop row, not the phone touch row', async () => {
   await harness.render(<button data-anchor>Open menu</button>)
   const anchor = harness.container.querySelector('[data-anchor]')!
   await harness.render(<><button data-anchor>Open menu</button><Menu anchor={anchor}><MenuItem>Desktop item</MenuItem></Menu></>)
   await until('portal painted', () => !!document.querySelector('.gg-menu-item'))
   const style = getComputedStyle(document.querySelector('.gg-menu-item')!)
-  expect(style.paddingLeft).toBe('10px')
-  expect(style.paddingTop).toBe('6px')
+  // The desktop menu row (@@@one-menu-look: 8px 12px), not the phone's touch row above.
+  expect(style.paddingLeft).toBe('12px')
+  expect(style.paddingTop).toBe('8px')
 })
 
 it('the search surface stays steady under hover and a keyboard press', async () => {

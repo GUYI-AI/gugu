@@ -43,7 +43,7 @@ const BoundCard = observer(function BoundCard({ projectId, sessionId, agentId }:
         <LiveFrameMirror conversation={live.conversation} sourceId={source.id} />
       </span>
       <span className="flex items-center gap-2 px-3 py-[10px] text-[length:var(--font-body)]">
-        <span className={`size-[7px] shrink-0 rounded-full ${live.connected ? 'bg-[var(--green)]' : 'bg-[var(--faint-fg)]'}`} />
+        <span className={`size-[7px] shrink-0 rounded-full ${live.connected ? 'bg-[var(--ok)]' : 'bg-[var(--faint-fg)]'}`} />
         <span className="min-w-0 flex-1 truncate">{status}</span>
         <Maximize2 className="size-3.5 text-[var(--muted-fg)]" />
       </span>

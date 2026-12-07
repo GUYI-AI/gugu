@@ -21,6 +21,7 @@ import { NoteEditor } from './NoteEditor'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import { DispatchMachine } from './DispatchMachine'
 import { takeDispatchAsks, type DispatchAsked } from '@/lib/dispatchAsk'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 const NEW_AGENT = 'new:agent'
 
@@ -43,6 +44,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const { chats, identitiesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'activeChatId', 'messages')
   const owned = useOwnedAgents()
   const { user } = useAuth()
+  const retiredAssistantId = useRetiredAssistantId()
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [asked, setAsked] = useState<DispatchAsked | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -117,7 +119,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
       avatar: { name: agent.display_name, avatarUrl: agent.avatar, seed: personId(agent.id), isAgent: true },
     }))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById }),
+  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, retiredAssistantId }),
     nameOf, identitiesById, { expanded, searching: needle !== '', idOf: (id) => `chat:${id}` })
   const newRows: ChatPickRow[] = offers.has('new-agent') && (!needle || t('dispatchPick.newAgent').toLocaleLowerCase().includes(needle))
     ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), avatar: { name: '+', seed: NEW_AGENT, isAgent: true } }]
@@ -145,13 +147,13 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const pick = asked.pick
   // What will go, as it will read: the text (theirs to change) and each pill under it.
   const preview = pick ? (
-    <div className="text-[length:var(--font-body)] text-[var(--text-primary)]" data-testid="dispatch-pick">
+    <div className="text-[length:var(--font-body)] text-[var(--fg)]" data-testid="dispatch-pick">
       {pick.subject}
       <p className="m-0 mt-1 text-[var(--text-secondary)]">{pick.body}</p>
     </div>
   ) : (
     <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', listHidden ? 'min-h-0 flex-1' : 'shrink-0')} data-testid="dispatch-preview">
-      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
+      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
         <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
       </div>

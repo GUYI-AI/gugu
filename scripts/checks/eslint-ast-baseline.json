@@ -7,7 +7,7 @@
   {
     "rule": "cast-any",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
-    "count": 6
+    "count": 5
   },
   {
     "rule": "cast-any",
@@ -321,11 +321,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/agents/qwen-upgrade-sign-in.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
     "count": 1
   },
@@ -382,16 +377,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/dependencies/mise-distribution.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/connectors.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/skills.ts",
     "count": 1
   },
   {
@@ -696,11 +681,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/hover-owner.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/chat/MessageBubble.tsx",
     "count": 1
   },
@@ -801,11 +781,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/needsYou/NeedsYouSessionRow.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
     "count": 1
   },
@@ -837,11 +812,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/session-watch/CreateTarget.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/session-watch/phone-send-queue-host.ts",
     "count": 1
   },
   {
@@ -1907,7 +1877,7 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
-    "count": 5
+    "count": 4
   },
   {
     "rule": "test-tmp-path",

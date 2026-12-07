@@ -73,7 +73,7 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
     await expect.element(page.elementLocator(row(apiId))).toBeVisible();
     // owner 11-25 (confirmed): one flat list, no headings; Gugu models first and untagged, then the person's own.
-    expect(panel.querySelectorAll('[role="group"]')).toHaveLength(0);
+    expect(panel.querySelectorAll('[data-slot="combobox-group"]')).toHaveLength(0);
     const rows = [...panel.querySelectorAll<HTMLElement>('[data-model-option-id]')];
     const tag = (element: HTMLElement) => element.querySelector('[data-slot="composer-model-tag"]')?.textContent ?? null;
     expect(rows.map(element => [element.dataset.modelOptionId, tag(element)])).toEqual([
@@ -81,9 +81,9 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
       [current, 'ChatGPT Plus'], [other, 'ChatGPT Plus'],
       [apiId, 'Sub2API'],
     ]);
-    // The selected row is bold; its tag keeps the regular weight of the other rows' tags.
+    // The selected row is marked by its trailing check, as every menu's chosen row (UI-154): the same weight as the others.
     const tagWeight = (id: string) => getComputedStyle(row(id).querySelector('[data-slot="composer-model-tag"]')!).fontWeight;
-    expect(getComputedStyle(row(current)).fontWeight).toBe('600');
+    expect(getComputedStyle(row(current)).fontWeight).toBe(getComputedStyle(row(other)).fontWeight);
     expect([tagWeight(current), tagWeight(other)]).toEqual(['400', '400']);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();

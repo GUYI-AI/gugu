@@ -28,7 +28,8 @@ import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { prepareBackgroundBrowserPage } from '../../live-window/background-browser-page';
 import { opensInImageViewer } from '@/lib/imageViewer';
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
-import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
+import { beginWorkspaceRead, readWorkspaceBytes, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
+import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 
 const sessionLog = rendererLogger('gugu-session');
 
@@ -116,8 +117,8 @@ async function openResolvedFileInPane(
   const opener = await pickSessionOpener(resolvedPath, options.ask === true);
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
-  // The person's (or an App's) open of an image nothing claims: over the session in the image viewer, not a tab.
-  if (!claim && options.view && opensInImageViewer(resolvedPath, null, options.intent)) {
+  // An open of an image nothing claims (the person's, an App's, an agent's): over the session in the image viewer, not a tab.
+  if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
     await viewImages(resolvedPath, options.view);
     return null;
   }
@@ -146,8 +147,7 @@ async function openResolvedFileInPane(
 }
 
 /**
- * Asked by the person or an App, never by an agent (`open_in_tab` opens beside the conversation, not over what the
- * person looks at): what an image opens in. `asked`: the path as asked, its place among the images an App page showed
+ * What an image opens in. `asked`: the path as asked, its place among the images an App page showed
  * (`among`, paths of this working copy, spelled as `asked` is); `origin`: the clicked picture on the window.
  */
 type ImageView = { projectId: string; workspaceId: string; asked: string; among?: string[]; origin?: ViewBox; first?: BegunRead };
@@ -155,7 +155,7 @@ type ImageView = { projectId: string; workspaceId: string; asked: string; among?
 async function viewImages(resolvedPath: string, view: ImageView): Promise<void> {
   const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
   const at = view.among?.indexOf(view.asked) ?? -1;
-  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null, undefined)) : [];
+  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null)) : [];
   const index = at >= 0 ? paths.indexOf(view.asked) : -1;
   const shown = index >= 0 ? paths.map((path, i) => (i === index ? resolvedPath : path)) : [resolvedPath];
   // The asked image's read, already begun (`@@@first-read-early`), is taken by its first read only.
@@ -191,8 +191,8 @@ function workspaceImageView(
   };
 }
 
-function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean, intent: TabOpenIntent): BegunRead | undefined {
-  return namedInside !== null && !ask && opensInImageViewer(namedInside, null, intent)
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean): BegunRead | undefined {
+  return namedInside !== null && !ask && opensInImageViewer(namedInside, null)
     ? beginWorkspaceRead(projectId, workspaceId, namedInside)
     : undefined;
 }
@@ -217,7 +217,7 @@ async function openSessionFile(
   const namedInside = resolveEditorFilePath(workspace.path, filePath);
   // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
   // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
-  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask, intent);
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask);
   // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
   // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
   // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
@@ -330,7 +330,7 @@ export async function openExternalFilePath(
   // owner 2026-09-10:「文件我点击可以是 tab 打开吧」——默认开在会话页的一个 tab 里,
   // 画不出来的那几种才交给系统(见 `attachmentOpenTarget`)。
   // An image the person opens from outside the working copy: in the image viewer too, its bytes read as its tab would.
-  if (provisioned?.workspaceId && opensInImageViewer(filePath, null, intent)) {
+  if (provisioned?.workspaceId && opensInImageViewer(filePath, null)) {
     const { workspaceId } = provisioned;
     const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
     await openViewerFromClick([workingCopyImageItem(fileBaseName(filePath), () => readWorkspaceFileBytes(projectId, workspaceId, filePath, false))], 0);
@@ -353,6 +353,23 @@ export function reopenSessionOutput(projectId: string, sessionId: string, output
     return;
   }
   viewModel.reopenOutput(output);
+}
+
+/** Above this an opened image's card keeps its icon: its whole file would be read for a 136 px tile. */
+const OUTPUT_THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The bytes of an image the agent opened, for its card's thumbnail (`readOutputImage`): read in chunks where the working
+ * copy is, as the image viewer reads it. A file outside the working copy, or larger than OUTPUT_THUMBNAIL_MAX_BYTES, has none.
+ */
+export async function readSessionOutputThumbnail(projectId: string, sessionId: string, rawFilePath: string): Promise<Blob | null> {
+  const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
+  const workspace = provisioned && workspaceRegistry.get(projectId, provisioned.workspaceId);
+  if (!provisioned || !workspace) return null;
+  const namedInside = resolveEditorFilePath(workspace.path, await expandHomeTildePath(rawFilePath));
+  if (namedInside === null) return null;
+  const parts = await readWorkspaceBytes(projectId, provisioned.workspaceId, namedInside, OUTPUT_THUMBNAIL_MAX_BYTES);
+  return new Blob(parts, { type: mimeTypeFromName(namedInside) ?? 'application/octet-stream' });
 }
 
 /**
@@ -429,8 +446,22 @@ export function openHostRequestedFileInSessionWhenReady({
         // not land in a different tab depending on who asked for it. An outside path
         // is a read-only external file and consults nobody, which is also where the
         // click path draws the line.
+        // A picture opens in the image viewer whoever asked (owner 12-05): the person's own open (`openSessionFile`), which
+        // takes it there, or to the App that claims it — ❌ a tab of its own drawn beside the conversation.
+        const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
+          (openedWith) =>
+            onResult(
+              openedWith === undefined
+                ? { success: false, error: 'The person did not pick an App to open it with' }
+                : { success: true, openedWith }
+            ),
+          (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
+        );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
-        if (external) {
+        if (!tabKind && opensInImageViewer(path, null)) {
+          // Outside the working copy: the outside file's open, which reads it as its tab would (main checked the agent's access).
+          reportOpened(external ? openExternalFilePath(projectId, sessionId, path, { beside: true }).then(() => null) : openSessionFile(projectId, sessionId, path, 'beside', undefined, ask === true));
+        } else if (external) {
           // The tab a person's click opens an outside file in (`openExternalFilePath`), with the same reading rights: the
           // agent's own access to it was checked on its machine (`requireAgentFileAccess`). Never handed to a program here.
           const tab = fileTabTarget(path, true);
@@ -447,20 +478,12 @@ export function openHostRequestedFileInSessionWhenReady({
         } else {
           // Reported, not predicted: the host says what actually opened because the
           // renderer is the one that opened it — after the person picked, when they had to.
-          void openResolvedFileInPane(session.viewModel, path, {
+          reportOpened(openResolvedFileInPane(session.viewModel, path, {
             from: sessionConversationTabId(session.viewModel.paneLayout, sessionId),
             intent: 'beside',
             activate: false,
             ...(ask ? { ask } : {}),
-          }).then(
-            (openedWith) =>
-              onResult(
-                openedWith === undefined
-                  ? { success: false, error: 'The person did not pick an App to open it with' }
-                  : { success: true, openedWith }
-              ),
-            (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
-          );
+          }));
         }
       } catch (error) {
         onResult({

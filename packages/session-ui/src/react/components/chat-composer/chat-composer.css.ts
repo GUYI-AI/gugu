@@ -2,6 +2,7 @@ import { fallbackVar, globalStyle, style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { durFast, durMed, easeStandard } from '@session-ui/styles/effects/animations.css';
 
 export const composerRoot = style({
@@ -587,10 +588,7 @@ export const permissionModeContentDestructive = style({
   selectors: { '&&': { color: vars.foregroundWarning } },
 });
 
-// ❌ permissionModeItem 同样并入 @@@composer-panel-row(composerPanelItemText)。
-
-// ❌ 这里原来有 permissionModeItemName / permissionModeItemDescription,
-// 已并入 @@@composer-panel-row 那一族 —— 两套写法正是"三个面板三种长相"的来源。
+// The permission list's rows are the menu's rows (@@@one-menu-look, @@@composer-panel-row).
 
 // @@@task-fusion (#2802) — agent 行的动作(目前只有「安装」)。
 // 静息 opacity: 0 —— 32 个没装的 agent 各挂一枚同样的标签是噪声不是信号(owner 判过一次
@@ -600,8 +598,8 @@ export const agentRowAction = style({
   flexShrink: 0,
   marginLeft: 'auto',
   paddingLeft: '0.5rem',
-  color: vars.foregroundMuted,
-  fontSize: tokenVars.textSm,
+  color: 'var(--menu-icon)',
+  fontSize: 'var(--font-caption)',
   whiteSpace: 'nowrap',
   opacity: 0,
   transition: 'opacity var(--dur-fast) ease',
@@ -776,16 +774,17 @@ export const modelDetailRow = style({
   padding: '0.375rem 0.5rem', color: vars.foreground,
   fontSize: tokenVars.textSm, textAlign: 'left',
 });
-export const contextThresholdTrigger = style([modelDetailRow, {
-  borderRadius: tokenVars.radiusMd,
-  selectors: { '&:hover:not(:disabled), &[data-popup-open]': { backgroundColor: vars.surfaceHover } },
-}]);
-export const modelSelectedCheck = style({ color: vars.foregroundSuccess, flexShrink: 0, marginLeft: 'auto' });
-export const modelDetailControlValue = style({ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: vars.foregroundMuted });
-export const modelDetailRateValue = style([modelDetailControlValue, {
-  // Align the text with the tip of the adjacent 14px chevron.
+/**
+ * The model card's rows that act (thinking ›, context ›, Fast) and the choices of the lists they open are menu rows
+ * (@@@one-menu-look): the card is a card, its acting rows look like every menu's.
+ */
+export const plainMenuRow = style([menu.menuRow, menu.menuButtonRow]);
+export const plainSubmenuRow = style([plainMenuRow, menu.menuSubmenuRow]);
+/** A rate in the card, its text aligned with the tip of the chevrons above and below it. */
+export const modelDetailRateValue = style({
+  display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: vars.foregroundMuted,
   paddingInlineEnd: '0.375rem',
-}]);
+});
 export const modelDetailFastSwitch = style({
   display: 'inline-flex', alignItems: 'center', flexShrink: 0, width: '1.5rem', height: '0.875rem',
   border: `1px solid ${vars.borderPrimary}`, borderRadius: tokenVars.radiusFull, backgroundColor: vars.background,
@@ -804,8 +803,8 @@ export const modelDetailFastThumb = style({
     [`${modelDetailFastSwitch}[aria-checked="true"] &`]: { transform: 'translateX(10px)', backgroundColor: vars.background },
   },
 });
-const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
-export const modelDetailSubmenu = style([contextThresholdContent, { width: '11.5rem', gap: 0 }]);
+/** The thinking / context list beside the model card, or beside the usage panel's auto-compact row. */
+export const detailSubmenu = style({ width: '11.5rem' });
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
   padding: '0.375rem 0.5rem', fontSize: tokenVars.textSm,
@@ -814,20 +813,6 @@ export const contextThresholdInput = style({
 export const contextThresholdError = style({
   padding: '0.25rem 0.5rem', color: vars.foregroundDestructive, fontSize: tokenVars.textTiny,
 });
-export const contextThresholdHeading = style({
-  color: vars.foregroundMuted,
-  fontSize: tokenVars.textTiny,
-  minHeight: '2rem',
-  padding: '0.375rem 0.5rem',
-});
-export const contextThresholdOption = style([contextThresholdTrigger, {
-  minHeight: '2.3125rem',
-  selectors: {
-    '&[aria-pressed="true"]': { backgroundColor: vars.surfaceHover },
-    '&:disabled': { opacity: 0.55, cursor: 'not-allowed' },
-  },
-}]);
-
 export const effortMenuLockedReason = style({
   padding: '0.25rem 0.5rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,
 });
@@ -886,7 +871,7 @@ export const usageBarFillWarn = style({
 });
 
 /**
- * 模型清单本身不自己滚:滚动区是 `Combobox.List` 外面那层(primitive 的 ScrollContainer,18rem 封顶),
+ * 模型清单本身不自己滚:滚动区是 `Combobox.List` 外面那层(primitive 的 ScrollContainer,装满 10 行才滚),
  * 末尾两条去路(`after`)也在里面,跟着清单一起滚(owner 11-25:「配置模型」是列表最后一行)。
  * ❌ 别在这里再挂 maxHeight/overflow:清单自己一滚,去路就又被挤到它外面、像钉死在底下。
  */
@@ -917,10 +902,6 @@ export const modelTriggerEffort = style({
   lineHeight: 1.25,
   whiteSpace: 'nowrap',
 });
-
-// ❌ 这里曾有 modelTriggerChevron —— 底排三枚下拉箭头一并撤,见
-// composer-model-menu.tsx 的 @@@composer-no-chevron。样式跟着它的唯一消费方一起删,
-// 留着就是下一个人以为「还有个箭头没接上」的来源。
 
 // ── Model / effort 条目（#4981 A3，照 elements-model-selector 的解剖）─────────────
 //
@@ -1098,7 +1079,7 @@ export const modelEffortRow = style({
   paddingBottom: '0.5rem',
   borderTop: `1px solid ${vars.border}`,
   // #5627 —— 这一行是清单的**兄弟节点**、排在清单之后,位置本来就对;但它没有底,
-  // 于是可滚的清单(maxHeight 18rem + overflowY auto)从它**底下**滚过去,
+  // 于是可滚的清单(ScrollContainer 封顶 + overflowY auto)从它**底下**滚过去,
   // 档位标签画在模型行上(owner 实测 8 对叠字)。用面板自己的背景 token,
   // ❌ 不新拍颜色、❌ 不用半透明、❌ 不动位置。
   backgroundColor: vars.surfaceBase,
@@ -1530,29 +1511,7 @@ export const modelEffortThumb = style({
 // 字号落到本仓的阶梯上(textSm 13px / textTiny 11px,上游是 14/12,本仓整体紧一档)——
 // ❌ 不硬写 14px/12px:lint 有「禁止阶梯外字号」的闸,而且那会让这个面板比邻居大一号。
 
-/**
- * 上游 `w-72 rounded-xl p-0`。定宽是设计的一部分:行是两段式,窄了第二行就开始换行。
- *
- * ⚠️ **只取宽度,不取圆角** —— 上游是 `rounded-xl`(12px),本仓所有浮层统一由 `--radius`
- * 钉住(composer-surface-3334 正拿真 computed style 断言它)。为一个面板破掉全仓浮层契约,
- * 换来的是它和身边每一个弹层都不一样。⇒ 圆角保咕咕的,这里不写。
- */
-/**
- * 面板本体**自己不留内距** —— 内距归里面各段(搜索行 / 清单 / 底部行)自己。
- *
- * 原语默认给 2px,于是行离面板边缘是 2(面板) + 2(清单) = 4px,而模型面板是 0 + 2 = 2px。
- * 差这 2px 在一排里点开两个面板就看得出来(owner 2026-09-07 那条「布局」)。
- * 三个面板都用它,见 @@@composer-panel-row。
- */
-export const composerPanelContent = style({ padding: 0 });
-
-export const modelSettingNotice = style({
-  padding: '0.5rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-  color: vars.foregroundMuted,
-  overflowWrap: 'anywhere',
-});
+export const modelSettingNotice = style([menu.menuNote, { overflowWrap: 'anywhere' }]);
 
 export const modelPanelContent = style({
   // ⚠️ **三条一起写**,只写 `width` 挡不住:primitive 的 `comboboxContent` 自带
@@ -1563,114 +1522,50 @@ export const modelPanelContent = style({
   width: '19.5rem',
   minWidth: 'min(19.5rem, var(--available-width))',
   maxWidth: 'var(--available-width)',
-  padding: 0,
 });
 
-/** 上游 `relative items-start gap-2 rounded-lg py-2 ps-3 pe-9`。`pe-9` 是给右侧对勾留的槽。 */
 /**
- * @@@composer-panel-row — composer 底排**三个面板共用**的一行(模型 / agent / 权限)。
- *
- * owner 2026-09-07:「这俩组件和其他组件不搭,其他组件都是 assistantui 的,这个不是」。
- * 病根不在数值上(三个面板的容器圆角/内距量出来本来就一样),在**解剖**:模型面板照
- * assistant-ui Elements 重做过 —— 放大镜搜索行、行内 logo 列、名字 medium + 说明第二行;
- * 另外两个还吃着 combobox 原语的默认行(6/32/6/8、名字无字重)。同一排点开三个面板,
- * 三种长相。
- *
- * ⇒ 这一族从 `modelPanel*` 改名成 `composerPanel*`,由三个面板一起用。
- * ⚠️ 改名只动类名,**没有动 `data-slot`**(`composer-model-name` 等是对外契约,见 index.tsx
- * 抬头的 slot 词汇表)。
- * ⚠️ 行的内距挂在 `Combobox.Item` 自己身上,不是挂在里面那层 —— 挂里面会与原语的默认内距
- * 叠成双份。所以三个面板都要把这个类**传给 Item**(ComboboxPopover 走 `itemClassName`)。
+ * @@@composer-panel-row — The composer's lists (model / agent / permission) use the menu's row (@@@one-menu-look);
+ * only this is theirs: a name that takes its own width, so what follows it (a vendor tag, a Beta badge) sits right
+ * after it, and that ellipsizes when long.
  */
-export const composerPanelItem = style({
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: '0.5rem',
-  paddingTop: '0.5rem',
-  paddingBottom: '0.5rem',
-  paddingLeft: '0.75rem',
-  paddingRight: '2.25rem',
-  borderRadius: tokenVars.radiusMd,
-});
-
-export const composerPanelItemText = style({
-  display: 'flex',
+export const composerRowName = style({
+  flex: '0 1 auto',
   minWidth: 0,
-  flexDirection: 'column',
-});
-
-/** 上游 `truncate font-medium`。 */
-export const composerPanelItemName = style({
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  fontWeight: 500,
-  fontSize: fallbackVar(tokenVars.textSm, '13px'),
-  color: vars.foreground,
-});
-
-// ── 行内厂商图标 ─────────────────────────────────────────────────────────────
-//
-// 厂商是**二级**(owner 2026-09-06:一级是「谁的」)。它不做组头,只出现在两处:
-// 每行左边这枚 logo(顶上那排筛选块 owner 11-25 已撤)—— 没有组头之后,这枚 logo 就是行内认厂商的唯一线索,
-// ❌ 不能省。
-
-/**
- * 行内厂商 logo。上游 `ModelIcon` 实测 `size-3.5`(14px)+ `mt-[3px]`——
- * 那 3px 是把 logo 的视觉重心压到第一行的基线上(行本身是 `items-start`,不压就贴到行顶)。
- */
-export const composerPanelItemIcon = style({
-  display: 'flex',
-  flex: 'none',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '0.875rem',
-  height: '0.875rem',
-  marginTop: '3px',
-  color: vars.foreground,
 });
 
 // ── 模型面板:单行清单 + 悬浮详情卡(#7056,owner 2026-10-10 对齐 Cursor) ────────────────
 //
 // owner 看着 Cursor 的模型下拉:「表达密度可以更丰富、更紧凑一点,悬浮在上面能看到详细信息的 detail 模型卡片」。
 // ⇒ 一行只放 logo + 名字 + 行尾一小格(咕咕的模型写倍率),说明、上下文、推理档挪进悬浮卡。
+// 厂商 logo 在行首的图标位:没有组头,这枚 logo 是行内认厂商的唯一线索,❌ 不能省。
 // ❌ 别再回到两段式行:那一版一屏只放得下五六条,说明行又被 288px 的面板截成省略号,两头都没讲清。
 
 /**
- * 单行模型条:在 `composerPanelItem` 之上把上下内距收紧、整行垂直居中。
- * 左右内距相等(owner 11-25「entry 离右边太远、左边太近」):logo 离面板左边 = 勾离面板右边;
- * 勾那一列只有 14px,没选中的行不再空出 `composerPanelItem` 那 2.25rem 的勾位。
+ * The search row above the model list (@@@model-search-field): the menu's search row, not stuck to the top (the list
+ * scrolls in its own area below it). It reserves the same scrollbar gutter as the list, so the magnifier and the typed
+ * text start where a row's icon and name start whatever the platform's scrollbar takes.
  */
-const MODEL_ROW_INLINE_PADDING = '1rem';
-export const modelPanelItemCompact = style({
-  alignItems: 'center',
-  paddingTop: '0.375rem',
-  paddingBottom: '0.375rem',
-  paddingLeft: MODEL_ROW_INLINE_PADDING,
-  paddingRight: MODEL_ROW_INLINE_PADDING,
+export const modelSearchField = style({ position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges' });
+
+/** A model row; the one whose detail card is open stays highlighted (`menuSubmenuRow`). */
+export const modelRow = style([menu.menuSubmenuRow, {
   selectors: {
     '&[data-disabled][role="option"]': { pointerEvents: 'auto' },
-    '&[data-selected]': { fontWeight: 600 },
-    '&:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover },
-    '&[data-route-repair-target]': { backgroundColor: vars.surfaceHover },
+    '&:focus-visible:not([data-pointer-focus])': { backgroundColor: 'var(--menu-item-hover)' },
+    '&[data-route-repair-target]': { backgroundColor: 'var(--menu-item-hover)' },
   },
-});
+}]);
 
 /** 认不出厂商的行那枚通用兜底图标:淡色,一眼看得出不是某家的 logo。 */
-export const modelPanelItemIconFallback = style({ color: vars.foregroundMuted });
+export const modelPanelItemIconFallback = style({ color: 'var(--menu-icon)' });
 
-// 单行之后 logo 跟名字同一条中线,`composerPanelItemIcon` 那 3px 下压只属于两段式的行。
-globalStyle(`${modelPanelItemCompact} [data-slot="composer-model-icon"]`, { marginTop: 0 });
-
-/** 名字只占自己的宽度,标签(`modelPanelItemTag`)紧跟其后;超长名字截成省略号。 */
-export const modelPanelItemName = style([
-  composerPanelItemName,
-  { flex: '0 1 auto', minWidth: 0 },
-]);
-
+/** The row's far side: the rate, then the chosen row's check, whose slot every row keeps so the rates line up. */
 export const modelPanelItemTrailing = style({ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexShrink: 0 });
-export const modelPanelItemRate = style({ color: vars.foregroundMuted, fontVariantNumeric: 'tabular-nums', fontSize: '12px' });
-export const modelPanelItemCheck = style({ display: 'flex', width: '14px' });
+export const modelPanelItemRate = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums' }]);
 
 /**
  * The vendor tag after a person's own model (`ComposerModelOption.tag`): a capsule with a fill and a hairline border,
@@ -1685,7 +1580,6 @@ export const modelPanelItemTag = style({
   background: vars.background1,
   color: vars.foregroundMuted,
   fontSize: '10px',
-  // The selected row is bold; its tag keeps the weight of every other row's tag.
   fontWeight: tokenVars.fontWeightNormal,
   lineHeight: '14px',
   whiteSpace: 'nowrap',
@@ -1694,11 +1588,14 @@ export const modelPanelItemTag = style({
   },
 });
 
+/** The card's inline padding: the list a card row opens sits this far out, beside the card rather than over it. */
+export const MODEL_DETAIL_PAD_X = 12;
+
 /** 悬浮详情卡本体。宽度随内容、但夹在一个窄区间里:卡跟着鼠标换行时不该忽宽忽窄得太厉害。 */
 export const modelDetailCard = style({
   width: '16rem',
   maxWidth: 'var(--available-width)',
-  padding: '0.625rem 0.75rem',
+  padding: `0.625rem ${MODEL_DETAIL_PAD_X}px`,
   display: 'flex',
   flexDirection: 'column',
   gap: '0.375rem',
@@ -1746,13 +1643,6 @@ export const modelDetailSummary = style({
   color: vars.foreground,
 });
 
-/** The custom-model action scrolls with the list, following its divider. */
-export const modelPanelActions = style({
-  marginTop: '0.25rem',
-  paddingTop: '0.25rem',
-  borderTop: `1px solid ${vars.border}`,
-});
-
 /** 详情卡里那枚动作(「添加路由」):纯文字按钮,悬停给底色,与菜单项同一种手感。 */
 export const modelPanelFooterAction = style({
   appearance: 'none',
@@ -1769,37 +1659,6 @@ export const modelPanelFooterAction = style({
     '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover, color: vars.foreground },
   },
 });
-
-/**
- * 末尾一条去路:整行宽、与模型行同样的左内距和行高(字从图标那一列起),悬停给底色 —— 读起来是清单的
- * 最后一行,不是一条底栏。整行宽也是详情卡要贴的那条(见 `detailHoverProps`)。
- */
-export const modelPanelActionRow = style({
-  appearance: 'none',
-  border: 0,
-  background: 'transparent',
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0.5rem',
-  width: '100%',
-  textAlign: 'start',
-  paddingTop: '0.375rem',
-  paddingBottom: '0.375rem',
-  paddingLeft: MODEL_ROW_INLINE_PADDING,
-  paddingRight: MODEL_ROW_INLINE_PADDING,
-  borderRadius: tokenVars.radiusMd,
-  fontSize: fallbackVar(tokenVars.textSm, '13px'),
-  fontWeight: 500,
-  color: vars.foreground,
-  cursor: 'pointer',
-  outline: 'none',
-  selectors: {
-    '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover },
-  },
-});
-
-// 图标位与模型行同一列、同一条中线(`composerPanelItemIcon` 那 3px 下压只属于两段式的行)。
-globalStyle(`${modelPanelActionRow} > ${composerPanelItemIcon}`, { marginTop: 0 });
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({

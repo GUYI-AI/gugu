@@ -5,6 +5,7 @@ import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } 
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
 import { GENERATE_VIDEO_TOOL, type SessionVideoGeneration } from './mcp/gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, type SessionImageGeneration } from './mcp/gugu-image-generation'
 import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gugu-audio-transcription'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
 // 纯生产函数：引擎配置加载 / provider 凭据 allowlist / 注入式社交桥。
@@ -38,6 +39,7 @@ import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 
 export type AcpMcpServer =
   | {
@@ -190,6 +192,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       transcribeAudio?: SessionAudioTranscription
       generateVideo?: BoundVideoGeneration
+      generateImage?: SessionImageGeneration
       resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -219,18 +222,31 @@ function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
   return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionAppCatalog : null
 }
 
+/** The tools a session of this context lists natively (GUGU_LISTED_TOOLS and what its role adds); the rest are the catalog's. */
+export function guguListedTools(context: GuguMcpContext): Set<string> {
+  const listed = new Set<string>(context.webSearch?.available() ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
+  if (context.kind === 'social') {
+    listed.add(TRANSCRIBE_AUDIO_TOOL)
+    listed.add(GENERATE_VIDEO_TOOL)
+    listed.add(GENERATE_IMAGE_TOOL)
+  }
+  return listed
+}
+
 /**
  * 一个 MCP 客户端连上来时组装的那台 server。`off` 里的组照常注册、标成不可用;连着的时候开关再变由 `applyGuguToolsOff` 改。
  * 同一份开关下清单不变,模型前缀照样复用。
  */
+// A picture is scaled by this process's own decoder, as its previews are (sessionpage/desktop-file-host.ts): Electron main asks its
+// window's canvas and never decodes itself; a plain-Node server uses sharp. Electron loads only on use (listing and tests have none).
+const scaleImage: typeof nodeScaleImage = async (bytes, contentType, options) => process.versions.electron
+  ? (await import('./imagePreview')).rendererScaleImage(bytes, contentType, options)
+  : nodeScaleImage(bytes, contentType, options)
+
 function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSignal, trackHostRequest]: Parameters<GuguMcpServerFactory<GuguMcpContext>>): McpServer {
   const initial = getContext()
   const search = initial.webSearch?.available() ? initial.webSearch : undefined
-  const listedTools = new Set<string>(search ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
-  if (initial.kind === 'social') {
-    listedTools.add(TRANSCRIBE_AUDIO_TOOL)
-    listedTools.add(GENERATE_VIDEO_TOOL)
-  }
+  const listedTools = guguListedTools(initial)
   const trackRequest: GuguMcpRequestTracker = trackHostRequest
   const imState = createSessionState()
   const server = initial.kind === 'social'
@@ -238,7 +254,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
         const latest = getContext()
         if (latest.kind !== 'social') throw new Error('Gugu MCP grant changed context kind')
         return latest
-      }, { signal: grantSignal, trackRequest, state: imState })
+      }, { signal: grantSignal, trackRequest, state: imState, scaleImage })
     : new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
   // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随
@@ -294,18 +310,6 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
       return latest.run(query, anySignal([grantSignal, signal]))
     },
   }, trackRequest)
-  registerGuguCatalogTools(server, async (name) => {
-    const context = getContext()
-    const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
-  }, async () => {
-    // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
-    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
-    return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
-  }, async () => {
-    const context = getContext()
-    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
-  }, listedTools)
   // 10-19 Finding an App is app_search's alone (owner: catalog_list lists tools, not Apps); in the catalog, not the native list.
   registerGuguAppSearchTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
   registerGuguWidgetTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
@@ -318,6 +322,19 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
+  // Last: catalog_list's description names the families of every tool registered above that only the catalog holds.
+  registerGuguCatalogTools(server, async (name) => {
+    const context = getContext()
+    const agentUserId = context.kind === 'social' ? context.agentId : undefined
+    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
+  }, async () => {
+    // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
+    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
+    return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
+  }, async () => {
+    const context = getContext()
+    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
+  }, listedTools)
   switchGuguTools(server, off)
   liveGuguServers.add(server)
   const closed = server.server.onclose
@@ -327,9 +344,18 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const latest = getContext()
     if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
     if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
     return true
   })
   return server
+}
+
+const listingOnly = async (): Promise<never> => { throw new Error('listing only') }
+/** The session-page agent's role, for listing what its server registers (never connected, never run). */
+export const LISTING_CONTEXT: GuguMcpContext = {
+  kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
+  getAccessToken: listingOnly, runSessionAction: listingOnly, runAppAction: listingOnly,
+  webSearch: { available: () => true, run: listingOnly },
 }
 
 /**
@@ -337,12 +363,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
  * 原生列出的和 catalog 里的都算,开关一律当全开(关掉的也要列出来才能再打开)。
  */
 export async function guguMcpTools(): Promise<Tool[]> {
-  const unavailable = async (): Promise<never> => { throw new Error('listing only') }
-  const context: GuguMcpContext = {
-    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
-    getAccessToken: unavailable, runSessionAction: unavailable, runAppAction: unavailable,
-    webSearch: { available: () => true, run: unavailable },
-  }
+  const context = LISTING_CONTEXT
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
   const tools = Object.entries(registeredTools(server)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
   await server.close()
@@ -378,6 +399,7 @@ export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
   transcribeAudio?: SessionAudioTranscription
   generateVideo?: SessionVideoGeneration
+  generateImage?: SessionImageGeneration
   resolveFile?: (ref: FileRef, actor: FileActor, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
   /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
@@ -421,6 +443,7 @@ export async function buildSocialBridge(
     }
     const transcription = deps.transcribeAudio
     const video = deps.generateVideo
+    const image = deps.generateImage
     const grantContext = {
       kind: 'social' as const,
       expectedOwnerUserId,
@@ -449,6 +472,15 @@ export async function buildSocialBridge(
           return artifact
         },
       } satisfies BoundVideoGeneration } : {}),
+      ...(image ? { generateImage: {
+        available: image.available,
+        run: async (input, signal) => {
+          await getBoundAuth(signal)
+          const picture = await image.run(input, signal)
+          await getBoundAuth(signal)
+          return picture
+        },
+      } satisfies SessionImageGeneration } : {}),
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {

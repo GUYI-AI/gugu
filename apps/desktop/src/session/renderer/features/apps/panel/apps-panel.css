@@ -143,13 +143,6 @@
   color: var(--foreground-passive);
   font-variant-numeric: tabular-nums;
 }
-.xp-rows {
-  display: flex;
-  flex-direction: column;
-  margin: 0 -8px;
-  padding: 0;
-  list-style: none;
-}
 
 /* ── the glyph: an icon tile like 智能体's, or the App's icon. The detail dialog is portaled outside .xp: no --xp-* here. */
 .xp-glyph {
@@ -356,26 +349,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── installed rows: like 智能体's, rhythm and a hover fill ──────────────── */
-/* The icon and the controls stay on the first line: opening the permissions grows the row downward, nothing moves. */
-.xp-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--xp-radius);
-  transition: background var(--xp-fast);
-}
-.xp-row:hover {
-  background: var(--xp-hover);
-}
-.xp-row-error {
-  margin: 0;
-  color: var(--foreground-destructive);
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .xp-row-details {
   margin-top: 2px;
 }
@@ -411,32 +384,6 @@
   padding: 12px;
   border-radius: var(--xp-radius);
   background: var(--muted);
-}
-.xp-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  margin-left: auto;
-}
-.xp-row-actions > button {
-  color: var(--foreground-passive);
-}
-.xp-row:hover .xp-row-actions > button,
-.xp-row:focus-within .xp-row-actions > button {
-  color: var(--foreground-muted);
-}
-.xp-row.is-off > .xp-glyph,
-.xp-row.is-off > .xp-glyph-img,
-.xp-row.is-off > .xp-copy {
-  opacity: 0.5;
-}
-.xp-row.is-busy,
-.xp-card.is-busy {
-  opacity: 0.6;
-}
-.xp-row.is-busy .xp-row-actions {
-  opacity: 1;
 }
 
 /* ── sentences: empty state, alerts, notes ───────────────────────────────── */
@@ -596,11 +543,9 @@
 .xp-skel-line.is-w4 {
   width: 72%;
 }
-.xp-row.is-skeleton,
 .xp-card.is-skeleton {
   pointer-events: none;
 }
-.xp-row.is-skeleton:hover,
 .xp-card.is-skeleton:hover {
   background: transparent;
   background-image: none;

@@ -1,5 +1,6 @@
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
+import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -66,7 +67,8 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  */
 // 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
 // 11: settled turns live in the turn store (`stored`); `parser` holds the resident ones only.
-export const TIMELINE_ARCHIVE_VERSION = 11;
+// 12: Gugu's tools are read under `mcp__gugu__<tool>` as they enter (`guguToolEvent`), whatever the harness spelled.
+export const TIMELINE_ARCHIVE_VERSION = 12;
 
 export type TimelineArchive = {
   readonly version: number;
@@ -286,6 +288,8 @@ class RecordTimeline implements SessionTimeline {
    */
   private adoptedIds = new Map<string, Map<string, string>>();
   private adoptedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  /** A drawn runtime turn as shown against one reading of the record (`withRecordedPictures`). */
+  private picturedTurns = new WeakMap<TranscriptTurn, { recorded: readonly TranscriptTurn[]; value: TranscriptTurn }>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
   private journalTurns = new Map<string, { turn: TranscriptTurn; recorded: boolean }>();
   private liveReplyDirty = false;
@@ -569,7 +573,7 @@ class RecordTimeline implements SessionTimeline {
     if (typeof itemId !== 'string' || !Number.isSafeInteger(index) || index < 0) return null;
     for (const turn of this.currentTurns()) {
       const item = findItem(turn.items, itemId);
-      if (item && 'toolCallId' in item) return this.pictureOf(item, index, this.archivedImages.get(itemId)?.[index]);
+      if (item && 'toolCallId' in item) return await this.pictureOf(item, index, this.archivedImages.get(itemId)?.[index]) ?? this.recordedPicture(item, index);
     }
     // A turn no longer resident: its segment keeps where its pictures are.
     for (let segment = this.stored.count / TIMELINE_SEGMENT_TURNS - 1; segment >= 0; segment -= 1) {
@@ -578,6 +582,15 @@ class RecordTimeline implements SessionTimeline {
       if (item && 'toolCallId' in item) return this.pictureOf(item, index, images.find(([id]) => id === itemId)?.[1][index]);
     }
     return null;
+  }
+
+  /**
+   * The runtime's turn in progress carries its pictures as refs only (`trimItemsForTransport`); the record's copy of the
+   * same tool call has them once it is written. Its item ids are the record's own, so the tool call names it.
+   */
+  private recordedPicture(item: TranscriptItem, index: number): Promise<ToolImage | null> | null {
+    const copy = recordedCopy(item, this.recordedTurns());
+    return copy ? this.pictureOf(copy, index, this.archivedImages.get(copy.id)?.[index]) : null;
   }
 
   private async pictureOf(item: TranscriptItem, index: number, place: RecordImageRef | undefined): Promise<ToolImage | null> {
@@ -919,11 +932,12 @@ class RecordTimeline implements SessionTimeline {
         // 没有活着的一轮时 reducer 自己 no-op，所以重复的边界是安全的。
         this.parser.settleTurn(outcomeOf(entry.boundary), at);
       } else if (entry.event) {
-        this.keepImageOrigins(entry.imageOrigins, entry.event);
+        const event = guguToolEvent(entry.event, this.source.locator.toolNames);
+        this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
-        this.trackSettlement(entry.event, at);
+        this.trackSettlement(event, at);
       }
       changed = true;
     }
@@ -1160,7 +1174,8 @@ class RecordTimeline implements SessionTimeline {
       return false;
     });
     const turns = this.adoptedIds.size === 0 ? recorded : recorded.map((turn) => this.withAdoptedIds(turn));
-    const drawn = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])];
+    const drawn = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])]
+      .map((one) => ({ ...one, turn: this.withRecordedPictures(one.turn, recorded) }));
     const shown = withDrawnTurns(turns, drawn);
     // The runtime's turns come numbered by the runtime: each takes the place after the turn before it.
     for (let index = shown.length - drawn.length; index < shown.length; index += 1) {
@@ -1195,6 +1210,44 @@ class RecordTimeline implements SessionTimeline {
     const next = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
     this.adoptedTurns.set(turn, next);
     return next;
+  }
+
+  /**
+   * @@@runtime-pictures-follow-record - a runtime turn carries its tools' pictures as refs only, and only the record's
+   * copy of the same tool call can be read (`recordedPicture`). A ref is shown once that copy holds its picture, so a
+   * tile reads when its item gains the ref, and a picture the record has not written yet is still on its way.
+   */
+  private withRecordedPictures(turn: TranscriptTurn, recorded: readonly TranscriptTurn[]): TranscriptTurn {
+    const kept = this.picturedTurns.get(turn);
+    if (kept?.recorded === recorded) return kept.value;
+    const items = this.withReadableRefs(turn.items, recorded);
+    const value = items ? { ...turn, items } : turn;
+    this.picturedTurns.set(turn, { recorded, value });
+    return value;
+  }
+
+  private withReadableRefs(items: readonly TranscriptItem[], recorded: readonly TranscriptTurn[]): TranscriptItem[] | null {
+    let changed = false;
+    const next = items.map((item) => {
+      let out = item;
+      if (item.kind === 'tool-group') {
+        const children = this.withReadableRefs(item.children, recorded);
+        if (children) out = { ...item, children } as TranscriptItem;
+      } else if ('imageRefs' in item && item.imageRefs?.length && !item.images?.length && !this.recordHoldsPictures(item, recorded)) {
+        const { imageRefs: _refs, ...rest } = item;
+        out = rest as TranscriptItem;
+      }
+      if (out !== item) changed = true;
+      return out;
+    });
+    return changed ? next : null;
+  }
+
+  private recordHoldsPictures(item: TranscriptItem, recorded: readonly TranscriptTurn[]): boolean {
+    const copy = recordedCopy(item, recorded);
+    if (!copy) return false;
+    if ('images' in copy && copy.images?.length) return true;
+    return 'imageRefs' in copy && !!copy.imageRefs?.length && this.archivedImages.has(copy.id);
   }
 
   /** The resident record turns with the journal's, before the runtime's turn in progress takes its place. */
@@ -1635,11 +1688,22 @@ function countBelow(sorted: readonly number[], value: number): number {
   return low;
 }
 
-function findItem(items: readonly TranscriptItem[], itemId: string): TranscriptItem | undefined {
+/** The record's item for `item`'s tool call, newest turn first: a runtime turn's item ids are not the record's. */
+function recordedCopy(item: TranscriptItem, recorded: readonly TranscriptTurn[]): TranscriptItem | undefined {
+  const callId = 'toolCallId' in item ? item.toolCallId : undefined;
+  if (typeof callId !== 'string') return undefined;
+  for (let index = recorded.length - 1; index >= 0; index -= 1) {
+    const copy = findItem(recorded[index]!.items, (one) => one !== item && 'toolCallId' in one && one.toolCallId === callId);
+    if (copy) return copy;
+  }
+  return undefined;
+}
+
+function findItem(items: readonly TranscriptItem[], match: string | ((item: TranscriptItem) => boolean)): TranscriptItem | undefined {
   for (const item of items) {
-    if (item.id === itemId) return item;
+    if (typeof match === 'string' ? item.id === match : match(item)) return item;
     if (item.kind === 'tool-group') {
-      const child = findItem(item.children, itemId);
+      const child = findItem(item.children, match);
       if (child) return child;
     }
   }

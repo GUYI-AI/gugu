@@ -6,6 +6,8 @@
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
+import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
+import { makeIdentityClient } from './supabase'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
 import { workingCopyStreams } from './sessionpage/host-api/app-host'
 import { loadContextThreshold } from './sessionpage/host-api/platform-models'
@@ -21,6 +23,7 @@ import {
   setSessionAppBridge,
   setSessionLibraryMcpBridge,
   setSessionLibrarySkillBridge,
+  setSessionExpertSkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { cloudAppMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
@@ -229,6 +232,20 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
     // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
+    // 专家带的 skill:这个 agent 挂着的那一个专家的,同一条路(appSkills)。读不到只缺席(capability-bundle 记日志)。
+    setSessionExpertSkillBridge(async (agentUserId) => {
+      const provider = authProvider()
+      if (!provider) return []
+      const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
+      return expertSkillsForAgent({
+        agentUserId,
+        rows: async (asUser) => {
+          const { data, error } = await makeIdentityClient(accessToken).rpc('agent_expert_skills_as', { p_as_user_id: asUser })
+          if (error) throw new Error(`agent_expert_skills_as: ${error.message}`)
+          return (data ?? []) as ExpertSkillRow[]
+        },
+      })
+    })
     setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
       const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)
       const servers = picked.servers.map((server) => ({

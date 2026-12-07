@@ -318,7 +318,7 @@ export function MachinePicker({
         <>
           {hasOtherMachines ? <DropdownMenuSeparator className="mx-0 my-0" /> : null}
           <div className="py-1">
-            <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add" className={cn(sidebar && 'gap-3 py-1')}>
+            <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add">
               {sidebar ? (
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
                   <Plus className="size-3.5" />
@@ -362,7 +362,6 @@ export function MachinePicker({
                   disabled={offline && !offlineSelectable && !machine.sshAttention}
                   // 选中那行用 kit 自己「已选」那一档(同 DropdownMenuRadioItem 的 data-checked);离线的退成 passive 字色。
                   className={cn(
-                    sidebar && 'gap-3 py-1',
                     isSelected && !sidebar && 'bg-row-selected focus:bg-row-selected',
                     offline && offlineSelectable && 'text-foreground-passive'
                   )}

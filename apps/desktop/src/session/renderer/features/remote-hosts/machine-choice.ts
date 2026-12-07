@@ -5,6 +5,7 @@ import { formatRelativeTime } from '@/i18n/format';
 import { isSshAttention, type SshAttentionState, type HostConnectionState, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { orderMachineList } from '@gugu/core/shared/deviceMachines';
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
 
 export interface MachineChoice {
   id: string;
@@ -39,9 +40,13 @@ export interface MachineChoice {
   hint?: string | null;
 }
 
-/** 这一行此刻接不接活:本机、在线的,没醒着的云电脑(选了先叫醒),或要先登录的远程 SSH 机器(选了先登录)。 */
+/**
+ * 这一行此刻接不接活:本机、要先登录的远程 SSH 机器(选了先登录),其余照 `deviceAcceptsWork`(在线,或没醒着的云电脑:
+ * 选了先叫醒;叫醒没成的再选一次就是再叫一次)。
+ */
 export function machineAcceptsWork(machine: Pick<MachineChoice, 'isLocal' | 'isOnline' | 'cloudComputer' | 'needsSignIn'>): boolean {
-  return machine.isLocal || machine.isOnline || machine.cloudComputer !== undefined || machine.needsSignIn === true;
+  const cloud = machine.cloudComputer === 'wake-failed' ? 'asleep' : machine.cloudComputer;
+  return machine.isLocal || machine.needsSignIn === true || deviceAcceptsWork({ is_online: machine.isOnline, cloud_computer: cloud });
 }
 
 /**

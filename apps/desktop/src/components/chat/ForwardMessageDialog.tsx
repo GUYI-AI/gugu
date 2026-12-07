@@ -20,6 +20,7 @@ import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
@@ -81,16 +82,17 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     (chat: ChatItem) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name),
     [identitiesById],
   )
+  const retiredAssistantId = useRetiredAssistantId()
   const sendable = useMemo(
-    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById }),
-    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById],
+    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById, retiredAssistantId],
   )
   const rows = useMemo(() => sendablePickRows(sendable, forwardTargetName, identitiesById, { expanded, searching: query.trim() !== '' }),
     [sendable, forwardTargetName, identitiesById, expanded, query])
   // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
-  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, source: chats.find((chat) => chat.id === sourceChatId) })
+  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
     .map((contact) => ({ row: personPickRow(contact), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
-  [contacts, sendable, ownerId, query, chats, sourceChatId])
+  [contacts, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
 
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
@@ -180,7 +182,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
     const avatar = chatPickRow(chat, name(chat), identitiesById).avatar
-    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
     <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
@@ -189,7 +191,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
         {only ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
-            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--text-primary)]">{name(only)}</span>
+            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -206,7 +208,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
             ? <div className="max-h-[40dvh] overflow-y-auto whitespace-pre-wrap">{detail}</div>
             : <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{line}</span>
-                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--accent)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
+                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--primary)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
               </div>}
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />

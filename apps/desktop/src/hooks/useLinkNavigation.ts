@@ -10,6 +10,7 @@ import type { ExtensionAppDetailLink, GuguLinkTarget, LinkPlace } from '@gugu/co
 import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
+import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
@@ -29,7 +30,7 @@ interface LinkNavigationState {
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
-  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
+  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore' | 'from'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, appId: string, tab: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
@@ -157,8 +158,10 @@ async function openFileTarget(
 }
 
 function linkFileContext(request: LinkNavigation) {
-  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in.
-  const { from, intent } = request
+  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in. A session page is
+  // no chat: nothing waits in a chat for it, the file's own chat is the one it shows (MainLayout hosts it on the page).
+  const { intent } = request
+  const from = request.from && !('kind' in request.from) ? request.from : undefined
   const here = from?.chatId ?? request.message?.chat_id
   return { here, from, intent }
 }
@@ -190,11 +193,17 @@ type LinkFileContext = ReturnType<typeof linkFileContext>
 function waitForLinkFile(
   request: LinkNavigation, target: LinkFileTarget, { here, from, intent }: Pick<LinkFileContext, 'here' | 'from' | 'intent'>,
 ): ReturnType<typeof beginWait> | null {
-  // An image viewer opens over the chat. Other files get a waiting page in the chat where they were requested.
-  if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent))) return null
+  // A picture opens over the chat in the image viewer, so only a file known not to be one gets a waiting page in the
+  // chat where it was requested — ❌ a page put up before the answer says it is a picture, then taken down (a flash).
+  // A click that does not name its file (a link in a message) is named by what its pill already read.
+  if (!here) return null
+  const read = chatFileMetadata.peekValue(target.itemId)
+  const known = read?.status === 'ready' ? read.revision : null
+  const fileName = request.fileName ?? known?.file_name
+  if (!fileName || opensInImageViewer(fileName, known?.content_type)) return null
   return beginWait(here, {
     itemId: target.itemId,
-    ...(request.fileName ? { fileName: request.fileName } : {}),
+    fileName,
     ...(request.message ? { message: request.message } : {}),
     ...(from?.tabId ? { from: from.tabId } : {}),
     ...(intent ? { intent } : {}),
@@ -220,7 +229,6 @@ function linkFilePlacement(
     ...(intent ? { intent } : {}),
     ...(from?.tabId && from.chatId === chatId ? { from: from.tabId } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
-    ...(request.via ? { via: request.via } : {}),
   }
 }
 
@@ -290,6 +298,9 @@ function targetError(target: LinkNavigation['target'], error: unknown, t: LinkTr
   if (target.kind === 'chat' && !(error instanceof UnavailableChatReference)) {
     return new Error(t('main:shell.toast.openChatFailed'), { cause: error })
   }
-  const fallback = t(target.kind === 'file' ? 'fileOpenFailed' : 'unavailable')
+  // A file this account reads no row of (`not-found`): its chat is not one of this account's, or it is gone. Trying
+  // again changes neither, so it is never told to.
+  const notFound = (error as { code?: unknown } | null)?.code === 'not-found'
+  const fallback = t(target.kind === 'file' ? (notFound ? 'fileNotInYourChats' : 'fileOpenFailed') : 'unavailable')
   return new Error((target.kind === 'app-detail' || target.kind === 'agent-app-detail' || (target.kind === 'sender' && target.file)) && error instanceof Error ? error.message : fallback, { cause: error })
 }

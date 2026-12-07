@@ -23,7 +23,7 @@ export function nativeChatDelivery(input) {
   const agent = uuid(input.agentUserId, 'Agent'), owner = uuid(input.ownerId, 'Owner'), row = input.row
   const chat = uuid(row.chat_id, 'Chat'), id = uuid(row.id, 'Message')
   if (!Number.isSafeInteger(row.seq) || row.seq < 1 || typeof row.content !== 'string') throw fail('cloud_protocol_error', 'Inbox message content or sequence is invalid')
-  if (!['dm', 'ai', 'group', 'topic'].includes(row.chat_kind)) throw fail('unsupported', 'Inbox chat kind is unsupported')
+  if (!['dm', 'group', 'topic'].includes(row.chat_kind)) throw fail('unsupported', 'Inbox chat kind is unsupported')
   if (!['file_item_id', 'file_blob_id'].every(key => Object.hasOwn(row, key))) throw fail('cloud_protocol_error', 'Inbox has no authoritative private attachment reference columns')
   if (!['text', 'system'].includes(row.content_type) || row.file_item_id != null || row.file_blob_id != null) throw fail('unsupported', 'Verified private inbox attachment adapter is required')
   if (!Object.hasOwn(row, 'client_message_id') || !Object.hasOwn(row, 'named_identities')) throw fail('cloud_protocol_error', 'Inbox has no client_message_id or named identities')
@@ -62,7 +62,7 @@ export function nativeChatDelivery(input) {
     replyTo: replyId && replySender ? { messageId: replyId, senderUserId: replySender, content: typeof row.reply_to_content === 'string' ? row.reply_to_content : '' } : null,
     threadRootId: thread, whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
   { publicId: typeof row.chat_public_id === 'number' ? row.chat_public_id : null, name: typeof row.chat_name === 'string' ? row.chat_name : null, kind: row.chat_kind,
-    ownDm: (row.chat_kind === 'dm' || row.chat_kind === 'ai') && sender === owner }, formatDeliveryTimestamp(row.created_at), null,
+    ownDm: row.chat_kind === 'dm' && sender === owner }, formatDeliveryTimestamp(row.created_at), null,
   { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext, threadContext })
   return { sourceMessageId: id, seq: row.seq, chatId: chat, envelope,
     route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, threadRootId: thread, whisper: row.is_whisper === true } }

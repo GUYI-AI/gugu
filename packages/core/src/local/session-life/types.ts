@@ -23,7 +23,9 @@ export type ResolvedCli = Brand<object, 'ResolvedCli'> | None
 export type ProcessLease = Brand<object, 'ProcessLease'>
 // nativeSession: this attempt continued the previous provider session or got a new one (null on a first start);
 // 'route-switched' = a billing-route switch moved it to a new one carrying the conversation (how much: the session says).
-export type AdmittedChannel = Brand<Readonly<{ gen: Gen; timing: Timing; nativeSession: 'preserved' | 'replaced' | 'route-switched' | null }>, 'AdmittedChannel'>
+export type AdmittedChannel = Brand<Readonly<{ gen: Gen; timing: Timing; nativeSession: 'preserved' | 'replaced' | 'route-switched' | null
+  /** The agent never says when it is idle (a terminal harness without status hooks): once it takes a row, the next may go. */
+  noIdleSignal?: true }>, 'AdmittedChannel'>
 
 export interface StageOut {
   readonly identity: BoundIdentity
@@ -47,17 +49,20 @@ export type StageResult = {
   [K in StageName]: Readonly<{ at: K; value: StageOut[K] }>
 }[StageName]
 
+/** awaiting.idleSeen: the agent went idle while the row was on its way (that idle came before its receipt). */
 export type Admission =
   | Readonly<{ kind: 'free' }>
-  | Readonly<{ kind: 'awaiting'; seq: Seq }>
-  | Readonly<{ kind: 'busy' }>
+  | Readonly<{ kind: 'awaiting'; seq: Seq; idleSeen: boolean }>
 type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
 type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
 /**
- * awaitsPerson: the leg said only the person can resolve it (e.g. the engine no longer has the session's record): new
- * input waits in the queue instead of starting it again; their explicit retry or a new configuration starts it.
+ * awaitsPerson: the leg said only the person can resolve it: nothing starts it again on its own, and new input waits in
+ * the queue; their explicit retry or a new configuration starts it. recheckOnInput: what failed can come back without
+ * Gugu (the engine's record of the session, copied back or carried over by an upgrade), so new input starts it again.
  */
-export type StartFailedHold = Readonly<{ reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true }>
+export type StartFailedHold = Readonly<{
+  reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true
+}>
 /** v3.1 #9: an effect threw. Like start-failed, its barrier keeps the failed batch from retrying on its own. */
 type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError }>
 type FailureHold = StartFailedHold | FaultHold
@@ -82,7 +87,9 @@ export type LifeShape =
   | Readonly<{ kind: 'dormant'; hold: UserStopHold | SignOutHold | null; lastExit: ExitFact | null }>
   /** told: rows through this seq were already told this session could not start (N4: a retry does not tell them again). */
   | Readonly<{ kind: 'starting'; gen: Gen; progress: Progress; told: Seq | null }>
-  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission }>
+  /** agent: whether the agent is working (its transport's own busy/idle signal, and the rows handed to it); a waiting row
+   * goes only while it is idle. backlog: the last row queued before this run was ready (those wait, #4708). */
+  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'; backlog: Seq | null }>
   | Readonly<{ kind: 'stopping'; gen: Gen | null; destination: Destination; have: Partial<StageOut> }>
   // residue: what faulted runs may still hold; a later start, archive or delete tears it down first. Never persisted.
   | Readonly<{ kind: 'failed'; hold: FailureHold; residue: readonly Residue[] }>
@@ -106,12 +113,14 @@ export type ReceiptEvent = Readonly<{ k: 'receipt'; gen: Gen; seq: Seq }> & (
   | Readonly<{ result: 'rejected-before-admission'; nativeReceiptId: null; cause: SerializedError }>
   /** The channel was gone before it took a byte (#552): the row is redelivered by a fresh run, once (the owner decides). */
   | Readonly<{ result: 'channel-lost'; nativeReceiptId: null; cause: SerializedError }>
+  /** The agent was working and the row does not go in mid-reply: it stays queued until the agent is idle. */
+  | Readonly<{ result: 'agent-busy'; nativeReceiptId: null }>
 )
 export type Event =
   | Readonly<{ k: 'deliver'; seq: Seq }>
   | Readonly<{ k: 'start'; origin: 'user-open' | 'retry' | 'reconfigure' }>
   | Readonly<{ k: 'stage-ok'; gen: Gen; out: StageResult }>
-  | Readonly<{ k: 'stage-fail'; gen: Gen; at: StageName; cause: SerializedError; awaitsPerson?: true }>
+  | Readonly<{ k: 'stage-fail'; gen: Gen; at: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true }>
   | ReceiptEvent
   | Readonly<{ k: 'turn-busy'; gen: Gen }>
   | Readonly<{ k: 'turn-idle'; gen: Gen }>
@@ -119,7 +128,7 @@ export type Event =
   | InterruptEvent
   | Readonly<{ k: 'settled'; gen: Gen | null }>
   | Readonly<{ k: 'restore' }>
-  /** The person discards a row they stopped before it went. */
+  /** The person discards a queued row before it went. */
   | Readonly<{ k: 'discard-row'; seq: Seq }>
   | Readonly<{ k: 'signed-in'; userId: string }>
   // `run` (not `gen`): a fault is accepted in every non-archived state, so the reducer judges staleness itself.
@@ -131,7 +140,8 @@ export type RunStageEffect = {
 }[StageName]
 export type Effect =
   | RunStageEffect
-  | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq }>
+  /** steer: it goes in even while the agent works (an insert, or a delivery on a harness that takes one mid-reply). */
+  | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq; steer: boolean }>
   | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt }>
   | Readonly<{ e: 'abort'; gen: Gen }>
   | Readonly<{ e: 'teardown'; gen: Gen | null; have: Partial<StageOut> }>
@@ -147,6 +157,12 @@ export type Effect =
 export interface PendingView {
   readonly queued: readonly Seq[]
   readonly dispatching: readonly Seq[]
+  /** Queued rows the person inserted (send now): first when the agent is idle, and in mid-reply where the harness takes it. */
+  readonly inserted?: readonly Seq[]
+  /** Queued deliveries that go in mid-reply where the harness takes one; a person's own message waits unless inserted. */
+  readonly eager?: readonly Seq[]
+  /** Queued rows the person is editing: nothing goes until the edit ends, as a waiting head holds the rows behind it. */
+  readonly editing?: readonly Seq[]
 }
 
 /** The owner allocates the next generation; the reducer owns no counters or clocks. */

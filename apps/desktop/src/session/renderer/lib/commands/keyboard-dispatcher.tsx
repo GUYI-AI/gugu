@@ -38,13 +38,22 @@ function yieldsToText(id: CommandId, hotkey: Hotkey): boolean {
   return !(parsed.ctrl || parsed.meta || parsed.key === 'Escape');
 }
 
+let revealedFor: CommandId | null = null;
+/** Whether the command being dispatched was keyed while the task page was hidden, and brought it forward to run there. */
+export function keyRevealedTaskPage(): boolean {
+  return revealedFor !== null;
+}
+
 function runWhenVisible(id: CommandId): void {
   if (isEmbedVisible()) { commandRegistry.dispatch(id); return; }
   // The task page has to be on screen before its modal can take focus.
   const stop = subscribeEmbedVisibility(() => {
     if (!isEmbedVisible()) return;
     stop();
-    requestAnimationFrame(() => commandRegistry.dispatch(id));
+    requestAnimationFrame(() => {
+      revealedFor = id;
+      try { commandRegistry.dispatch(id); } finally { revealedFor = null; }
+    });
   });
   revealSessionpage();
 }

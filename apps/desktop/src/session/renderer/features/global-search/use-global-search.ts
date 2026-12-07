@@ -15,6 +15,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
+import { relevance, type RankFacts } from './search-rank'
 import type { SearchChip, SearchFacet, SearchKind } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
@@ -167,11 +168,14 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
   return { query, scopes, unresolved, inChat, inSession, from, kinds, runnable }
 }
 
+/** What a message says, as a person reads it: a file's name, or the text without its markup. */
+const messageText = (row: MessageRow, fileName: string | null) => fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? '')))
+
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
   const fileName = parseAttachmentContent(row.content)?.fileName ?? null
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name,
-    text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName }
+    text: excerpt(messageText(row, fileName), query), at: row.created_at, file: row.file_item_id !== null, fileName }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
@@ -181,11 +185,12 @@ function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
     title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at }
 }
 
-const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
+/** Which tab shows a result: every tab is All filtered by kind, for hits and names alike. */
+export const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
   facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
 const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
 
-/** Merge the cloud messages and this device's indexed session turns newest first. */
+/** Merge the cloud messages and this device's indexed session turns: by relevance when searching everywhere, else newest first. */
 export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
   const summaries = useChatSummaries()
   const identities = useIdentities()
@@ -226,10 +231,23 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const previous = applied.some(reading => reading.state === 'value' && reading.previous)
     const rows = (messagesApply ? valueOf(messages) : undefined) ?? []
     const turnHits = (turnsApply ? valueOf(turns)?.hits : undefined) ?? []
-    const messageHits = rows.filter(shownRow).map(row => toMessageHit(row, query))
-    const sessionHits = turnHits.filter(shownTurn).map(hit => toSessionHit(hit, me))
+    // Searching everywhere goes by relevance; inside one conversation or task, or with no words, newest first.
+    const ranked = !!query && !inChat && !inSession
+    const now = Date.now()
+    const close = (chatId: string) => { const summary = summaries.get(chatId); return summary?.kind === 'dm' || summary?.pinned === true }
+    const score = (facts: RankFacts) => ranked ? relevance(facts, query, now) : 0
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
-    const all = [...messageHits, ...sessionHits].map(hit => ({ hit, at: instant(hit.at) })).sort((a, b) => b.at - a.at).map(entry => entry.hit)
+    const messageEntries = rows.filter(shownRow).map(row => {
+      const hit = toMessageHit(row, query), at = instant(hit.at)
+      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: messageKinds(row, me).has('mention'), close: close(row.chat_id) }) }
+    })
+    const sessionEntries = turnHits.filter(shownTurn).map(turn => {
+      const hit = toSessionHit(turn, me), at = instant(hit.at)
+      return { hit, at, score: score({ text: turn.excerpt, at, mentionsMe: false, close: false }) }
+    })
+    const messageHits = messageEntries.map(entry => entry.hit)
+    const sessionHits = sessionEntries.map(entry => entry.hit)
+    const all = [...messageEntries, ...sessionEntries].sort((a, b) => b.score - a.score || b.at - a.at).map(entry => entry.hit)
     // Hold only nonempty previous results while these words are unanswered.
     // Keep only results that have rows. Reusing an empty result would say nothing found for a query that has not run yet.
     const known = !runnable || (!pending && !(previous && all.length === 0))

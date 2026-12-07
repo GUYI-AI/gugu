@@ -1,6 +1,6 @@
 /**
  * inputVariants — Vanilla Extract recipe replacing the CVA inputVariants.
- * Used by Input, Textarea, and InputGroup control slots.
+ * Used by Input and Textarea.
  *
  * Visual shell (border, background, hover, invalid) is composed
  * from fieldShellBase so Select/Combobox triggers can share the same look.

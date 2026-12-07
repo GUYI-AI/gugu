@@ -6,9 +6,10 @@
 // 父提交上没有文件夹:这里每一格都红。
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
+import { importPageScript } from '../../../support/pageScript'
 import { listedIn } from './folderList'
 import { until } from '../../../support/awaitCondition'
 import { fakeSharedMenu } from './sharedMenu'
@@ -149,18 +150,20 @@ const goTop = () => {
 }
 
 const noticeResized: Array<() => void> = []
+let leavePage = () => {}
+afterAll(() => leavePage())
 beforeAll(async () => {
   reset()
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
   const page = new DOMParser().parseFromString(html, 'text/html')
   document.body.innerHTML = page.body.innerHTML
   for (const attr of Array.from(page.body.attributes)) document.body.setAttribute(attr.name, attr.value)
-  Object.assign(globalThis, { gugu, CSS: { escape: (s: string) => s } })
+  vi.stubGlobal('gugu', gugu)
+  vi.stubGlobal('CSS', { escape: (s: string) => s })
   // jsdom lays nothing out: the notice's size is what a case says it is, and it changes when the case says so.
   vi.stubGlobal('ResizeObserver', class { constructor(resized: () => void) { noticeResized.push(resized) } observe() {} disconnect() {} })
-  Object.assign(window, { gugu })
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the list drawn', () => names().length > 0)
 })
 
@@ -244,6 +247,18 @@ describe('the folder on screen', () => {
     expect(names()).toEqual(['2026'])
     goTop()
     expect(names()).toEqual(['附件', '合同', 'notes.md'])
+  })
+
+  test('a file the host asks to show (「在群文件夹中显示」): its folder entered, the file picked and scrolled to', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const [changed] = gugu.onContextChanged.mock.calls.at(-1) as unknown as [(ctx: unknown) => unknown]
+    await changed({ ...context, tabId: 'reveal', viewState: { root: 'chat', folder: 'y2026', reveal: 'deal' } })
+    await until('the file picked', () => row('deal')?.classList.contains('picked') === true)
+    expect(crumbs()).toEqual(['聊天文件', '合同', '2026'])
+    expect([...document.querySelectorAll<HTMLElement>('.file.picked')].map((e) => e.dataset.id)).toEqual(['deal'])
+    expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
+    await changed({ ...context })
   })
 
   test('filtering searches every folder, each match saying the folder it is in', async () => {

@@ -67,6 +67,7 @@ import {
 } from '@gugu/core/shared/agentStatus';
 import {
   sessionChangedChannel,
+  sessionAgentBoundChannel,
   sessionCreatedChannel,
   type AgentStatusChange,
 } from '@shared/core/sessions/sessionEvents';
@@ -658,6 +659,8 @@ function changesSessionList(channel: string, data: unknown): boolean {
   }
   // 行上那枚定时标记:排上、取消、到点、没送到都经这两条(automations-service)。
   if (channel === automationChangedChannel.name || channel === automationRunChangedChannel.name) return true;
+  // 行上的 `agent` 读的是名录,不是会话表:名录记上绑定时只有这一声(gugu-dev#2322)。
+  if (channel === sessionAgentBoundChannel.name) return true;
   if (channel !== sessionChangedChannel.name) return false;
   const changes = (data as { changes?: Record<string, unknown> } | null)?.changes ?? {};
   return LISTED_FIELDS.some((field) => field in changes);

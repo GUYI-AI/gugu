@@ -10,7 +10,6 @@ import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { continueSessionTurn } from './continue-session-turn';
 import { followConversationLink } from '@/lib/followConversationLink';
-import { sessionConversation } from '@/lib/sessionConversation';
 import { useOpenWebLink } from '@/hooks/useOpenWebLink';
 import { openMessageSender } from '@/lib/openMessageSender';
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink';
@@ -37,6 +36,7 @@ import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import {
   makeFileLinkHandlers,
   openFileBesideConversation,
+  readSessionOutputThumbnail,
   reopenSessionOutput,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
 // TODO(conversations-extraction): Pass task state into ACP chat instead of importing task stores.
@@ -70,6 +70,7 @@ import { openDiagramViewer } from '@/lib/imageViewer';
 import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
+import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
@@ -396,8 +397,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const retry = { label: translate('transcript.condition.retry'), run: () => store.retry() };
     const condition = ((): PanelCondition => {
       switch (error.kind) {
-        case 'agent_home_import':
-          return { code: 'start-failed', detail: error.message, actions: [retry] };
         case 'harness_not_installed':
           // 引擎不在盘上 —— 重试修不好它,所以这一行 ❌ 不给「再试一次」,给安装入口。
           return {
@@ -638,8 +637,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
-      // A link on the agent's page is asked in its private chat with the person: a folder file opens beside this page.
-      onOpenLink: (href) => followConversationLink(href, store ? sessionConversation(store.sessionId) : null),
+      // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
+      onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
       onOpenWebLink: openWebLink,
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，
@@ -717,6 +716,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       resolveAttachment: (attachment) =>
         store ? resolveAttachmentDataUrl(store, attachment.id) : Promise.resolve(null),
+      heldAttachment: (attachment) => heldDeliveredAttachment(attachment.id),
       onViewMermaid: (arg) => {
         if (!store) return;
         mermaidViewerRender.current?.abort();
@@ -760,6 +760,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onOpenOutput: ({ output }) => {
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);
+      },
+      readOutputImage: async (output) => {
+        if (!store || output.kind !== 'file') return null;
+        return readSessionOutputThumbnail(store.projectId, store.sessionId, output.path);
       },
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;
