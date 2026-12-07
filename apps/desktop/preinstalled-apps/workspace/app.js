@@ -1170,11 +1170,11 @@ function relativeTime(iso) {
 const changedAt = (entry) => entry.updatedAt ?? entry.createdAt
 
 const isFolder = (entry) => entry.type === 'folder'
-// Hidden until 「显示隐藏文件」: a name starting with a dot, or inside such a folder (.appdata, where Apps keep their data;
-// .git), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
+// Hidden until 「显示隐藏文件」: a chat file whose name starts with a dot, or inside such a folder (.appdata, where Apps
+// keep their data), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
 // its declaration). A file claimed by suffix is a person's.
-// A working copy's path is where it is on the machine, so only a chat file's path is read for the folders above it.
-const hiddenName = (entry) => (entry.name ?? '').startsWith('.') || (!inCopy(entry) && (entry.path ?? '').split('/').some((part) => part.startsWith('.')))
+// A working copy is the machine's own folder, shown as it is there: only a chat's files are hidden this way.
+const hiddenName = (entry) => !inCopy(entry) && [entry.name ?? '', ...(entry.path ?? '').split('/')].some((part) => part.startsWith('.'))
 const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hiddenName(entry))
 
 async function folderContextMenu(x, y) {
