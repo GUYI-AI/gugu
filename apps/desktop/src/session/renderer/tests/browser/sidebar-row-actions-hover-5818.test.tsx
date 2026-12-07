@@ -338,6 +338,7 @@ it('sub-agent row: Tab onto the row shows the chevron, Tab onto the chevron keep
   await settled(twisty().face, 0)
   await userEvent.keyboard('{Enter}')
   expect(tree.toggles()).toBe(1)
+  expect(shown.navigation!.viewParamsStore.session, 'Enter on the chevron only toggles, it does not open the row').toEqual({ projectId: 'proj-1', sessionId: 'task-1' })
 })
 
 it('行尾的归档:按下后指针挪了几个像素再松开,仍是一次点击,不会变成拖走这一行', async () => {

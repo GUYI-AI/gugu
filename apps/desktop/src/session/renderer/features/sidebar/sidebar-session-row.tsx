@@ -159,7 +159,8 @@ export function SessionRowShell({
             // The per-row nextElementSibling walk that used to live here could never work: the row
             // is wrapped by ContextMenu.Trigger (so it has no sibling) and the list is virtualised
             // (so off-screen rows have no node to focus).
-            if (e.key === 'Enter') onOpen();
+            // Enter on a control inside the row (the chevron, pin, archive) is that control's, ❌ also opening the row.
+            if (e.key === 'Enter' && e.target === e.currentTarget) onOpen();
           }}
         >
           {/* @@@face-is-the-twisty — the face's cell is the row's only leading cell. A row with sub-agents shows its
