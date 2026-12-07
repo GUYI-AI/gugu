@@ -10,7 +10,7 @@ import { closeTabsOfSession } from '@renderer/features/sessions/view/session-pan
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { rpc } from '@renderer/lib/ipc';
 import { appState } from '@renderer/lib/stores/app-state';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { formatBytes } from '@renderer/utils/formatBytes';
@@ -126,7 +126,7 @@ function ResourceMonitorLoadingState() {
       role="status"
       aria-label={translate('palette.loadingResourcesLabel')}
     >
-      <Spinner size="sm" className="text-foreground/60" />
+      <LoadingIndicator size="inline" className="text-foreground/60" />
       <span>{translate('palette.loadingResources')}</span>
     </div>
   );

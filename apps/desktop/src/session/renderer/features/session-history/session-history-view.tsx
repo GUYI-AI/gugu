@@ -38,7 +38,7 @@ import {
 } from '@renderer/lib/ui/dropdown-menu';
 import { MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import type { SessionMessageKey, SessionMessageLookupKey } from '@renderer/localization/messages';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
@@ -805,7 +805,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             <h2 className="shrink-0 font-display text-2xl leading-8 font-normal text-foreground">{translate('sessionHistory.title')}</h2>
             {isImporting ? (
               <span className="flex items-center gap-2 text-xs text-foreground-muted" role="status" data-testid="session-history-importing">
-                <Spinner size="sm" />
+                <LoadingIndicator size="inline" />
                 {translate('sessionHistory.importingCount', { count: importedCount })}
               </span>
             ) : <LegacyDmArchiveButton />}
@@ -961,7 +961,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           >
             {holdFirstDraw || (sections.length === 0 && isLoading) ? (
               <div className="flex items-center justify-center gap-2 p-8 text-sm text-foreground-muted">
-                <Spinner size="sm" />
+                <LoadingIndicator size="inline" />
                 {translate('sessionImport.loading')}
               </div>
             ) : shownSections.length === 0 && failed.length === 0 ? (
@@ -1115,7 +1115,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                           })}
                           {sectionRows.length === 0 && loadingHere ? (
                             <div className="flex h-15 items-center justify-center" data-testid="session-history-section-loading">
-                              <Spinner size="sm" />
+                              <LoadingIndicator size="inline" />
                             </div>
                           ) : null}
                         </SessionHistorySectionBox>
@@ -1149,7 +1149,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             {!holdFirstDraw && sections.length > 0
               ? readingMachines.map((machine) => (
                   <p key={machine} className="flex items-center gap-2 px-2 text-xs text-foreground-muted" data-testid="session-history-machine-reading">
-                    <Spinner size="sm" />
+                    <LoadingIndicator size="inline" />
                     {translate('sessionHistory.machineReading', { device: labelOf(machine) })}
                   </p>
                 ))
@@ -1158,13 +1158,13 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
 
           {/* 脚部:滚动加载的哨兵 + 索引进度。模板上没有总计行 —— 总计只给读屏。 */}
           <div ref={moreRef} className="mt-6 flex min-h-4 flex-wrap items-center gap-3 text-xs text-foreground-muted">
-            {hasMore ? <Spinner size="sm" /> : null}
+            {hasMore ? <LoadingIndicator size="inline" /> : null}
             <span data-testid="session-history-total" className="sr-only">
               {translate('sessionHistory.totalDirectories', { count: sections.length })}
             </span>
             {indexing.length > 0 ? (
               <span className="flex items-center gap-2" data-testid="session-history-progress" role="status" aria-live="polite">
-                <Spinner size="sm" />
+                <LoadingIndicator size="inline" />
                 {progress
                   ? translate('sessionImport.indexing', {
                       indexed: progress.reduce((sum, local) => sum + local.indexed, 0),

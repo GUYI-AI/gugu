@@ -24,7 +24,7 @@ import { autorun } from 'mobx';
 import { observer, useObserver } from 'mobx-react-lite';
 import { collectBackgroundCommands, collectSubagents } from '@renderer/features/sessions/view/background-task-rosters';
 import { dismissSubagent } from '@renderer/features/sessions/view/subagent-dismissals';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
@@ -32,6 +32,8 @@ import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
+import { FullViewComposerContext, FullViewReplyPill } from '@renderer/features/tabs/full-view-composer';
+import { placeIn } from '@renderer/lib/layout/place-in';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
   makeFileLinkHandlers,
@@ -152,6 +154,17 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
+  // The workspace's full view floats this conversation's own composer over the page (@@@full-view-float): the transcript's
+  // composer layer (the slot the composer is portaled into) moves into the box and back, the same nodes, so its draft and focus
+  // stay. A transcript gone meanwhile took its home with it: the layer goes too.
+  const fullView = useContext(FullViewComposerContext);
+  const away = tabKind === 'side-chat' ? null : fullView?.box ?? null;
+  useLayoutEffect(() => {
+    const layer = composerSlot?.parentElement, home = layer?.parentElement;
+    if (!away || !layer || !home) return undefined;
+    placeIn(layer, away);
+    return () => (home.isConnected ? placeIn(layer, home) : layer.remove());
+  }, [away, composerSlot]);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
   const [viewer, setViewer] = useState<
     { src?: string; alt?: string; text?: string; truncated?: boolean } | null
@@ -884,6 +897,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
+      {/* A reply came while the conversation was hidden behind the full view: the line over the floating composer. */}
+      {away && fullView && sessionStore && !sessionStore.seen && <FullViewReplyPill box={away} onClick={fullView.exit} />}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

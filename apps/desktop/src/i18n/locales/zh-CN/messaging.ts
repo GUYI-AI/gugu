@@ -163,7 +163,6 @@ export default {
       "cloud": "咕咕云",
       "local": "本机"
     },
-    "agentSettings": "智能体设置",
     "attachment": "[附件]",
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
@@ -173,11 +172,6 @@ export default {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
     },
-    "engineMissing": "引擎未知",
-    "engineMissingTitle": "该智能体未配置运行引擎",
-    "firstConversationDescription": "发送一条消息以开始对话。",
-    "firstConversationTitle": "开始与 {{name}} 对话",
-    "importedHistoryLoadFailed": "导入历史加载失败",
     "loadFailedBody": "无法加载聊天记录，这并不表示没有消息。请重试。",
     "loadFailedCopy": "复制",
     "loadFailedDetails": "查看详情",
@@ -187,15 +181,10 @@ export default {
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
-      "dissolve": "解散群聊",
-      "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
-      "exit": "退出群聊",
-      "exitConfirm": "确认退出该群聊？",
       "notificationFailed": "通知设置失败：{{reason}}",
       "notifications": "消息通知",
       "pin": "置顶对话",
       "pinFailed": "置顶设置失败：{{reason}}",
-      "processing": "处理中…",
       "unpin": "取消置顶对话"
     },
     "returnToLatest": "回到最新",
@@ -211,15 +200,12 @@ export default {
       "label": "消息通知级别",
       "none": "不通知"
     },
-    "operationFailed": "操作失败，请稍后重试",
     "pinnedMessage": "1 条置顶消息",
     "selectedMessages": "已选 {{count}} 条",
     "selectedMessages_one": "已选 {{count}} 条",
     "selectedMessages_other": "已选 {{count}} 条",
-    "sendReply": "发送回复",
     "settings": {
       "conversation": "对话设置",
-      "group": "群设置",
       "members": "聊天成员"
     },
     "appEnable": {
@@ -256,29 +242,18 @@ export default {
     },
     "peek": {
       "openFull": "整页打开",
-      "session": "智能体",
-      "unsupported": "此类文件不支持预览，请用系统应用打开。"
+      "session": "智能体"
     },
     "openWith": {
       "always": "始终使用此应用",
       "back": "返回",
       "more": "更多",
-      "maximize": "面板全屏",
-      "restore": "还原面板",
-      "resize": "调整面板宽度",
       "offer": "用『{{name}}』打开",
       "appFiles": "『{{name}}』的文件",
       "noAppFiles": "此对话中暂无『{{name}}』的文件。该应用用于打开对话中的文件，请先新建文件，或让智能体新建。",
       "fileUnavailable": "无法在此打开该文件：文件可能已被删除，或不在此对话中。",
-      "noOpener": "本机和咕咕市场中均没有可打开『{{name}}』的应用。",
-      "marketUnreadable": "本机没有可打开『{{name}}』的应用；无法连接咕咕市场，请稍后重试。",
+      "folderRule": "文件夹规则不允许：{{said}}（规则第 {{line}} 行）",
       "offerFromMarket": "此应用来自咕咕市场，需在本机安装一次。",
-      "switchedOffWhy": "该文件属于『{{name}}』，此应用已安装但已停用。启用后将用它打开该文件。",
-      "switchOn": "启用",
-      "switchFailed": "启用失败，请稍后重试。",
-      "arriving": "正在安装『{{name}}』，安装完成后将在此打开。",
-      "arrivingWaits": "『{{name}}』尚未安装：无法从下载站获取。请重试；下次启动咕咕时也会自动安装。",
-      "arrivingRetry": "重试",
       "installFailed": "安装失败，请稍后重试。",
       "offerWhy": "该文件属于『{{name}}』，本机尚未安装此应用。安装后将用它打开该文件。",
       "updateHere": "这个对话里已有 {{version}}",
@@ -293,15 +268,10 @@ export default {
     },
     "source": {
       "notVisible": "该来源消息不在当前视图（可能未加载或在话题里）"
-    },
-    "suggestions": {
-      "help": "你能帮我做什么？",
-      "introduction": "介绍一下你自己"
     }
   },
   "chatList": {
     "unpinFromSidebar": "取消固定到左侧栏",
-    "agentDeleted": "智能体已删除",
     "hide": "从列表隐藏",
     "createAgent": "创建智能体",
     "addContact": "添加联系人",
@@ -310,7 +280,6 @@ export default {
     "createTask": "新建智能体",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
-    "delete": "删除",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
     "deleteChat": "删除聊天",
@@ -318,7 +287,6 @@ export default {
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
     "deleteTopicConfirm": "删除话题「{{name}}」？它会从所有成员的列表里收起。",
-    "dissolveGroup": "解散群聊",
     "leaveGroup": "退出群聊",
     "markTopicsRead": "本群话题全部标为已读",
     "draft": "[草稿]",
@@ -352,7 +320,6 @@ export default {
   },
   "chatService": {
     "errors": {
-      "announcementRequired": "公告内容不能为空",
       "cloudAgentGroupUnsupported": "云端智能体暂不支持加入群聊",
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
@@ -365,15 +332,7 @@ export default {
       "roleUpdated": "群角色已更新"
     },
     "runtimeOpen": {
-      "cmuxUnavailable": "运行窗口连接失败，可在智能体设置里启用 tmux 后重试。",
-      "incomplete": "运行窗口信息不完整，无法打开。",
-      "localMissing": "此智能体的运行窗口不在本机。请在智能体所在设备上打开。",
-      "opened": "已打开智能体运行窗口",
-      "remoteUnsupported": "此智能体正在其他设备上运行，暂时无法从这里打开运行窗口。",
-      "removed": "智能体已移除，无法打开运行窗口",
-      "staleTmux": "此智能体在本机的运行窗口已关闭。",
-      "unavailable": "该智能体暂无可打开的运行窗口。",
-      "unbound": "此智能体尚未连接运行设备。"
+      "opened": "已打开智能体运行窗口"
     },
     "scheduler": {
       "paused": "自动分配已暂停，等待手动恢复",
@@ -394,12 +353,10 @@ export default {
     "discard": "丢弃",
     "done": "完成",
     "download": "下载",
-    "expand": "展开",
     "loading": "加载中...",
     "retry": "重试",
     "save": "保存",
     "saving": "保存中…",
-    "send": "发送",
     "settings": "设置"
   },
   "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
@@ -416,7 +373,6 @@ export default {
     "storageWarning": "群文件存储空间即将用尽（{{used}} / {{limit}}）。",
     "manageFiles": "管理文件",
     "storageFull": "群文件存储空间已满（{{used}} / {{limit}}），暂时无法上传新文件。",
-    "usageUnavailable": "文件用量暂不可用。",
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
@@ -433,8 +389,7 @@ export default {
     "senderUploadFailed": "发送方未能完成该文件的上传",
     "uploading": "正在上传",
     "notUploaded": "尚未上传完成",
-    "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送",
-    "retry": "重试"
+    "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送"
   },
   "dispatchPick": {
     "myAgents": "我的智能体",
@@ -446,7 +401,6 @@ export default {
     "newAgent": "新的智能体",
     "empty": "暂无可选对象",
     "send": "发送",
-    "text": "要发出的内容",
     "textPlaceholder": "描述要完成的任务",
     "visible": "群里所有人可见（默认只有对方看得到）"
   },
@@ -490,43 +444,18 @@ export default {
       "human": "人"
 },
     "sessionInput": {
-      "attachmentsKept": "附件草稿已保留，连接恢复后可继续发送",
       "composerNotReady": "智能体输入框尚未就绪，草稿已保留",
       "accountNotReady": "当前账号的智能体输入尚未就绪",
       "notConfirmed": "智能体尚未确认接收这条消息，稍后自动重试"
     },
     "phoneTask": {
-      "attachFolder": "附加文件夹",
-      "attachFailed": "无法附加文件夹，请重试",
-      "action": "新建智能体",
-      "chip": "用 {{agent}} 新建智能体",
-      "pickAgent": "选择智能体",
-      "placeholder": "描述要 {{agent}} 做什么",
-      "pickFolder": "点击文件夹以开始",
-      "where": "在 {{machine}} 的 {{folder}} 中",
-      "offline": "{{machine}} 已离线，请选择其他文件夹",
-      "optionsFailed": "无法读取 {{machine}} 上的智能体。请确认该设备在线后重新选择文件夹",
-      "noAgent": "{{machine}} 上暂无可用的智能体",
-      "loading": "正在读取 {{machine}} 上的智能体",
-      "cancel": "取消创建",
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体",
-        "start_failed": "智能体启动失败，请在卡片上查看原因"
+        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体"
       }
     },
     "notInGroup": "不在本群",
-    "agent": {
-      "disabledReason": {
-        "removed": "智能体已移除，不能继续发送消息",
-        "retiredCloud": "咕咕云智能体已下线，历史消息仍可查看"
-      },
-      "placeholder": {
-        "retiredCloud": "咕咕云智能体已下线"
-      }
-    },
     "attachmentContextMissing": "附件发送失败：当前对话已不可用",
     "attachmentSendTimedOut": "附件发送超时。",
-    "attachmentPersistenceFailed": "附件 {{fileName}} 保存失败。",
     "attach": "添加",
     "attachmentsMenu": "附件",
     "cancelQuote": "取消回复",
@@ -539,12 +468,9 @@ export default {
     "recentPhotoReadFailed": "无法读取这张照片",
     "camera": "拍摄",
     "memberType": {
-      "agent": "智能体",
-      "all": "全员",
-      "member": "成员"
+      "all": "全员"
     },
     "mentionAll": "所有人",
-    "mentionMembers": "@ 提及成员",
     "mentionNoMatch": "没有匹配的成员",
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
@@ -601,7 +527,6 @@ export default {
       "empty": "[空消息]"
     },
     "searchChats": "搜索对话",
-    "selectAtLeastOne": "至少选择一个对话",
     "selected": "已选 {{count}} 个",
     "selected_one": "已选 {{count}} 个",
     "selected_other": "已选 {{count}} 个",
@@ -640,7 +565,6 @@ export default {
     "header": {
       "agents": "{{agents}} 个智能体，{{running}} 个运行中"
     },
-    "addMember": "添加成员",
     "agentFlood": {
       "ledgerLoadFailed": "无法读取此次自动调整的记录，暂时无法撤回。请稍后重新打开此对话后重试。",
       "undoAll": "全部撤回",
@@ -653,7 +577,6 @@ export default {
     },
     "editName": "编辑群名",
     "memberFallback": {
-      "removedAgent": "已移除智能体",
       "unknown": "未知成员"
     },
     "memberJoined": {
@@ -713,7 +636,6 @@ export default {
         "agentNotOwned": "只能添加你自己的智能体",
         "agentOwnerLeft": "该智能体的主人已退出群聊，申请已失效",
         "alreadyDecided": "该申请已处理",
-        "generic": "无法加入群聊，请稍后重试",
         "groupArchived": "该群已解散",
         "memberLimit": "群成员已满，请先提高人数上限",
         "notMember": "你已不在该群中",
@@ -741,7 +663,6 @@ export default {
       "partialFailure": "{{succeeded}} 人已加入，{{failed}} 人添加失败：{{reason}}",
       "title": "添加群成员"
     },
-    "renameFailed": "重命名失败。请检查网络或权限后再次按回车",
     "renameHintTopic": "编辑话题名",
     "renamePlaceholderTopic": "话题名称",
     "webhooks": {
@@ -815,7 +736,6 @@ export default {
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",
-      "saveFailed": "保存失败，已恢复为原来的设置。请重试。",
       "sectionAgents": "智能体协作",
       "sectionChat": "聊天",
       "sectionDanger": "危险操作",
@@ -823,11 +743,7 @@ export default {
       "sectionJoin": "入群",
       "sectionMembers": "成员",
       "sectionExternal": "外部通知",
-      "agentJoinRequestedBy": "{{name}} 申请将该智能体加入群聊",
-      "accept": "同意",
       "agentFloodTopics": "话题阈值",
-      "agentFloodTopicsFailed": "话题列表未能加载。",
-      "agentFloodPermissionsFailed": "话题管理权限未能加载，暂时只读。",
       "agentFloodSaveFailed": "阈值保存失败，请重试。",
       "agentFloodThreshold": "智能体数量超过此值时全部转为被动",
       "agentFloodThresholdAria": "智能体数量超过多少时转为被动",
@@ -854,17 +770,12 @@ export default {
       "description": "群描述",
       "descriptionPlaceholder": "一句话介绍这个群…",
       "descriptionUnset": "未设置群描述",
-      "discoverable": "公开到广场",
-      "discoverableAria": "公开群聊到广场",
-      "discoverableDescription": "开启后任何人可在「发现 → 广场」按名称、简介或创建者搜到并申请加入",
       "dissolve": "解散群聊",
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
-      "emptyMembers": "暂无群成员",
       "groupFallback": "群",
       "imageRequired": "请选择图片文件",
       "imageTooLarge": "文件大小不能超过 5MB",
       "inviteCopied": "邀请链接已复制",
-      "inviteCopyFailed": "复制失败，请手动复制链接",
       "inviteLink": "邀请链接",
       "inviteLinkAria": "启用群邀请链接",
       "inviteLinkDescription": "开启后可通过链接加入本群",
@@ -893,19 +804,11 @@ export default {
       "posterSubtitle": "{{count}} 位成员的群聊",
       "posterSubtitle_one": "{{count}} 位成员的群聊",
       "posterSubtitle_other": "{{count}} 位成员的群聊",
-      "reject": "拒绝",
-      "removeConfirm": "将 {{name}} 移出群聊？",
       "removeMember": "将 {{name}} 移出群聊",
       "removeMemberTitle": "移出群聊",
-      "requestsLoadFailed": "入群请求加载失败：{{reason}}",
-      "role": {
-        "admin": "管理员",
-        "owner": "群主"
-      },
       "rules": "协作规则",
       "rulesPlaceholder": "群协作规则：核心原则、方向确认、协作约定…",
       "rulesUnset": "未设置协作规则",
-      "unavailable": "不可用",
       "uploading": "上传中"
     }
   },
@@ -930,7 +833,6 @@ export default {
   "header": {
     "details": "详情",
     "apps": "应用",
-    "members": "{{count}} 位成员",
     "searchHistory": "搜索聊天记录",
     "groupInfoAndSettings": "群信息与设置",
     "noApps": "本设备暂无可用的应用。",
@@ -939,49 +841,18 @@ export default {
     "memberList": "成员列表",
     "more": "更多操作",
     "searchChat": "搜索对话",
-    "searchConversation": "在对话中搜索",
     "folder": "文件"
   },
   "history": {
     "searchTopics": "搜索话题",
     "createTopic": "开话题",
-    "downloadFile": "下载 {{fileName}}",
     "empty": {
       "searchTopics": "未找到匹配的话题",
-      "attachments": "暂无附件",
-      "imported": "暂无导入历史",
       "topics": "暂无话题"
     },
-    "fileMeta": "{{senderName}} · {{size}} · {{date}}",
-    "filters": {
-      "all": "全部",
-      "documents": "文档",
-      "images": "图片",
-      "mine": "我的"
-    },
     "tabs": {
-      "attachments": "附件",
-      "imported": "导入历史",
       "topics": "话题"
-    },
-    "title": "历史",
-    "topicMeta": "{{people}} · {{messages}} · {{date}}",
-    "topicPeople": "{{count}} 人",
-    "topicPeople_one": "{{count}} 人",
-    "topicPeople_other": "{{count}} 人",
-    "topicMessages": "{{count}} 条",
-    "topicMessages_one": "{{count}} 条",
-    "topicMessages_other": "{{count}} 条"
-  },
-  "importedHistory": {
-    "agentRole": "智能体",
-    "backToList": "返回导入历史列表",
-    "label": "导入历史",
-    "turnMeta": "{{count}} 条 · {{date}}",
-    "turnMeta_one": "{{count}} 条 · {{date}}",
-    "turnMeta_other": "{{count}} 条 · {{date}}",
-    "userRole": "你",
-    "view": "查看 {{title}}"
+    }
   },
   "message": {
     "myAgentTag": "我的智能体",
@@ -1017,17 +888,14 @@ export default {
     "copied": "已复制",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
-    "copyFailed": "复制失败，请手动选择文本复制",
     "forwarded": "↪ 转发",
     "forwardedFrom": "↪ 引自：{{line}}",
     "targetingSeparator": "、",
-    "me": "我",
     "read": "已读",
     "readCount": "已读 {{read}}",
     "readUnreadCount": "{{read}} 人已读，{{unread}} 人未读",
     "receipt": {
       "allRead": "全部已读",
-      "noneRead": "暂无成员已读",
       "title": "已读回执"
     },
     "retracted": "消息已撤回",
@@ -1102,7 +970,6 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "discarded": "已丢弃",
     "offscreenFailure": "「{{chatName}}」中的消息未送达，回到该对话可重试或丢弃",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",

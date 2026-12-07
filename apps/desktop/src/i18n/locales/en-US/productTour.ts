@@ -5,7 +5,6 @@ export default {
   "previous": "Back",
   "next": "Next",
   "done": "Done",
-  "saveFailed": "Could not save tour progress. Try again.",
   "featureHeader": "Three common features",
   "featuresProgress": "Feature films ({{current}}/{{total}})",
   "filmProgress": "Film progress",
