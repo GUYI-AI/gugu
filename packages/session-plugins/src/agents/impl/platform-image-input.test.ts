@@ -94,7 +94,15 @@ describe('platform model image input', () => {
     expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.capabilities]))).toEqual({
       'glm-5.3': ['thinking', 'tool_use'],
       'glm-5.3-flash': ['thinking', 'tool_use', 'image_in'],
-      'deepseek-v4-pro': ['thinking', 'tool_use'],
+      'deepseek-v4-pro': ['tool_use'],
+    });
+  });
+
+  it('kimi: thinking and support_efforts come from each model\'s contract levels; [] declares no thinking', () => {
+    const overlay = materialize('kimi', 'acp', 'glm-5.3').tomlOverlays!.at(-1)!;
+    const models = (overlay.patch as { models: Record<string, { support_efforts?: string[] }> }).models;
+    expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.support_efforts ?? null]))).toEqual({
+      'glm-5.3': ['low', 'high', 'max'], 'glm-5.3-flash': ['low'], 'deepseek-v4-pro': null,
     });
   });
 
