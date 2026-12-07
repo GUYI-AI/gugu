@@ -35,6 +35,7 @@ import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, 
 import { UserMessageEditor } from './UserMessageEditor';
 import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
+import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
 import { messageEditorMetrics } from './message-editor-metrics';
 import {
   attachmentStrip,
@@ -348,6 +349,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
     <div
       ref={setMenuRoot}
       data-user-card={props.data.id}
+      {...rvAttributes(saidMarker(props.data))}
       data-conversation-bubble-key={props.conversation ? conversationBubbleKey(props.data) : undefined}
       data-user-card-expandable={props.conversation && !isExpanded() && isOverflowing() ? 'true' : undefined}
       class={`${card({ state: isOverflowing() && !isExpanded() ? 'overflowing' : 'static', current: isGenerating() })} ${userCardGroup}`}

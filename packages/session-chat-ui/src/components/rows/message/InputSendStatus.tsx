@@ -5,11 +5,18 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { vars } from '@session-chat/styles/theme.css';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
+import { SAID_LOOK, saidMarker } from '@session-chat/state/rv-marker';
 
 export const INPUT_SEND_FAILURE_HEIGHT = 22;
-export const inputSendStatusHeight = (item: ChatMessage): number => item.publicationFailed || inputSendLook(item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
+/** A person's message is drawn by its render-verify marker (@@@rv-marker), so the page and the check read one field. */
+function sendLook(item: ChatMessage, status: ChatMessage['sendStatus']): 'sending' | 'delivered' | 'failed' | null {
+  if (item.publicationFailed) return 'failed';
+  const marker = saidMarker({ ...item, sendStatus: status });
+  return marker && status ? SAID_LOOK[marker.state] : inputSendLook(status);
+}
+export const inputSendStatusHeight = (item: ChatMessage): number => sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
-/** Three looks (`inputSendLook`): sending is a ring beside the unchanged bubble, its reason in the tooltip; delivered
+/** Three looks (`sendLook`): sending is a ring beside the unchanged bubble, its reason in the tooltip; delivered
  * draws nothing; failed adds one measured line with its resend. */
 export function InputSendStatus(props: { item: ChatMessage; right: number; top: number }) {
   const t = useChatTranslator();
@@ -19,7 +26,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
     ? { state: 'failed' as const, error: 'native_conversation_publication_denied', retryable: false, reason: undefined } : props.item.sendStatus;
   const canRetry = () => !props.item.publicationFailed && !!commands().onRetrySend && (status()?.state === 'unknown'
     ? status()?.retryable === true : status()?.retryable !== false);
-  const ended = () => inputSendLook(status()) === 'failed';
+  const ended = () => sendLook(props.item, status()) === 'failed';
   const manual = () => ended() && (props.item.publicationFailed || !!commands().canDiscardSend?.(props.item.id)) && !!commands().onInputSendFailureMount;
   createEffect(() => {
     const root = failureRoot(), mount = commands().onInputSendFailureMount;
@@ -29,7 +36,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
     if (cleanup) onCleanup(cleanup);
   });
   return <>
-    <Show when={inputSendLook(status()) === 'sending'}>
+    <Show when={sendLook(props.item, status()) === 'sending'}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" class="gg-ring-march" role="img"
         aria-label={t('transcript.sending')} data-send-state={status()?.state}
         style={{ position: 'absolute', right: `${props.right}px`, top: `${props.top}px`, opacity: .56, color: vars.fgMuted }}>
