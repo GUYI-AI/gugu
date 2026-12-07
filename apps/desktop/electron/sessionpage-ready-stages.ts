@@ -198,7 +198,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
-    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost, getSessionpageAuth)
+    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,

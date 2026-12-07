@@ -87,6 +87,12 @@ export type SessionSnapshot = {
   not_reached?: string[];
   /** The chat the session was created in (sessionBornInChatId); null = in no chat. */
   chat_id: string | null;
+  /**
+   * session_get only: whether this session's agent holds a seat in chat_id (birthChatSeat). Being created in a chat does
+   * not seat it there: the join can wait for approval or fail, and then `chat_join_failure` says why.
+   */
+  chat_membership?: 'member' | 'unconfirmed';
+  chat_join_failure?: string;
   title: string;
   provider_id: string;
   /** Panel (acp) or terminal (pty). Reported explicitly so a caller never has to infer the shape from

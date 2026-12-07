@@ -675,6 +675,11 @@ async function resolveChatIdInput(chatId, deps) {
   if (/^[0-9a-f-]+$/i.test(publicId) && publicId.includes('-')) {
     throw new Error(`chat_id ${publicId} is not a valid ID. Copy the exact chat ID from the delivery context or message_conversations; a UUID must have the 8-4-4-4-12 form.`)
   }
+  // Hex without dashes and with a letter: the first characters of a UUID, as ids are cited in text ("8+ characters"). As
+  // an opaque id it names no chat, and every read of it comes back empty.
+  if (/^[0-9a-f]{8,}$/i.test(publicId) && /[a-f]/i.test(publicId)) {
+    throw new Error(`chat_id ${publicId} is a shortened ID. Pass the whole chat ID (8-4-4-4-12) from the delivery context or message_conversations.`)
+  }
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
   if (!/^\d+$/.test(publicId)) return publicId
@@ -906,9 +911,11 @@ function summarizeWorkspaceItem(item) {
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows) || !rows.length) {
+    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
+    // does (or no chat has this id), not that the chat is empty.
     throw new Error(
-      `Could not read the member list of chat ${chatId}. This does not mean it has no members (you are one); this read failed. `
-      + 'Retry once; if it still fails the chat is not visible to you now: check with message_conversations whether you are still in it.'
+      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
+      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
     )
   }
   return rows

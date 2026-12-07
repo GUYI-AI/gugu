@@ -544,6 +544,13 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     await callTool('message_members', { chat_id: ` ${chatId} ` }, { restGet, restRpc })
     expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
   })
+  test.each(['f88978e6', 'f88978e622fa4bdfaeb70ffdc51b4d8f'])('a shortened or dashless chat id %s is refused before any read', async (chatId) => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: chatId }, { restGet, restRpc }))
+      .rejects.toThrow(`chat_id ${chatId} is a shortened ID`)
+    expect(restRpc).not.toHaveBeenCalled()
+  })
   test.each([
     '00000000-0000-4000-8000-e000000000001', // an extra e in the last segment, as copied wrong
     '00000000-0000-4000-8000-00000000000',   // a missing one
