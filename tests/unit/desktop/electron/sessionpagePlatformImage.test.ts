@@ -48,7 +48,7 @@ describe('platform image generation', () => {
 
     expect(tool().available()).toBe(true)
     const result = await tool().run({ prompt: 'a red fox', size: '1024x1024' }, auth, signal())
-    expect(invoke.mock.calls[0]![1]).toEqual({ action: 'media_models', modality: 'image' })
+    expect(invoke.mock.calls[0]![1]).toEqual({ action: 'media_models', modality: 'image', size: '1024x1024', edit: false })
     const [url, request] = fetch.mock.calls[0]!
     expect(url).toBe('https://staging.example.test/v1/images/generations')
     // No egress header deadline: the upstream takes about a minute; the tool's own 180 s signal bounds it.
@@ -91,6 +91,8 @@ describe('platform image generation', () => {
     picture()
     await tool().run({ prompt: 'make it blue', size: '1024x1536', image: { bytes: JPEG, contentType: 'image/jpeg' }, options: { quality: 'high' } },
       auth, signal())
+    // The price asked for is this edit's: the gateway may price an edit, and its size, differently.
+    expect(invoke.mock.calls[0]![1]).toEqual({ action: 'media_models', modality: 'image', size: '1024x1536', edit: true })
     const [url, request] = fetch.mock.calls[0]!
     expect(url).toBe('https://staging.example.test/v1/images/edits')
     expect(request!.headers).toEqual({ Authorization: 'Bearer fixture-token' })

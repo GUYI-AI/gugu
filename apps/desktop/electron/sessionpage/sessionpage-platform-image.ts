@@ -27,16 +27,18 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
     const models = granted(IMAGE_ROUTE)
     return models.length > 0 && !!platformToolRelayForSession(sessionId, IMAGE_ROUTE, models)
   }
-  const models = async (authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal) => {
+  /** The listing, priced for one call when it is named: the gateway may price an edit, or another size, differently. */
+  const models = async (authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal,
+    call?: { size: string; edit: boolean }) => {
     if (!available()) throw new Error('The current platform session does not grant image generation')
-    return invokeMediaModelAccess(await authenticate(signal), { action: 'media_models', modality: 'image' }, signal)
+    return invokeMediaModelAccess(await authenticate(signal), { action: 'media_models', modality: 'image', ...call }, signal)
   }
   return {
     available,
-    models,
+    models: (authenticate, signal) => models(authenticate, signal),
     run: async ({ prompt, size, model: requested, image, options }, authenticate, requestSignal) => {
       const signal = anySignal([requestSignal, AbortSignal.timeout(180_000)])
-      const listing = await models(authenticate, signal) as ImageListing
+      const listing = await models(authenticate, signal, { size, edit: !!image }) as ImageListing
       const offered = listing.models ?? []
       const model = requested ?? listing.default
       if (!model) throw platformToolFailure('No image model is offered to this account.', 'not-charged', 'Image generation is not available here.')

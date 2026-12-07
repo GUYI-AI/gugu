@@ -198,7 +198,7 @@ async function invokeModelAccess(
 
 export function invokeMediaModelAccess(
   auth: RuntimeAuth,
-  body: ({ action: 'generate_video' | 'video_status'; session_id: string } | { action: 'media_models'; modality: 'video' | 'image' }) & Record<string, unknown>,
+  body: ({ action: 'generate_video' | 'video_status'; session_id: string } | { action: 'media_models'; modality: 'video' | 'image'; size?: string; edit?: boolean }) & Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, body, signal)
