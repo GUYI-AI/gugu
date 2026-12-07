@@ -1,4 +1,6 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { placeIn, surfaceHost } from '@renderer/lib/layout/place-in'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import './phone-chat-dock.css'
@@ -31,14 +33,20 @@ function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: 
  * 它把自己的高度写成所在那一栏里 [data-chat-dock-reads] 元素的 --chat-dock-h,消息流在最后一条后面让出同样高的一格,滚到底时最后一条落在运行条上面。
  * `above` 是运行条那一行:固定高度,里面有没有 pill 都不改变这一摞的高度,所以运行条出现、消失不改变布局。
  * reserve:没有消息流可让(空态、骨架)时,在列底占一格同高的位置,空态的内容不被盖住。
+ * away:这一摞此刻画在别处(块的完整视图里浮在页底的那一格,chatPartSlotKey 'composer');null = 在自己这一栏。
+ * 搬过去的是同一个实例(@@@placed-surface):草稿、焦点、正在跑的运行条原样跟着;这一栏的让位高度照旧按它写。
  */
-export function ChatBottomDock({ reserve, above, running = false, children }: { reserve: boolean; above?: ReactNode; running?: boolean; children: ReactNode }) {
+export function ChatBottomDock({ reserve, above, running = false, away, children }: { reserve: boolean; above?: ReactNode; running?: boolean; away?: HTMLElement | null; children: ReactNode }) {
   const mobile = useMobileShell()
   const ref = useRef<HTMLDivElement | null>(null)
+  const home = useRef<HTMLDivElement | null>(null)
+  const [host] = useState(() => surfaceHost('contents'))
   const columnId = useId()
   const hasAbove = Boolean(above)
+  useLayoutEffect(() => placeIn(host, away ?? home.current), [host, away])
+  useLayoutEffect(() => () => host.remove(), [host])
   useLayoutEffect(() => {
-    const el = ref.current, column = el?.parentElement
+    const el = ref.current, column = home.current?.parentElement
     if (!el || !column) return
     // The reserved running row stays stable even when empty. Avatars avoid only
     // the cards that are actually present, using this same height observation.
@@ -72,10 +80,11 @@ export function ChatBottomDock({ reserve, above, running = false, children }: { 
   return (
     <>
       {reserve && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={ref} data-chat-bottom-dock="" data-running-status={running || undefined} className={`${composerSlotClass} absolute!${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      <div ref={home} className="contents" />
+      {createPortal(<div ref={ref} data-chat-bottom-dock="" data-running-status={running || undefined} className={`${composerSlotClass} absolute!${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={composerSlotInnerClass}>{children}</div>
-      </div>
+      </div>, host)}
     </>
   )
 }
