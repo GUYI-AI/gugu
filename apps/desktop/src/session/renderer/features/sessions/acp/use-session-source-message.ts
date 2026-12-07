@@ -5,22 +5,20 @@ import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
-import { outlinedBackTo } from '../view/session-timeline-outline';
+import type { ReadBackTo } from '@/components/session-watch/read-back';
+import { outlinedAbove } from '../view/session-timeline-outline';
 
 type SourceStore = {
   sessionId: string;
   chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } };
   canLoadOlderHistory: boolean;
-  /** `back`: turns known to lie above what is loaded, newest first, the last one the turn to reach (the stream's `older`). */
-  loadOlderHistory(back?: readonly string[]): Promise<TranscriptTurn[]>;
+  /** The page above what is loaded; with `to`, everything back to that turn (`read-back`). */
+  loadOlderHistory(to?: ReadBackTo): Promise<TranscriptTurn[]>;
   /** Changes whenever the store starts its history over (reattach, revert): pages read before that belong to nothing. */
   historyEpoch?: number;
   /** The store draws the pages it reads itself (a timeline it follows): the list is not handed them. */
   historyManagedByHost?: boolean;
 };
-
-/** How many turns a reveal reading back to a far message lets pile up before it prepends them. */
-const REVEAL_BATCH_TURNS = 300;
 
 /** The chat reveal controller, with the session's history loader and virtual list. */
 export function useSessionSourceMessage(store: SourceStore | null | undefined, view: MutableRefObject<ChatView | null>, onMissing: () => void) {
@@ -44,14 +42,16 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   }, [store]);
 
   // Top-edge pagination and quote navigation share this request, so one page is prepended once.
-  // `until` (a reveal reading back to a far message): keep reading pages until one of them satisfies it, prepending
-  // them a batch at a time. Each prepend rebuilds the list, so thirty pages landed one by one are thirty rebuilds on
-  // the way to a place the reader has not seen yet, while all of them landed at once is one rebuild that holds the
-  // window for seconds. The list's own asks meanwhile join this request.
-  const loadOlder = useCallback(async (until?: (turns: readonly TranscriptTurn[]) => boolean, back?: readonly string[]) => {
+  // `to` (a reveal reading back to a far message): the store reads all the way there, and what it read is prepended at once.
+  const loadOlder = useCallback(async (to?: ReadBackTo) => {
     const current = latest.current;
     if (!current) return [];
-    if (loading.current?.store === current) return loading.current.promise;
+    while (loading.current?.store === current) {
+      const inFlight = loading.current.promise;
+      if (!to) return inFlight;
+      // A read to a far message starts from the page being read, not instead of it.
+      await inFlight.catch(() => undefined);
+    }
     const currentView = view.current;
     const epoch = current.historyEpoch;
     // A store that started over while pages were being read has drawn its history anew, without them.
@@ -67,20 +67,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     // next is the page above. Kept as "in flight" through the frame a prepend waits, that ask got this finished request back.
     const over = () => { if (loading.current?.promise === request) loading.current = null; };
     const request: Promise<TranscriptTurn[]> = (async () => {
-      let held = await current.loadOlderHistory(back);
-      if (until) {
-        let found = until(held);
-        while (!found && held.length && current.canLoadOlderHistory && shown()) {
-          const older = await current.loadOlderHistory();
-          if (!older.length) break;
-          found = until(older);
-          if (!found && held.length + older.length > REVEAL_BATCH_TURNS) {
-            await land(held);
-            held = older;
-          } else held = [...older, ...held];
-        }
-        if (!shown()) held = [];
-      }
+      const held = await current.loadOlderHistory(to);
       over();
       await land(held);
       return held;
@@ -115,14 +102,13 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     void revealSourceMessage(reference, {
       showLoaded,
       load: async () => {
-        const holds = (turns: readonly TranscriptTurn[]) => resolveConversationMessageReference(turns, reference, current.sessionId) !== null;
-        // What the rail's outline knows of the way there: the first read goes back along it in one go.
-        let back = source?.kind === 'session' ? outlinedBackTo(current.sessionId, source.itemId) : [];
-        while (valid() && current.canLoadOlderHistory) {
-          const turns = await loadOlder(holds, back);
-          back = [];
+        if (valid() && current.canLoadOlderHistory) {
+          await loadOlder({
+            // What the rail's outline knows of the way there.
+            through: source?.kind === 'session' ? outlinedAbove(current.sessionId, source.itemId) : [],
+            reach: (turn) => resolveConversationMessageReference([turn], reference, current.sessionId) !== null,
+          });
           if (showLoaded()) return;
-          if (!turns.length) break;
         }
         throw new Error('Original session message is unavailable');
       },

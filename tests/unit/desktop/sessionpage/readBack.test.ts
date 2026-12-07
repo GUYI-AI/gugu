@@ -48,6 +48,7 @@ function pageByPage(page: (before: string) => TimelineOlderResult, before: strin
   }
 }
 const ids = (turns: readonly TranscriptTurn[]) => turns.map((one) => one.id)
+const is = (id: string) => (one: TranscriptTurn) => one.id === id
 
 it('a stretch is exactly the turns from its cut up to where it was asked before', async () => {
   for (let seed = 1; seed <= 60; seed += 1) {
@@ -55,7 +56,7 @@ it('a stretch is exactly the turns from its cut up to where it was asked before'
     const h = host(40 + Math.floor(random() * 200), random, 1 + Math.floor(random() * 30))
     const b = 2 + Math.floor(random() * (h.turns.length - 2))
     const s = Math.floor(random() * b)
-    const stretch = await readStretch(h.read, h.turns[b]!.id, h.turns[s]!.id)
+    const stretch = await readStretch(h.read, h.turns[b]!.id, is(h.turns[s]!.id))
     expect(ids(stretch!.turns), `seed ${seed}`).toEqual(ids(h.turns.slice(s, b)))
     expect(stretch!.hasOlder).toBe(s > 0)
   }
@@ -63,38 +64,66 @@ it('a stretch is exactly the turns from its cut up to where it was asked before'
 
 it('a cut the history does not have makes its stretch the whole rest', async () => {
   const h = host(50, rng(7), 8)
-  const stretch = await readStretch(h.read, 't30', 'gone')
+  const stretch = await readStretch(h.read, 't30', is('gone'))
   expect(ids(stretch!.turns)).toEqual(ids(h.turns.slice(0, 29)))
   expect(stretch!.hasOlder).toBe(false)
 })
 
-it('stretches read at the same time and joined in order are the turns from the last cut up; no more are in flight than the width', async () => {
+it('stretches read at the same time and joined in order are the turns from the target up; no more are in flight than the width', async () => {
   for (let seed = 1; seed <= 120; seed += 1) {
     const random = rng(seed * 31)
     const h = host(60 + Math.floor(random() * 400), random, 1 + Math.floor(random() * 40))
     const b = h.turns.length - 1 - Math.floor(random() * 10)
     const target = Math.floor(random() * (b - 1))
-    // What a rail knows of the way: some of the turns in between (it leaves out the ones it does not show), and the target.
-    const known = h.turns.slice(target + 1, b).filter(() => random() < 0.7).map((one) => one.id).reverse().concat(h.turns[target]!.id)
-    const cuts = cutsThrough(known, 1 + Math.floor(random() * 60))
+    // What a rail knows of the way: some of the turns in between (it leaves out the ones it does not show). One time
+    // in three it does not know the target, and then it gives all it has, the turns below the target too.
+    const outlined = (from: number) => h.turns.slice(from, b).filter(() => random() < 0.7).map((one) => one.id).reverse()
+    const through = random() < 0.33 ? outlined(0).filter((id) => id !== h.turns[target]!.id) : outlined(target + 1)
+    const every = 1 + Math.floor(random() * 60)
     const width = 1 + Math.floor(random() * 6)
     const landed: string[] = []
     let joinAt = h.turns[b]!.id
-    await readBack({ read: h.read, before: h.turns[b]!.id, cuts, width, land: (stretch) => {
+    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through, reach: is(h.turns[target]!.id) }, every, width, land: (stretch) => {
       // Each stretch ends where the one before it began.
       expect(stretch.turns.at(-1)?.id, `seed ${seed}`).toBe(h.turns[h.turns.findIndex((one) => one.id === joinAt) - 1]!.id)
       landed.unshift(...ids(stretch.turns))
       joinAt = stretch.turns[0]!.id
       return true
     } })
-    expect(landed, `seed ${seed}`).toEqual(ids(h.turns.slice(target, b)))
+    // Everything from the target up, and nothing landed from beyond the stretch that held it.
+    const from = h.turns.findIndex((one) => one.id === landed[0])
+    expect(landed, `seed ${seed}`).toEqual(ids(h.turns.slice(from, b)))
+    expect(from, `seed ${seed}`).toBeLessThanOrEqual(target)
+    const below = through.map((id) => h.turns.findIndex((one) => one.id === id)).filter((at) => at < target)
+    expect(from, `seed ${seed}`).toBeGreaterThanOrEqual(Math.min(target, ...below.slice(0, every)))
     expect(h.most()).toBeLessThanOrEqual(width)
-    // The same turns a reader going page by page holds, less what its last page brought beyond the target.
-    const sequential = pageByPage(h.page, h.turns[b]!.id, h.turns[target]!.id)
-    expect(landed).toEqual(sequential.held.slice(sequential.held.indexOf(h.turns[target]!.id)))
-    // The price: at most one page more per cut than going page by page.
-    expect(h.log.length, `seed ${seed}`).toBeLessThanOrEqual(sequential.pages + cuts.length)
   }
+})
+
+it('with nothing known of the way it is one stretch, the pages one after another; with nothing to reach, the page before', async () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const random = rng(seed * 17)
+    const h = host(60 + Math.floor(random() * 300), random, 1 + Math.floor(random() * 40))
+    const b = h.turns.length - 1
+    const target = Math.floor(random() * (b - 1))
+    const landed: TranscriptTurn[][] = []
+    await readBack({ read: h.read, before: h.turns[b]!.id, to: { through: [], reach: is(h.turns[target]!.id) }, every: 300, width: 6, land: (stretch) => { landed.push(stretch.turns); return true } })
+    const sequential = pageByPage(h.page, h.turns[b]!.id, h.turns[target]!.id)
+    expect(landed.map(ids), `seed ${seed}`).toEqual([sequential.held.slice(sequential.held.indexOf(h.turns[target]!.id))])
+    expect(h.log.length, `seed ${seed}`).toBe(sequential.pages)
+    expect(h.most()).toBe(1)
+    const page: TranscriptTurn[][] = []
+    await readBack({ read: h.read, before: h.turns[b]!.id, every: 300, width: 6, land: (stretch) => { page.push(stretch.turns); return true } })
+    expect(page.map(ids)).toEqual([ids(h.page(h.turns[b]!.id).turns)])
+    expect(h.log.length).toBe(sequential.pages + 1)
+  }
+})
+
+it('a turn that is nowhere is read for up to the top, once', async () => {
+  const h = host(120, rng(5), 10)
+  const landed: string[] = []
+  await readBack({ read: h.read, before: 't100', to: { through: ['t80', 't50', 't20'], reach: is('gone') }, every: 1, width: 3, land: (stretch) => { landed.unshift(...ids(stretch.turns)); return true } })
+  expect(landed).toEqual(ids(h.turns.slice(0, 99)))
 })
 
 it('cuts stale or out of order never land a turn out of place: the join ends where one does not fit', async () => {
@@ -102,7 +131,7 @@ it('cuts stale or out of order never land a turn out of place: the join ends whe
   const landed: string[] = []
   let joinAt = 't100'
   // t40 was cut before t70 (out of order): the first stretch runs from t40 up, the second finds no t70 below t40.
-  await readBack({ read: h.read, before: 't100', cuts: ['t40', 't70', 't10'], width: 3, land: (stretch) => {
+  await readBack({ read: h.read, before: 't100', to: { through: ['t40', 't70'], reach: is('t10') }, every: 1, width: 3, land: (stretch) => {
     if (stretch.turns.at(-1)?.id !== h.turns[h.turns.findIndex((one) => one.id === joinAt) - 1]?.id) return false
     landed.unshift(...ids(stretch.turns))
     joinAt = stretch.turns[0]!.id
@@ -114,16 +143,16 @@ it('cuts stale or out of order never land a turn out of place: the join ends whe
 it('stops reading when a stretch does not join, and a failed read is the read back\'s failure', async () => {
   const h = host(300, rng(11), 10)
   let lands = 0
-  await readBack({ read: h.read, before: 't300', cuts: ['t250', 't200', 't150', 't100', 't50'], width: 2, land: () => { lands += 1; return false } })
+  await readBack({ read: h.read, before: 't300', to: { through: ['t250', 't200', 't150', 't100'], reach: is('t50') }, every: 1, width: 2, land: () => { lands += 1; return false } })
   expect(lands).toBe(1)
   const asked = h.log.length
   await new Promise((resolve) => setTimeout(resolve, 5))
   // No page is asked for after the join ended: the stretch in flight stops at the page it was on, the rest never start.
   expect(h.log.length).toBe(asked)
-  await expect(readBack({ read: async () => { throw new Error('line down') }, before: 't9', cuts: ['t5', 't1'], width: 2, land: () => true })).rejects.toThrow('line down')
+  await expect(readBack({ read: async () => { throw new Error('line down') }, before: 't9', to: { through: ['t5'], reach: is('t1') }, every: 1, width: 2, land: () => true })).rejects.toThrow('line down')
 })
 
-it('cuts are one every so many known turns, and the turn to reach', () => {
+it('cuts are one every so many known turns, and the last of them', () => {
   const known = Array.from({ length: 10 }, (_, at) => `k${at}`)
   expect(cutsThrough(known, 4)).toEqual(['k3', 'k7', 'k9'])
   expect(cutsThrough(known, 5)).toEqual(['k4', 'k9'])

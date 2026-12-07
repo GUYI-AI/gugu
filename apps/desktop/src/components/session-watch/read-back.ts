@@ -18,15 +18,25 @@ import type { TimelineOlderResult } from '@gugu/session-core/session-record/cont
  * in order they are what one reader going page by page would hold. That holds for any cuts: a cut the history does not
  * have makes its stretch run to the top, where the join ends. The price of a cut is the part of one page that lies
  * beyond it, read twice.
+ *
+ * This is the one way older turns are read. With nothing known of the way there are no cuts, and the read back is one
+ * stretch: the pages one after another until the turn to reach is held. With nothing to reach it is the page before.
  */
 
 type ReadPage = (before: string) => Promise<TimelineOlderResult>
+type Reach = (turn: TranscriptTurn) => boolean
 
 /**
- * `H[until..before)`: pages read back from `before` until one holds `until`, cut there. The whole rest when none does.
- * `wanted`: asked after each page; null once the stretch is wanted no more.
+ * Where a read back goes. `through`: turns known to lie above what is held, newest first (a rail's outline), all of
+ * them newer than the turn to reach; none when nothing is known. `reach`: says the turn to reach when it sees it.
  */
-export async function readStretch(read: ReadPage, before: string, until: string, wanted: () => boolean = () => true): Promise<TimelineOlderResult | null> {
+export type ReadBackTo = { through: readonly string[]; reach: Reach }
+
+/**
+ * `H[until..before)`: pages read back from `before` until one holds a turn `until` says, cut there. The whole rest
+ * when none does. `wanted`: asked after each page; null once the stretch is wanted no more.
+ */
+export async function readStretch(read: ReadPage, before: string, until: Reach, wanted: () => boolean = () => true): Promise<TimelineOlderResult | null> {
   let turns: TranscriptTurn[] = []
   let epoch: string | undefined
   for (let from = before; ;) {
@@ -35,7 +45,7 @@ export async function readStretch(read: ReadPage, before: string, until: string,
     // Another history answered: what was gathered is not a stretch of it. The reader takes this page as it would alone.
     if (epoch !== undefined && page.epoch !== epoch) return page
     epoch = page.epoch
-    const at = page.turns.findIndex((turn) => turn.id === until)
+    const at = page.turns.findIndex(until)
     if (at >= 0) return { epoch, turns: [...page.turns.slice(at), ...turns], hasOlder: at > 0 || page.hasOlder }
     turns = [...page.turns, ...turns]
     const oldest = page.turns.at(0)
@@ -44,11 +54,7 @@ export async function readStretch(read: ReadPage, before: string, until: string,
   }
 }
 
-/**
- * The cuts of a read back through `known`: turns of the history older than what is held, newest first, the last one
- * the turn to reach. One cut every `every` of them, and the last. `every` is a few pages' worth: a cut costs part of a
- * page, so a stretch should be several.
- */
+/** The cuts of a read back through `known` (newest first): one every `every` of them, and the last. */
 export function cutsThrough(known: readonly string[], every: number): string[] {
   const cuts: string[] = []
   for (let at = every - 1; at < known.length - 1; at += every) cuts.push(known[at]!)
@@ -58,25 +64,31 @@ export function cutsThrough(known: readonly string[], every: number): string[] {
 }
 
 /**
- * Reads `H[cuts.at(-1)..before)` as its stretches, at most `width` at a time, and hands them to `land` newest first,
- * each as soon as it and all the newer ones are in. `land` says whether the stretch joined what is held; when it did
- * not (the history moved on meanwhile), or a stretch reached the top, nothing older is landed.
+ * Reads back from `before` to the turn `to.reach` says: one stretch per `every` turns of `to.through` and one from
+ * the last of them on, at most `width` at a time. Hands them to `land` newest first, each as soon as it and all the
+ * newer ones are in. `land` says whether the stretch joined what is held; when it did not (the history moved on
+ * meanwhile), or a stretch held the turn to reach or the top, nothing older is landed. Without `to`: the page before.
  */
 export async function readBack(input: {
   read: ReadPage
   before: string
-  cuts: readonly string[]
+  to?: ReadBackTo
+  every: number
   width: number
   land: (stretch: TimelineOlderResult) => boolean
 }): Promise<void> {
-  const { read, cuts, width, land } = input
+  const { read, width, land } = input
+  // Nothing to reach: any turn will do, and the stretch is the first page.
+  const reach = input.to?.reach ?? (() => true)
+  const cuts = cutsThrough(input.to?.through ?? [], input.every)
+  const ends: Reach[] = [...cuts.map((id) => (turn: TranscriptTurn) => turn.id === id), reach]
   let stopped = false
   const quiet = (one: Promise<unknown>) => one.then(() => undefined, () => undefined)
   // Stretch `at` starts when stretch `at - width` is in: at most `width` are being read.
   const stretches: Promise<TimelineOlderResult | null>[] = []
-  for (let at = 0; at < cuts.length; at += 1) {
-    const turn = at < width ? Promise.resolve() : quiet(stretches[at - width]!)
-    const stretch = turn.then(() => (stopped ? null : readStretch(read, at === 0 ? input.before : cuts[at - 1]!, cuts[at]!, () => !stopped)))
+  for (let at = 0; at < ends.length; at += 1) {
+    const start = async () => (stopped ? null : readStretch(read, at === 0 ? input.before : cuts[at - 1]!, ends[at]!, () => !stopped))
+    const stretch = at < width ? start() : quiet(stretches[at - width]!).then(start)
     // One that fails after the join ended is nobody's to hear.
     void quiet(stretch)
     stretches.push(stretch)
@@ -84,7 +96,7 @@ export async function readBack(input: {
   try {
     for (const reading of stretches) {
       const stretch = await reading
-      if (!stretch || !land(stretch) || !stretch.hasOlder) return
+      if (!stretch || !land(stretch) || !stretch.hasOlder || stretch.turns.some(reach)) return
     }
   } finally {
     stopped = true

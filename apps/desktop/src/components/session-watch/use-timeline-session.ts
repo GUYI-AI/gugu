@@ -1,3 +1,4 @@
+import type { ReadBackTo } from './read-back'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   LeanPage,
@@ -154,11 +155,11 @@ export function useTimelineSession(
   }, [timeline])
 
   /** 懒加载更早的轮。翻不动了由宿主报 hasOlder=false，界面据此收起入口。 */
-  const loadOlder = useCallback(async () => {
+  const loadOlder = useCallback(async (to?: ReadBackTo) => {
     const reader = stream.current
     if (!reader || !enabled) return
     try {
-      await reader.older()
+      await reader.older(to)
     } catch (err) {
       if (stream.current === reader) setActionError(describe(err))
     }
