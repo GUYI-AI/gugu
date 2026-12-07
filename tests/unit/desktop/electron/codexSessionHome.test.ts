@@ -7,7 +7,7 @@ import {
   materializeCodexSessionBundle,
   pluginRegistry,
 } from '@gugu/session-plugins/agents'
-import { diffAgentHome, importAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
+import { AGENT_HOME_MARKER, diffAgentHome, importAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { applySessionMaterialization } from '../../../../apps/desktop/electron/session-materialization'
 
 // 这组判据钉的是 owner 2026-08-14 报的那个 bug 的根因:咕咕曾给每个会话**合成**一个 CODEX_HOME。
@@ -49,7 +49,7 @@ function codexBundle(guguHome: string, userHome: string) {
 }
 
 describe('Codex 会话不再动用户的 home', () => {
-  it('replaces the old generated trust-only overlay during upgrade and preserves edited managed files', async () => {
+  it('replaces the old generated trust-only overlay during upgrade and keeps edited managed files', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gugu-codex-home-upgrade-'))
     try {
       const bundle = pluginRegistry.get('codex')!.capabilities.sessionBundle!
@@ -68,8 +68,9 @@ describe('Codex 会话不再动用户的 home', () => {
       const options = { migratedFrom: 'shared' as const, groups: new Set(['settings'] as const) }
       const edited = `# kept on purpose\n${generated}`
       await writeFile(target, edited)
-      await expect(importAgentHome(home, options)).rejects.toThrow('Managed configuration already differs')
+      expect((await importAgentHome(home, options)).issues).toEqual([{ path: 'config.toml', reason: 'kept' }])
       expect(await readFile(target, 'utf8')).toBe(edited)
+      await rm(join(home.shadowHome, AGENT_HOME_MARKER))
 
       await writeFile(target, generated)
       await importAgentHome(home, options)
