@@ -382,7 +382,9 @@ async function unpack(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
   const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(bytes)
   const all = Object.values(zip.files)
-  const refusal = archiveRefusal(all.map((entry) => entry.name))
+  // The name as written in the archive: JSZip rewrites `..` in `entry.name`, so the path rules only bite on
+  // `unsafeOriginalName` (#2417). The desktop unpack (market-catalog) checks the same field.
+  const refusal = archiveRefusal(all.map((entry) => entry.unsafeOriginalName ?? entry.name))
   if (refusal) throw new Error(refusal)
   const files = new Map<string, Uint8Array>()
   const entries: BundleEntry[] = []

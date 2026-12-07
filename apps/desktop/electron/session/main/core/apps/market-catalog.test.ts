@@ -585,11 +585,9 @@ describe('CloudExtensionMarket.materialize', () => {
     await expect(market.materialize('gone-now', '1.0.0')).rejects.toThrow(/no longer available/);
   });
 
-  it('归档里带 `../` 的条目,解不到目标目录外面去', async () => {
-    // 实测(2026-09-10,jszip 3.10.1):`loadAsync` 自己会把 `../escaped.js` 规范化成
-    // `escaped.js` —— 也就是说 `..` 这一族到不了我们的判据面前。这条用例钉的是**结果**
-    // (东西没跑到外面去),而不是「谁拦下的」;判据本身由 bundleEntryRejection 那组直接测。
-    // ⚠️ 换掉解压库就要重跑这条:规范化是那个库的行为,不是我们的保证。
+  it('归档里带 `../` 的条目,整包拒收(按原始名判,不靠解压库改干净)', async () => {
+    // jszip `loadAsync` 会把 `../escaped.js` 规范化成 `escaped.js`,但原始名留在 `unsafeOriginalName` 上。
+    // 判据按原始名走(#2417):一出现 `..` 就整包拒收,而不是把名字改干净再解——所以什么都不落盘。
     const zip = new JSZip();
     zip.file('manifest.json', JSON.stringify(manifestOf('zip-slip')), { date: new Date(0) });
     zip.file('escaped.js', 'pwned', { date: new Date(0) });
@@ -600,9 +598,8 @@ describe('CloudExtensionMarket.materialize', () => {
     const bytes = new Uint8Array(await zip.generateAsync({ type: 'nodebuffer' }));
     const version = versionFor(bytes, 'zip-slip');
     const market = marketOf(siteOf([appOf('zip-slip', [version])], { [version.bundle]: bytes }));
-    const { sourceDir: dir } = await market.materialize('zip-slip', '1.0.0');
+    await expect(market.materialize('zip-slip', '1.0.0')).rejects.toThrow(/path escapes the bundle/);
     const staging = path.join(root, 'staging');
-    expect(fs.existsSync(path.join(dir, 'escaped.js'))).toBe(true);
     expect(fs.existsSync(path.join(staging, 'escaped.js'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'escaped.js'))).toBe(false);
   });

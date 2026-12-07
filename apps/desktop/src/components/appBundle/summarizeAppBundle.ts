@@ -2,11 +2,15 @@ import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '@gugu/core/sh
 import type { AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { ENGINES_RANGE_PATTERN, safeParseExtensionManifest, type ExtensionManifest } from '@shared/extensions/manifest'
 import { compatOf, currentMarketHost, marketCompatText, type MarketCompat, type MarketIndex } from '@shared/extensions/market'
+import { readZipEntryCapped } from '@/lib/platform/safe-zip'
 
 /**
  * What a chat card shows about an extension package (#6646), read from the file itself — never from
  * what the sender wrote about it. Only `manifest.json` is read; nothing else in the package is drawn.
  */
+
+/** A real manifest is a few hundred bytes; the cap stops a sender's archive from inflating one to gigabytes. */
+const MAX_MANIFEST_BYTES = 1024 * 1024
 
 export type AppBundleSummary =
   | { ok: true; manifest: ExtensionManifest }
@@ -40,7 +44,7 @@ export async function summarizeAppBundle(bytes: Uint8Array, appVersion: string, 
   if (!entry) return { ok: false, problem: 'no manifest.json at the top of the package' }
   let raw: unknown
   try {
-    raw = JSON.parse(await entry.async('string'))
+    raw = JSON.parse(new TextDecoder().decode(await readZipEntryCapped(entry, MAX_MANIFEST_BYTES, 'manifest.json is too large')))
   } catch (error) {
     return { ok: false, problem: error instanceof SyntaxError ? 'manifest.json is not valid JSON' : String((error as Error).message) }
   }

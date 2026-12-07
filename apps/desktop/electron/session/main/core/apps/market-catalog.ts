@@ -536,7 +536,9 @@ export async function unpackBundle(bytes: Uint8Array, targetDir: string): Promis
   const zip = await JSZip.loadAsync(bytes);
   const entries = Object.values(zip.files);
   // 先把条目数和每条路径都判一遍,再落第一个字节:一个包里有一条越界路径,它整体就不可信。判据共享(手机装包同一份,L9)。
-  const refusal = archiveRefusal(entries.map((entry) => entry.name));
+  // Check the name as it was written in the archive: JSZip silently rewrites `..` in `entry.name`, so the path rules
+  // only bite on `unsafeOriginalName` (#2417). bundled-npm/cache.ts checks the same field.
+  const refusal = archiveRefusal(entries.map((entry) => entry.unsafeOriginalName ?? entry.name));
   if (refusal) throw new Error(refusal);
   let unpacked = 0;
   for (const entry of entries) {
