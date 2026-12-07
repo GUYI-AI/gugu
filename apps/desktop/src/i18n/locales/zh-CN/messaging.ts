@@ -270,6 +270,7 @@ export default {
       "appFiles": "『{{name}}』的文件",
       "noAppFiles": "此对话中暂无『{{name}}』的文件。该应用用于打开对话中的文件，请先新建文件，或让智能体新建。",
       "fileUnavailable": "无法在此打开该文件：文件可能已被删除，或不在此对话中。",
+      "folderRule": "文件夹规则不允许：{{said}}（规则第 {{line}} 行）",
       "noOpener": "本机和咕咕市场中均没有可打开『{{name}}』的应用。",
       "marketUnreadable": "本机没有可打开『{{name}}』的应用；无法连接咕咕市场，请稍后重试。",
       "offerFromMarket": "此应用来自咕咕市场，需在本机安装一次。",

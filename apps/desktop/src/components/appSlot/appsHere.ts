@@ -1,4 +1,5 @@
 import { revealSessionpage } from '../../hooks/useSessionpageReveal'
+import type { ErrorDetail } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { platform } from '../../platform'
@@ -20,7 +21,7 @@ import type { HandedConsent } from '../../session/shared/extensions/install-cons
 const log = rendererLogger('app-slot/apps-here')
 
 /** An answer as main's RPC gives it (the phone's are the same shape): `data` when it succeeded, `error` when not. */
-type Answer<T> = { success: boolean; data?: T; error?: string }
+type Answer<T> = { success: boolean; data?: T; error?: string; detail?: ErrorDetail }
 
 /** An install from a card, as either side answers it (`installAttachment`). */
 type AppInstallAnswer =
