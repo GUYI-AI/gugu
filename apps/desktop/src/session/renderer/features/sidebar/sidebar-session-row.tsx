@@ -126,7 +126,7 @@ export function SessionRowShell({
   // only turn completion writes unseen, so startup and exit do not look like unread work.
   const restSchedule = scheduleForQuietRow(schedule, presentation, statusUnavailable);
   const scheduleLines = useScheduleLines(restSchedule);
-  const mark = rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, doneUnread, translate });
+  const mark = rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate });
   const titleClass = cn(
     'text-left',
     disabled ? 'text-foreground-passive' : 'text-foreground',
@@ -271,23 +271,26 @@ type RowMark = { glyph: React.ReactNode | null; lines: string[] };
 
 /**
  * @@@one-row-mark — the row's end says one thing (design review 12-06, B): it needs you (✕), else what is running (the
- * glyph, with how many of its sub-agents run), else its next scheduled run (the clock); with none of them, the last
+ * glyph, with how many of its folded sub-agents run), else its next scheduled run (the clock); with none of them, the last
  * time. Everything behind it — the sub-agent total, how many run, the next run, that it needs you — is the mark's
- * tooltip, ❌ a count pill beside the name.
+ * tooltip, ❌ a count pill beside the name. Unfolded, each sub-agent's row draws its own mark, so the row says only its
+ * own state: ❌ the running glyph on an idle row because a sub-agent below it runs (it then read as one more running agent).
  */
-function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, doneUnread, translate }: {
+function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate }: {
   presentation: AgentStatusPresentation | null;
   statusUnavailable: boolean;
   restSchedule: SessionpageScheduleDigest | null;
   scheduleLines: string[];
   treeSummary: SessionBranchSummary | undefined;
+  expanded: boolean;
   doneUnread: boolean;
   translate: SessionRowTranslate;
 }): RowMark {
   const attention = presentationAttention(presentation);
   const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
   const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
-  const runningPresentation = selfRuns ? presentation : treeSummary?.active[0]?.presentation ?? null;
+  const foldedRunning = expanded ? 0 : running;
+  const runningPresentation = selfRuns ? presentation : foldedRunning > 0 ? treeSummary?.active[0]?.presentation ?? null : null;
   const lines: string[] = [];
   if (attention && presentation) lines.push(translate(`agentStatus.${presentation.label}`));
   const total = treeSummary?.total ?? 0;
@@ -300,9 +303,9 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
-    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={running || undefined}>
+    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={foldedRunning || undefined}>
       <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
-      {running > 0 ? <span>{running}</span> : null}
+      {foldedRunning > 0 ? <span>{foldedRunning}</span> : null}
     </span>;
   } else if (statusUnavailable) {
     const label = translate('sidebar.statusUnavailable');
