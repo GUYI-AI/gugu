@@ -293,16 +293,24 @@ type SignedInCodexAccount = HarnessConnection & { plan: string };
 
 export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
   const scope = namespace('codex');
-  const rows = (await registry.listAccounts(scope)).filter(row =>
-    row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.removed && !row.meta.harnessConnection.migratedTo);
-  // The saved identity is read only from each connection's own vault. A damaged one cannot hide the others.
+  await ensureNative('codex');
+  // The terminal's own `codex login` is the `native` connection: a sign-in like any other, so it is listed by the same rule.
+  const rows = (await registry.listAccounts(scope)).filter(row => {
+    const connection = row.meta?.harnessConnection;
+    return (row.accountId === 'native' || connection?.kind === 'account') && !connection?.removed && !connection?.migratedTo;
+  });
+  const selected = await defaultConnectionId('codex');
+  const terminal = nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() });
+  // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const auth = (row.accountId === 'native' ? await readNativeCodexOAuth(terminal) : null)
+        ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
       const identity = usableCodexIdentity(auth);
       if (!identity) return null;
       const plan = planFromAuthJson(auth);
-      return { identity, connection: { ...connectionView(row), plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
+      return { identity, connection: { ...connectionView(row), current: row.accountId === selected,
+        plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
     } catch {
       log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId });
       return null;
