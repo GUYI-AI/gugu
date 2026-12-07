@@ -157,7 +157,7 @@ export function chatPaneOf(chatId: string, tabId: string): PaneStore | null {
 export const openPanelItem = action(function openPanelItem(
   chatId: string,
   item: PanelItem,
-  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string },
+  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string; viewState?: Record<string, unknown> },
 ): string | undefined {
   const layout = chatLayoutOf(chatId);
   if (opts?.restore) keepRestore(chatId, item, opts.restore);
@@ -171,7 +171,7 @@ export const openPanelItem = action(function openPanelItem(
   }
   // Its waiting page is behind or ahead in a tab's history: the person went back from it.
   if (opts?.wait && waitingTabOf(chatId, opts.wait)) throw new OpenSuperseded();
-  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate' });
+  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate', ...(opts?.viewState ? { viewState: opts.viewState } : {}) });
 });
 
 /** The page on screen in a tab, taken over in place (an App installed for its file, a waiting page answered). */

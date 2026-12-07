@@ -424,6 +424,7 @@ export class AcpChatStore {
       permissionMode: computed,
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
+      stoppedWithRecord: computed,
       permissionModeChangeNotice: computed,
       effort: computed,
       effortOptions: computed,
@@ -514,6 +515,11 @@ export class AcpChatStore {
    * 活会话、还在起、侧边聊天(借来源会话的记录)都答 null:前两者有自己的读数或已经发出去的启动参数,
    * 后者那份记录不是它的。
    */
+  /** Stopped, with a record of its own: a setting chosen now goes into the record, and the next start arms it. */
+  get stoppedWithRecord(): boolean {
+    return !this.session && !this.starting && !this.isTransient && !!this._sessionRecord();
+  }
+
   get detachedPermissionTier(): GuguPermissionMode | null {
     if (this.session || this.starting || this.isTransient) return null;
     return this._sessionRecord()?.permissionMode ?? null;
