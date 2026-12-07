@@ -424,7 +424,7 @@ function modelArtifact(
             api,
             // pi `docs/models.md`:`reasoning` 缺省 false = 不支持扩展思考,而且是硬门 —— 为假时
             // `setThinkingLevel` 被钉回 `off`,请求体里没有 `reasoning_effort`(2026-09-13 实测)。
-            // 所以照模型契约(gugu-cloud#259)的推理档写:有档 = true,[] = 这个模型没有推理档。
+            // 所以照模型规格(gugu-cloud#259)的推理档写:有档 = true,[] = 这个模型没有推理档。
             reasoning: (entry.reasoningEfforts?.length ?? 0) > 0,
             // pi 的 `input` 缺省是 ['text']:没声明收图的模型,pi 把图片块换成「image omitted」再发。
             ...(platformModelAcceptsImages(model, entry.id) ? { input: ['text', 'image'] } : {}),

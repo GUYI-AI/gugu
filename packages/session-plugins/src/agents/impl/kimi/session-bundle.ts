@@ -733,8 +733,8 @@ function mcpConfigArtifact(
  * `[models.*] support_efforts`(「Thinking intensity levels」)与 `[thinking] effort`,
  * 以及 env 文档里 `KIMI_MODEL_THINKING_EFFORT` 的取值 `low/medium/high/xhigh/max`。
  *
- * 每个平台模型声明的是它**契约里的推理档**(gugu-cloud#259)里 kimi 认得的那几档;
- * 契约是 `[]` 的模型不声明 `thinking`。和 Pi 的 `reasoning` 同一个来源,❌ 再给全组一张固定表。
+ * 每个平台模型声明的是它**模型规格里的推理档**(gugu-cloud#259)里 kimi 认得的那几档;
+ * 推理档是 `[]` 的模型不声明 `thinking`。和 Pi 的 `reasoning` 同一个来源,❌ 再给全组一张固定表。
  */
 const KIMI_SUPPORT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -841,15 +841,15 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
 
   const models: Record<string, unknown> = {};
   for (const id of ids) {
-    // 每个模型用它自己契约里的窗口(gugu-cloud#259)。max_context_size 是必填(缺了整条 `[models.*]` 被拒),
+    // 每个模型用它自己模型规格里的窗口(gugu-cloud#259)。max_context_size 是必填(缺了整条 `[models.*]` 被拒),
     // 平台模型的窗口又必在 —— 缺了就是上游对不上,响亮失败,❌ 拿一个猜的窗口顶上。
     const window = id === selected
       ? model.contextWindow
       : model.platformModels?.find((entry) => entry.id === id)?.contextWindow;
     if (!positiveWindow(window)) throw new Error(`Kimi platform model ${id} has no context window`);
-    const contract = model.platformModels?.find((entry) => entry.id === id)?.reasoningEfforts
+    const levels = model.platformModels?.find((entry) => entry.id === id)?.reasoningEfforts
       ?? (id === selected ? model.reasoningEfforts : undefined);
-    const efforts = (KIMI_SUPPORT_EFFORTS as readonly string[]).filter((level) => contract?.includes(level));
+    const efforts = (KIMI_SUPPORT_EFFORTS as readonly string[]).filter((level) => levels?.includes(level));
     models[id] = {
       provider: GUGU_PROVIDER_KEY,
       model: id,

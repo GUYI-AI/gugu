@@ -1,5 +1,5 @@
 /**
- * A platform model's contract (gugu-cloud#259) is declared in each harness's own model config: image input where
+ * A platform model's model spec (gugu-cloud#259) is declared in each harness's own model config: image input where
  * `input_image` says so (any other model is declared exactly as before), Pi's `reasoning` from its levels, and Kimi's
  * per-model window.
  */
@@ -63,7 +63,7 @@ describe('platform model image input', () => {
     });
   });
 
-  it('pi: `reasoning` follows each model\'s contract levels; [] means no reasoning', () => {
+  it('pi: `reasoning` follows each model\'s model spec levels; [] means no reasoning', () => {
     const artifact = materialize('pi', 'acp', 'glm-5.3').artifacts.find((entry) => entry.path.endsWith('models.json'))!;
     const models = JSON.parse(artifact.content).providers['gugu-platform'].models as { id: string; reasoning: boolean }[];
     expect(Object.fromEntries(models.map((model) => [model.id, model.reasoning]))).toEqual({
@@ -98,7 +98,7 @@ describe('platform model image input', () => {
     });
   });
 
-  it('kimi: thinking and support_efforts come from each model\'s contract levels; [] declares no thinking', () => {
+  it('kimi: thinking and support_efforts come from each model\'s model spec levels; [] declares no thinking', () => {
     const overlay = materialize('kimi', 'acp', 'glm-5.3').tomlOverlays!.at(-1)!;
     const models = (overlay.patch as { models: Record<string, { support_efforts?: string[] }> }).models;
     expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.support_efforts ?? null]))).toEqual({
@@ -106,7 +106,7 @@ describe('platform model image input', () => {
     });
   });
 
-  it('kimi: each model gets its own contract window; a missing window fails instead of a guessed default', () => {
+  it('kimi: each model gets its own model spec window; a missing window fails instead of a guessed default', () => {
     const overlay = materialize('kimi', 'acp', 'glm-5.3').tomlOverlays!.at(-1)!;
     const models = (overlay.patch as { models: Record<string, { max_context_size: number }> }).models;
     expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.max_context_size]))).toEqual({

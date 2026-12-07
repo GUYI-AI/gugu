@@ -177,7 +177,7 @@ describe('resolveAgentModelLaunch', () => {
         env: { GUGU_HOME: '/tmp/gugu-model-access-test' },
         agentUserId: 'agent-1',
         engineId: 'claude',
-      })).rejects.toThrow(/glm-5.2-claude has no context_window contract/)
+      })).rejects.toThrow(/glm-5.2-claude is missing model spec value context_window/)
     },
   )
 })
@@ -214,15 +214,15 @@ describe('issued reviewer model filtering', () => {
     ['input_image', { context_window: 1050000, reasoning_efforts: [] }],
     ['context_window', { reasoning_efforts: [], input_image: false }],
     ['reasoning_efforts', { context_window: 1050000, input_image: false }],
-  ])('fails loudly when a switchable model comes without its %s contract, instead of guessing it', async (missing, contract) => {
+  ])('fails loudly when a switchable model comes without its %s model spec value, instead of guessing it', async (missing, spec) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
-      switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', ...contract }],
+      switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', ...spec }],
     }))
     await expect(issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
-      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow(`gpt-6-luna has no ${missing} contract`)
+      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow(`gpt-6-luna is missing model spec value ${missing}`)
   })
 
   it('keeps an all-reviewer switchable list empty', async () => {

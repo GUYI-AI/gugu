@@ -117,8 +117,8 @@ export interface SessionModelCapability {
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
     /**
-     * Takes image input: a platform model's contract `input_image`, always present for platform models.
-     * Absent only for models of the user's own connections, which have no contract: nothing is declared.
+     * Takes image input: a platform model's model spec `input_image`, always present for platform models.
+     * Absent only for models of the user's own connections, which have no model spec: nothing is declared.
      */
     inputImage?: boolean
   }[]
