@@ -14,6 +14,13 @@ export const browserOpenInNewTabChannel = defineEvent<{
 export const browserFocusedChannel = defineEvent<{ browserId: string }>('browser:focused');
 
 /**
+ * Whether an Agent holds this browser page through a task-page lease, and whether one of its commands is running on it
+ * now. `idle`: no Agent holds the page. Pausing and continuing belong to the Agent's conversation, not to the page.
+ */
+export type BrowserAgentState = 'driving' | 'lent' | 'idle';
+export const browserAgentStateChannel = defineEvent<{ browserId: string; state: BrowserAgentState }>('browser:agent-state');
+
+/**
  * #7274 页签里那张网页此刻的导航状态,随每一条网页事件一起报(网页是主进程持有的 WebContentsView,页签那边
  * 读不到它,只能照这一份画地址栏、前进后退)。
  */

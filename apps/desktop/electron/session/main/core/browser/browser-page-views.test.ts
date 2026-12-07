@@ -181,6 +181,7 @@ vi.mock('./browser-webcontents-registry', async () => {
 }; });
 
 import {
+  closeAgentBadgeLayers,
   destroyBrowserPage,
   layoutBrowserPage,
   leaseBrowserPagePresentation,
@@ -196,7 +197,7 @@ import {
 } from './browser-page-views';
 import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
-import { buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
+import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
 const PARTITION = 'persist:gugu-browser-profile';
 const RECT = { x: 804, y: 81, width: 476, height: 819 };
@@ -543,6 +544,73 @@ describe('window layers', () => {
 
   it('a window.open that is no layer is not opened as one', () => {
     expect(windowLayerResponse(mainWindow as any, 'about:blank', 'gugu-aux:s1')).toBeNull();
+  });
+});
+
+describe('the Agent bar over a page: a window layer sized to the bar', () => {
+  /** The tab opens the layer with window.open; main puts that content into a layer of the window, never a new window. */
+  async function openBadge(frameName: string, host = mainWindow) {
+    const { WebContentsView } = await import('electron');
+    const guest = new (WebContentsView as any)({}).webContents;
+    state.views.pop();
+    const response = windowLayerResponse(host as any, 'about:blank', frameName);
+    expect(response).toMatchObject({ action: 'allow' });
+    const webPreferences = { sandbox: false, enablePreferredSizeMode: true };
+    expect(response!.createWindow({ webContents: guest, webPreferences } as any)).toBe(guest);
+    const layer = state.views.at(-1);
+    expect(layer.webContents).toBe(guest);
+    return layer;
+  }
+  const PAGE = toDip(RECT, 1);
+
+  it('sits above the page, bottom centre at its own size; hides while the page is covered and comes back', async () => {
+    const page = mount('b1').view;
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const badge = await openBadge('gugu-agent-badge:1:b1');
+    expect(mainWindow.children).toEqual([page, badge]);
+    expect(badge.visible).toBe(false);
+    badge.webContents.emit('preferred-size-changed', {}, { width: 180.4, height: 40 });
+    expect(badge.bounds).toEqual({ x: PAGE.x + Math.round((PAGE.width - 181) / 2), y: PAGE.y + PAGE.height - 40 - 4, width: 181, height: 40 });
+    expect(badge.visible).toBe(true);
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'occluded' });
+    expect(badge.visible).toBe(false);
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: { ...RECT, width: 600 }, mode: 'shown' });
+    expect(badge.visible).toBe(true);
+    expect(badge.bounds).toMatchObject({ x: PAGE.x + Math.round((600 - 181) / 2) });
+    page.webContents.emit('enter-html-full-screen');
+    expect(badge.visible).toBe(false);
+    expect(mainWindow.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it('one bar per window: a reopened bar replaces the old one; closing by name spares the new one', async () => {
+    mount('b3');
+    layoutBrowserPage({ browserId: 'b3', windowName: '', rect: RECT, mode: 'shown' });
+    const old = await openBadge('gugu-agent-badge:31:b3');
+    const fresh = await openBadge('gugu-agent-badge:32:b3');
+    expect([old.webContents.destroyed, fresh.webContents.destroyed]).toEqual([true, false]);
+    closeAgentBadgeLayers(['gugu-agent-badge:31:b3']);
+    expect(fresh.webContents.destroyed).toBe(false);
+    closeAgentBadgeLayers(['gugu-agent-badge:32:b3']);
+    expect(fresh.webContents.destroyed).toBe(true);
+    expect(mainWindow.children).not.toContain(fresh);
+  });
+
+  it('closes with its page, and is closed at once when no such page exists', async () => {
+    mount('b1');
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const badge = await openBadge('gugu-agent-badge:5:b1');
+    destroyBrowserPage('b1');
+    expect(badge.webContents.destroyed).toBe(true);
+    const stray = await openBadge('gugu-agent-badge:9:missing');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stray.webContents.destroyed).toBe(true);
+  });
+
+  it('names are unique per open and carry the page they belong to', () => {
+    const first = agentBadgeWindowName('b1:tab');
+    expect(first).not.toBe(agentBadgeWindowName('b1:tab'));
+    expect(agentBadgeOfFrame(first)).toEqual({ browserId: 'b1:tab' });
+    expect(agentBadgeOfFrame('gugu-aux:s1')).toBeNull();
   });
 });
 

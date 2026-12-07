@@ -72,6 +72,15 @@ export const enUSProjectMessages = {
   'browser.clearStorageConfirm': 'Clear Storage',
 
   // ── browser: load errors (Chromium ERR_* / numeric code stay raw) ───────
+  'browser.assistantOperatingIdentity': '{name} is operating',
+  'browser.assistantPauseAction': 'Ask to pause',
+  'browser.assistantContinueAction': 'Continue',
+  'browser.assistantNameFallback': 'This session’s Agent',
+  'browser.assistantPauseHint': 'Send a pause request to {name}',
+  'browser.assistantContinueHint': 'Ask {name} to continue',
+  'browser.assistantPauseMessage': 'Please pause your actions on this browser page and wait until I ask you to continue.',
+  'browser.assistantContinueMessage': 'Please continue working on this browser page.',
+  'browser.assistantMessageFailed': 'Could not send the request. Try again.',
   'browser.loadError.code': 'Error {code}',
   'browser.loadError.fallbackHost': 'This site',
   'browser.loadError.unreachable': "This site cannot be reached",
@@ -220,6 +229,15 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.clearStorageConfirm': '清除存储',
 
   // ── browser: load errors (Chromium ERR_* / numeric code stay raw) ───────
+  'browser.assistantOperatingIdentity': '{name} 正在操作',
+  'browser.assistantPauseAction': '请暂停',
+  'browser.assistantContinueAction': '继续',
+  'browser.assistantNameFallback': '当前会话的 Agent',
+  'browser.assistantPauseHint': '向 {name} 发送暂停请求',
+  'browser.assistantContinueHint': '请 {name} 继续操作',
+  'browser.assistantPauseMessage': '请暂停操作这个浏览器网页，等我说继续。',
+  'browser.assistantContinueMessage': '请继续操作这个浏览器网页。',
+  'browser.assistantMessageFailed': '请求未能发送，请重试。',
   'browser.loadError.code': '错误 {code}',
   'browser.loadError.fallbackHost': '该站点',
   'browser.loadError.unreachable': '无法访问此网站',

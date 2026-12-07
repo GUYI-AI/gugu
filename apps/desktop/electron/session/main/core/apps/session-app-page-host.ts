@@ -9,6 +9,7 @@ import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
+import { setAgentBrowserState } from '../browser/agent-browser-state';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -39,6 +40,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
     });
     // Protocol observes this ready promise too; observe it before the first send.
     void page.ready.catch(() => {});
+    setAgentBrowserState(browserId, 'lent');
     return { projectId, title: selected.webContents.getTitle(), url: selected.webContents.getURL(), protocol,
       cleanup,
       presentation: () => pages.browserPagePresentation(browserId),
@@ -56,9 +58,16 @@ export const appSessionAppPages = new SessionAppPages(appId => {
         try { layout(firstRect); } catch (error) { mount.close(); throw error; }
         return { layout, close: () => mount.close() };
       },
-      setActive: (active: boolean) => page.setActive(active), release: () => page.dispose(),
+      setActive: (active: boolean) => {
+        page.setActive(active);
+        setAgentBrowserState(browserId, active ? 'driving' : 'lent');
+      },
+      release: () => {
+        page.dispose();
+        setAgentBrowserState(browserId, 'idle');
+      },
       closePage: () => closeSessionBrowserPane({ projectId, sessionId }, browserId) };
-  } catch (error) { page.dispose(); throw error; }
+  } catch (error) { page.dispose(); setAgentBrowserState(browserId, 'idle'); throw error; }
 }, error => log.warn('Task page cleanup failed', { error: String(error) }),
 async (caller, refs, signal) => readSessionFilePayloads(caller, refs, signal, await sessionFilePayloadSource()));
 
