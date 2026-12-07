@@ -264,14 +264,21 @@ function terminalsOf(held: AgentWatchTimeline['terminals'], batch: TimelineBatch
   return next.every((terminal) => terminal !== undefined) ? next as AgentWatchTimeline['terminals'] : null
 }
 
-/** 订阅推来的一条结果;`after` 补缺口的返回值也走这里 —— 两条路同一套语义。 */
+/**
+ * 订阅推来的一条结果;`after` 补缺口的返回值也走这里 —— 两条路同一套语义。
+ *
+ * A reset's snapshot of the epoch held, from before the cursor held, changes nothing: within an epoch a host's seq only
+ * grows, so it is what the host held earlier (a reset answer to a subscribe overtaken by a catch-up asked after it).
+ * Taking it would put the cursor back, as replaying an old batch would (`applyBatch`).
+ */
 export function applyTimelineResult(
   state: AgentWatchTimeline,
   result: TimelineAfterResult,
 ): AgentWatchTimeline {
-  return result.ok
-    ? applyBatch(state, result.batch)
-    : applySnapshot(state, result.snapshot, result.reset)
+  if (result.ok) return applyBatch(state, result.batch)
+  const { cursor } = result.snapshot
+  if (state.cursor && state.cursor.epoch === cursor.epoch && cursor.seq < state.cursor.seq) return state
+  return applySnapshot(state, result.snapshot, result.reset)
 }
 
 /** 把宿主答复里那条权威结算并进来(respond 返回 already_resolved 时也走这条)。 */

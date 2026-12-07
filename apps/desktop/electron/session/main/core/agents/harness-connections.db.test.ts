@@ -346,6 +346,30 @@ it('removes the current Codex account credentials and restores the same row on s
   expect((await state.fixture!.registry.listAccounts('harness:codex')).filter(row => row.accountId !== 'native')).toHaveLength(1);
 });
 
+it('offers the terminal sign-in as a subscription, alone or beside a Gugu account', async () => {
+  vi.stubEnv('HOME', state.home);
+  const terminal = join(state.home, 'terminal', '.codex');
+  await writeAuthAt(terminal, chatgptAuth('local'));
+  await listHarnessConnections('codex');
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: 'native', current: true })]);
+
+  const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
+  await writeAuthAt(vault(work.id), chatgptAuth('work'));
+  expect(await listSignedInCodexAccounts()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'native', current: true }),
+    expect.objectContaining({ id: work.id, current: false }),
+  ]));
+  await selectHarnessConnection('codex', work.id);
+  expect(await listSignedInCodexAccounts()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'native', current: false }),
+    expect.objectContaining({ id: work.id, current: true }),
+  ]));
+
+  // One person signed in twice is one subscription.
+  await writeAuthAt(vault(work.id), chatgptAuth('local'));
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: work.id, current: true })]);
+});
+
 it('leaves a legacy removed account hidden until its owner signs in again', async () => {
   vi.stubEnv('HOME', state.home);
   const scope = 'harness:codex';

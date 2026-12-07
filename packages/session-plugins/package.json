@@ -37,7 +37,7 @@
     "@gugu/session-shared": "workspace:*",
     "@llamaduck/forgejo-ts": "^14.0.3",
     "@makeplane/plane-node-sdk": "^0.2.11",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@mondaydotcomorg/api": "^14.0.0",
     "@octokit/rest": "^22.0.1",
     "@team-plain/graphql": "^1.0.1",

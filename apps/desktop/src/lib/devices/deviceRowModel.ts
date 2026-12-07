@@ -78,12 +78,14 @@ export function deviceRowModel(device: Device, sshAddress: string | null | undef
   const kind = deviceKind(device, cloudComputerId)
   // 云电脑里跑的就是咕咕 server:版本、升级、要人知道的事照 server 说。
   const isServer = kind === 'server' || kind === 'cloudComputer'
+  const update = isServer ? device.capabilities.server_update ?? null : null
   return {
     kind,
     system: deviceSystem(device),
     version: kind === 'cloud' ? null : device.capabilities.app_version ?? null,
-    update: isServer ? device.capabilities.server_update ?? null : null,
-    notices: serverMachineNotices(device.capabilities),
+    update,
+    // A server that reports its own update already says it is too old (updating / failed / ready): ❌ say it twice.
+    notices: serverMachineNotices(device.capabilities).filter(notice => !(update && notice.kind === 'server-too-old')),
     connection: kind === 'this'
       ? { via: 'this' }
       : sshAddress === undefined
