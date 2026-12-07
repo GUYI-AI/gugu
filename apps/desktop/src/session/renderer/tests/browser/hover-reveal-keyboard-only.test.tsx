@@ -102,10 +102,16 @@ it('a mouse/keyboard switch inside one message re-styles that message, not the l
   const quote = host.querySelector<HTMLButtonElement>('#list button')!;
   const owner = quote.parentElement!.querySelector('[data-message-agent-owner]')!;
   const park = host.querySelector('#park')!;
+  // positive control for the ruler: an inherited property on the root reaches every element of the 300 messages
+  const all = await restyledElements(() => { document.documentElement.style.setProperty('--ruler-control', '1'); });
+  document.documentElement.style.removeProperty('--ruler-control');
+  expect(all).toBeGreaterThanOrEqual(300 * 7);
   await userEvent.click(quote);
   await userEvent.hover(park);
   expect(getComputedStyle(owner).visibility).toBe('hidden');
-  const toKeyboard = await restyledElements(() => userEvent.keyboard('{ArrowDown}'));
+  // Enter: a navigation key for the modality that neither moves focus nor scrolls the 300-message page (ArrowDown did,
+  // and the trace around it then never completed).
+  const toKeyboard = await restyledElements(() => userEvent.keyboard('{Enter}'));
   expect(getComputedStyle(owner).visibility, 'positive control: the keyboard switch did reveal the label').toBe('visible');
   // The click also hovers the message (that re-style is counted too); then the pointer leaves.
   const toPointer = await restyledElements(() => userEvent.click(quote));
