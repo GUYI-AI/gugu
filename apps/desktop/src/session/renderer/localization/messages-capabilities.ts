@@ -575,7 +575,7 @@ export const enUSCapabilityMessages = {
   'agentsPage.updateUnverified': 'Could not verify the installed version of {name}',
   'agentsPage.updateFailedTitle': 'Could not update {name}',
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
-  'agentsPage.errCommandFailed': 'The command failed',
+  'agentsPage.errCommandFailed': 'The install did not finish. Check the network and permissions, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Automatic install not supported. Install it yourself, then select it above.',
@@ -1581,7 +1581,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.updateUnverified': '未能确认 {name} 的已安装版本',
   'agentsPage.updateFailedTitle': '无法更新 {name}',
   'agentsPage.errPermissionDenied': '权限不足，无法运行此命令。',
-  'agentsPage.errCommandFailed': '命令失败',
+  'agentsPage.errCommandFailed': '没装上，检查网络和权限后重试。',
   'agentsPage.errPtyOpenFailed': '无法打开终端运行此命令：{detail}',
   'agentsPage.errUnsupportedHost': '不支持自动安装。请手动安装后在上方选择。',
   'agentsPage.errUnknownDependency': '未知依赖：{id}',

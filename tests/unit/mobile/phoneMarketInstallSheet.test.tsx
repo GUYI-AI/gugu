@@ -46,7 +46,7 @@ it('installs on only the computers selected in the sheet and retries only failed
   expect(close).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the remote update cause and records the stage the host reached', async () => {
+it('logs the remote update cause and the stage the host reached, and shows a sentence instead of it', async () => {
   const stop = vi.fn()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
@@ -67,9 +67,10 @@ it('keeps the remote update cause and records the stage the host reached', async
     await clickElement(button('phone-market-install-device-test-host'))
     await clickElement(button('phone-market-install-confirm'))
     await waitForCondition(() => !!document.querySelector('[role="alert"]'), 'Host failure is visible')
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('EACCES writing the package')
+    expect(document.querySelector('[role="alert"]')?.textContent).not.toContain('EACCES writing the package')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Host did not complete agent operation'), expect.objectContaining({
       agentId: 'dsh', operation: 'update', stage: 'host', hostStage: 'download', phase: 'installing',
+      diagnostic: expect.stringContaining('EACCES writing the package'),
       lastProgress: { phase: 'installing', elapsedMs: 50 },
     }))
     expect(close).not.toHaveBeenCalled()

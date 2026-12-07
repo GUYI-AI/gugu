@@ -50,7 +50,7 @@ export type InstallCommandError =
       message: string;
       /**
        * What failed, in the failing tool's own words: for mise, its error chain without the fixed Version / Run-with
-       * tail. The renderer shows it as the failure's first line; `output` holds the rest for the details box.
+       * tail. The renderer shows it first in the details box, followed by `output`; the card's sentence is its own.
        */
       cause: string;
       output: string;
