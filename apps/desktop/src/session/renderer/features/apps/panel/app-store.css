@@ -1282,18 +1282,21 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 .mk-shell-body {
   display: grid;
   grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
-  /* Fills what is left of the page, so the rail's divider reaches the bottom even where the lists are short. */
-  flex: 1;
-  min-height: 0;
   margin-inline: calc(var(--spacing-2xl) * -1);
   border-top: 1px solid var(--border);
 }
+/* Stays under the tabs row while the content scrolls, as tall as the scroller below it (@@@fit-in-scroller); a rail
+   longer than that scrolls inside itself. */
 .mk-rail {
+  position: sticky;
+  top: var(--fit-top);
   display: flex;
+  height: var(--fit-height);
   min-width: 0;
   flex-direction: column;
+  align-self: start;
   gap: var(--spacing-md);
-  align-content: start;
+  overflow-y: auto;
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
@@ -1349,11 +1352,14 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
 .mk-rail-button { display: none; }
 
 /* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
-   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's. */
+   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's.
+   An App's page with the market list beside it (.mk-browse[data-browsing]) folds the rail at any width: the list already
+   stands where the rail would, and the two columns together leave the content too narrow for the list. */
 @container market-shell (width < 1008px) {
   .mk-shell-search { width: 200px; }
 }
-@container market-shell (width < 888px) {
+.mk-shell:has(.mk-browse[data-browsing]) { --mk-rail-folded: 1; }
+@container market-shell (width < 888px) or style(--mk-rail-folded: 1) {
   /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
      child, so making the column relative never governed it. */
   .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
@@ -1364,8 +1370,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
     top: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
     inset-inline-start: var(--spacing-2xl);
     width: var(--mk-rail-w, 272px);
+    height: auto;
     max-height: 60vh;
-    overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
     background: var(--popover);
@@ -1591,8 +1597,8 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
      底边(use-browse-list 量出起点和高度);滚到头也不带动外面那层,❌ 一边滚、另一边跟着走。 */
   container-type: inline-size;
   position: sticky;
-  top: var(--mk-browse-top, 0);
-  height: var(--mk-browse-height, auto);
+  top: var(--fit-top, 0);
+  height: var(--fit-height, auto);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 4px 24px 0;

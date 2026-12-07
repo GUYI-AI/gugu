@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { catalogCommandItems } from './slash-command-matching';
+import { advertisedCommandItems, catalogCommandItems } from './slash-command-matching';
 
 // gugu-dev#1644: before an agent has a session, the `/` menu offers its harness's commands from the probed catalog, in the
 // same shape a running session's commands take (the token the agent receives, the hint of what follows).
@@ -22,5 +22,19 @@ describe('catalogCommandItems', () => {
   it('offers nothing for a catalog that is not ready or heard no commands', () => {
     expect(catalogCommandItems({ kind: 'unknown' })).toEqual([]);
     expect(catalogCommandItems({ kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null })).toEqual([]);
+  });
+});
+
+describe('advertisedCommandItems', () => {
+  it('offers a name advertised twice once, as first advertised (a skill under config/skills and a plugin)', () => {
+    const items = advertisedCommandItems([
+      { name: 'grill-with-docs', description: 'from config/skills' },
+      { name: 'grilling', description: 'Grill' },
+      { name: 'grill-with-docs', description: 'from config/plugins/dev/skills' },
+    ]);
+    expect(items.map((item) => [item.id, item.description])).toEqual([
+      ['grill-with-docs', 'from config/skills'],
+      ['grilling', 'Grill'],
+    ]);
   });
 });

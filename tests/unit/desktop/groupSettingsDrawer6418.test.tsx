@@ -13,7 +13,9 @@ import { installRemoteHostsBridge } from '@shared/remote-hosts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
-vi.mock('../../../apps/desktop/src/lib/confirmDanger', () => ({ confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+// The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
+vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
@@ -530,7 +532,7 @@ describe('Devices and folders in group settings', () => {
     await click(more)
     expect(more?.hasAttribute('data-popup-open')).toBe(true)
     const row = q('[data-testid="group-folder-row"]')
-    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/folder:pe-9')])
+    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/row:pe-9')])
     await click(q('[role="menuitem"]'))
     const glyph = q('[data-testid="group-folders-empty"] svg')
     expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])

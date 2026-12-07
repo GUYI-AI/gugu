@@ -13,7 +13,7 @@ import {
 } from './inner-sidebar-parts';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
-import { SidebarGroup, SidebarMenu, sidebarCountClass, sidebarGroupHeaderClass } from './sidebar-primitives';
+import { SidebarGroup, SidebarMenu, sidebarGroupHeaderClass } from './sidebar-primitives';
 import { SessionRowShell } from './sidebar-session-row';
 import { focusSessionComposer } from './session-keyboard-nav';
 
@@ -80,7 +80,6 @@ const SampleAgentsSection = observer(function SampleAgentsSection({ agent, activ
         <SidebarMenu className="pb-1" data-inner-rows="">
           <SessionRowShell
             sessionId={SAMPLE_AGENT_SEED}
-            rowVariant="section"
             depth={0}
             hasChildren={false}
             expanded={false}
@@ -116,7 +115,6 @@ const SampleTopicsSection = observer(function SampleTopicsSection() {
             onToggle={() => setSidebarFold('inner:topics', !collapsed)}
             ariaLabel={translate(collapsed ? 'sidebar.expandTopics' : 'sidebar.collapseTopics')}
           />
-          <span className={sidebarCountClass}>0</span>
         </span>
       </div>
       {collapsed ? null : <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>}

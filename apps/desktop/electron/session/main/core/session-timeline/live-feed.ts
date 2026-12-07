@@ -10,6 +10,10 @@ import { watchSessionState } from './live-permissions';
 import { summaryRuntime } from './session-rows';
 import type { TimelineEntry } from './timeline-entries';
 import { syncPending } from './asked-sync';
+import type { QueuedPrompt } from '@gugu/session-core/acp/client';
+import { onSessionLifeView } from '../sessions/host-session-feeds';
+import { sessionLife } from '../sessions/session-life';
+import { isLifeSession } from '../sessions/session-pending';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -24,11 +28,21 @@ import { syncPending } from './asked-sync';
 function attachPendingRequests(entry: TimelineEntry): void {
   const read = Promise.withResolvers<void>();
   entry.liveRead = read.promise;
+  // The queue above the composer: the person's waiting messages (host rows), after what an older runtime still queues.
+  let runtimeQueue: QueuedPrompt[] = [];
+  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]
+    .map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+  const stopLife = onSessionLifeView(view => {
+    if (entry.disposed) stopLife();
+    else if (view.sessionId === entry.conversationId) syncQueue();
+  });
+  syncQueue();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
     if (entry.disposed) return;
     entry.runtimeRequests = requests;
     syncPending(entry);
-    entry.timeline.syncQueuedPrompts(queuedPrompts.filter(isVisibleQueuedPrompt).map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+    runtimeQueue = queuedPrompts;
+    syncQueue();
     entry.timeline.syncLiveReply(liveReply ?? null);
     entry.timeline.syncTerminals(terminals);
     entry.timeline.syncActiveTurn(activeTurn ?? null);
@@ -50,6 +64,12 @@ function attachPendingRequests(entry: TimelineEntry): void {
         error: String(error),
       });
     });
+}
+
+function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
+  if (!isLifeSession(sessionId)) return [];
+  return sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued')
+    .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
 }
 
 /**

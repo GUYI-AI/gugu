@@ -436,7 +436,14 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
     return id
   }
   ipc.handle('files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
-    try { return await host.publish(scope(event), row) } catch (error) { warn(error); throw error }
+    try { return await host.publish(scope(event), row) } catch (error) {
+      warn(error)
+      // A folder rule's refusal keeps its code and the statement that refused (DETAIL) across the IPC boundary, which
+      // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
+      const { hint, details } = error as { hint?: unknown; details?: unknown }
+      if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
+      throw error
+    }
   })
   ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))

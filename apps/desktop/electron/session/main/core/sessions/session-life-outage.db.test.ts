@@ -22,16 +22,17 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
   let platform: () => Promise<void> = async () => {};
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
+  let agent: (busy: boolean) => void = () => {};
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
     adapter: () => ({ leg: 'acp', timing,
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         if (at === 'platform') await platform();
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing }) as StageOut[K];
       }, dispatch, teardown,
-      onExit: () => () => {} }),
+      onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
-  return { owner, dispatch, teardown, platform: (next: () => Promise<void>) => { platform = next; },
+  return { owner, dispatch, teardown, idle: () => agent(false), platform: (next: () => Promise<void>) => { platform = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }
 
@@ -148,7 +149,7 @@ it('waits for a busy recipient without restarting it or duplicating its queued i
   expect(r.owner.recoverQueuedDelivery('s', 'scheduled-after-current-turn', true)).toEqual({ state: 'waiting' });
   r.send('scheduled-after-current-turn');
   expect(r.dispatch).toHaveBeenCalledOnce();
-  r.owner.turn('s', false); await r.owner.quiescent('s');
+  r.idle(); await r.owner.quiescent('s');
   expect(lifeStore.row('s', queued.seq).state).toBe('accepted');
   expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['current-turn', 'scheduled-after-current-turn']);
   await r.owner.signOut();

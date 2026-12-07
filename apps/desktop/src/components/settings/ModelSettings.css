@@ -45,7 +45,7 @@
 .gg-model-scope + .gg-model-checks { margin-top: 16px; }
 .gg-model-checks { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 6px; margin-top: 7px; }
 .gg-model-check { display: inline-flex; height: 20px; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg); cursor: pointer; user-select: none; }
-.gg-model-check[data-disabled] { color: var(--text-tertiary); cursor: default; }
+.gg-model-check[data-disabled] { color: var(--faint-fg); cursor: default; }
 .gg-model-hint { margin-top: 8px; font-size: var(--font-caption); line-height: 18px; color: var(--text-secondary); }
 .gg-model-import-description { margin-top: 0; margin-bottom: 14px; }
 .gg-model-hint[data-tone='warning'] { color: var(--warn-fg); }

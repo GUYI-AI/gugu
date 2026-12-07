@@ -34,7 +34,7 @@ function rig() {
       },
       dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
       teardown: async () => {},
-      onExit: () => () => {},
+      onExit: () => () => {}, onAgent: () => () => {},
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
@@ -91,5 +91,18 @@ it('keeps the step a channel start failed on in its failure', async () => {
   r.channel.reject(new Error('handshake closed'));
   await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('failed'));
   expect(r.owner.read('s').failure).toMatchObject({ at: 'channel', step: 'opening-session', message: 'handshake closed' });
+  await r.owner.signOut();
+});
+
+it('lets a caller of startAndAwait go on once the engine is up, before its delivery channel comes up', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  await r.owner.startAndAwait('s');
+  expect(r.owner.read('s').kind).toBe('starting');
+  expect(r.owner.read('s').stage?.at).toBe('channel');
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('ready');
+  // A run already up answers at once.
+  await r.owner.startAndAwait('s');
   await r.owner.signOut();
 });

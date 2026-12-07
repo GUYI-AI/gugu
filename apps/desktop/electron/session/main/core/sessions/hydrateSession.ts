@@ -1,24 +1,38 @@
+import { eq } from 'drizzle-orm';
 import { isProviderSessionMissingError } from '@gugu/session-core/acp';
+import { db } from '@main/db/client';
+import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
 import { resolveSession } from '../projects/utils';
 import { mapSessionRowToSession } from './utils';
-import { markProviderSessionMissing } from './mark-provider-session-missing';
+import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
+import { sessionLife } from './session-life';
 
+/**
+ * Bring a session up for whoever asked (a page opening it, a restart, a delivery waking it). Life owns the start of a
+ * session it owns: this asks Life and waits for the run to come up or fail; ACP never waits here (its page reads Life).
+ */
 export async function hydrateSession(
   projectId: string,
   sessionId: string
 ): Promise<void> {
   const row = await sessionRowInProject(projectId, sessionId);
+  if (row.runtime === 'acp') return;
+  return sessionLife().startAndAwait(sessionId);
+}
 
-  const session = mapSessionRowToSession(row);
-
-  if (session.runtime === 'acp') {
-    return;
-  }
-  if (session.providerSessionState === 'missing') return;
-
-  // PTY path.
+/**
+ * The terminal leg's process mechanism: spawn (or reattach) this session's PTY. Returns false when there is nothing to
+ * spawn because the engine no longer has the session's record.
+ */
+export async function spawnPtySession(
+  projectId: string,
+  sessionId: string
+): Promise<boolean> {
+  const row = await sessionRowInProject(projectId, sessionId);
+  // A session marked missing is still tried: session-life starts it again only on new input to check whether the
+  // record is back, and a failed resume below marks it missing again.
   const mount = resolveSession(projectId, sessionId);
   if (!mount) throw new Error('Session not found');
 
@@ -40,22 +54,33 @@ export async function hydrateSession(
   }
 
   const config = row.config;
-  const isResuming = !isFirstSpawn;
+  // A fork (born claimed: its session id is its own) forks its source on the first spawn that runs, then is a session.
+  const forkSource = config?.type === 'pty' ? config.forkFromProviderSessionId : undefined;
+  const opening = isFirstSpawn || forkSource !== undefined;
+  const isResuming = !opening;
 
   try {
     await mount.sessions.startSession(
       mapSessionRowToSession(row, isResuming),
       undefined,
       isResuming,
-      isFirstSpawn ? config?.initialPrompt : undefined
+      opening ? config?.initialPrompt : undefined,
+      forkSource
     );
+    // It resumed, so the record is there: a "missing" mark from an earlier start no longer holds (the ACP host does the
+    // same once its session id comes back).
+    if (isResuming && row.providerSessionId) await clearProviderSessionMissing(sessionId, row.providerSessionId);
+    if (forkSource !== undefined && config?.type === 'pty') {
+      const { forkFromProviderSessionId: _forked, ...rest } = config;
+      db.update(sessions).set({ config: rest }).where(eq(sessions.id, sessionId)).run();
+    }
   } catch (error) {
     if (
       row.providerSessionId &&
       isProviderSessionMissingError(error, { resumingProviderSessionId: row.providerSessionId }) &&
       (await markProviderSessionMissing(sessionId, row.providerSessionId))
     ) {
-      return;
+      return false;
     }
     if (isFirstSpawn) {
       // 启动没成就把刚才那笔「已启动」的账退回去。
@@ -78,4 +103,5 @@ export async function hydrateSession(
     }
     throw error;
   }
+  return true;
 }

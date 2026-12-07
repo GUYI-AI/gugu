@@ -112,6 +112,16 @@
   background: var(--muted);
   color: var(--text-secondary);
 }
+/* 铃铛里没有头像的那几类(卡片、密码、事件):同卡片上的图标。 */
+.gg-notification-icon {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  color: var(--text-secondary);
+}
+.gg-notification-icon[data-tier='error'],
+.gg-notification-icon[data-tier='warning'],
 .gugu-notice-card[data-tier='error'] .gugu-notice-card-icon,
 .gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon {
   color: var(--danger-fg);

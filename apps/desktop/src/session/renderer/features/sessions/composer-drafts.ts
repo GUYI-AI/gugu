@@ -13,22 +13,8 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 export interface PendingCreationMessage {
   projectId: string;
   sessionId: string;
-  clientMessageId: string;
   prompt: string;
   text: string;
-  /**
-   * The first turn has files: they go into the agent's DM folder once it exists, then the turn is sent with their links
-   * after the words (`fileLinkLines`).
-   */
-  files?: {
-    /**
-     * Each of those files once it is in that folder, recorded as it goes in: a retry places only the files not here,
-     * ❌ these again. By the file itself, ❌ its chip's id: an edited picture keeps its chip and is a new file.
-     */
-    byFile: Map<File, LinkedFolderFile>;
-  };
-  /** All of those files once they are in, in the turn's order: their chips left the composer; a retry sends these. */
-  placed?: LinkedFolderFile[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // #2548 inner column agent rows: with `agentAvatar`, the session row's leading slot draws the agent's own face (the chat
-// list's Avatar, at the slot's 14px) instead of the harness logo; the trailing status mark stays. Without an agent
+// list's Avatar, at the row's 18px) instead of the harness logo; the trailing status mark stays. Without an agent
 // identity, or without the prop, the harness logo stays.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -117,16 +117,17 @@ afterEach(async () => {
 
 const render = (agentAvatar: boolean) =>
   act(async () => root.render(<SidebarSessionItem projectId="proj-1" sessionId="conv-1" rowVariant="section" agentAvatar={agentAvatar} />));
-const leading = () => host.querySelector('[data-session-id="conv-1"] [aria-label="sidebar.openConversation"]')!.firstElementChild as HTMLElement;
+// The row's leading cell (SessionRowShell's LeadingCell): the face, ahead of the open button.
+const leading = () => host.querySelector('[data-session-id="conv-1"]')!.firstElementChild as HTMLElement;
 const avatar = () => host.querySelector<HTMLElement>('[data-row-agent-avatar]');
 const harnessIcon = () => host.querySelector('[data-harness-icon]');
 
-it('the leading slot is the agent avatar at 14px, not the harness logo', async () => {
+it('the leading slot is the agent avatar at 18px, not the harness logo', async () => {
   await render(true);
   expect(avatar()?.dataset.rowAgentAvatar).toBe('agent-1');
-  expect(leading()).toBe(avatar());
+  expect(leading().contains(avatar())).toBe(true);
   const face = avatar()!.firstElementChild as HTMLElement;
-  expect([face.style.width, face.style.height]).toEqual(['14px', '14px']);
+  expect([face.style.width, face.style.height]).toEqual(['18px', '18px']);
   // No harness badge or status badge on the face: the row's own status mark stays the only one.
   expect(avatar()!.querySelectorAll('.av-status')).toHaveLength(0);
   expect(harnessIcon()).toBeNull();

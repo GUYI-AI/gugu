@@ -2,6 +2,8 @@
 
 declare const __GUGU_BUILD_TAG__: string
 declare const __GUGU_TEST_NOTES__: string
+/** vite.config.mts GUGU_TARGET: 'electron' for the desktop renderer, 'web' for the browser and phone builds. */
+declare const __GUGU_TARGET__: 'electron' | 'web'
 declare const __GUGU_CLOUD_COMPUTER_URL__: string
 
 interface Window {

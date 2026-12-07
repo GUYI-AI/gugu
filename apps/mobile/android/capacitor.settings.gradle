@@ -5,9 +5,6 @@ project(':capacitor-android').projectDir = new File('../../../node_modules/.pnpm
 include ':anuradev-capacitor-background-mode'
 project(':anuradev-capacitor-background-mode').projectDir = new File('../../../node_modules/.pnpm/@anuradev+capacitor-background-mode@8.1.0_@capacitor+core@8.3.3/node_modules/@anuradev/capacitor-background-mode/android')
 
-include ':capacitor-mlkit-barcode-scanning'
-project(':capacitor-mlkit-barcode-scanning').projectDir = new File('../../../node_modules/.pnpm/@capacitor-mlkit+barcode-scanning@8.1.0_@capacitor+core@8.3.3/node_modules/@capacitor-mlkit/barcode-scanning/android')
-
 include ':capacitor-app'
 project(':capacitor-app').projectDir = new File('../../../node_modules/.pnpm/@capacitor+app@8.1.1_@capacitor+core@8.3.3/node_modules/@capacitor/app/android')
 

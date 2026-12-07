@@ -11,7 +11,7 @@
   --conversation-bubble-mine-color-scheme: dark;
   --bubble-own: var(--ta-bubble-mine);
   --bubble-agent: var(--ta-bubble-other);
-  /* 底栏没选中那格:--text-tertiary 在玻璃上只有 ~2.8:1,看不清(owner 10-28)。往前景色掺三成,两套主题都 ≥ 4.5:1;
+  /* 底栏没选中那格:--faint-fg 在玻璃上只有 ~2.8:1,看不清(owner 10-28)。往前景色掺三成,两套主题都 ≥ 4.5:1;
      选中那格靠前景色 + 胶囊底区分。 */
   --phone-nav-idle: color-mix(in srgb, var(--primary) 30%, var(--text-secondary));
   --phone-nav-selected-bg: var(--ta-glass-strong);
@@ -32,9 +32,10 @@
 
 /* ── 玻璃:底栏、搜索框 ── */
 
+/* No z-index: it paints in document order, after the list pages (an isolated stacking context, MobileTabPager) and before
+   the conversation page and pushed layers, which therefore lie over it. */
 [data-phone-shell] [data-phone-tabbar] {
   position: fixed;
-  z-index: 3;
   inset-inline: var(--spacing-lg);
   top: calc(var(--phone-nav-viewport-height, 100lvh) - var(--phone-nav-height) - var(--spacing-lg) - env(safe-area-inset-bottom));
   height: var(--phone-nav-height);

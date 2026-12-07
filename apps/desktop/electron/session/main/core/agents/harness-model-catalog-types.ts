@@ -176,7 +176,11 @@ export type HarnessCatalogState = (
       expired?: boolean;
     }
   /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
-  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind }
+  | {
+    kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind;
+    /** Only with `runtime-outdated`: the version read and the floor it is below. */
+    upgrade?: { installedVersion: string; supportedFloor: string };
+  }
 ) & { subscriptionGroups?: SubscriptionModelGroup[] };
 
 /**
@@ -184,11 +188,12 @@ export type HarnessCatalogState = (
  *  · `stalled` —— 进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
  *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
  *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
- *  · `runtime-version` —— 起之前的版本核对没过(`--version` 跑失败,或版本低于下限);
+ *  · `runtime-version` —— 起之前的版本核对没读出版本(`--version` 跑失败);
+ *  · `runtime-outdated` —— 读出了版本,低于下限(带 `upgrade`:读到的版本和下限);
  *  · `probe-failed` —— 探针自己抛出(见 `ensureCatalog`)。
  * 落不进任何一类的不编一类:`reasonCode` 缺席,界面只说「读取失败」并给原文。
  */
-export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spawn' | 'protocol' | 'runtime-version';
+export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spawn' | 'protocol' | 'runtime-version' | 'runtime-outdated';
 
 /**
  * 起一个 harness 的 ACP 进程。由组合根注入。
@@ -213,6 +218,8 @@ export type AcpSpawnSpec = {
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */
   readSignIn?: () => Promise<AgentAuthStatus | null>;
+  /** The plugin's `AcpSpawnResult.release`: run once the probe process has stopped. */
+  release?: () => void;
 };
 
 /** 第二遍探测要叠上去的东西(由宿主按这家的 Chat UI 注入信封生成,见 `harness-catalog-probe-env.ts`)。 */

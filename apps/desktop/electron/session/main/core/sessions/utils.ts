@@ -120,7 +120,6 @@ export function mapSessionRowToSession(
     libraryMcp: config?.libraryMcp,
     mcpSessionLibrary: config?.mcpSessionLibrary,
     initialQueue: initialQueueFromRow(row),
-    messageOutbox: row.providerSessionId === null ? config?.messageOutbox : undefined,
     resume,
     lastInteractedAt: row.lastInteractedAt ?? null,
     agentStatus,

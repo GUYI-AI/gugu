@@ -12,7 +12,6 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
@@ -181,7 +180,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
-  const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
+  const [sendHold, setSendHold] = useState<'blocked' | null>(null);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -206,8 +205,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [store, store.draftText, store.queuedPromptEdit?.id]);
 
   /**
-   * 发出去。附件还在传就先等(product spec:发送时还没传完就等它传完再发);有一件失败就不发,
-   * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
+   * 发出去。附件还在传 ❌ 等:交给这一轮带着走(`handOver`),气泡第一帧就画本机的图;有一件失败就不发,
+   * 那一件的 chip 上写着为什么、能重试。
    */
   const sendWhenReady = useCallback(
     async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
@@ -220,13 +219,15 @@ export const ComposerForStore = observer(function ComposerForStore({
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
         await sendComposerInput(annotatedSend(value, annotated, locale), {
-          started: onScrollToBottom, unsettled: () => fileUploads.unsettled(),
-          waitForUploads: async () => { await fileUploads.waitForUploads(); },
+          started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
-          placedFiles: () => fileUploads.files(attachmentsRef.current.map(att => att.id)).length,
+          attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
           status: setSendHold,
-          deliver: (text, annotations) => deliver(composerTurnText(text, attachmentsRef.current.map(att => att.id), id => fileUploads.files([id])[0],
-            translate('composer.inlineImage')), annotations),
+          deliver: async (text, annotations) => {
+            const ids = attachmentsRef.current.map(att => att.id);
+            const files = await fileUploads.handOver(ids);
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations);
+          },
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
@@ -428,20 +429,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   const declaredEffortOptions = providerCapabilities?.effort.kind === 'selectable'
     ? providerCapabilities.effort.effortOptions
     : null;
-  const handleEffortChange = useCallback(
-    (effortId: string) => {
-      // 还在起的那段,可设的档就是声明的那几档(#6552,同 sessionEffortOptions)。
-      const settable = store.effortOptions ?? (store.starting ? declaredEffortOptions : null);
-      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
-        ? resetEffortId
-        : effortId;
-      return store.setEffort(value).then((outcome) => {
-        if (outcome?.kind !== 'restart-required') return;
-        reportUnwiredRestart('effort', outcome.requestedValue);
-      });
-    },
-    [store, reportUnwiredRestart, resetEffortId, declaredEffortOptions]
-  );
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
@@ -501,6 +488,39 @@ export const ComposerForStore = observer(function ComposerForStore({
     platformCatalog.models.map((entry) => entry.id),
   );
   const runningOn = runningPlatformModel ? 'platform' : 'own';
+  // The create page's levels for a model: the probed catalog, narrowed to what that model's route takes.
+  const targetEfforts = useCallback((optionId: string | undefined) => {
+    const selection = optionId === undefined ? null : composerModelSelection(optionId);
+    return resolveComposerTargetEfforts({
+      state: harnessCatalog.state,
+      effortCapability: providerCapabilities?.effort,
+      staticModelsCapability: providerCapabilities?.models,
+      model: selection?.source === 'own' ? selection.modelId : null,
+      platformModel: selection?.source === 'platform' ? selection.modelId : null,
+      platformModels: platformCatalog.models,
+      customModels: customReading.state === 'value' ? customReading.value : undefined,
+      leg: 'acp',
+    });
+  }, [harnessCatalog.state, providerCapabilities, platformCatalog.models, customReading]);
+  // @@@effort-before-start - Before its agent starts (stopped, or still starting) a chat has no live levels: it offers the
+  // create page's for its model, and the start arms the pick. Once the live session reports its own, those take over.
+  const detached = store.session === null;
+  const beforeStartEfforts = useMemo(() => detached
+    ? targetEfforts(composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }))?.options ?? null
+    : null, [detached, targetEfforts, runningPlatformModel, store.model, runningCustomModel]);
+  const handleEffortChange = useCallback(
+    (effortId: string) => {
+      const settable = store.effortOptions ?? beforeStartEfforts;
+      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
+        ? resetEffortId
+        : effortId;
+      return store.setEffort(value).then((outcome) => {
+        if (outcome?.kind !== 'restart-required') return;
+        reportUnwiredRestart('effort', outcome.requestedValue);
+      });
+    },
+    [store, reportUnwiredRestart, resetEffortId, beforeStartEfforts]
+  );
   const retiredModel = unavailablePlatformModelId({ ...platformCatalog, liveModel: store.model });
   const modelSettingNotice = retiredModel ? translate('composer.modelRetired') : null;
 
@@ -539,7 +559,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   // ⚠️ 自家那一档要 memo 住:`harnessCatalogToOptions` 每次都现造一个对象,而本组件是 observer,
   //    回合里每个 usage / stream tick 都重渲染 ⇒ 不 memo 会让下面两层 useMemo 全部落空。
   // #6552 会话还在起 / #7342 停下了:没有活会话报清单,这一段用与新建页同一份探针目录(选择会在下一次启动设进去)。
-  const detached = store.session === null;
   const startupOwnOptions = useMemo(
     () => (detached ? harnessCatalogToOptions(harnessCatalog.state) : null),
     [detached, harnessCatalog.state]
@@ -637,17 +656,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     if (plan.kind !== 'hot' && plan.kind !== 'reload') return null;
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
-    const selection = composerModelSelection(optionId);
-    const resolved = resolveComposerTargetEfforts({
-      state: harnessCatalog.state,
-      effortCapability: providerCapabilities?.effort,
-      staticModelsCapability: providerCapabilities?.models,
-      model: selection.source === 'own' ? selection.modelId : null,
-      platformModel: selection.source === 'platform' ? selection.modelId : null,
-      platformModels: platformCatalog.models,
-      customModels: customReading.state === 'value' ? customReading.value : undefined,
-      leg: 'acp',
-    });
+    const resolved = targetEfforts(optionId);
     return localizeEffortOptions(resolved?.options ?? null, translate);
   };
 
@@ -1008,8 +1017,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     const declared = declaredOptions
       ? { options: declaredOptions, defaultId: null }
       : null;
-    // #6552 会话还在起:声明的档位就是启动那一步能设的那几档,照样可选(同一步会把选中的设进去)。
-    const liveOptions = store.effortOptions ?? (store.starting ? declaredOptions : null);
+    // Before the agent starts these are the create page's levels (@@@effort-before-start), pickable like live ones.
+    const liveOptions = store.effortOptions ?? beforeStartEfforts;
     const live = liveOptions && Object.keys(liveOptions).length > 0
       ? { options: liveOptions, defaultId: store.effort }
       : null;
@@ -1027,7 +1036,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, store.starting, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
   // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
   // 与新建页同一个来源(`harnessCatalogToModelsCapability` 的 defaultEffortId)。活会话报的就是已生效那一档,用不着它。
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
@@ -1107,7 +1116,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection life={life}
-        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.filter(input => isTranscriptDelivery(input)).map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
+        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       {promptEditor.preview}
@@ -1115,7 +1124,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        attachmentStatus={sendHold === 'waiting' ? translate('composer.attachmentWaiting') : undefined}
         notice={
           sendHold === 'blocked'
             ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
@@ -1125,7 +1133,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
         canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
-          attachmentWaiting: sendHold === 'waiting', membershipLocked: membershipLockedModel !== null })}
+          membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
         onSubmit={handleSubmit}
         editorOptions={{ clearOnSubmit: false }}
@@ -1210,7 +1218,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
         }}
-        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={sendHold !== 'waiting' && membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
+        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}
         onAttachmentsChange={handleAttachmentsChange}
         inlineImages
@@ -1224,13 +1232,12 @@ export const ComposerForStore = observer(function ComposerForStore({
         onDirectoriesDropped={attachDirectories}
         onRetryAttachment={fileUploads.retry}
         onAttachmentQualityChange={id => { if (!sendingRef.current) fileUploads.toggleQuality(id); }}
-        attachmentQualityLocked={sendHold === 'waiting'}
         dataDropTypes={dataDropTypes}
         onDataDropped={onDataDropped}
         onViewAttachment={(att, cell) => {
           const source = fileUploads.draftFile(att.id);
           if (openComposerImage(att, cell, source && ((file, caption) => {
-            if (sendingRef.current) throw new Error(translate('composer.attachmentWaiting'));
+            if (sendingRef.current) throw new Error(translate('composer.stillSending'));
             fileUploads.replaceImage(att.id, source, file);
             if (caption) editorApiRef.current?.insertText(caption, 'end');
           }))) return;

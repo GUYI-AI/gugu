@@ -111,7 +111,8 @@ const agentActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pack_installed'), id: z.string().min(1) }),
   // D-31 Built by the host for `app_install { device }`: the other machine handed back its ask, asked here as this agent's.
   z.object({ action: z.literal('ask_install'), request: z.custom<AppInstallConsentRequest>((value) => typeof value === 'object' && value !== null) }),
-  z.object({ action: z.literal('check'), ...APP_CHECK_ARGS, widget: WIDGET_CHECK_SCHEMA.optional() }),
+  // item_id: the chat file the host read from `file` as this agent (app-tool-host withMessageAttachment), or its own check.
+  z.object({ action: z.literal('check'), ...APP_CHECK_ARGS, item_id: z.string().min(1).optional(), widget: WIDGET_CHECK_SCHEMA.optional() }),
 ]);
 
 /**
@@ -208,8 +209,8 @@ function groupJsonNote(suffix: string, sourceDir: string, ownAppJs: boolean): st
   const dir = JSON.stringify(sourceDir);
   // F40 The whole rest is one call: install here, the chat's data file, a check on it, the card — then one message.
   const install =
-    `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"title":"<what the chat calls it>",` +
-    `"content":<what it starts with, as JSON>}} (or "data":{"item_id":"…"}: one in the chat) — installs it on ` +
+    `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}}` +
+    ` (or "data":{"file":"<its gugu-file:// link>"}: one in the chat) — installs it on ` +
     `your owner's computer, checks the App on that data file, and sends the card when the check is ok; then tell the chat, with the ` +
     'link it gives back. On a fix: install again with the same chat_id and data — the data file is kept.';
   if (ownAppJs) return `The ${suffix} files of a chat open in it; your app.js is in place. Next: ${install} `;
@@ -543,7 +544,7 @@ async function sessionFileOf(
   callerSessionId: string | undefined
 ): Promise<{ sessionId: string; filePath: string }> {
   if (action.chat_id || action.item_id) {
-    throw new Error('app_check: file_path is a file of your working copy, in a session — give it without chat_id and item_id');
+    throw new Error('app_check: file_path is a file of your working copy, in a session — give it without chat_id and file');
   }
   const root = callerWorkspaceRoot ? await callerWorkspaceRoot() : null;
   if (!root || !callerSessionId) throw new Error('app_check: file_path needs a session with a working copy');
@@ -602,7 +603,7 @@ function installNext(
     parts.push('Open its tab_kind to review the host settings page. Use Check connection there to start its programs and read their actual status.');
   } else if (checkAvailable && checked) {
     const onFile = chatTab
-      ? ',"item_id":"<a file of the chat it opens>"'
+      ? ',"file":"<the gugu-file:// link of a chat file it opens>"'
       : sessionTab ? ',"file_path":"<a file of your working copy it opens>"' : '';
     parts.push(`app_check {"tab_kind":"${extensionTabKind(manifest.id, checked.name)}"${onFile}} until it is ok.`);
   }

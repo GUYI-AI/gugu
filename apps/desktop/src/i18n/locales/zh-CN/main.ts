@@ -199,6 +199,7 @@ export default {
     "models": "模型"
   },
   "issue": {
+    "kept": "咕咕里的这一份已经改过，保留，未覆盖",
     "historyLimit": "超出最近 4 GiB 会话范围，原件仍在原处",
     "groupHistoryLimitSummary_other": "{{count}} 条较早会话未迁移，原件仍在原处",
 
@@ -433,6 +434,7 @@ export default {
       "loadFailed": "读取智能体失败",
       "actionFailed": "操作失败",
       "tasks": "智能体",
+      "agentSettings": "智能体设置",
       "menu": "更多",
       "cancel": "取消",
       "stop": "停止当前智能体",
@@ -507,6 +509,7 @@ export default {
       "answeredBy": "已在{{by}}回答",
       "answeredByUnknown": "已在其他端回答",
       "handled": "已处理",
+      "recovered": "已恢复",
       "handledBy": "已在{{by}}处理",
       "handledAllowed": "已同意",
       "handledAllowedBy": "已在{{by}}同意",
@@ -788,7 +791,7 @@ export default {
       "notificationsChat": "聊天消息通知",
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
-      "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
+      "notificationsEmpty": { "title": "暂无通知", "hint": "等你处理的事和最近的提醒会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
       "notificationsOff": "咕咕的通知还没有开启。",

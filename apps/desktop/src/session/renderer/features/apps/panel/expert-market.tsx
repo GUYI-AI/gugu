@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, CircleAlert, Search, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
@@ -9,6 +9,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
+import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 
@@ -49,7 +50,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
     return reading.state === 'error' ? (
       <div className="mk-status" role="alert">
         <CircleAlert className="size-4 shrink-0" aria-hidden />
-        <span>{translate('apps.marketUnavailable')}</span>
+        <span>{translate('apps.expertsUnavailable')}</span>
         <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button>
       </div>
     ) : <div className="mk-sec"><ShelfSkeleton label={translate('apps.loading')} /></div>;
@@ -175,10 +176,13 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
   const { translate } = useSessionMessages();
   const team = expert.kind === 'team';
   const people = team ? teamPeople(catalog, expert) : [];
+  const page = useRef<HTMLElement>(null);
+  useFitInScroller(() => page.current, () => scrollingAncestor(page.current), true);
   const heading = 'mb-2 mt-6 text-xs font-medium text-[var(--foreground-passive)]';
   return (
-    // The page stays in view while the list beside it scrolls, its button at its foot.
-    <aside className="sticky top-4 flex h-[min(720px,calc(100vh-260px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
+    // Fitted into the page's scroller (@@@fit-in-scroller): it stays where it starts beside the list and ends 16px above
+    // the scroller's bottom, so its 「Use this expert」 is always in view; what does not fit scrolls inside it.
+    <aside ref={page} className="sticky top-[var(--fit-top)] flex h-[min(720px,calc(var(--fit-height)-16px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
       <button type="button" className="absolute right-3 top-3 rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={onClose}>
         <X className="size-4" aria-hidden />
       </button>

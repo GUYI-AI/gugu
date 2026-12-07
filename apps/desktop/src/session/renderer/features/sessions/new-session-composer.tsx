@@ -166,6 +166,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     !blockReason &&
     !isContextPending &&
     !initialSession.providerError &&
+    !initialSession.engineOutdated &&
     hasTurnContent &&
     !initialSession.issueContextEditorOpen;
   const canSend = (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) && unblocked && !askFolder;
