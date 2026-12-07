@@ -38,22 +38,7 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
     models: (authenticate, signal) => models(authenticate, signal),
     run: async ({ prompt, size, model: requested, image, options }, authenticate, requestSignal) => {
       const signal = anySignal([requestSignal, AbortSignal.timeout(180_000)])
-      const listing = await models(authenticate, signal, { size, edit: !!image }) as ImageListing
-      const offered = listing.models ?? []
-      const model = requested ?? listing.default
-      if (!model) throw platformToolFailure('No image model is offered to this account.', 'not-charged', 'Image generation is not available here.')
-      const chosen = offered.find(one => one.id === model)
-      if (!chosen) {
-        throw platformToolFailure(`Image model ${model} is not offered to this account; choose one of: ${offered.map(one => one.id).join(', ')}.`,
-          'not-charged', CHOOSE)
-      }
-      const price = chosen.price_cny ?? null
-      const cap = listing.max_price_cny ?? null
-      if (cap !== null && (price === null || price > cap)) {
-        throw platformToolFailure(price === null
-          ? `Image model ${model} cannot be estimated, and calls here are capped at ¥${cap}.`
-          : `Image model ${model} is estimated at ¥${price}, above the per-call cap of ¥${cap}.`, 'not-charged', CHOOSE)
-      }
+      const { model, price } = chooseModel(await models(authenticate, signal, { size, edit: !!image }) as ImageListing, requested)
       const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
       const baseUrl = platformToolRelayForSession(sessionId, route, [model])
       if (!baseUrl) {
@@ -66,12 +51,7 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
       let response: Response
       try {
         response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
-          method: 'POST',
-          // A form sets its own Content-Type, with its boundary.
-          headers: image ? { Authorization: `Bearer ${token}` } : { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: image
-            ? editForm({ ...options, model, prompt, size }, image)
-            : JSON.stringify({ ...options, model, prompt, size, n: 1, response_format: 'b64_json' }),
+          ...imageRequestBody(token, { ...options, model, prompt, size }, image),
           signal, redirect: 'error',
           // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
           // signal above is this call's only deadline.
@@ -96,6 +76,36 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
       if (!contentType) throw platformToolFailure('The image service answered with something that is not a picture.', 'may-be-charged', 'Try again.')
       return { bytes, contentType, model, price_cny: price } satisfies ImageResult
     },
+  }
+}
+
+/** The model a call uses (the one asked for, else the service's default) and its price, held to the listing's cap. */
+function chooseModel(listing: ImageListing, requested: string | undefined): { model: string; price: number | null } {
+  const offered = listing.models ?? []
+  const model = requested ?? listing.default
+  if (!model) throw platformToolFailure('No image model is offered to this account.', 'not-charged', 'Image generation is not available here.')
+  const chosen = offered.find(one => one.id === model)
+  if (!chosen) {
+    throw platformToolFailure(`Image model ${model} is not offered to this account; choose one of: ${offered.map(one => one.id).join(', ')}.`,
+      'not-charged', CHOOSE)
+  }
+  const price = chosen.price_cny ?? null
+  const cap = listing.max_price_cny ?? null
+  if (cap !== null && (price === null || price > cap)) {
+    throw platformToolFailure(price === null
+      ? `Image model ${model} cannot be estimated, and calls here are capped at ¥${cap}.`
+      : `Image model ${model} is estimated at ¥${price}, above the per-call cap of ¥${cap}.`, 'not-charged', CHOOSE)
+  }
+  return { model, price }
+}
+
+/** A new picture is JSON; a change to one is a form, which sets its own Content-Type with its boundary. */
+function imageRequestBody(token: string, fields: Record<string, unknown>, image: GeneratedImage | undefined): { method: 'POST'; headers: Record<string, string>; body: string | FormData } {
+  if (image) return { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: editForm(fields, image) }
+  return {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...fields, n: 1, response_format: 'b64_json' }),
   }
 }
 
