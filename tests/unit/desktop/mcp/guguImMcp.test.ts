@@ -379,6 +379,29 @@ describe('generate_video', () => {
     }
   })
 
+  test('without chat_id the video goes to the private chat with the owner, opened if there is none', async () => {
+    const h = harness(['agent-1'])
+    const dm = '00000000-0000-4000-8000-0000000000d1'
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const { chat_id: _chat, ...withoutChat } = args
+      const result = await client.callTool({ name: 'generate_video', arguments: withoutChat, _meta: { 'claudecode/toolUseId': 'toolu_video_dm' } })
+      expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ chatId: dm }), expect.any(AbortSignal))
+      expect(JSON.parse(text(result))).toMatchObject({ link: `gugu-file://${W_NEW}` })
+    } finally {
+      await client.close()
+    }
+  })
+
   test('passes the chosen model and options through, and lists media models from the service', async () => {
     const h = harness(['agent-1'])
     const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))

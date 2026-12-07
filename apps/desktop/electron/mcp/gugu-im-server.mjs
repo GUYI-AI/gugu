@@ -653,6 +653,10 @@ async function ownerDirectChatId(address, deps) {
   if (userId !== await currentAuthUserId(deps)) {
     throw new Error(`chat_id ${address} is not a chat: an identity address works here only for your owner (your private chat with them); for anyone else use an id from message_conversations`)
   }
+  return openOwnerDirectChat(deps)
+}
+/** This agent's private chat with its owner, opened if it has none yet. */
+async function openOwnerDirectChat(deps) {
   const chatId = await deps.restRpc('open_dm', { p_target_user_id: deps.context.agentId })
   if (typeof chatId !== 'string' || !UUID_RE.test(chatId)) throw new Error('open_dm returned no chat for your owner')
   return chatId
@@ -2902,7 +2906,9 @@ async function generateVideo({ prompt, durationSeconds, chat_id, model, options 
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  const chatId = await requireChat({ chat_id }, deps)
+  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
+  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
+  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
   const members = await memberRowsOfMyChat(chatId, deps)
   if (!members.some(member => String(member.user_id) === agentId)) {
     throw new Error('generate_video: the agent must be a member of the destination chat')
@@ -3363,7 +3369,7 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation. Models and prices: media_models.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
   },

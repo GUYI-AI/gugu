@@ -5,7 +5,8 @@ export const GENERATE_VIDEO_TOOL = 'generate_video'
 export const MEDIA_MODELS_TOOL = 'media_models'
 
 export const videoGenerationArgs = z.object({
-  chat_id: z.string().trim().min(1).describe('Destination chat the agent belongs to'),
+  chat_id: z.string().trim().min(1).optional()
+    .describe('A chat you are a member of, whose folder gets the video; omit for your private chat with your owner'),
   prompt: z.string().trim().min(1).max(4000).describe('Describe the video to generate'),
   durationSeconds: z.number().int().min(1).max(15).optional().describe('Requested duration in seconds, defaults to 5'),
   model: z.string().trim().min(1).max(128).optional()
