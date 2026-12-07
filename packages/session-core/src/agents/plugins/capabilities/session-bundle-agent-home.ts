@@ -58,8 +58,24 @@ export interface AgentConfigRoot {
    *    与漏挑一条同罪;区别只在于这个方向的错要少得多、也更好发现。
    */
   carryExclusions: readonly AgentConfigRootCarryExclusion[];
-  /** Pure path classifier: primary transcripts define sessions; associated files share their ID. Null is non-session data. */
-  historySession?: (path: string) => { id: string; primary: boolean } | null;
+  /**
+   * Pure path classifier: primary transcripts define sessions; associated files share their ID. Null is non-session data.
+   * `providerSessionId`: the id Gugu records for this session, when it is not `id`. `appendOnly`: the primary file only
+   * ever grows, so a copy that is a byte prefix of it is the same transcript, earlier.
+   */
+  historySession?: (path: string) => { id: string; primary: boolean; providerSessionId?: string; appendOnly?: true } | null;
+  /**
+   * What the upgrade brings of the person's own sign-in, by reference, never as a copied credential: `link` files or
+   * directories (a trailing `/`) of their root are linked into Gugu's, so a token refresh by either side is seen by both;
+   * `keys` copies the named top-level keys of a JSON or dotenv file (API keys, pointers such as which account is signed
+   * in) when Gugu's file lacks them; `*_KEY` names every key with that suffix.
+   */
+  signIn?: { link?: readonly string[]; keys?: readonly { path: string; keys: readonly string[] }[]; evidence: string };
+  /**
+   * Sessions that cannot be resumed without another one (a Codex thread needs the threads it spawned and the rollouts
+   * it was forked from): widens a selection of recorded ids, reading the root they are carried from.
+   */
+  historyClosure?: (root: string, ids: { has(id: string): boolean }, signal?: AbortSignal) => Promise<{ has(id: string): boolean }>;
   /** Existing installs only. Each edit removes a known Gugu-generated entry before import snapshots it. */
   legacyCleanup?: readonly {
     path: string;

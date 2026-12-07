@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
+  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -20,7 +20,6 @@ import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
-import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -41,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean> }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carried: string[] }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -53,12 +52,6 @@ let migrationSpace: AgentHomeScan['migrationSpace'];
 const migrationAbort = new AbortController();
 appScope.add(() => migrationAbort.abort(new Error('Application is closing')));
 const migrationPreparation = new Map<string, NonNullable<AgentHomeScan['migrationPreparation']>>();
-const historyPlans = new Map<string, ReturnType<typeof planAgentHomeHistory>>();
-function historyPlan(home: NonNullable<ReturnType<typeof homeFor>>) {
-  let plan = historyPlans.get(home.configRoot);
-  if (!plan) { plan = planAgentHomeHistory(home); historyPlans.set(home.configRoot, plan); }
-  return plan;
-}
 async function prepareManagedCodexHistory(home: NonNullable<ReturnType<typeof homeFor>>) {
   migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
   await prepareCodexHistoryAtHome(home, migrationAbort.signal, (progress) => {
@@ -71,9 +64,7 @@ function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
     const entries = [];
     for (const providerId of providers) {
       const home = homeFor(providerId);
-      if (home && !await readAgentHomeMarker(home) && !await readAgentHomePending(home)) entries.push({
-        home, groups: new Set(defaultAgentHomeGroups(home.importGroups)), historyPaths: (await historyPlan(home)).paths,
-      });
+      if (home && !await readAgentHomeMarker(home)) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
     }
     await checkAgentHomeImportSpace(entries);
   })().catch((error: unknown) => {
@@ -134,21 +125,27 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     reportAgentHomeMigrationFailure(error, 'inventory');
     return undefined;
   });
-  if (!providers?.has(providerId)) return;
+  const home = homeFor(providerId);
+  if (!home) return;
   let pending = automaticAttempts.get(providerId);
   if (!pending) {
     migrationPreparation.set(providerId, { phase: 'preparing', startedAt: Date.now(), attempt: 1 });
     pending = (async () => {
-      const home = homeFor(providerId);
-      if (!home || await readAgentHomeMarker(home)) return;
-      migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
-      await admitAutomaticImports(providers);
-      await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups));
+      // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
+      let importFailure: unknown;
+      if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
+        migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
+        await admitAutomaticImports(providers)
+          .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))
+          .catch((error: unknown) => { importFailure = error; });
+      }
+      await carryGuguChats(home);
+      if (importFailure) throw importFailure;
     })().catch(async (error: unknown) => {
       if (migrationAbort.signal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
       if (cause instanceof AgentHomeSpaceError) { migrationSpace = cause.space; log.info('Deferred configuration migration until disk space is available'); return; }
-      if ((cause as NodeJS.ErrnoException)?.code === 'ENOSPC') {
+      if ((cause as NodeJS.ErrnoException)?.code === 'ENOSPC' && providers) {
         spaceAdmission = undefined;
         await admitAutomaticImports(providers).catch(() => undefined);
       }
@@ -168,6 +165,45 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     automaticAttempts.set(providerId, pending);
   }
   await pending;
+}
+
+/**
+ * @@@carry-gugu-chats - Gugu's own chats of a harness (the native ids its sessions table records, widened by
+ * `historyClosure`) are carried once from the person's root into Gugu's: earlier versions ran a harness in either root
+ * depending on its import marker (regressed in #4365). Per session, by its primary file: missing or identical is added,
+ * Gugu's copy that the person's append-only transcript extends is brought up to date, any other difference keeps
+ * Gugu's copy. The person's root is never written.
+ */
+async function carryGuguChats(home: AgentHome): Promise<void> {
+  if (!home.historySession || (await upgradeState.get('carried'))?.includes(home.providerId)) return;
+  const recorded = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, home.providerId)).all()
+    .flatMap(({ id }) => id ? [id] : []);
+  if (recorded.length) {
+    migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
+    const own = new Set(recorded.map((id) => id.toLowerCase()));
+    const ids = { has: (id: string) => own.has(id.toLowerCase()) };
+    const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
+    // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
+    const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
+    const result = plan.paths.length
+      ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
+      : { added: [], preserved: [], extended: [] };
+    // Codex resumes through its thread index; the manual task import prepares it the same way.
+    if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
+    log.info('Carried Gugu chats into the managed root', { providerId: home.providerId,
+      added: result.added.length, extended: result.extended.length, kept: result.preserved.length, overLimit: plan.skipped.length });
+  }
+  await recordCarried(home.providerId);
+}
+
+// Harnesses are prepared in parallel; their records go through one queue so none overwrites another's.
+let carriedWrites: Promise<void> = Promise.resolve();
+function recordCarried(providerId: string): Promise<void> {
+  carriedWrites = carriedWrites.catch(() => undefined).then(async () => {
+    const carried = await upgradeState.get('carried') ?? [];
+    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carried', [...carried, providerId]);
+  });
+  return carriedWrites;
 }
 
 export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }[]): AgentHomeGroupId[] {
@@ -206,6 +242,7 @@ async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: 
   return scanImportedAgentHome(home, providerId, name, upgradedOnly);
 }
 
+// oldSessionsSkipped/historyImport are only in markers written before the upgrade stopped copying history.
 function sharedImportFields(marker: Awaited<ReturnType<typeof scanAgentHome>>['marker']) {
   if (marker?.migratedFrom !== 'shared') return {};
   return {
@@ -265,60 +302,34 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
 
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
-export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false) {
+/**
+ * `automatic`: the upgrade's own import, run before the harness first starts in Gugu's root, so it may stage the whole
+ * root and swap it in. A person's import from Settings is never staged: the harness may already be running there.
+ */
+export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false) {
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
-  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip);
+  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic);
   imports.set(home.configRoot, pending);
   try { return await pending; }
   finally { imports.delete(home.configRoot); }
 }
 
-type HistoryPlan = Awaited<ReturnType<typeof historyPlan>>;
-type PendingAgentHome = Awaited<ReturnType<typeof readAgentHomePending>>;
 type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
 
-function importHistorySelection(home: AgentHome, plan: HistoryPlan | undefined) {
-  const historyPaths = plan?.paths ?? [];
-  const selectedSessionIds = new Set(historyPaths.flatMap((path) => {
-    const session = home.historySession?.(path); return session?.primary ? [session.id] : [];
-  }));
-  const failedSessions = (issues: readonly AgentHomeImportIssue[]) => new Set(issues.flatMap((issue) => {
-    const id = home.historySession?.(issue.path)?.id;
-    return id && historyPaths.includes(issue.path) && selectedSessionIds.has(id) ? [id] : [];
-  })).size;
-  const historyIssues: AgentHomeImportIssue[] = plan ? [...plan.issues, ...plan.skipped.map(({ path }) => ({ path, reason: 'historyLimit' as const }))] : [];
-  return { historyPaths, historyIssues, failedSessions };
-}
-
-function oldSessionsSkipped(issues: readonly AgentHomeImportIssue[]) {
-  return issues.filter((issue) => issue.reason === 'historyLimit').length;
-}
-
-function upgradeImportSummary(
-  plan: HistoryPlan | undefined,
-  pending: PendingAgentHome,
-  cleanupIssues: readonly AgentHomeImportIssue[],
-  failedSessions: ReturnType<typeof importHistorySelection>['failedSessions'],
-) {
-  return (issues: readonly AgentHomeImportIssue[]) => ({
-    oldSessionsSkipped: oldSessionsSkipped(issues),
-    ...(plan ? { historyImport: { imported: plan.sessions - failedSessions(issues), skipped: plan.skipped.length + failedSessions(issues), sessionBytes: plan.sessionBytes, limitBytes: AGENT_HISTORY_LIMIT } } : pending?.historyImport ? { historyImport: pending.historyImport } : {}),
-    upgradeIssues: [...issues, ...cleanupIssues],
-  });
-}
-
+/**
+ * The upgrade brings the person's sign-in by reference as the harness declares it (`configRoot.signIn`). Codex and
+ * Claude keep their account connections, which reference or carry the sign-in themselves.
+ */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
-  if (providerId === 'qwen') {
-    const upgradeSignIn = await migrateQwenUpgradeSignIn(home.userConfigRoot, home.configRoot)
-      .catch((error: unknown) => {
-        log.warn('Could not transfer the previous Qwen sign-in during upgrade', { providerId });
-        reportAgentHomeMigrationFailure(error, 'sign-in');
-        return 'relogin' as const;
-      });
-    return upgradeSignIn ? { upgradeSignIn } : undefined;
+  if (home.signIn) {
+    return referenceSignIn(home).then((upgradeSignIn) => upgradeSignIn ? { upgradeSignIn } : undefined, (error: unknown) => {
+      log.warn('Could not reference the previous sign-in during upgrade', { providerId });
+      reportAgentHomeMigrationFailure(error, 'sign-in');
+      return { upgradeSignIn: 'relogin' as const };
+    });
   }
   if (providerId !== 'claude' && providerId !== 'codex') return;
   const notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
@@ -326,11 +337,9 @@ async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportN
   return { upgradeSignIn: notice.upgradeSignIn, terminalNeedsSignIn: notice.terminalNeedsSignIn };
 }
 
-async function cleanLegacyAgentHome(
-  home: AgentHome, groups: readonly AgentHomeGroupId[], historyPaths: readonly string[],
-): Promise<AgentHomeImportIssue[]> {
+async function cleanLegacyAgentHome(home: AgentHome, groups: readonly AgentHomeGroupId[]): Promise<AgentHomeImportIssue[]> {
   const cleanupIssues: AgentHomeImportIssue[] = [];
-  await checkAgentHomeImportSpace([{ home, groups: new Set(groups), historyPaths }]);
+  await checkAgentHomeImportSpace([{ home, groups: new Set(groups) }]);
   for (const { path, update } of home.legacyCleanup ?? []) {
     const issue = await updateAgentHomeSource(home, path, update);
     if (issue) cleanupIssues.push(issue);
@@ -343,20 +352,15 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
-async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
-  const migration = !skip && !!(await upgradeProviders())?.has(providerId);
-  const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
-  const plan = migration && groups.length && !pending ? await historyPlan(home) : undefined;
-  const { historyPaths, historyIssues, failedSessions } = importHistorySelection(home, plan);
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, automatic: boolean) {
+  const migration = automatic && !skip && !!(await upgradeProviders())?.has(providerId);
   let notice: SignInNotice | undefined;
-  const cleanupIssues = migration && !pending && !(await readAgentHomeMarker(home))
-    ? await cleanLegacyAgentHome(home, groups, historyPaths)
-    : [];
+  const cleanupIssues = migration && !(await readAgentHomeMarker(home)) ? await cleanLegacyAgentHome(home, groups) : [];
   const result = await importAgentHome(home, {
-    skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
-    ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
+    skip, groups: new Set(groups),
     ...(migration ? {
-      upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
+      migratedFrom: 'shared' as const,
+      upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => ({ upgradeIssues: [...issues, ...cleanupIssues] }),
       afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
     } : {}),
   });
@@ -366,7 +370,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
   });
   if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
   const issues = combineImportIssues(result.issues, cleanupIssues);
-  return { issues, ...notice, oldSessionsSkipped: oldSessionsSkipped(result.issues), historyImport: result.marker.historyImport };
+  return { issues, ...notice };
 }
 export async function diffHarnessHome(providerId: string) {
   const home = homeFor(providerId);
