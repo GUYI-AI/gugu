@@ -363,7 +363,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const onOptimistic = vi.fn(() => expect(machineRegistry.machineOf('session-remote-1')).toBe('machine-remote-1'));
     await manager.createSession({
       projectId: 'project-remote-1',
-      sessionConfig: { version: '1', name: 'remote', initialSession: { id: 'session-remote-1', provider: 'codex', type: 'acp', initialQueue: [{ text: 'hi' }] } },
+      sessionConfig: { version: '1', name: 'remote', initialSession: { id: 'session-remote-1', provider: 'claude', type: 'acp', initialQueue: [{ text: 'hi' }] } },
       workspaceConfig: { workspace: { kind: 'worktree' } },
     } as never, { onOptimistic });
     expect(onOptimistic).toHaveBeenCalledOnce();
