@@ -11,7 +11,7 @@ import {
   materializeAcpSessionBundle,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments, platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
+import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -835,12 +835,16 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
 
   const models: Record<string, unknown> = {};
   for (const id of ids) {
+    // 每个模型用它自己契约里的窗口(gugu-cloud#259)。max_context_size 是必填(缺了整条 `[models.*]` 被拒),
+    // 平台模型的窗口又必在 —— 缺了就是上游对不上,响亮失败,❌ 拿一个猜的窗口顶上。
+    const window = id === selected
+      ? model.contextWindow
+      : model.platformModels?.find((entry) => entry.id === id)?.contextWindow;
+    if (!positiveWindow(window)) throw new Error(`Kimi platform model ${id} has no context window`);
     models[id] = {
       provider: GUGU_PROVIDER_KEY,
       model: id,
-      // ❌ 别省 max_context_size:它是必填,缺了整条 `[models.*]` 会被拒。
-      max_context_size:
-        model.contextWindow && model.contextWindow > 0 ? model.contextWindow : 262144,
+      max_context_size: window,
       // 没有 `image_in` 时 kimi 不给模型 `ReadMediaFile` 工具(拿到的图片文件看不了),终端腿还会拒收贴进来的图。
       // ACP 腿 prompt 里的图片块不受它管,照样发给上游(kimi 2.9.0 实测)。
       capabilities: ['thinking', 'tool_use', ...(platformModelAcceptsImages(model, id) ? ['image_in'] : [])],

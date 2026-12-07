@@ -1,6 +1,7 @@
 /**
- * A platform model the catalog says takes images (`input_image`) is declared to take them in each harness's own model
- * config; any other model is declared exactly as before (nothing written), so the harness keeps its own default.
+ * A platform model's contract (gugu-cloud#259) is declared in each harness's own model config: image input where
+ * `input_image` says so (any other model is declared exactly as before), Pi's `reasoning` from its levels, and Kimi's
+ * per-model window.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,18 +18,23 @@ import { PI_GUGU_CAPABILITY_PACKAGE, pluginRegistry } from '../registry';
 const CWD = mkdtempSync(join(tmpdir(), 'gugu-platform-image-input-'));
 afterAll(() => rmSync(CWD, { recursive: true, force: true }));
 
-function declare(providerId: string, selected: string): SessionModelCapability {
+type PlatformModels = NonNullable<PlatformModelInput['platformModels']>;
+const PLATFORM_MODELS: PlatformModels = [
+  { id: 'glm-5.3', displayName: 'GLM 5.3', contextWindow: 200_000, reasoningEfforts: ['low', 'high', 'max'], inputImage: false },
+  { id: 'glm-5.3-flash', displayName: 'GLM 5.3 Flash', contextWindow: 128_000, reasoningEfforts: ['low'], inputImage: true },
+  { id: 'deepseek-v4-pro', displayName: 'DeepSeek V4 Pro', contextWindow: 1_000_000, reasoningEfforts: [] },
+];
+
+function declare(providerId: string, selected: string, platformModels: PlatformModels = PLATFORM_MODELS): SessionModelCapability {
   const input: PlatformModelInput = {
     explicitModel: selected,
     requestedEffort: undefined,
     envOverride: () => undefined,
     platformProvider: { baseUrl: 'https://relay.example/v1', apiKey: 'sk-session' },
-    platformAccess: { relayUrl: 'https://relay.example', token: 'sk-session', contextWindow: 200_000 },
-    platformModels: [
-      { id: 'glm-5.3', displayName: 'GLM 5.3', contextWindow: 200_000, inputImage: false },
-      { id: 'glm-5.3-flash', displayName: 'GLM 5.3 Flash', contextWindow: 200_000, inputImage: true },
-      { id: 'deepseek-v4-pro', displayName: 'DeepSeek V4 Pro', contextWindow: 200_000 },
-    ],
+    platformAccess: {
+      relayUrl: 'https://relay.example', token: 'sk-session', contextWindow: 200_000, reasoningEfforts: ['low', 'high', 'max'],
+    },
+    platformModels,
     contextWindow: 200_000,
     callableRoutes: {},
     protocolEnv: () => ({}),
@@ -36,11 +42,11 @@ function declare(providerId: string, selected: string): SessionModelCapability {
   return pluginRegistry.get(providerId)!.behavior.sessionBundle!.platformModel!.declare(input);
 }
 
-function materialize(providerId: string, surface: HarnessSessionSurface, selected: string) {
+function materialize(providerId: string, surface: HarnessSessionSurface, selected: string, platformModels?: PlatformModels) {
   const bundle = {
     mcpServers: [],
     env: { GUGU_HOME: join(CWD, 'gugu-home'), HOME: join(CWD, 'home') },
-    model: declare(providerId, selected),
+    model: declare(providerId, selected, platformModels),
     autonomy: null,
     promptBlocks: {},
     packages: [PI_GUGU_CAPABILITY_PACKAGE],
@@ -54,6 +60,14 @@ describe('platform model image input', () => {
     const models = JSON.parse(artifact.content).providers['gugu-platform'].models as { id: string; input?: string[] }[];
     expect(Object.fromEntries(models.map((model) => [model.id, model.input ?? null]))).toEqual({
       'glm-5.3': null, 'glm-5.3-flash': ['text', 'image'], 'deepseek-v4-pro': null,
+    });
+  });
+
+  it('pi: `reasoning` follows each model\'s contract levels; [] means no reasoning', () => {
+    const artifact = materialize('pi', 'acp', 'glm-5.3').artifacts.find((entry) => entry.path.endsWith('models.json'))!;
+    const models = JSON.parse(artifact.content).providers['gugu-platform'].models as { id: string; reasoning: boolean }[];
+    expect(Object.fromEntries(models.map((model) => [model.id, model.reasoning]))).toEqual({
+      'glm-5.3': true, 'glm-5.3-flash': true, 'deepseek-v4-pro': false,
     });
   });
 
@@ -82,6 +96,16 @@ describe('platform model image input', () => {
       'glm-5.3-flash': ['thinking', 'tool_use', 'image_in'],
       'deepseek-v4-pro': ['thinking', 'tool_use'],
     });
+  });
+
+  it('kimi: each model gets its own contract window; a missing window fails instead of a guessed default', () => {
+    const overlay = materialize('kimi', 'acp', 'glm-5.3').tomlOverlays!.at(-1)!;
+    const models = (overlay.patch as { models: Record<string, { max_context_size: number }> }).models;
+    expect(Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.max_context_size]))).toEqual({
+      'glm-5.3': 200_000, 'glm-5.3-flash': 128_000, 'deepseek-v4-pro': 1_000_000,
+    });
+    const windowless = PLATFORM_MODELS.map((entry) => (entry.id === 'glm-5.3-flash' ? { ...entry, contextWindow: null } : entry));
+    expect(() => materialize('kimi', 'acp', 'glm-5.3', windowless)).toThrow('Kimi platform model glm-5.3-flash has no context window');
   });
 
   it('qwen: the selected image model is declared on both legs; the switchable list declares each model', () => {

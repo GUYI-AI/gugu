@@ -92,6 +92,7 @@ describe('resolveAgentModelLaunch', () => {
       model,
       protocol,
       context_window: contextWindow,
+      reasoning_efforts: [],
       expires_at: '2026-07-30T12:00:00.000Z',
     }, { status: 201 }))
 
@@ -129,6 +130,8 @@ describe('resolveAgentModelLaunch', () => {
       token: 'short-token',
       model: 'glm-5.2-codex',
       protocol: 'openai-responses',
+      context_window: 1000000,
+      reasoning_efforts: [],
       expires_at: '2026-07-30T12:00:00.000Z',
     }, { status: 201 }))
 
@@ -153,7 +156,7 @@ describe('resolveAgentModelLaunch', () => {
   })
 
   it.each([undefined, null, true, 0, -1, 12.5, '1000000'])(
-    'omits the Claude window override when the issued value is %s',
+    'refuses an issued ticket whose context_window is %s instead of launching without a window',
     async (contextWindow) => {
       coreMocks.cachedAgentModelSelection.mockReturnValue({
         source: 'platform', modelId: 'glm-5.2', protocol: 'anthropic-messages',
@@ -165,18 +168,16 @@ describe('resolveAgentModelLaunch', () => {
         model: 'glm-5.2-claude',
         protocol: 'anthropic-messages',
         ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
+        reasoning_efforts: [],
         expires_at: '2026-07-30T12:00:00.000Z',
       }, { status: 201 }))
 
-      const result = await resolveAgentModelLaunch({
+      await expect(resolveAgentModelLaunch({
         authProvider: {} as never,
         env: { GUGU_HOME: '/tmp/gugu-model-access-test' },
         agentUserId: 'agent-1',
         engineId: 'claude',
-      })
-
-      expect(result.access?.contextWindow).toBeNull()
-      expect(result.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS')
+      })).rejects.toThrow(/glm-5.2-claude has no context_window contract/)
     },
   )
 })
@@ -190,38 +191,45 @@ describe('issued reviewer model filtering', () => {
 
   it.each([0, 1, 2])('preserves ordinary switchable models when the reviewer is at index %s', async index => {
     const ordinary = [
-      { id: 'gpt-6.1-sol', alias: 'sol-route', display_name: 'Sol', reasoning_efforts: ['low', 'high'], input_image: true },
-      { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [], input_image: false },
+      { id: 'gpt-6.1-sol', alias: 'sol-route', display_name: 'Sol', context_window: 1050000, reasoning_efforts: ['low', 'high'], input_image: true },
+      { id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', context_window: 1050000, reasoning_efforts: [], input_image: false },
     ]
     const rows = [...ordinary]
     rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', reasoning_efforts: [], input_image: false })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
+      context_window: 1000000, reasoning_efforts: [],
       switchable_models: rows,
     }))
     const issued = await issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
       engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })
     expect(issued.switchableModels).toEqual([
-      { id: 'gpt-6.1-sol', alias: 'sol-route', displayName: 'Sol', contextWindow: null, reasoningEfforts: ['low', 'high'], inputImage: true },
-      { id: 'gpt-6-luna', alias: 'luna-route', displayName: 'Luna', contextWindow: null, reasoningEfforts: [], inputImage: false },
+      { id: 'gpt-6.1-sol', alias: 'sol-route', displayName: 'Sol', contextWindow: 1050000, reasoningEfforts: ['low', 'high'], inputImage: true },
+      { id: 'gpt-6-luna', alias: 'luna-route', displayName: 'Luna', contextWindow: 1050000, reasoningEfforts: [], inputImage: false },
     ])
   })
 
-  it('fails loudly when a switchable model comes without its input_image contract, instead of declaring no images', async () => {
+  it.each([
+    ['input_image', { context_window: 1050000, reasoning_efforts: [] }],
+    ['context_window', { reasoning_efforts: [], input_image: false }],
+    ['reasoning_efforts', { context_window: 1050000, input_image: false }],
+  ])('fails loudly when a switchable model comes without its %s contract, instead of guessing it', async (missing, contract) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
-      switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', reasoning_efforts: [] }],
+      context_window: 1000000, reasoning_efforts: [],
+      switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', ...contract }],
     }))
     await expect(issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
-      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow(/gpt-6-luna has no input_image contract/)
+      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow(`gpt-6-luna has no ${missing} contract`)
   })
 
   it('keeps an all-reviewer switchable list empty', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
+      context_window: 1000000, reasoning_efforts: [],
       switchable_models: [{ id: 'codex-auto-review', alias: 'reviewer-route' }],
     }))
     const issued = await issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
@@ -347,11 +355,12 @@ describe('reasoning efforts from the directory (#6447)', () => {
       token: 'short-token',
       model: 'glm-5.3',
       protocol: 'openai-responses',
+      context_window: 1000000,
       reasoning_efforts: ['low', 'high', 'max'],
       switchable_models: [
-        { id: 'glm-5.3', alias: 'glm-5.3', display_name: 'GLM-5.3', reasoning_efforts: ['low', 'high', 'max'], input_image: false },
-        { id: 'gpt-5.6-sol', alias: 'gpt-5.6-sol', display_name: 'GPT-5.6 Sol', reasoning_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], input_image: true },
-        { id: 'grok-4.5', alias: 'grok-4.5', display_name: 'Grok 4.5', input_image: true },
+        { id: 'glm-5.3', alias: 'glm-5.3', display_name: 'GLM-5.3', context_window: 1000000, reasoning_efforts: ['low', 'high', 'max'], input_image: false },
+        { id: 'gpt-5.6-sol', alias: 'gpt-5.6-sol', display_name: 'GPT-5.6 Sol', context_window: 1050000, reasoning_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], input_image: true },
+        { id: 'grok-4.5', alias: 'grok-4.5', display_name: 'Grok 4.5', context_window: 256000, reasoning_efforts: [], input_image: true },
       ],
       expires_at: '2026-07-30T12:00:00.000Z',
     }, { status: 201 }))
@@ -367,7 +376,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     expect(result.access?.switchableModels.map((m) => [m.id, m.reasoningEfforts])).toEqual([
       ['glm-5.3', ['low', 'high', 'max']],
       ['gpt-5.6-sol', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
-      ['grok-4.5', null],
+      ['grok-4.5', []],
     ])
   })
 
@@ -382,6 +391,8 @@ describe('reasoning efforts from the directory (#6447)', () => {
       token: 'short-token',
       model: 'gpt-6-astra',
       protocol: 'openai-responses',
+      context_window: 872000,
+      reasoning_efforts: [],
       expires_at: '2026-07-30T12:00:00.000Z',
       ...(callableRoutes === undefined ? {} : { callable_routes: callableRoutes }),
     }, { status: 201 }))
@@ -448,7 +459,7 @@ describe('fixed team model funding', () => {
   })
   const context = { kind: 'team', team_id: 'team-a', member_id: 'member-a', member_identity_id: teamAuth.userId, member_state: 'active', membership_revision: 9, stop_reason: null }
   function issueReply(sessionId: string) {
-    return { session_id: sessionId, relay_url: 'https://gateway.example.test', token: 'synthetic-ticket', model: 'model-a', protocol: 'openai-responses', expires_at: '2099-11-15T01:00:00Z', funding }
+    return { session_id: sessionId, relay_url: 'https://gateway.example.test', token: 'synthetic-ticket', model: 'model-a', protocol: 'openai-responses', context_window: 1000000, reasoning_efforts: [], expires_at: '2099-11-15T01:00:00Z', funding }
   }
   it('sends the team context once per issue and retains task/funding during keep-from replacement and renewal', async () => {
     let issued = 0
