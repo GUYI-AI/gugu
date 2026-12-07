@@ -13,11 +13,3 @@ export function createMachines(machines: readonly Device[]): CreateMachine[] {
   return [...machines.filter((device) => !isPhoneDevice(device)), ...machines.filter(isPhoneDevice)]
     .map((device) => ({ device, localProjectId: null, path: null, available: deviceAcceptsWork(device) }))
 }
-
-/**
- * 默认在哪台跑:第一台此刻接活的;都不接活时第一台(离线的在列表里点不动,但选着的那台掉线了照样选着、发送挡住、
- * 草稿留着,❌ 整个新建框消失)。
- */
-export function defaultCreateMachine(rows: readonly CreateMachine[]): string | null {
-  return (rows.find((row) => row.available) ?? rows[0])?.device.device_id ?? null
-}
