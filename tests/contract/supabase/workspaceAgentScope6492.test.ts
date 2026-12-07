@@ -327,7 +327,7 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     expect(new Set(listed.map((entry) => entry.id)).size).toBe(1201)
   })
 
-  it('an App opened in a chat opens its chatFile where it is, a subfolder included; only a chat without one gets an empty one at the top', async () => {
+  it('an App opened in a chat opens its chatFile where it is, a subfolder included, the first made of several; only a chat without one gets an empty one at the top', async () => {
     const w = await world()
     const { files } = agentFiles(w)
     const manifest = { id: 'board', contributes: { tabs: [{ name: 'main', title: 'Board', chatFile: 'x.board.json', opensFiles: { chat: ['.board.json'] } }] } } as never
@@ -335,6 +335,12 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const moved = await files.create(w.group, { name: 'x.board.json', content: '{"cards":3}', folder: 'Other files' })
     expect((await opened(w.group)).open.itemId).toBe(moved.id)
     expect((await db.query('SELECT id FROM chat.workspace_items WHERE chat_id = $1 AND filename = $2', [w.group, 'x.board.json'])).rows).toEqual([{ id: moved.id }])
+
+    // A chat an older build already gave an empty one at the top: the first one made is still the App's.
+    const later = await files.create(w.group, { name: 'x.board.json', content: '{}' })
+    await db.query('RESET role')
+    await db.query("UPDATE chat.workspace_items SET created_at = now() + interval '1 minute' WHERE id = $1", [later.id])
+    expect((await opened(w.group)).open.itemId).toBe(moved.id)
 
     const empty = await world()
     const made = (await agentFiles(empty).files.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, empty.group, manifest) as { open: { itemId: string } }).open.itemId

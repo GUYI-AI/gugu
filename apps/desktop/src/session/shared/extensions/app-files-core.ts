@@ -1410,9 +1410,10 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
 
 /**
  * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) wherever it
- * is in the folder — the one at the top when there are more, as the file's opener takes any file of that name for the
- * App's state — made empty at the top for the person the first time (`{}` for JSON, a JSON file holding an object; the
- * App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
+ * is in the folder, as the file's opener takes any file of that name for the App's state; the first one made when there
+ * are more (a later one of that name is a copy, or one made while it sat elsewhere). Made empty at the top for the person
+ * the first time (`{}` for JSON, a JSON file holding an object; the App fills it; two making it at once both open the
+ * first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
  */
 async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
   const { platform } = runtime;
@@ -1423,7 +1424,7 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const candidate = fileOpenersFor(name, [manifest], 'chat').find((opener) => opener.tabKind === `${manifest.id}.${tab.name}`);
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
-  const named = async () => (await itemsNamed(token, chatId, name, userId)).sort((a, b) => Number(a.parent_id !== null) - Number(b.parent_id !== null));
+  const named = async () => (await itemsNamed(token, chatId, name, userId)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
   const row = await madeOnce(token, name, userId, named, () =>
     insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: null }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
