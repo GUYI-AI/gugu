@@ -135,6 +135,30 @@ function MachineLines({ label, meta, muted }: { label: string; meta: ReactNode; 
 // 高度对齐标题的 28px 行高、字色取页面上的 muted。❌ 另拍一套边框 / 底色。
 const titleTriggerClassName = `${sessionComposerTrayTriggerClassName} h-7 text-sm text-foreground-muted data-popup-open:text-foreground`;
 
+/** The trigger's text: the chosen row's name (the account or a machine), else why nothing is chosen. */
+function triggerLabel(chosen: { label: string } | null | undefined, machineCount: number, translate: ReturnType<typeof useSessionMessages>['translate']) {
+  return chosen?.label ?? translate(machineCount === 0 ? 'session.deviceNone' : 'session.deviceSelect');
+}
+
+/** The trigger's leading icon: the account, the selected machine's kind, or a plain monitor before anything is picked. */
+function TriggerIcon({ account, machine, className }: { account: boolean; machine: MachineChoice | null; className: string }) {
+  if (account) return <User aria-hidden="true" className={cn('shrink-0', className)} />;
+  if (machine) return <MachineKindIcon machine={machine} className={className} />;
+  return <Monitor aria-hidden="true" className={cn('shrink-0', className)} />;
+}
+
+/** The optional non-machine first row (the account's own connections), set apart from the machines. */
+function AccountRow({ account, selected, onSelect }: { account: { id: string; label: string }; selected: boolean; onSelect: (id: string) => void }) {
+  return <>
+    <DropdownMenuItem data-device-id={account.id} data-selected={selected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
+      <User aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{account.label}</span>
+      {selected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
+    </DropdownMenuItem>
+    <DropdownMenuSeparator />
+  </>;
+}
+
 type MachinePickerProps = {
   machines: readonly MachineChoice[];
   selectedId: string | null;
@@ -214,14 +238,8 @@ export function MachinePicker({
   const compact = size === 'compact';
   // 规范:已记忆设备离线或不可用时**仍显示该设备和真实状态** ⇒ 标签直接用那台的名字,
   // ❌ 离线时改写成「本机」—— 那正是「静默回落」的观感版本。
-  const accountSelected = account !== undefined && selectedId === account.id;
-  const label = accountSelected
-    ? account.label
-    : selected
-    ? selected.label
-    : machines.length === 0
-      ? translate('session.deviceNone')
-      : translate('session.deviceSelect');
+  const accountSelected = account?.id === selectedId;
+  const label = triggerLabel(accountSelected ? account : selected, machines.length, translate);
   const offlineLabel = selected?.sshAttention ? translate(`remoteHost.ssh.${selected.sshAttention}`) : translate('machinePicker.offline');
   const selectedOffline = selected !== null && !machineAcceptsWork(selected);
   // 与同类触发器同一个图标尺寸:托盘 12px(项目选择器),页标题旁 14px(项目顶栏的名字下拉)。
@@ -272,13 +290,7 @@ export function MachinePicker({
         </span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
       </> : <>
-        {accountSelected ? (
-          <User aria-hidden="true" className={cn('shrink-0', iconSize)} />
-        ) : selected ? (
-          <MachineKindIcon machine={selected} className={iconSize} />
-        ) : (
-          <Monitor aria-hidden="true" className={cn('shrink-0', iconSize)} />
-        )}
+        <TriggerIcon account={accountSelected} machine={selected} className={iconSize} />
         {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
         {/* 长名字截断,悬停看全名。 */}
         <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
@@ -354,16 +366,7 @@ export function MachinePicker({
         {sidebar ? (
           <div className={menuGroupLabel}>{translate('machinePicker.menuLabel')}</div>
         ) : null}
-        {account ? (
-          <>
-            <DropdownMenuItem data-device-id={account.id} data-selected={accountSelected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
-              <User aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">{account.label}</span>
-              {accountSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
+        {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} /> : null}
         {ordered.length === 0 ? (
           <div className={menuNote}>{translate('session.deviceEmpty')}</div>
         ) : (
