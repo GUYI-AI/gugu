@@ -329,6 +329,8 @@ export type AgentProgramStatus = {
   managedVersion: string | null;
   /** 咕咕那一份有新版本 —— 更新动作只动这些程序。 */
   managedUpdateAvailable: boolean;
+  /** The version Gugu's copy would update to, while `managedUpdateAvailable`; null otherwise. */
+  managedLatestVersion: string | null;
 };
 
 /** Where the PATH of the last lookup came from (`refreshUserPath`, re-read before every detection). */

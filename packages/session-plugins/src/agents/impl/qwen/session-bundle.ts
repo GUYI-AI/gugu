@@ -47,6 +47,13 @@ export const qwenSessionBundleDescriptor = {
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
+    signIn: {
+      keys: [
+        { path: '.env', keys: ['*_KEY', '*_TOKEN', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_MODEL', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'GEMINI_MODEL', 'GOOGLE_MODEL', 'QWEN_MODEL', 'QWEN_DEFAULT_AUTH_TYPE'] },
+        { path: 'settings.json', keys: ['security'] },
+      ],
+      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey). API keys do not rotate, so they are copied; the rest of .env (runtime overrides such as QWEN_HOME) is not. OAuth credentials rotate under a per-home lock: a person signed in that way signs in again.',
+    },
     importGroups: [
       { id: 'settings', paths: [{
         path: 'settings.json',
@@ -73,7 +80,8 @@ export const qwenSessionBundleDescriptor = {
       const match = /^projects\/([^/]+)\/chats\/(?:archive\/)?([0-9a-fA-F-]{32,36})\.(jsonl|ledger\.jsonl|worktree\.json|pr\.json)$/.exec(path);
       if (!match) return null;
       const [, project, sessionId, suffix] = match;
-      return { id: `${project}/${sessionId!.toLowerCase()}`, primary: suffix === 'jsonl' };
+      const primary = suffix === 'jsonl';
+      return { id: `${project}/${sessionId!.toLowerCase()}`, providerSessionId: sessionId!.toLowerCase(), primary, ...(primary ? { appendOnly: true as const } : {}) };
     },
     carryExclusions: [{
       path: 'projects', upgradeHistory: true,

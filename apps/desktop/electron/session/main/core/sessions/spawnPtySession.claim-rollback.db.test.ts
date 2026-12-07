@@ -139,12 +139,12 @@ describe('spawnPtySession 的启动认领', () => {
     expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
   });
 
-  it('provider 会话精确缺失时持久标记,保留原 id,再次打开不重试启动', async () => {
+  it('provider 会话精确缺失时持久标记,保留原 id;再次启动会重新确认记录,仍缺失就仍标记缺失', async () => {
     const missing = Object.assign(
       new Error('no rollout found for thread id 00000000-0000-4000-8000-000000000369'),
       { code: -32600 }
     );
-    mocks.startSession.mockRejectedValueOnce(missing);
+    mocks.startSession.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing);
 
     await expect(spawnPtySession('project-1', 'dangling')).resolves.toBe(false);
     expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
@@ -158,7 +158,16 @@ describe('spawnPtySession 的启动认领', () => {
     );
     expect(mocks.startSession).toHaveBeenCalledTimes(1);
 
+    // Whether to try again is session-life's call (an explicit retry, or new input checking whether the record is
+    // back); a start that is made resumes the same id and, still missing, stays marked.
     await expect(spawnPtySession('project-1', 'dangling')).resolves.toBe(false);
-    expect(mocks.startSession).toHaveBeenCalledTimes(1);
+    expect(mocks.startSession).toHaveBeenCalledTimes(2);
+    expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
+    expect(providerSessionStateOf(fixture, 'dangling')).toBe('missing');
+
+    // The record is back (copied back, or carried over): the start resumes the same id and the mark goes.
+    await expect(spawnPtySession('project-1', 'dangling')).resolves.toBe(true);
+    expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
+    expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
   });
 });

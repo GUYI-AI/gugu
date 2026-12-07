@@ -1966,8 +1966,10 @@ export class AcpChatStore {
       const session = this._sessionRecord();
       // Opening a session whose engine record is gone only shows why; the person's retry (reconnect to the original
       // engine session) goes on to session-life, which loads the recorded id again and fails the same way if it is
-      // still gone.
-      if (session?.providerSessionState === 'missing' && retry !== true) {
+      // still gone. New input can also start it (session-life checks whether the record is back): the page then attaches
+      // when the life view goes ready, like after a person's stop, and the stored mark is never read over a live run.
+      if (session?.providerSessionState === 'missing' && retry !== true
+        && sessionLifeView(this.runtimeSessionId)?.kind !== 'ready') {
         // provider 那侧的会话引用永久失效了。会话**照常打开**,时间线照常上屏 ——
         // 失效的是「接着聊」这件事,不是「看看我说过什么」。
         //
@@ -1981,6 +1983,7 @@ export class AcpChatStore {
         runInAction(() => {
           this.historyLoading = false;
           this.loadError = { kind: 'provider_session_missing', message: '' };
+          this._attachWhenReady = true;
         });
         return;
       }

@@ -108,7 +108,7 @@ export const claudeSessionBundleDescriptor = {
       const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
       if (parts[0] === 'projects') {
         if (parts[2] === 'memory') return null;
-        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true };
+        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true, appendOnly: true };
         if (uuid.test(parts[2] ?? '')) return { id: parts[2]!.toLowerCase(), primary: false };
       }
       if (parts[0] === 'file-history' && uuid.test(parts[1] ?? '')) return { id: parts[1]!.toLowerCase(), primary: false };
