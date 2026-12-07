@@ -54,7 +54,7 @@ export function DetailsTile({ icon, label, testId, ...props }: { icon: ReactNode
 }
 
 export function DetailsGroupTitle({ children }: { children: ReactNode }) {
-  return <div className="px-1 pb-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]">{children}</div>
+  return <div className="px-1 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{children}</div>
 }
 
 export function DetailsList({ children }: { children: ReactNode }) {
@@ -77,7 +77,7 @@ export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId,
     <span className={`flex shrink-0 [&_svg]:size-4 ${danger ? '' : 'text-[var(--muted-fg)]'}`}>{icon}</span>
     <span className="shrink-0 whitespace-nowrap">{label}</span>
     {end != null || chevron ? (
-      <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)] ${text ? 'min-w-0 flex-1' : 'max-w-full shrink-0'}`}>
+      <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)] ${text ? 'min-w-0 flex-1' : 'max-w-full shrink-0'}`}>
         {text ? <span className="min-w-0 truncate" title={String(end)}>{end}</span> : end}
         {chevron ? <ChevronRight className="size-3.5 shrink-0" /> : null}
       </span>
