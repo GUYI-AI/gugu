@@ -10,7 +10,7 @@ import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
 // 触发器里只放:机器种类图标 · (别的机器才有的)在线点 · 名字 · (离线时)淡色「离线」 · 箭头。
 // 系统与连法只在菜单行里:行的写法同项目选择器的行(图标 + 名字,右边一段淡色的 small)。
 import type { ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server } from '@/lib/icons';
+import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User } from '@/lib/icons';
 import { cn } from '@renderer/utils/utils';
 import {
   DropdownMenu,
@@ -61,7 +61,7 @@ function MachineDot({ machine }: { machine: MachineChoice }) {
 
 /** 机器种类图标:它说的是「这是哪一类机器」,不是装饰。 */
 function MachineKindIcon({ machine, className }: { machine: MachineChoice; className?: string }) {
-  const Icon = machine.kind === 'cloudComputer' ? Cloud : machine.kind === 'server' ? Server : Monitor;
+  const Icon = machine.kind === 'cloudComputer' ? Cloud : machine.kind === 'server' ? Server : machine.kind === 'phone' ? Smartphone : Monitor;
   return <Icon aria-hidden="true" data-kind={machine.kind ?? 'computer'} className={cn('shrink-0', className)} />;
 }
 
@@ -182,6 +182,8 @@ type MachinePickerProps = {
    * 点了调 `onPick`,❌ 当场选中 —— 那一步做完,由上层再选它。
    */
   elsewhere?: { machines: readonly MachineChoice[]; onPick: (machineId: string) => void };
+  /** A choice that is no machine, listed first: the account itself (its connections). Selected = `selectedId === account.id`. */
+  account?: { id: string; label: string };
 };
 
 export function MachinePicker({
@@ -202,6 +204,7 @@ export function MachinePicker({
   stateInHeading = false,
   metaOf,
   elsewhere,
+  account,
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
   const ordered = orderMachines(machines, locale);
@@ -211,7 +214,10 @@ export function MachinePicker({
   const compact = size === 'compact';
   // 规范:已记忆设备离线或不可用时**仍显示该设备和真实状态** ⇒ 标签直接用那台的名字,
   // ❌ 离线时改写成「本机」—— 那正是「静默回落」的观感版本。
-  const label = selected
+  const accountSelected = account !== undefined && selectedId === account.id;
+  const label = accountSelected
+    ? account.label
+    : selected
     ? selected.label
     : machines.length === 0
       ? translate('session.deviceNone')
@@ -266,7 +272,9 @@ export function MachinePicker({
         </span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
       </> : <>
-        {selected ? (
+        {accountSelected ? (
+          <User aria-hidden="true" className={cn('shrink-0', iconSize)} />
+        ) : selected ? (
           <MachineKindIcon machine={selected} className={iconSize} />
         ) : (
           <Monitor aria-hidden="true" className={cn('shrink-0', iconSize)} />
@@ -345,6 +353,16 @@ export function MachinePicker({
         {search ? <MenuSearch {...search} /> : null}
         {sidebar ? (
           <div className={menuGroupLabel}>{translate('machinePicker.menuLabel')}</div>
+        ) : null}
+        {account ? (
+          <>
+            <DropdownMenuItem data-device-id={account.id} data-selected={accountSelected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
+              <User aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{account.label}</span>
+              {accountSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
         ) : null}
         {ordered.length === 0 ? (
           <div className={menuNote}>{translate('session.deviceEmpty')}</div>
