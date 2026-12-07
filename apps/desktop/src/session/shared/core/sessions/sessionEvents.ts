@@ -82,8 +82,6 @@ export const sessionChangedChannel = defineEvent<{
       | 'archivedAt'
       | 'isPinned'
       | 'isPinnedToSidebar'
-      // A task created before birth chats were recorded got its project's group (project-birth-backfill).
-      | 'bornInChatId'
     >
   >;
 }>('session:changed');
