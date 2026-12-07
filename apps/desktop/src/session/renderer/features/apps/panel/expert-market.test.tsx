@@ -102,6 +102,14 @@ it('installed shows only what the account used or owns', async () => {
   expect(cards()).toEqual(['designer']);
 });
 
+it('installed with nothing installed and nothing searched says so in one line, without the search hint', async () => {
+  db.uses = [];
+  await render({ installedOnly: true });
+  await until('the empty installed list is shown', () => !!host.querySelector('[data-testid=expert-market-empty]'));
+  expect(host.querySelector('[data-testid=expert-market-empty]')!.textContent).toBe(t('expert.noneInstalled'));
+  expect(host.textContent).not.toContain(t('expert.tryOther'));
+});
+
 it('a card opens its page beside the list; its button and its quick prompts use it', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);

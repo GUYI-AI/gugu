@@ -96,10 +96,15 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
       </MarketShellSlot>
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
-        {cards.length === 0 ? (
+        {cards.length === 0 && !query.trim() ? (
+          // Nothing searched: one line, as Connectors says it. 「换个词试试」 belongs to a search that found nothing.
+          <div className="mk-empty" data-testid="expert-market-empty">
+            {translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')}
+          </div>
+        ) : cards.length === 0 ? (
           <div className="mk-empty" data-testid="expert-market-empty">
             <Search className="size-6" aria-hidden />
-            <b className="text-sm text-[var(--foreground)]">{query.trim() ? translate('expert.noResults', { query: query.trim() }) : translate('expert.nothingHere')}</b>
+            <b className="text-sm text-[var(--foreground)]">{translate('expert.noResults', { query: query.trim() })}</b>
             <span>{translate('expert.tryOther')}</span>
             {otherCount > 0 && (
               <button type="button" className="text-[length:var(--font-body)] text-[var(--text-link)] hover:underline" data-testid="expert-market-other-kind" onClick={() => pickKind(otherKind)}>
