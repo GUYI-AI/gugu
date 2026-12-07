@@ -28,7 +28,7 @@ export function RequestDetailSheet({ peer, context, message, footer, onClose }: 
         <div className="min-w-0">
           <div className={cn(nameClampClass, 'text-[length:var(--font-title)] font-semibold text-[var(--fg)]')} title={peer.display_name}>{peer.display_name}</div>
           {peer.gugu_number == null ? null : (
-            <div className="text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('friendSearch.guguNumberValue', { number: peer.gugu_number })}</div>
+            <div className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('friendSearch.guguNumberValue', { number: peer.gugu_number })}</div>
           )}
         </div>
       </div>
@@ -36,7 +36,7 @@ export function RequestDetailSheet({ peer, context, message, footer, onClose }: 
       {message ? (
         <p className="m-0 overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] bg-[var(--muted)] px-3 py-[10px] text-[length:var(--font-body)] text-[var(--fg)]">{message}</p>
       ) : null}
-      <div className="flex items-center justify-end gap-2 text-[length:var(--font-body)] text-[var(--text-tertiary)]">{footer}</div>
+      <div className="flex items-center justify-end gap-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{footer}</div>
     </div>
   )
   // In the drawer it has no header of its own: it starts under the row its back sits in.

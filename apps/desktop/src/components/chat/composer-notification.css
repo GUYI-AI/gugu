@@ -22,12 +22,12 @@
 .composer-notification-at { display: none; font-size: var(--font-body); font-weight: 500; }
 .composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-role { display: none; }
 .composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-at { display: block; }
-.composer-notification-footer { margin: 4px 0 0; padding: 4px 12px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.composer-notification-footer { margin: 4px 0 0; padding: 4px 12px; border-top: 1px solid var(--border); color: var(--faint-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .composer-notification-tooltip { max-width: min(300px, calc(100vw - 24px)); max-height: 280px; overflow-y: auto; }
 .composer-notification-tooltip strong, .composer-notification-tooltip > span, .composer-notification-tooltip small { display: block; }
 .composer-notification-tooltip strong { font-size: var(--font-body); font-weight: 500; }
 .composer-notification-tooltip > span { color: var(--text-secondary); }
-.composer-notification-tooltip small { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); }
+.composer-notification-tooltip small { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); color: var(--faint-fg); font-size: var(--font-caption); }
 .composer-notification-tooltip .composer-notification-overflow-name { display: flex; align-items: center; gap: 6px; padding: 2px 0; color: var(--fg); }
 .composer-notification-intro { width: min(300px, calc(100vw - 24px)); padding: 12px 14px; }
 .composer-notification-intro-title { margin: 0; font-size: var(--font-body); font-weight: 500; line-height: var(--lh-body); }
