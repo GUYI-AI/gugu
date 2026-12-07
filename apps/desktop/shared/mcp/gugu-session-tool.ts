@@ -115,7 +115,7 @@ const presentSessionList = (result: unknown): unknown => {
 }
 
 /** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
-export const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
+const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
   + 'For another machine, use SSH, or file_put the file into a group you are both in and send its gugu-file:// link in text (no group message needed).'
 
 export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
