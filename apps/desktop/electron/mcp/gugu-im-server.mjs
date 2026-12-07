@@ -3134,6 +3134,7 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
     throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file or file_path, more go as further sends`)
   }
   const { caption, ...each } = meta
+  // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
   const sent = []
   for (const [index, entry] of args.files.entries()) {
