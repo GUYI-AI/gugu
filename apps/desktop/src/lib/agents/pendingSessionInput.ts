@@ -42,11 +42,11 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
   host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt | null {
   const hosted = (id: string) => host.some(row => row.messageId === id)
   const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
-  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue && !hosted(row.id))
+  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  // Sent, its sender row released, its host row not seen yet: the copy holds its place until the host row takes it.
+  // Sent, its sender row ended, its host row not seen yet: the copy holds its place until the host row takes it.
   const prompt = input ? senderPrompt(input) : previous?.delivery && !hosted(previous.id)
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true) ? { ...previous, held: true } : null
   return prompt && !pendingPromptLanded(prompt, turns) ? prompt : null

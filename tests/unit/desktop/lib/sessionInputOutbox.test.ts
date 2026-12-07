@@ -8,12 +8,17 @@ import { IDBFactory } from 'fake-indexeddb'
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission'
 import { buildSessionDirectEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { SessionInputFailureError, sessionInputBubbles, withSessionInputDeadline, type HostPendingRow, type SessionInput, type SessionInputFailure } from '../../../../apps/desktop/src/lib/sessionInput'
-import { changeRejectedSessionInput, enqueueSessionInput, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { forgetSentFiles, sentFileOf } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
+import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { openOutboxStorage } from '../../../../apps/desktop/src/lib/outbox/storage'
 import { importLegacyWrites } from '../../../../apps/desktop/src/lib/outbox/legacy'
 import { installSessionInputOutbox, memoryOutboxStorage, settle, type InstalledSessionInputs } from '../../../helpers/sessionInputOutbox'
 
 // Only session inputs are under test; the App-notice kind reaches the cloud client.
+// A turn's file goes into the agent's folder through the one placement; here it is the test's.
+const place = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/files/attachmentsEndpoint', () => ({ placeFolderFile: place }))
 
 let installed: InstalledSessionInputs | undefined
 const install = (...args: Parameters<typeof installSessionInputOutbox>) => (installed = installSessionInputOutbox(...args))
@@ -258,7 +263,7 @@ it('stores a missing acknowledgement as its failure code and keeps a host refusa
   await expect.poll(() => rows()[0]).toMatchObject({ id: input.id, admission: 'rejected', failure: { code: 'send-failed', message: 'Provider login expired' } })
 })
 
-it('moves the previous build\'s session inputs into the outbox once, keeping ids, queue and refusals', async () => {
+it('moves the previous build\'s session inputs into the outbox once, keeping ids and refusals; a held one is sent for its host to hold', async () => {
   const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('gugu.session-input-outbox.v1', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('inputs', { keyPath: ['accountId', 'id'] })
@@ -267,7 +272,7 @@ it('moves the previous build\'s session inputs into the outbox once, keeping ids
   })
   const old: SessionInput[] = [
     { id: 'plain', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'plain', createdAt: 1 },
-    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'held', createdAt: 2, queued: true, sendQueue: { order: 2, afterInputId: 'plain' } },
+    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'held', createdAt: 2, queued: true, sendQueue: { order: 2, afterInputId: 'plain' } } as SessionInput,
     { id: 'refused', accountId: 'owner', deviceId: 'host', sessionId: 'r', text: 'refused', createdAt: 3, admission: 'rejected', failure: { code: 'send-failed', message: 'no' } },
     { id: 'someone-else', accountId: 'other', deviceId: 'host', sessionId: 's', text: 'not mine', createdAt: 4 },
   ]
@@ -280,10 +285,10 @@ it('moves the previous build\'s session inputs into the outbox once, keeping ids
   install({ send: () => new Promise<void>(() => {}) })
   await importLegacyWrites('owner')
   await settle()
-  expect(rows().map(row => [row.id, row.admission ?? null, !!row.sendQueue])).toEqual(expect.arrayContaining([
-    ['plain', null, false], ['held', null, true], ['refused', 'rejected', false],
+  expect(rows().map(row => [row.id, row.admission ?? null])).toEqual(expect.arrayContaining([
+    ['plain', null], ['held', null], ['refused', 'rejected'],
   ]))
-  expect(rows().find(row => row.id === 'held')?.sendQueue?.afterInputId).toBe('plain')
+  expect(rows().find(row => row.id === 'held')).not.toHaveProperty('sendQueue')
   expect(rows().some(row => row.id === 'someone-else')).toBe(false)
   await importLegacyWrites('owner')
   expect(rows()).toHaveLength(3)
@@ -343,5 +348,55 @@ describe('a bubble reads the one custody owner of its messageId', () => {
     ['start-failed', 'failed'], ['effect-fault', 'failed'], ['sign-out', 'sending'], ['user-stop', 'stopped'], [null, 'sending'],
   ] as const)('projects hold %s without treating sign-out as a send failure', (hold, state) => {
     expect(sessionInputBubbles([], [host(1, 'q', 'queued'), host(2, 'd', 'dispatching')], hold).map(b => b.state)).toEqual([state, state])
+  })
+})
+
+describe('a turn\'s files go with it, held on this device until it is sent (holdTurnFile)', () => {
+  afterEach(() => { place.mockReset(); forgetSentFiles() })
+
+  it('the send puts each in the folder first and the words name the folder file; its copy here is under that file too', async () => {
+    place.mockResolvedValue({ itemId: 'folder-item', name: 'brief.txt' })
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    expect(sentFileOf(held.itemId)).not.toBeNull()
+    const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `look\n\n[brief.txt](${groupFileLink(held.itemId)})` })
+    expect(input).toMatchObject({ heldFiles: [{ id: held.itemId, name: 'brief.txt' }], folderChatId: 'agent-dm' })
+    await settle()
+    expect(place).toHaveBeenCalledExactlyOnceWith(expect.any(File), { chatId: 'agent-dm', owner: 'owner' })
+    expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
+    expect(sentFileOf('folder-item')).not.toBeNull()
+    expect(rows()).toEqual([])
+  })
+
+  it('a file already in the folder is drawn from here and sent as it is, ❌ put in again', async () => {
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) } })
+    const inFolder = { itemId: 'placed-on-attach', name: 'shot.txt' }
+    await holdTurnFile(new File(['bytes'], 'shot.txt', { type: 'text/plain' }), { inFolder })
+    const text = `[shot.txt](${groupFileLink(inFolder.itemId)})`
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text })
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(sent.map(each => each.text)).toEqual([text])
+  })
+
+  it('a held file whose bytes are gone with a restart is chosen again: ❌ sent as a dead link', async () => {
+    const storage = memoryOutboxStorage()
+    install({ send: async () => { throw new SessionInputFailureError({ code: 'host-offline' }) }, storage })
+    const held = await holdTurnFile(new File(['hello'], 'brief.txt', { type: 'text/plain' }), { folderChatId: 'agent-dm' })
+    place.mockRejectedValue(new Error('network down'))
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `[brief.txt](${groupFileLink(held.itemId)})` })
+    await settle()
+    installed!.dispose()
+    forgetSentFiles() // the run that held the bytes is gone
+    place.mockReset()
+    const sent: SessionInput[] = []
+    install({ send: async input => { sent.push(input) }, storage })
+    await installed!.outbox.loaded(); await settle()
+    retrySessionInputs(); await settle()
+    expect(sent).toEqual([])
+    expect(installed!.outbox.items().map(item => item.failure?.reason)).toEqual(['needs-file'])
+    expect(rows()[0]!.admission).toBe('rejected')
   })
 })

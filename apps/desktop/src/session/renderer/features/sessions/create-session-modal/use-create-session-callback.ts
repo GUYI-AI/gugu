@@ -10,7 +10,8 @@ import {
   type SessionFailure,
 } from '@renderer/features/sessions/stores/session-failure';
 import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
-import { rpc, rpcOn } from '@renderer/lib/ipc';
+import { rpcOn } from '@renderer/lib/ipc';
+import { enqueueSessionInput, holdTurnFile } from '@/lib/outbox/kinds/sessionInput';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionPlatformSelection } from '@renderer/features/sessions/session-config/platform-model-catalog';
@@ -94,45 +95,22 @@ async function folderFileTarget(chatId: () => Promise<string>) {
 }
 
 /**
- * The first turn sent as the session's first input, once the session exists: its files go into the agent's folder first
- * (`agentFolderChat`, as the task page's composer places them: the group it is born in — known here before any list names
- * the new session — else its private chat), then the turn is sent with their links after the words. A file that did not go in says so on
- * its chip; the turn is not sent without it. Each file that went in is recorded (`files.byFile`): a retry places only
- * the others. Once all are in they are the message's (`placed`): their chips leave the composer, and a
- * send that fails is retried with them.
+ * The first turn sent as the session's first input, once the session exists: it goes out as every other input does (the
+ * outbox, to the host's queue). Its files go with it as a task page's do (`holdTurnFile`): drawn from here from the first
+ * frame, put in the agent's folder as it goes (`agentFolderChat`: the group it is born in — known here before any list
+ * names the new session — else its private chat), their links after the words. Once it is queued its chips leave the
+ * composer (`taken`); the outbox shows and sends again whatever its host does not take.
  */
-async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: LinkedFolderFile[]) => void, birthChatId: string | undefined): Promise<void> {
-  let files = message.placed ?? [];
-  if (message.files && !message.placed) {
-    const placing = await input.placeAttachments(() => folderFileTarget(async () => {
-      const address = await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId });
-      return birthChatId ?? address.chatId;
-    }), message.files.byFile);
-    if (!placing) {
-      toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
-      throw new Error('Not every attachment went into the agent\'s folder');
-    }
-    files = placing;
-    placed(files);
-    for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
+async function sendFirstMessage(message: PendingMessage, input: InitialSessionState, birthChatId: string | undefined, taken: () => void): Promise<void> {
+  const pending = input.pendingAttachmentFiles();
+  let text = message.text;
+  if (pending.length) {
+    const folderChatId = birthChatId ?? (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId;
+    text = withFileLinkLines(message.text, await Promise.all(pending.map(({ file }) => holdTurnFile(file, { folderChatId }))));
   }
-  const result = await rpc.sessions.sendMessage({
-    projectId: message.projectId,
-    sessionId: message.sessionId,
-    clientMessageId: message.clientMessageId,
-    text: withFileLinkLines(message.text, files),
-  });
-  if (result.status === 'outcome-unknown') {
-    throw new Error(`Message ${message.clientMessageId} has an outcome-unknown dispatch`);
-  }
-}
-
-/** The pending message's files went into the agent's folder: it keeps them for a retry; the composer does not get them back. */
-function keepPlacedFiles(message: PendingMessage, submission: Submission | undefined, setPendingMessage: (message: PendingMessage) => void) {
-  return (placed: LinkedFolderFile[]) => {
-    setPendingMessage({ ...message, placed });
-    if (submission) submission.filesUnsent = false;
-  };
+  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(message.projectId), sessionId: message.sessionId, text });
+  for (const { id } of pending) input.dropAttachment(id);
+  taken();
 }
 
 function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSessionState): Submission | undefined {
@@ -152,7 +130,7 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
         target = to;
         return uploads.placeEach(taken.pending, placed);
       },
-      pendingAttachmentFiles: () => [],
+      pendingAttachmentFiles: () => taken.pending.map(({ chip, file }) => ({ id: chip.id, file })),
       dropAttachment: () => {},
     };
     return { draft: taken, input, uploads, created: false, filesUnsent: false };
@@ -324,8 +302,8 @@ export function useCreateSessionCallback({
 
     const retry = pendingMessage();
     if (retry) {
-      if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
-      void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage), birthChatId).then(
+      if (submission) { submission.created = true; submission.filesUnsent = input.pendingAttachmentFiles().length > 0; }
+      void sendFirstMessage(retry, input, birthChatId, () => { if (submission) submission.filesUnsent = false; }).then(
         () => {
           finishSubmission(submission);
           setPendingMessage(null);
@@ -362,7 +340,7 @@ export function useCreateSessionCallback({
     /**
      * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
      * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): it is sent once the
-     * session and its agent's DM exist (`sendOrdinaryMessage`).
+     * session exists (`sendFirstMessage`), its files with it.
      */
     const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
     const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
@@ -407,10 +385,8 @@ export function useCreateSessionCallback({
       const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
-            clientMessageId: crypto.randomUUID(),
             prompt: submittedPrompt,
             text,
-            ...(filesAfterCreation ? { files: { byFile: new Map<File, LinkedFolderFile>() } } : {}),
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -463,7 +439,7 @@ export function useCreateSessionCallback({
         throw error;
       }
     }).then(async () => {
-      if (submission) { submission.created = true; submission.filesUnsent = !!message?.files; }
+      if (submission) { submission.created = true; submission.filesUnsent = filesAfterCreation; }
       if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
       input.clearSubmittedContextChoice?.();
       // The new-session memory never stands in the way (L11 复核 58): the session is made, its first line sent and the
@@ -475,10 +451,9 @@ export function useCreateSessionCallback({
         toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
       });
       if (message) {
-        // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
-        // ❌ by creating another task.
+        // Held as pending first: a send the outbox did not take is retried as this message, ❌ by creating another task.
         setPendingMessage(message);
-        await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage), birthChatId);
+        await sendFirstMessage(message, input, birthChatId, () => { if (submission) submission.filesUnsent = false; });
         setPendingMessage(null);
       } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
     }).then(() => {
@@ -539,10 +514,10 @@ export function useCreateSessionCallback({
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
     if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
-    // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
-    // in takes them again; otherwise keep the live draft for retainNewerInput on success.
+    // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files are still in the
+    // composer (its send was not taken) takes them again; otherwise keep the live draft for retainNewerInput on success.
     const retry = pendingMessage();
-    if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
+    if (retry) { createSessionNow([], initialSession.attachments.length ? takeDraftSubmission(draft, initialSession) : undefined); return; }
     if (draft) draft.setFailedCreationInput(null);
     else failedCreationRef.current = null;
     setDeliveryError(null);

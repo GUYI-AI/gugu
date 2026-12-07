@@ -140,6 +140,9 @@ export type ChatCommands = {
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
 
+  /** A picture this device holds itself (one it sent), drawn in the first frame with no read; null: resolve it. */
+  heldAttachment?: (attachment: { id: string; name: string }) => string | null;
+
   /**
    * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
    * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).

@@ -8,13 +8,13 @@ import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import type { CreateSessionState } from './use-create-session-state';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { ComposerDraft } from '../composer-drafts';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
   ensureAddress: vi.fn(),
   start: vi.fn(),
   localSendMessage: vi.fn(),
+  holdTurnFile: vi.fn(),
   logError: vi.fn(),
   logWarn: vi.fn(),
   toast: vi.fn(),
@@ -36,10 +36,10 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   sessionViewKind: mocks.viewKind,
 }));
 vi.mock('@renderer/lib/ipc', () => ({
-  rpc: { sessions: { sendMessage: mocks.localSendMessage } },
   rpcOn: () => ({ sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
   onMachineEvent: () => mocks.stopInstallProgress,
 }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex', reading: 'not-detected' }], stale: false, error: null }),
 }));
@@ -140,7 +140,11 @@ function attachFirstFile() {
   initialSession.dropAttachment = vi.fn();
   return { ref, chip };
 }
-/** The chat a placement was asked to put the files in. */
+/** The folder a first turn's held files go into as it is sent (`holdTurnFile`). */
+function heldFor(): unknown {
+  return mocks.holdTurnFile.mock.calls.at(-1)?.[1];
+}
+/** The chat a card's placement was asked to put the files in. */
 async function placedIn(): Promise<unknown> {
   const to = vi.mocked(initialSession.placeAttachments).mock.calls.at(-1)?.[0];
   return to ? to() : undefined;
@@ -153,7 +157,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
   beforeEach(async () => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     mocks.createSession.mockImplementation(async (_params: unknown, options?: { onOptimistic?: () => void }) => { options?.onOptimistic?.(); });
-    mocks.localSendMessage.mockResolvedValue({ id: 'local-id', status: 'queued' });
+    mocks.localSendMessage.mockResolvedValue({ id: 'local-id' });
+    mocks.holdTurnFile.mockResolvedValue(folderFile);
     mocks.start.mockResolvedValue({ ok: true });
     mocks.viewKind.mockReturnValue('ready');
     mocks.installAgent.mockResolvedValue({ success: true });
@@ -310,7 +315,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('a first turn with files: the session is made with none queued, the files go into the agent\'s DM once it exists, then the turn is sent linking them', async () => {
+  it('a first turn with files: the session is made with none queued, then the turn is sent linking them, each held to go into the agent\'s DM', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     await act(async () => root.render(React.createElement(Probe)));
@@ -318,7 +323,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     const initial = mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession;
     expect(initial).not.toHaveProperty('initialQueue');
     expect(initial.origin).toEqual({ kind: 'create', firstUtterance: 'make one task' });
-    expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
+    expect(heldFor()).toEqual({ folderChatId: 'agent-dm' });
+    expect(initialSession.placeAttachments).not.toHaveBeenCalled();
     expect(mocks.ensureAddress).toHaveBeenCalledWith({ projectId: 'project-1', sessionId: initial.id });
     expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: `make one task\n\n${fileLine}` }));
     expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
@@ -332,25 +338,25 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
     await act(async () => latest?.handleCreateSession());
-    expect(await placedIn()).toEqual({ chatId: 'chat-group-1', owner: 'owner' });
+    expect(heldFor()).toEqual({ folderChatId: 'chat-group-1' });
     expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
   });
 
-  it('a file that does not go in: the turn is not sent; sending again places the files again into the same session', async () => {
+  it('a first turn the outbox does not take keeps its files; sending again sends it into the same session', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
-    vi.mocked(initialSession.placeAttachments).mockResolvedValueOnce(null);
+    mocks.localSendMessage.mockRejectedValueOnce(new Error('Session input outbox is not available for this account'));
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.localSendMessage).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: translateSessionMessage('composer.attachmentUploadFailed') }));
+    expect(initialSession.dropAttachment).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(initialSession.placeAttachments).toHaveBeenCalledTimes(2);
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+    expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.localSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+    expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
   });
 
   // ⭐ #5597 —— 创建这一层**不许**替用户改档。此前它拿 `unattended` 把 composer 选中的档
@@ -472,7 +478,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     try {
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession).not.toHaveProperty('initialPrompt');
-      expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
+      expect(heldFor()).toEqual({ folderChatId: 'agent-dm' });
       expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
       expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
@@ -541,24 +547,36 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: 'Could not save defaults', description: 'settings unavailable', tier: 'warning' });
   });
 
-  it('retries the same created task and stable id after an ambiguous local-session failure', async () => {
+  it('a first message the outbox could not take is sent again into the same created task', async () => {
     mocks.localSendMessage
-      .mockRejectedValueOnce(new Error('response lost'))
-      .mockResolvedValueOnce({ id: 'local-id', status: 'queued' });
+      .mockRejectedValueOnce(new Error('Session input outbox is not available for this account'))
+      .mockResolvedValueOnce({ id: 'local-id' });
 
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    const firstId = mocks.localSendMessage.mock.calls[0]?.[0].clientMessageId;
     expect(initialSession.prompt).toBe('make one task');
 
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.localSendMessage.mock.calls[1]?.[0].clientMessageId).toBe(firstId);
+    expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
     expect(initialSession.prompt).toBe('');
   });
 
-  it('identity-none TUI uses conversations.sendMessage', async () => {
+  it('a first message with files opens the session at once, as a task page sends: ❌ waiting for its files', async () => {
+    let address!: (value: { chatId: string }) => void;
+    mocks.ensureAddress.mockReturnValueOnce(new Promise(resolve => { address = resolve; }));
+    attachFirstFile();
+    await act(async () => root.render(React.createElement(Probe)));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
+    expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    await act(async () => address({ chatId: 'agent-dm' }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+  });
+
+  it('identity-none TUI sends its first message as every other input', async () => {
     initialSession.sessionView = 'code';
     initialSession.sessionpage = {
       'tui': { identity: 'none', messageTransport: 'local-session' },
@@ -568,10 +586,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     act(() => latest?.handleCreateSession());
     await act(async () => {});
 
-    expect(mocks.localSendMessage).toHaveBeenCalledWith(expect.objectContaining({
-      text: 'make one task',
-      clientMessageId: expect.any(String),
-    }));
+    expect(mocks.localSendMessage).toHaveBeenCalledWith(expect.objectContaining({ text: 'make one task' }));
   });
 
   // ⬇ P0(owner 现场撞出来):会话页建的会话,首轮曾经也走 IM 私聊投递 —— 于是它被 gugu IM 的
@@ -645,6 +660,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a successful PTY attachment delivery consumes the raw caption rather than the expanded prompt', async () => {
     attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.prompt = '  original caption  ';
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { tui: { identity: 'none', messageTransport: 'local-session' } };
@@ -668,6 +684,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a created PTY retry consumes the original caption while keeping newer input', async () => {
     attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { tui: { identity: 'none', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'keystroke' };

@@ -45,7 +45,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn } from '../../components/session-watch/sessionpage-rpc'
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
-import { enqueueSessionInput } from '@/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, holdTurnFile } from '@/lib/outbox/kinds/sessionInput'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { sessionCreateModels, sessionCreateOptions } from '@/lib/agentModelReplicas'
 import { bindCreationDraft, mobileCreationDraftKey } from './create-session-draft'
@@ -94,7 +94,7 @@ function describe(err: unknown): string {
  * that went into the DM: that send places only the others, ❌ these again.
  */
 const createdAwaitingFiles = new Map<string, {
-  deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult; placed: Map<File, LinkedFolderFile>
+  deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult
 }>()
 
 /** The machine a draft's session was made on while its first turn waits for its files; none, no such session. */
@@ -117,21 +117,20 @@ async function placeFolderFiles(files: readonly File[], to: FolderFileTarget, pl
 }
 
 /**
- * A first turn with files sent once its session exists: the files go into the agent's folder (`agentFolderChat`: the
- * group it is born in, known here from the request before any list names the session, else its DM; each at most once,
- * across tries), then the turn goes as any later one. Until it is sent, the draft keeps the made session
- * (`createdAwaitingFiles`), so sending the draft again finishes this turn instead of making another session.
+ * A first turn with files sent once its session exists, as any later one: its files go with it (`holdTurnFile`), drawn
+ * from here from the first frame and put in the agent's folder as it goes (`agentFolderChat`: the group it is born in,
+ * known here from the request before any list names the session, else its DM). Until it is queued, the draft keeps the
+ * made session (`createdAwaitingFiles`), so sending the draft again finishes this turn instead of making another session.
  */
-async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, owner, request, result, awaiting, files, text }: {
-  draftKey: string | null; deviceId: string; phone: boolean; owner: string; request: SessionpageSessionCreateRequest
-  result: SessionpageSessionCreateResult; awaiting: { placed: Map<File, LinkedFolderFile> } | undefined; files: readonly File[]; text: string
+async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, result, files, text }: {
+  draftKey: string | null; deviceId: string; phone: boolean; request: SessionpageSessionCreateRequest
+  result: SessionpageSessionCreateResult; files: readonly File[]; text: string
 }): Promise<{ id: string }> {
-  const placed = awaiting?.placed ?? new Map<File, LinkedFolderFile>()
-  if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result, placed })
-  const chatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
-  if (!chatId) throw new Error('The agent chat of this session is not available')
-  const placedFiles = await placeFolderFiles(files, { chatId, owner }, placed)
-  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, placedFiles) })
+  if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result })
+  const folderChatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
+  if (!folderChatId) throw new Error('The agent chat of this session is not available')
+  const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
+  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }
@@ -427,7 +426,7 @@ function CreateOnMachine({
         }
         let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
         if (later) {
-          const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, owner: ownerId!, request, result, awaiting, files: originals, text })
+          const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, request, result, files: originals, text })
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)

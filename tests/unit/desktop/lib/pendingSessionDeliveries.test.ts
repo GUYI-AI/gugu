@@ -23,17 +23,15 @@ describe('side-window sender and host custody overlap', () => {
     const sender: SessionInput = { id: receipt.messageId, text: receipt.text, accountId: 'owner', sessionId: 's',
       deviceId: null, createdAt: 10000, queued: false, baseline: [] }
     const life = view([receipt])
-    const own = projectSessionPendingInput(null, [sender], life.pending.items, [])
-    const received = projectSessionPendingDeliveries([], life, [])
-    const incoming = projectPendingMessages([], null, received).waiting
-    const drawn = activeTurnWithInputs(null, own, incoming)
-    expect(drawn?.items.filter(item => item.kind === 'message' && item.role === 'user')).toHaveLength(1)
-    expect(drawn?.items[0]).toMatchObject({ id: sender.id, text: sender.text })
-
-    // Releasing sender custody before native echo must not expose a second host bubble.
-    const retained = projectSessionPendingInput(own, [], life.pending.items, [])
-    expect(activeTurnWithInputs(null, retained, incoming)?.items).toHaveLength(1)
-    expect(activeTurnWithInputs(null, null, incoming)?.items).toHaveLength(1)
+    // The host holds it: its row is the one owner, the sender's copy draws nothing.
+    expect(projectSessionPendingInput(null, [sender], life.pending.items, [])).toBeNull()
+    // Taken by the agent with no echo, it is a message of its own among the committed turns; otherwise it waits.
+    const projected = projectPendingMessages([], null, projectSessionPendingDeliveries([], life, []))
+    const tail = activeTurnWithInputs(projected.active, null, projected.waiting)
+    const drawn = [...projected.committed, ...(tail ? [tail] : [])].flatMap(turn => turn.items)
+      .filter(item => item.kind === 'message' && item.role === 'user')
+    expect(drawn).toHaveLength(1)
+    expect(drawn[0]).toMatchObject({ id: sender.id, text: sender.text })
   })
 
   it('keeps a distinct client input even when its text is identical', () => {
@@ -143,9 +141,9 @@ describe('incoming delivery custody', () => {
     expect(later.items[0]!.children.map(item => item.id)).toEqual(['before', 'after'])
   })
 
-  it('orders host messages by queue sequence, preserves the envelope, and leaves manual queue inputs alone', () => {
+  it('orders host messages by queue sequence, preserves the envelope, and leaves messages waiting in the queue alone', () => {
     const a = row('a', 1), b = row('b', 2)
-    const result = projectSessionPendingDeliveries([], view([b, { ...row('manual', 0), kind: 'ordinary' }, a]), [])
+    const result = projectSessionPendingDeliveries([], view([b, { ...row('manual', 0), kind: 'ordinary', waits: true }, a]), [])
     expect(result.map(input => input.id)).toEqual(['a', 'b'])
     expect(result[0]).toMatchObject({ text: a.text, received: true, delivery: { state: 'receiving' } })
     expect(activeTurnWithInputs(null, null, result)?.items).toMatchObject([{ text: a.text }, { text: b.text }])
@@ -212,13 +210,15 @@ describe('incoming delivery custody', () => {
     expect(projectSessionPendingDeliveries(drawn, view([]), []).map(input => input.id)).toEqual(['q'])
   })
 
-  it('keeps a typed input the host refused on screen, resendable, after sender custody ends', () => {
+  it('keeps a typed input the host refused on screen, resendable, drawn from its host row alone', () => {
     const failed = { ...row('typed', 1, 'failed'), text: 'typed words', failure: 'declined', resendable: true, discardable: true }
     const sender: SessionInput = { id: 'typed', text: 'typed words', accountId: 'owner', sessionId: 's', deviceId: null, createdAt: 10000, queued: false, baseline: [] }
-    const own = projectSessionPendingInput(null, [sender], [failed], [])
-    expect(own?.delivery).toMatchObject({ state: 'failed', retryable: true })
-    expect(projectSessionPendingInput(own, [], [failed], [])?.delivery).toMatchObject({ state: 'failed', retryable: true })
-    expect(projectSessionPendingInput(own, [], [], [])).toBeNull()
+    expect(projectSessionPendingInput(null, [sender], [failed], [])).toBeNull()
+    const drawn = projectSessionPendingDeliveries([], view([failed]), [])
+    expect(drawn.map(input => [input.id, input.delivery])).toMatchObject([['typed', { state: 'failed', retryable: true }]])
+    // Sender custody ended: the host row still draws it, until it is discarded.
+    expect(projectSessionPendingDeliveries(drawn, view([failed]), [])).toHaveLength(1)
+    expect(projectSessionPendingDeliveries(drawn, view([]), [])).toEqual([])
   })
 
   it('reuses decorated committed turns while an unrelated active turn streams', () => {
@@ -431,5 +431,32 @@ describe('pending = not yet delivered to the agent; delivered → it leaves', ()
       { view: life([queuedRow]), committed: [], active: running },
       { view: life([queuedRow]), committed: [ended] },
     ]).at(-1)).toEqual({ pending: true, shown: 1 })
+  })
+})
+
+describe('a typed message has one owner: the host row, echo or not', () => {
+  const typed = (state: LifeView['pending']['items'][number]['state'], waits: boolean): LifeView['pending']['items'][number] => ({ seq: 1,
+    messageId: 'typed-client-id', preview: 'typed words', text: 'typed words', kind: 'session-direct', state, failure: null, sentAt: 150, ...(waits ? { waits: true as const } : {}) })
+  function project(steps: Array<{ view: LifeView; committed: TranscriptTurn[]; active?: TranscriptTurn }>) {
+    let previous: PendingPrompt[] = []
+    return steps.map(({ view, committed, active = null }) => {
+      const turns = [...committed, ...(active ? [active] : [])]
+      previous = projectSessionPendingDeliveries(previous, view, turns)
+      const own = projectSessionPendingInput(null, [], view.pending.items, turns)
+      const drawn = projectPendingMessages(committed, active, previous)
+      const tail = activeTurnWithInputs(drawn.active, own, drawn.waiting, drawn.committed)
+      const rows = [...drawn.committed, ...(tail ? [tail] : [])].flatMap(turn => turn.items.flatMap(item => item.kind === 'message' && item.text === 'typed words'
+        ? [{ block: turn.id.startsWith('pending:') && turn === tail }] : []))
+      return { waiting: rows.some(row => row.block), shown: rows.length }
+    })
+  }
+
+  it('waits in the queue above the composer, then, accepted, is in the conversation once and stays there though its echo never arrives', () => {
+    expect(project([
+      { view: life([typed('queued', true)]), committed: [], active: running },
+      { view: life([typed('accepted', true)]), committed: [], active: running },
+      { view: life([typed('accepted', true)]), committed: [ended] },
+      { view: life([typed('accepted', true)]), committed: [ended] },
+    ])).toEqual([{ waiting: false, shown: 0 }, { waiting: false, shown: 1 }, { waiting: false, shown: 1 }, { waiting: false, shown: 1 }])
   })
 })

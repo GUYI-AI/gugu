@@ -22,18 +22,23 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   return stopped ? { state: 'accepted' } : { state: 'receiving' }
 }
 
+/** Sent while the agent worked and not gone yet: the queue above the composer draws it. */
+export function waitingInQueue(row: LifeView['pending']['items'][number]): boolean {
+  return row.waits === true && row.state === 'queued'
+}
+
 /** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
 function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
   return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
 }
 
 /** Every row the host holds, typed or delivered, has this one projection on every surface: the sender's copy gives it up once
- * the host holds it (`projectSessionPendingInput`). */
+ * the host holds it (`projectSessionPendingInput`). A message waiting in the queue above the composer is drawn there until it goes. */
 export function projectSessionPendingDeliveries(previous: readonly PendingPrompt[], view: LifeView | null,
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
-  const rows = view.pending.items
+  const rows = view.pending.items.filter(row => !waitingInQueue(row))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
   const tail = turns.at(-1)
   return [...ids].flatMap(id => {

@@ -826,11 +826,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/session-watch/phone-send-queue-host.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/session-watch/PhoneWatchWindow.tsx",
     "count": 1
   },
@@ -1892,7 +1887,7 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
-    "count": 5
+    "count": 4
   },
   {
     "rule": "test-tmp-path",

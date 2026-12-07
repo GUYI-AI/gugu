@@ -144,10 +144,21 @@ function tighten(current: Destination, event: InterruptEvent, q: PendingView): D
   }
 }
 
-function pump(state: Extract<LifeShape, { kind: 'ready' }>, q: PendingView): Transition {
-  const seq = head(q)
-  return [seal({ ...state, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq } }),
-    seq === null ? [] : [{ e: 'dispatch', gen: state.gen, seq }]]
+type Ready = Extract<LifeShape, { kind: 'ready' }>
+
+/** Goes in while the agent works: an inserted row, or a delivery after the backlog, where the harness takes one mid-reply. */
+function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
+  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && (!!q.inserted?.includes(seq)
+    || (!!q.eager?.includes(seq) && (state.backlog === null || seq > state.backlog)))
+}
+
+/** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it. */
+function pump(state: Ready, q: PendingView): Transition {
+  const ready = (row: Seq | null) => row !== null && !q.editing?.includes(row) ? row : null
+  const seq = state.agent === 'idle' ? q.queued.find(row => q.inserted?.includes(row) && ready(row) !== null) ?? ready(head(q))
+    : q.queued.find(row => goesWhileBusy(state, q, row)) ?? null
+  return [seal({ ...state, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),
+    seq === null ? [] : [{ e: 'dispatch', gen: state.gen, seq, steer: goesWhileBusy(state, q, seq) }]]
 }
 
 function receiptEffects(event: ReceiptEvent): Effect[] {
@@ -156,6 +167,7 @@ function receiptEffects(event: ReceiptEvent): Effect[] {
       { e: 'mark-source-read', seq: event.seq }]
     case 'rejected-before-admission': return failedRows([event.seq], event.cause)
     case 'channel-lost': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued', channelLost: event.cause } }]
+    case 'agent-busy': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued' } }]
   }
 }
 
@@ -183,7 +195,8 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
       return running(state.gen, { at: 'channel', have: { ...p.have, process: out.value } }, state.told)
     case 'channel':
       if (out.at !== 'channel' || !sameGen(out.value.gen, state.gen)) throw new LifeProtocolError(state.kind, 'stage-ok')
-      return pump({ kind: 'ready', gen: state.gen, have: { ...p.have, channel: out.value }, admission: { kind: 'free' } }, q)
+      return pump({ kind: 'ready', gen: state.gen, have: { ...p.have, channel: out.value }, admission: { kind: 'free' },
+        agent: 'idle', backlog: maxSeq(q) }, q)
     default: return assertNever(p)
   }
 }
@@ -275,7 +288,9 @@ function stepStarting(state: Extract<Life, { kind: 'starting' }>, event: Rowless
     case 'interrupt': return [seal({ kind: 'stopping', gen: state.gen, have: state.progress.have, destination: destination(event, q) }),
       [{ e: 'abort', gen: state.gen }, { e: 'teardown', gen: state.gen, have: state.progress.have }]]
     case 'fault': return faulted(state, event, q)
-    case 'receipt': case 'turn-busy': case 'turn-idle': case 'settled': case 'restore': case 'signed-in':
+    // The agent's signal may precede its run's ready: ready starts idle and hears the next one.
+    case 'turn-busy': case 'turn-idle': return unchanged(state)
+    case 'receipt': case 'settled': case 'restore': case 'signed-in':
       return protocol(state, event)
     default: return assertNever(event)
   }
@@ -288,7 +303,7 @@ function readyDeliver(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
   return pump(state, q)
 }
 
-/** The receipt of the awaited row: restart on a lost channel, wait for idle on an idle-only channel, else pump on. */
+/** The receipt of the awaited row: restart on a lost channel, else pump on. */
 function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'receipt' }>, q: PendingView, ctx: StepContext): Transition {
   if (state.admission.kind !== 'awaiting' || state.admission.seq !== event.seq) return protocol(state, event)
   const effects = receiptEffects(event)
@@ -297,10 +312,9 @@ function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
     effects.push({ e: 'teardown', gen: state.gen, have: state.have })
     return start(ctx, false, null, effects)
   }
-  if (event.result === 'accepted' && state.have.channel.timing === 'idle-only') {
-    return [seal({ ...state, admission: { kind: 'busy' } }), effects]
-  }
-  const [next, dispatch] = pump(state, q)
+  // The agent took it (or was working): it works until its own idle, unless that idle already came.
+  const agent = event.result === 'accepted' || event.result === 'agent-busy' ? (state.admission.idleSeen ? 'idle' : 'busy') : state.agent
+  const [next, dispatch] = pump({ ...state, agent }, q)
   return [next, [...effects, ...dispatch]]
 }
 
@@ -314,7 +328,7 @@ function readyExit(state: Extract<Life, { kind: 'ready' }>, event: Extract<Rowle
 
 /** An interrupt while ready: an idle reap waits for an idle, empty session; anything else stops it. */
 function readyInterrupt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'interrupt' }>, q: PendingView): Transition {
-  if (event.reason === 'idle-reap' && (state.admission.kind !== 'free' || head(q) !== null)) return unchanged(state)
+  if (event.reason === 'idle-reap' && (state.admission.kind !== 'free' || state.agent === 'busy' || head(q) !== null)) return unchanged(state)
   return [seal({ kind: 'stopping', gen: state.gen, have: state.have, destination: destination(event, q) }),
     [{ e: 'teardown', gen: state.gen, have: state.have }]]
 }
@@ -324,10 +338,11 @@ function stepReady(state: Extract<Life, { kind: 'ready' }>, event: RowlessEvent,
     case 'deliver': return readyDeliver(state, event, q)
     case 'start': return unchanged(state)
     case 'receipt': return readyReceipt(state, event, q, ctx)
-    case 'turn-busy': case 'turn-idle':
-      if (state.have.channel.timing !== 'idle-only') return protocol(state, event)
-      if (event.k === 'turn-idle') return state.admission.kind === 'busy' ? pump(state, q) : unchanged(state)
-      return state.admission.kind === 'free' ? [seal({ ...state, admission: { kind: 'busy' } }), []] : unchanged(state)
+    case 'turn-busy': case 'turn-idle': {
+      const agent = event.k === 'turn-idle' ? 'idle' : 'busy'
+      if (state.admission.kind === 'awaiting') return [seal({ ...state, agent, admission: { ...state.admission, idleSeen: agent === 'idle' } }), []]
+      return agent === 'idle' ? pump({ ...state, agent }, q) : [seal({ ...state, agent }), []]
+    }
     case 'exit': return readyExit(state, event, q, ctx)
     case 'interrupt': return readyInterrupt(state, event, q)
     case 'fault': return faulted(state, event, q)
@@ -397,10 +412,8 @@ function stepArchived(state: Extract<Life, { kind: 'archived' }>, event: Rowless
 /** Decide and emit effects only. The owner commits receipt/hold effects before doing external IO. */
 export function step(state: Life, event: Event, q: PendingView, ctx: StepContext): Transition {
   if (event.k === 'discard-row') {
-    // Only a queued row a person's stop holds, also while that stop is still tearing down: anything else is on its way.
-    const stopped = state.kind === 'dormant' ? state.hold?.reason === 'user-stop'
-      : state.kind === 'stopping' && state.destination.kind === 'held' && state.destination.hold.reason === 'user-stop'
-    if (!stopped || !q.queued.includes(event.seq)) return protocol(state, event)
+    // Only a queued row: a dispatching one is on its way.
+    if (!q.queued.includes(event.seq)) return protocol(state, event)
     return [state, [{ e: 'delete-row', seq: event.seq }]]
   }
   if ('gen' in event) {

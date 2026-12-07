@@ -7,7 +7,6 @@ import type {
 import { isAgentActive } from '@gugu/core/shared/agentStatus';
 import { resolveSession } from '@main/core/projects/utils';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
-import { sessionLife } from './session-life';
 import { getSessions } from './getSessions';
 import { spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
@@ -42,9 +41,8 @@ function transportOf(row: Row) {
 
 export function createPtyLegAdapter(sessionId: string): LegAdapter {
   let row: Row | null = null;
-  // An idle-only harness takes the next row at an idle prompt: Life hears its turn edges from the status writer.
-  let unwatchTurns: (() => void) | null = null;
-  const stopWatchingTurns = () => { unwatchTurns?.(); unwatchTurns = null; };
+  // The terminal's working/idle, from the status writer: a waiting row is written only to an idle terminal.
+  let agentBusy = false;
   const known = () => { if (!row) throw new Error('terminal leg stage ran before identity'); return row; };
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
@@ -70,14 +68,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async channel(_have, signal, gen): Promise<AdmittedChannel> {
       // A harness without a message transport never comes up for delivery and is never handed a row (sendMessage refuses).
       if (transportOf(known()).messageTransport !== 'none') await untilDeliveryLive(sessionId, signal);
-      const timing = declaredInjectionTiming(transportOf(known()));
-      if (timing === 'idle-only') {
-        stopWatchingTurns();
-        unwatchTurns = agentStatusWriter.on('agent:status', change => {
-          if (change.sessionId === sessionId) sessionLife().turn(sessionId, isAgentActive(change.reading));
-        });
-      }
-      return lease({ gen, timing, nativeSession: null }) as AdmittedChannel;
+      return lease({ gen, timing: declaredInjectionTiming(transportOf(known())), nativeSession: null }) as AdmittedChannel;
     },
   };
   return {
@@ -88,9 +79,17 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       ctx.signal.throwIfAborted();
       return (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, ctx.signal, ctx.gen);
     },
-    dispatch: async (have, pending) => dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
+    dispatch: async (have, pending, ctx) => !ctx.steer && agentBusy ? { result: 'agent-busy' }
+      : dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
+    onAgent: (_have, cb) => {
+      agentBusy = false;
+      return agentStatusWriter.on('agent:status', change => {
+        if (change.sessionId !== sessionId) return;
+        agentBusy = isAgentActive(change.reading);
+        cb(agentBusy);
+      });
+    },
     async teardown(have) {
-      stopWatchingTurns();
       clearDeliveryLive(sessionId);
       try {
         if (!have.process) return;
@@ -101,7 +100,6 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {
-      stopWatchingTurns();
       clearDeliveryLive(sessionId);
       const fact: ExitFact = { processExited: true, cause: { name: exit.cause.name, message: exit.cause.message }, code: exit.code, signal: exit.signal };
       cb(fact);

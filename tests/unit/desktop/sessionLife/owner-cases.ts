@@ -35,6 +35,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   const dispatchStarted = deferred<void>();
   const receipt = deferred<{ result: 'accepted'; nativeReceiptId: string | null }>();
   const exitCallbacks: Array<(exit: ExitFact) => void> = [];
+  const agentCallbacks: Array<(busy: boolean) => void> = [];
   let blockOnce = options.block;
   let throwOnce = options.dispatchThrowsOnce;
   let lostTimes = options.channelLostTimes ?? 0;
@@ -65,6 +66,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       if (e.e === 'write-receipt') { const row = rows.get(e.seq); assert.ok(row); const r = e.receipt;
         rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
     } },
+    reviseQueued() { throw new Error('The owner cases do not revise queued rows'); },
     claim(id) { const claimed: Seq[] = []; for (const row of rows.values()) if (row.sessionId === id && row.state === 'dispatching') { rows.set(row.seq, { ...row, state: 'unknown' }); claimed.push(row.seq); } return claimed; },
     acceptedUnsettled(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state === 'accepted' && !settled.has(row.seq)).map(row => row.seq); },
     settleRead(_id, s) { settled.add(s); },
@@ -100,6 +102,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           return options.delayReceipt ? receipt.promise : { result: 'accepted', nativeReceiptId: row.message.id }; },
         async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) { options.holdTeardownOf.entered?.(); await options.holdTeardownOf.until; } if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
+        onAgent(_have, cb) { agentCallbacks.push(cb); return () => {}; },
       } satisfies LegAdapter;
     },
     markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, letGo: async () => {}, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
@@ -110,7 +113,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   function fork(id: string, parent = 's') { forks.set(id, parent); records.set(id, { owner: null, hold: null, archived: false }); }
   function enqueue(id = 's') { const s = seq(++counter); rows.set(s, { seq: s, sessionId: id, sentAt: 0, kind: 'ordinary', state: 'queued', failure: null, message: { id: `m${s}`, text: `input ${s}` }, sources: [], turn: { kind: 'prompt' } }); return s; }
   const send = (id = 's', messageId = `user-${++counter}`) => owner.enqueue({ sessionId: id, messageId, text: messageId, kind: 'ordinary' });
-  return { owner, records, rows, active, views, removed, dispatched, failures, marked, trace, facts, blocked, dispatchStarted, receipt, exitCallbacks, session, fork, enqueue, send, store };
+  return { owner, records, rows, active, views, removed, dispatched, failures, marked, trace, facts, blocked, dispatchStarted, receipt, exitCallbacks, agentCallbacks, session, fork, enqueue, send, store };
 }
 
 export const ownerCases: readonly { name: string; run: () => Promise<void> }[] = [

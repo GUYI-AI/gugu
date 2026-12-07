@@ -82,16 +82,16 @@ const turn = (n: number, userId: string, text: string, stage: 'running' | 'done'
 const hostRowB = (messageId: string, text: string): LifeView => ({ sessionId: SESSION, version: 3, kind: 'ready', stage: null, hold: null, failure: null,
   lastExit: null, nativeSession: null, pending: { count: 1, items: [{ seq: 1, messageId, kind: 'session-direct', text, preview: text, sentAt: SENT_AT - 20_000, state: 'dispatching', failure: null }] } });
 
-it.each([
-  ['the sender row ends after this page has the previous turn (as measured on the phone)', false],
-  ['the host acknowledges, ending the sender row, before this page has the previous turn', true],
-])('a message the send queue releases before this page has the previous turn: one bubble row from the moment it is drawn (%s)', async (_label, earlyAck) => {
+// The host holds it as a waiting row; it goes out when the agent is idle.
+const hostWaiting = (messageId: string, text: string): LifeView => ({ sessionId: SESSION, version: 2, kind: 'ready', stage: null, hold: null, failure: null,
+  lastExit: null, nativeSession: null, pending: { count: 1, items: [{ seq: 1, messageId, kind: 'session-direct', text, preview: text, sentAt: SENT_AT - 20_000, state: 'queued', waits: true, failure: null }] } });
+
+it('a message the host sends before this page has the previous turn: one bubble row from the moment it is drawn', async () => {
   const id = 'busy-client-id', text = 'sent while the agent is busy', startA = SENT_AT - 60_000;
   const aRunning = turn(0, 'a-client', 'first task', 'running', startA), aDone = turn(0, 'a-client', 'first task', 'done', startA);
-  const row = (extra: object) => ({ id, sessionId: SESSION, accountId: 'owner', deviceId: 'device', text, createdAt: SENT_AT - 20_000, ...extra });
   const working = store(true);
   timeline.set({ ...emptyAgentWatchTimeline(), turns: [aRunning] });
-  Object.assign(state(), { accountId: 'owner', rows: [row({ queued: true, sendQueue: { order: 1 } })], valid: () => true });
+  Object.assign(state(), { accountId: 'owner', rows: [{ id, sessionId: SESSION, accountId: 'owner', deviceId: 'device', text, createdAt: SENT_AT - 20_000, queued: true }], valid: () => true });
   function Page() {
     return <SessionConversation {...props} agentWorking={working.useValue()} timeline={timeline.useValue()} pendingSends={[]} />;
   }
@@ -110,15 +110,13 @@ it.each([
   };
   tick();
   const step = async (name: string, change: () => void) => { phase = name; await act(async () => change()); await frames(); };
-  // The observer read a record with the previous turn complete and released the input after it; this page still draws
-  // that turn running.
-  await step('released', () => { working.set(false);
-    state().rows = [row({ queued: false, releasedFromQueue: true, baseline: ['a-client'], afterTurnId: aDone.id }) as never]; changed(); });
-  // The host has it; this page still has the previous turn running.
-  await step('host-row', () => { life.set(hostRowB(id, text)); if (earlyAck) { state().rows = []; changed(); } working.set(true); });
+  // The host holds it: its sender copy ends.
+  await step('host-waiting', () => { life.set(hostWaiting(id, text)); state().rows = []; changed(); });
+  // The agent went idle and the host sent it; this page still draws the previous turn running.
+  await step('host-row', () => { working.set(false); life.set(hostRowB(id, text)); working.set(true); });
   await step('page-record', () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [aDone] }); });
   // As measured on the phone, the sender's outbox row ends after this page has the previous turn.
-  await step('next-running', () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [aDone, turn(1, id, text, 'running', SENT_AT)] }); life.set(hostIdle()); state().rows = []; changed(); });
+  await step('next-running', () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [aDone, turn(1, id, text, 'running', SENT_AT)] }); life.set(hostIdle()); });
   await step('landed', () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [aDone, turn(1, id, text, 'done', SENT_AT)] }); working.set(false); });
   sampling = false;
   const drawn = samples.filter(sample => sample.card !== null);
@@ -131,18 +129,16 @@ it.each([
   expect(harness.container.querySelector(`[data-user-card="${id}"]`)?.textContent).toContain(text);
 });
 
-it('the queue keeps showing a released message until this page can place it', async () => {
+it('a sent message stays on screen while this page still draws the previous turn running', async () => {
   const id = 'waiting-client-id', text = 'waiting for this page to catch up', startA = SENT_AT - 60_000;
   timeline.set({ ...emptyAgentWatchTimeline(), turns: [turn(0, 'a-client', 'first task', 'running', startA)] });
-  Object.assign(state(), { accountId: 'owner', rows: [{ id, sessionId: SESSION, accountId: 'owner', deviceId: 'device', text, createdAt: SENT_AT,
-    queued: false, releasedFromQueue: true, baseline: ['a-client'], afterTurnId: `${SESSION}:turn:s0` }], valid: () => true });
+  life.set(hostRowB(id, text));
   function Page() {
     return <SessionConversation {...props} timeline={timeline.useValue()} pendingSends={[]} />;
   }
   await mount(<Page />);
   await frames();
-  expect(harness.container.querySelector(`[data-user-card="${id}"]`)).toBeNull();
   expect(harness.container.textContent).toContain(text);
   await act(async () => { timeline.set({ ...emptyAgentWatchTimeline(), turns: [turn(0, 'a-client', 'first task', 'done', startA)] }); });
-  await until('the released message is drawn once the page has its previous turn', () => !!harness.container.querySelector(`[data-user-card="${id}"]`));
+  await until('the sent message is drawn once the page has its previous turn', () => !!harness.container.querySelector(`[data-user-card="${id}"]`));
 });

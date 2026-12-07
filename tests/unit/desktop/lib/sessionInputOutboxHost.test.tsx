@@ -4,7 +4,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { OutboxHost as SessionInputOutboxHost } from '../../../../apps/desktop/src/hooks/useOutboxHost'
-import { editQueuedSessionInput, enqueueSessionInput, releaseQueuedSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { installOutboxCore, memoryOutboxStorage, settle } from '../../../helpers/sessionInputOutbox'
 import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/SessionInputQueue'
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
@@ -35,7 +35,6 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({
 } }))
 // This computer's own session list sync is another subject; these cases read only what the outbox sends.
 vi.mock('../../../../apps/desktop/src/hooks/useLocalSessionDirectory', () => ({ useLocalSessionDirectory: () => undefined }))
-vi.mock('../../../../apps/desktop/src/lib/sessionSendQueueHost', () => ({ watchSessionSendQueues: () => () => {} }))
 // The host also registers the App-notice kind; its cloud client is another subject.
 vi.mock('../../../../apps/desktop/src/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : 'Waiting for host; sends automatically' }))
@@ -69,23 +68,20 @@ describe('native input shell lifecycle', () => {
     await vi.waitFor(() => expect(storage.rows.size).toBe(0))
   })
 
-  it('retains the queued wire body when only the saved draft changes', async () => {
+  it('sends a write a previous build held in its own queue at load, with the exact body, for its host to hold', async () => {
     const { input, ownerId } = previousSend
-    const { clientRequestId: id, ...body } = input
+    const { clientRequestId: clientMessageId, ...original } = input
     const storage = memoryOutboxStorage()
-    const payload = { deviceId: null, sessionId: body.conversationId, text: body.text, files: body.files, createdAt: 1, queued: true, sendQueue: { order: 1 } }
-    await storage.write(ownerId, [{ accountId: ownerId, id, kind: 'sessionInput', lane: 'session:local/' + body.conversationId,
-      order: 1, dependsOn: [], state: 'held', rev: 1, attempts: 0, payload }], [])
+    const payload = { deviceId: null, sessionId: original.conversationId, text: original.text, files: original.files, createdAt: 1, queued: true, sendQueue: { order: 1 } }
+    await storage.write(ownerId, [{ accountId: ownerId, id: clientMessageId, kind: 'sessionInput', lane: 'session:local/' + original.conversationId,
+      order: 1, dependsOn: [], state: 'held' as never, rev: 1, attempts: 0, payload }], [])
     core?.dispose()
     scope.owner = ownerId
     core = installOutboxCore({ accountId: ownerId, storage })
+    scope.send.mockResolvedValue({ ok: true, value: { clientMessageId } })
     await harness.render(<SessionInputOutboxHost accountId={ownerId} />)
-    await vi.waitFor(() => expect(rows()).toHaveLength(1))
-    const unchanged = rows()[0]!.text
-    expect(unchanged).toContain('gugu-file://')
-    await act(async () => { expect(await editQueuedSessionInput(id, unchanged, null)).toBe(true) })
-    expect(core!.outbox.get(id)?.payload).toMatchObject({ text: body.text, files: body.files })
-    expect(scope.send).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(scope.send).toHaveBeenCalledExactlyOnceWith({ ...original, clientMessageId }))
+    await vi.waitFor(() => expect(storage.rows.size).toBe(0))
   })
 
   it('shows a native device failure once and retries the same saved input from the notice', async () => {
@@ -108,42 +104,6 @@ describe('native input shell lifecycle', () => {
     expect(notices.dismiss).toHaveBeenCalledWith(notice.key)
   })
 
-  it('publishes the durable queue before enqueue resolves', async () => {
-    signIn('durable-first-frame-owner')
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => {
-      const input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'held-task', text: 'keep visible', queued: true, sendQueue: { order: 0 } })
-      expect(rows()).toMatchObject([{ id: input.id, text: input.text, sendQueue: expect.any(Object) }])
-      expect(core!.outbox.items()).toMatchObject([{ id: input.id, state: 'held' }])
-    })
-    expect(scope.send).not.toHaveBeenCalled()
-  })
-  it('keeps a released insertion intact when a reconnecting host no longer advertises steering', async () => {
-    signIn('steer-reconnect-owner')
-    scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
-    updateDeviceSessions('host-a', { cached: false, connected: true, error: null, sessions: [{ conversationId: 'steer-reconnect-task', nativeInputVersion: 2, nativeInputSteering: true } as never] })
-    scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { clientMessageId: request.clientMessageId } }))
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    let inputId!: string
-    await act(async () => {
-      const held = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'steer-reconnect-task', text: 'insert once', queued: true, sendQueue: { order: 0 } })
-      inputId = held.id
-      // Released while the session is briefly absent: nothing is sent until it is back.
-      core!.setCredential(null)
-      await releaseQueuedSessionInput(held.sessionId, [], held.id, true)
-      updateDeviceSessions('host-a', { connected: false })
-      updateDeviceSessions('host-a', { cached: false, connected: true, sessions: [{ conversationId: held.sessionId, nativeInputVersion: 2 } as never] })
-      core!.setCredential(scope.owner)
-      await settle()
-      expect(rows()).toMatchObject([{ id: held.id, steerIfBusy: true, failure: { code: 'host-not-ready' } }])
-    })
-    expect(scope.send).not.toHaveBeenCalled()
-    await act(async () => {
-      updateDeviceSessions('host-a', { cached: false, connected: true, sessions: [{ conversationId: 'steer-reconnect-task', nativeInputVersion: 2, nativeInputSteering: true } as never] })
-      await kick()
-    })
-    expect(scope.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientMessageId: inputId, steerIfBusy: true }))
-  })
   it.each(['electron', 'web'])('keeps a previous host without an admission decision in automatic recovery (%s)', async platform => {
     scope.platform = platform
     signIn(`legacy-refusal-${platform}`)

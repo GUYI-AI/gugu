@@ -69,7 +69,7 @@ it('a touch begun on pending Send cannot activate Stop after the outbox commits'
   const listed = () => installed.outbox.items()
   const submit = vi.fn(async (text: string) => {
     api.current!.clear()
-    await enqueueSessionInput({ deviceId: 'host', sessionId: 'task', text, queued: true, sendQueue: { order: 1 } })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'task', text, queued: true })
   })
   const stop = vi.fn()
   host = document.body.appendChild(document.createElement('div'))

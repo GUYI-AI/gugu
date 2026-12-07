@@ -1,7 +1,8 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.client }));
+vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => mocks.life }));
 import { changeConversationQueue } from './conversation-queue';
 
 const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hiddenContext: 'retained context', attachments: [], createdAt: 1, updatedAt: 1 });
@@ -9,6 +10,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(mocks.client)) method.mockResolvedValue({ success: true });
   mocks.read.mockResolvedValue({ isGenerating: true, queuedPrompts: [prompt('a'), prompt('hidden', 'communication'), prompt('b')] });
+  mocks.life.read.mockReturnValue({ pending: { items: [] } });
+  mocks.life.reviseQueued.mockReturnValue(true);
 });
 
 it('edits the runtime entry while retaining its context, attachments and edit reservation', async () => {
@@ -47,4 +50,35 @@ it('refuses stale, duplicate, hidden and malformed writes', async () => {
 it('propagates a runtime refusal instead of reporting a successful edit', async () => {
   mocks.client.deleteQueuedPrompt.mockResolvedValue({ success: false, error: 'runtime refused' });
   await expect(changeConversationQueue('s', { kind: 'delete', id: 'a' })).rejects.toThrow('runtime refused');
+});
+
+describe('messages waiting in the host queue', () => {
+  const waiting = (id: string) => ({ messageId: id, text: id, state: 'queued', waits: true });
+  beforeEach(() => mocks.life.read.mockReturnValue({ pending: { items: [waiting('h1'), waiting('h2'), { ...waiting('gone'), state: 'accepted' }] } }));
+
+  it('changes the host rows in place, never the runtime queue', async () => {
+    await changeConversationQueue('s', { kind: 'reorder', ids: ['h2', 'h1'] });
+    expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'order', messageIds: ['h2', 'h1'] });
+    await changeConversationQueue('s', { kind: 'edit', id: 'h1', text: 'new words' });
+    expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'text', messageId: 'h1', text: 'new words', queueEdit: null });
+    await changeConversationQueue('s', { kind: 'delete', id: 'h2' });
+    expect(mocks.life.discardRow).toHaveBeenCalledWith('s', 'h2');
+    expect(mocks.client.changeQueuePromptOrder).not.toHaveBeenCalled();
+    expect(mocks.client.editQueuedPrompt).not.toHaveBeenCalled();
+    expect(mocks.client.deleteQueuedPrompt).not.toHaveBeenCalled();
+  });
+
+  it('send now inserts it; on an agent that takes nothing mid-reply the running turn ends so it goes next', async () => {
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h2', steers: true });
+    expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'insert', messageId: 'h2' });
+    expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+  });
+
+  it('refuses a message that already went, and an order mixing host rows with runtime entries', async () => {
+    mocks.life.reviseQueued.mockReturnValueOnce(false);
+    await expect(changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: true })).rejects.toThrow('already went');
+    await expect(changeConversationQueue('s', { kind: 'reorder', ids: ['h1', 'a'] })).rejects.toThrow('queue changed');
+  });
 });

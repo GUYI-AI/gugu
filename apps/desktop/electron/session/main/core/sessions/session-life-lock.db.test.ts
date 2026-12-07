@@ -36,6 +36,7 @@ afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
 function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork = false) {
   let exit: Parameters<LegAdapter['onExit']>[1] | undefined;
+  let agent: ((busy: boolean) => void) | undefined;
   const run = vi.fn<(at: StageName) => void>();
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
@@ -48,11 +49,13 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
         run(at);
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
-      onExit: (_have, cb) => { exit = cb; return () => {}; } }),
+      onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
     markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
+    /** The agent finished what it was doing: a waiting message goes now. */
+    idle: () => agent!(false),
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }
 
@@ -69,9 +72,12 @@ it('keeps an accepted receipt through a same-process write transaction, then adm
   expect(drained).toBe(false);
   blocker.exec('COMMIT');
   await draining;
+  // The second waited for the agent, which is busy with the first: it goes once the agent is idle, exactly once.
+  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'queued']);
+  r.idle(); await r.owner.quiescent('s');
   expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'accepted']);
   expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'second']);
-  r.send('third'); await r.owner.quiescent('s');
+  r.send('third'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   await r.owner.signOut();
 });
