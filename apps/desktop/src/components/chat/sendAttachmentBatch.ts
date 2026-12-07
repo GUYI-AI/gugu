@@ -98,7 +98,7 @@ function sendGroupsOf(count: number): (SendGroup | undefined)[] {
 }
 
 /**
- * Puts one row per file on screen, owned by the outbox, and returns the last row's id once they are there. Several files
+ * Puts one row per file on screen at once, owned by the outbox, and returns the last row's id once they are there. Several files
  * are one send (#2581), up to SEND_GROUP_MAX_FILES of them, then the next send: their rows share a group and the text rides on the
  * last file, so the conversation shows one message per send. Each is declared and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
  * Throws only when no row was kept: the files then still belong to whoever passed them.
@@ -118,7 +118,6 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
       rows.push(row)
       // Durable ownership precedes visibility; uploading does not block the lane.
       await args.outbox.stageAttachment(row.message)
-      args.appendMessage(row.message)
     }
   } catch (error) {
     // A partially staged batch never leaves an upload marker with no upload task behind.
@@ -128,6 +127,9 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     }
     throw error
   }
+  // A send comes on screen whole: drawn row by row, its first image would be drawn alone, then become an album, then
+  // grow by each file after it.
+  for (const row of rows) args.appendMessage(row.message)
   const endpoint = attachmentsEndpoint()
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))

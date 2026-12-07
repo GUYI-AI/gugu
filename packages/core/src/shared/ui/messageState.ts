@@ -34,6 +34,20 @@ function settledCardContent(existing: MessageItem, incoming: MessageItem): Messa
     && previous.questionId === next.questionId && !next.settled ? existing.content : incoming.content
 }
 
+/** The size a row names for its image: the one it was sent with, else its file's metadata. */
+function namedSize(message: MessageItem): MessageItem['image_dimensions'] {
+  if (message.image_dimensions) return message.image_dimensions
+  const file = message.file_metadata
+  const { width, height } = (file?.status === 'ready' ? file.revision : file?.status === 'pending' ? file : undefined) ?? {}
+  return typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? { width, height } : undefined
+}
+
+/** A size once known for the same file stays: a later row that leaves the file's metadata unresolved does not take it away. */
+function knownSize(existing: MessageItem, incoming: MessageItem): MessageItem['image_dimensions'] {
+  const sameFile = existing.file_item_id === incoming.file_item_id && existing.file_blob_id === incoming.file_blob_id
+  return namedSize(incoming) ?? (sameFile ? namedSize(existing) : undefined)
+}
+
 export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
   if (!existing) return incoming
   // @@@range-ev - every change to a message takes a higher event number: a row read before the one held (a page whose
@@ -41,6 +55,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
   if (typeof existing.ev === 'number' && typeof incoming.ev === 'number' && incoming.ev < existing.ev) return existing
 
   const deliveryStatus = maxDeliveryStatus(existing.delivery_status, incoming.delivery_status)
+  const size = knownSize(existing, incoming)
   return {
     ...incoming,
     content: settledCardContent(existing, incoming),
@@ -52,6 +67,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     readers: mergeReaders(existing, incoming),
     local_send_state: incoming.seq >= 0 ? null : incoming.local_send_state ?? existing.local_send_state ?? null,
     local_timeline: incoming.seq < 1 ? existing.local_timeline ?? incoming.local_timeline : undefined,
+    ...(size ? { image_dimensions: size } : {}),
   }
 }
 

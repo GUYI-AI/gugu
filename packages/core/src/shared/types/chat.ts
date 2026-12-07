@@ -127,7 +127,11 @@ export interface MessageItem {
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   /** Authorized pinned-file display metadata; original reads still use the file resolver. */
   file_metadata?: FileMetadata | null
-  /** Local sending preview only; committed dimensions come from the verified file metadata. */
+  /**
+   * The image's pixel size as this reader knows it: measured when it was picked to send, else as the file's metadata last
+   * named it. A row whose metadata the server left unresolved (a channel row written by a server job) keeps it, so the
+   * places drawn for the image never change (mergeMessageState).
+   */
   image_dimensions?: { width: number; height: number }
   /** #2581 Files sent at once: the rows of one send share this id and are one message on screen. */
   send_group_id?: string | null

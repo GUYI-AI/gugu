@@ -19,9 +19,13 @@ export function sendCaption(rows: readonly MessageItem[]): string | undefined {
   return rows.map(row => row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined).findLast(Boolean)
 }
 
-/** A send whose files are still arriving: its sender declared them and is uploading their bytes (the rows come within a moment). */
+/**
+ * A send whose files are still arriving: its sender declared more files than are here (their rows come within a moment,
+ * one commit after another). ❌ Judge it by its files' bytes: a file whose bytes went up before its row is ready at once,
+ * and a row a server job wrote leaves its file's state unresolved, so either would draw the send as one picture first.
+ */
 export function sendStillArriving(members: readonly MessageItem[]): boolean {
-  return members.length < (members[0]?.send_group_size ?? 0) && members.some(member => member.file_metadata?.status === 'pending')
+  return members.length < (members[0]?.send_group_size ?? 0)
 }
 
 /**
