@@ -15,7 +15,7 @@ export const videoGenerationArgs = z.object({
 }).strict()
 
 export const mediaModelsArgs = z.object({
-  modality: z.enum(['video']).describe('Which kind of generation model to list'),
+  modality: z.enum(['video', 'image']).describe('Which kind of generation model to list'),
 }).strict()
 
 export const videoArtifact = z.object({
@@ -39,9 +39,5 @@ export interface SessionVideoGeneration {
     signal: AbortSignal,
   ): Promise<VideoResult>
   /** The service's list for this person: the models they can call, each with one call's price estimate, and the default. */
-  models(
-    modality: z.infer<typeof mediaModelsArgs>['modality'],
-    authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>,
-    signal: AbortSignal,
-  ): Promise<Record<string, unknown>>
+  models(authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<Record<string, unknown>>
 }

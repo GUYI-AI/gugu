@@ -147,7 +147,11 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run' | 'models'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
-  models(modality: Parameters<SessionVideoGeneration['models']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['models']>
+  models(signal: AbortSignal): ReturnType<SessionVideoGeneration['models']>
+}
+type BoundImageGeneration = Omit<SessionImageGeneration, 'run' | 'models'> & {
+  run(input: Parameters<SessionImageGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionImageGeneration['run']>
+  models(signal: AbortSignal): ReturnType<SessionImageGeneration['models']>
 }
 
 interface GuguMcpContextBase {
@@ -193,7 +197,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       transcribeAudio?: SessionAudioTranscription
       generateVideo?: BoundVideoGeneration
-      generateImage?: SessionImageGeneration
+      generateImage?: BoundImageGeneration
       resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -467,7 +471,7 @@ export async function buildSocialBridge(
       } } : {}),
       ...(video ? { generateVideo: {
         available: video.available,
-        models: (modality, signal) => video.models(modality, getBoundAuth, signal),
+        models: (signal) => video.models(getBoundAuth, signal),
         run: async (input, signal) => {
           const artifact = await video.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
@@ -476,13 +480,13 @@ export async function buildSocialBridge(
       } satisfies BoundVideoGeneration } : {}),
       ...(image ? { generateImage: {
         available: image.available,
+        models: (signal) => image.models(getBoundAuth, signal),
         run: async (input, signal) => {
-          await getBoundAuth(signal)
-          const picture = await image.run(input, signal)
+          const picture = await image.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
           return picture
         },
-      } satisfies SessionImageGeneration } : {}),
+      } satisfies BoundImageGeneration } : {}),
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {

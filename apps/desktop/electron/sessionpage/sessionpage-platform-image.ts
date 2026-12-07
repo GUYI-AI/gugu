@@ -1,38 +1,76 @@
+import type { RuntimeAuth } from '@gugu/core'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
-import { IMAGE_ROUTE, imageContentType, type GeneratedImage, type SessionImageGeneration } from '../mcp/gugu-image-generation'
+import { invokeMediaModelAccess } from '../model-access'
+import {
+  IMAGE_EDIT_ROUTE, IMAGE_ROUTE, imageContentType, type GeneratedImage, type ImageResult, type SessionImageGeneration,
+} from '../mcp/gugu-image-generation'
 import { credentialForRuntimeRequest, heldPlatformModelForSession, platformToolRelayForSession } from './sessionpage-platform-model'
 import { platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+const CHOOSE = 'Call media_models with modality image to see the models and prices available, then choose one, or leave model out to use the default.'
+
+/** media_models for pictures, as model-access answers it. */
+type ImageListing = { models?: { id: string; price_cny?: number | null }[]; default?: string | null; max_price_cny?: number | null }
 
 /**
- * generate_image on the session's platform lease: the image route its ticket grants (`callable_routes`), with the model
- * the ticket names there — the gateway decides which model that is, so changing the upstream changes no client.
+ * generate_image on the session's platform lease. The model, its price and the default come from model-access's
+ * media_models for this person (the service's rule: the first model by catalog order among those they can call), never
+ * from the ticket's route list, whose order is alphabetical. The ticket only says which models this lease may reach.
+ * The call goes to the gateway directly, so the per-call cap the service names is held here, before anything is sent.
  */
 export function platformImageGenerationForSession(sessionId: string): SessionImageGeneration {
-  const model = () => heldPlatformModelForSession(sessionId)?.modelCapability?.platformCallableRoutes?.[IMAGE_ROUTE]?.[0]
-  const relay = () => {
-    const granted = model()
-    return granted ? platformToolRelayForSession(sessionId, IMAGE_ROUTE, [granted]) : undefined
+  const granted = (route: string) => heldPlatformModelForSession(sessionId)?.modelCapability?.platformCallableRoutes?.[route] ?? []
+  const available = () => {
+    const models = granted(IMAGE_ROUTE)
+    return models.length > 0 && !!platformToolRelayForSession(sessionId, IMAGE_ROUTE, models)
+  }
+  const models = async (authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal) => {
+    if (!available()) throw new Error('The current platform session does not grant image generation')
+    return invokeMediaModelAccess(await authenticate(signal), { action: 'media_models', modality: 'image' }, signal)
   }
   return {
-    available: () => !!relay(),
-    run: async ({ prompt, size }, requestSignal) => {
-      const granted = model()
-      if (!granted || !relay()) throw new Error('The current platform session does not grant image generation')
+    available,
+    models,
+    run: async ({ prompt, size, model: requested, image, options }, authenticate, requestSignal) => {
       const signal = anySignal([requestSignal, AbortSignal.timeout(180_000)])
-      signal.throwIfAborted()
+      const listing = await models(authenticate, signal) as ImageListing
+      const offered = listing.models ?? []
+      const model = requested ?? listing.default
+      if (!model) throw platformToolFailure('No image model is offered to this account.', 'not-charged', 'Image generation is not available here.')
+      const chosen = offered.find(one => one.id === model)
+      if (!chosen) {
+        throw platformToolFailure(`Image model ${model} is not offered to this account; choose one of: ${offered.map(one => one.id).join(', ')}.`,
+          'not-charged', CHOOSE)
+      }
+      const price = chosen.price_cny ?? null
+      const cap = listing.max_price_cny ?? null
+      if (cap !== null && (price === null || price > cap)) {
+        throw platformToolFailure(price === null
+          ? `Image model ${model} cannot be estimated, and calls here are capped at ¥${cap}.`
+          : `Image model ${model} is estimated at ¥${price}, above the per-call cap of ¥${cap}.`, 'not-charged', CHOOSE)
+      }
+      const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
+      const baseUrl = platformToolRelayForSession(sessionId, route, [model])
+      if (!baseUrl) {
+        throw platformToolFailure(`This session cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
+          image ? 'Leave image_path out to draw a new picture, or choose another model.' : CHOOSE)
+      }
       const token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
-      const baseUrl = relay()
-      if (!baseUrl) throw new Error('Platform image generation is no longer available')
+      signal.throwIfAborted()
       const cancelled = () => platformToolFailure('The picture was cancelled or timed out.', 'may-be-charged', 'Try again.')
       let response: Response
       try {
-        response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${IMAGE_ROUTE}`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: granted, prompt, size, n: 1, response_format: 'b64_json' }), signal, redirect: 'error',
+        response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
+          method: 'POST',
+          // A form sets its own Content-Type, with its boundary.
+          headers: image ? { Authorization: `Bearer ${token}` } : { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: image
+            ? editForm({ ...options, model, prompt, size }, image)
+            : JSON.stringify({ ...options, model, prompt, size, n: 1, response_format: 'b64_json' }),
+          signal, redirect: 'error',
           // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
           // signal above is this call's only deadline.
           timeoutMs: 0,
@@ -54,9 +92,23 @@ export function platformImageGenerationForSession(sessionId: string): SessionIma
       })
       const contentType = imageContentType(bytes)
       if (!contentType) throw platformToolFailure('The image service answered with something that is not a picture.', 'may-be-charged', 'Try again.')
-      return { bytes, contentType } satisfies GeneratedImage
+      return { bytes, contentType, model, price_cny: price } satisfies ImageResult
     },
   }
+}
+
+/**
+ * An edit is multipart, and the gateway's per-channel overrides (size, format) apply to JSON bodies only: a form without
+ * them came back at the upstream's own size, as a link, at several times the price. So the form carries them itself.
+ */
+function editForm(fields: Record<string, unknown>, image: GeneratedImage): FormData {
+  const form = new FormData()
+  for (const [key, value] of Object.entries(fields)) form.append(key, typeof value === 'string' ? value : JSON.stringify(value))
+  form.append('n', '1')
+  form.append('response_format', 'b64_json')
+  form.append('output_format', 'png')
+  form.append('image', new Blob([image.bytes], { type: image.contentType }), `image.${image.contentType.split('/')[1]}`)
+  return form
 }
 
 /** The gateway answers with the picture inline (`b64_json`) or, from some upstreams, a link to it (`url`). */

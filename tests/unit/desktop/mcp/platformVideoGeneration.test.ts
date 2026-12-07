@@ -8,7 +8,7 @@ const ports = vi.hoisted(() => ({
   session: vi.fn(),
 }))
 vi.mock('node:timers/promises', () => ({ setTimeout: ports.delay }))
-vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeVideoModelAccess: ports.invoke }))
+vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: ports.invoke }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
   heldPlatformModelForSession: ports.capability,
   platformCredentialGenerationForSession: ports.session,
@@ -80,7 +80,7 @@ describe('platform video generation', () => {
   test('lists media models through the service for this person', async () => {
     grantVideo()
     ports.invoke.mockResolvedValueOnce({ modality: 'video', models: [], default: null })
-    await expect(platformVideoGenerationForSession('conversation').models('video', auth, new AbortController().signal))
+    await expect(platformVideoGenerationForSession('conversation').models(auth, new AbortController().signal))
       .resolves.toEqual({ modality: 'video', models: [], default: null })
     expect(ports.invoke.mock.calls[0][1]).toEqual({ action: 'media_models', modality: 'video' })
   })

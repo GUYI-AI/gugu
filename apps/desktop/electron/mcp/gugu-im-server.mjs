@@ -43,7 +43,7 @@ import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
-import { GENERATE_IMAGE_TOOL, imageGenerationArgs } from './gugu-image-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -2873,16 +2873,28 @@ async function folderItemAs(deps, itemId, as) {
 
 // A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
-async function generateImage({ prompt, size = '1024x1024' }, deps) {
+// A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
+const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
   if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
-  const { bytes, contentType } = await adapter.run({ prompt, size }, deps.signal ?? new AbortController().signal)
+  let image
+  if (image_path !== undefined) {
+    const original = new Uint8Array(await readUploadBytes('generate_image', { file_path: image_path }, IMAGE_EDIT_MAX_BYTES))
+    const type = imageContentType(original)
+    if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
+    image = { bytes: original, contentType: type }
+  }
+  const { bytes, contentType, model: used, price_cny } = await adapter.run(
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    deps.signal ?? new AbortController().signal,
+  )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
     { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
-  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength,
+  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
@@ -2903,9 +2915,9 @@ async function generateVideo({ prompt, durationSeconds, chat_id, model, options 
 
 /** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
 async function mediaModels({ modality }, deps) {
-  const adapter = deps.context.generateVideo
-  if (!adapter?.available()) throw new Error('Media generation is unavailable for this session')
-  return JSON.stringify(await adapter.models(modality, deps.signal ?? new AbortController().signal))
+  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
+  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
+  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3343,7 +3355,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt; it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -3357,7 +3369,7 @@ export const TOOL_DEFS = [
   },
   {
     name: MEDIA_MODELS_TOOL,
-    description: 'List the video generation models you can use for generate_video: each id, its name, one call\'s estimated price in CNY (price_basis says at what length and resolution; null when it cannot be estimated) and which one is the default. These are not session models: session_list_models lists those.',
+    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
     schema: mediaModelsArgs,
     handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },

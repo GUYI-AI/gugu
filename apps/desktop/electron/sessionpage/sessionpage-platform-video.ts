@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { invokeVideoModelAccess } from '../model-access'
+import { invokeMediaModelAccess } from '../model-access'
 import { GENERATE_VIDEO_TOOL, videoArtifact, type SessionVideoGeneration } from '../mcp/gugu-video-generation'
 import { heldPlatformModelForSession, platformCredentialGenerationForSession } from './sessionpage-platform-model'
 import { platformToolFailure, videoJobFailure } from './platform-tool-failure'
@@ -24,7 +24,7 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
     async run({ chatId, callId, prompt, durationSeconds, model, options }, authenticate, signal) {
       // A transport retry within this invocation reuses its paid job. Each new invocation generates a new video.
       const call_id = createHash('sha256').update(sessionId).update('\0').update(callId).digest('hex')
-      let result = await invokeVideoModelAccess(await authenticate(signal), {
+      let result = await invokeMediaModelAccess(await authenticate(signal), {
         action: GENERATE_VIDEO_TOOL, session_id: accessSessionId(), chat_id: chatId, call_id, prompt, durationSeconds,
         ...(model === undefined ? {} : { model }), ...(options === undefined ? {} : { options }),
       }, signal).catch((error: unknown) => {
@@ -41,7 +41,7 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
       }
       while (result.status === 'queued' || result.status === 'running' || result.status === 'publishing') {
         await delay(2500, undefined, { signal: signal })
-        result = await invokeVideoModelAccess(await authenticate(signal), {
+        result = await invokeMediaModelAccess(await authenticate(signal), {
           action: 'video_status', session_id: accessSessionId(), job_id: jobId,
         }, signal)
       }
@@ -53,9 +53,9 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
       if (!artifact.success) throw new Error(`Video job ${jobId} has no valid published file`)
       return { ...artifact.data, ...admitted }
     },
-    async models(modality, authenticate, signal) {
+    async models(authenticate, signal) {
       if (!available()) throw new Error('The current platform session does not grant video generation')
-      return invokeVideoModelAccess(await authenticate(signal), { action: 'media_models', modality }, signal)
+      return invokeMediaModelAccess(await authenticate(signal), { action: 'media_models', modality: 'video' }, signal)
     },
   }
 }

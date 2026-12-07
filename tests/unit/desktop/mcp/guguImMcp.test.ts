@@ -391,7 +391,7 @@ describe('generate_video', () => {
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
       const listed = await client.callTool({ name: 'media_models', arguments: { modality: 'video' } })
       expect(JSON.parse(text(listed))).toEqual(listing)
-      expect(models).toHaveBeenCalledWith('video', expect.any(AbortSignal))
+      expect(models).toHaveBeenCalledWith(expect.any(AbortSignal))
     } finally {
       await client.close()
     }
