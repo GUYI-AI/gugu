@@ -7,7 +7,7 @@ describe('a failed managed install', () => {
 
   it('says a sentence, and puts the raw error in the details once', () => {
     const shown = getAgentInstallErrorPresentation({ type: 'command-failed', message: 'Managed installation failed.', cause, output: cause });
-    expect(shown.message).toBe('The install did not finish. Check the network and permissions, then try again.');
+    expect(shown.message).toBe('Installation did not finish. Check your network and permissions, then try again.');
     expect(shown.diagnostic).toBe(cause);
   });
 

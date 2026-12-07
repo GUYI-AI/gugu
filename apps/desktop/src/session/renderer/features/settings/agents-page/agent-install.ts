@@ -45,7 +45,7 @@ type InstallFailureContext = {
 
 const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
-  'agentsPage.errCommandFailed': 'The install did not finish. Check the network and permissions, then try again.',
+  'agentsPage.errCommandFailed': 'Installation did not finish. Check your network and permissions, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Gugu cannot install this one here. Install it yourself, then pick that copy above.',
