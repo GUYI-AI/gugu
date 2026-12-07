@@ -72,7 +72,7 @@ export function updateDeviceSessions(deviceId: string, patch: Partial<DeviceSess
 
 /** Explicit summary consumers, such as the member picker, retain phone reads.
  * Account task panes do not retain this directory; the last consumer releases it. */
-export function requestPhoneSessionDirectory(): () => void {
+function requestPhoneSessionDirectory(): () => void {
   const state = directoryState()
   state.phoneReaders += 1
   if (state.phoneReaders === 1) for (const listener of state.demandListeners) listener()
