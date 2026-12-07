@@ -22,60 +22,52 @@ export function sendCaption(rows: readonly MessageItem[]): string | undefined {
 /** How long a send whose files are not all here waits before it is drawn as it is. */
 export const SEND_ARRIVAL_WAIT_MS = 30_000
 
+type Send = { members: MessageItem[]; sentAfter: boolean }
+
 /**
  * @@@whole-send - a send is drawn only once it is whole, so the first frame it is drawn in is its final shape: its rows
  * commit one after another and would otherwise land one by one (one picture, then an album, then a file card under it).
  * Whole: every file it declared is here, or none of the missing ones can come any more — its sender has sent something
  * after it (a sender's sends go out in order), or its newest row is SEND_ARRIVAL_WAIT_MS old (a file that never went up).
- * `wakeAt`: when the oldest held send reaches that age, for the list to look again.
+ * Answers when a send not yet whole will have waited long enough, null for a whole one.
  */
-function sendWhole(members: readonly MessageItem[], sentAfter: boolean, now: number): { whole: boolean; wakeAt: number | null } {
-  if (sentAfter || members.length >= (members[0]?.send_group_size ?? 0)) return { whole: true, wakeAt: null }
+function heldUntil({ members, sentAfter }: Send, now: number): number | null {
+  if (sentAfter || members.length >= (members[0]!.send_group_size ?? 0)) return null
   const due = Math.max(...members.map(member => Date.parse(member.created_at))) + SEND_ARRIVAL_WAIT_MS
-  return due <= now ? { whole: true, wakeAt: null } : { whole: false, wakeAt: due }
+  return due > now ? due : null
 }
 
 /**
  * Collapses the rows of each send into its first one. That row is replaced by the send as a whole: its send state is the
- * worst of the files' (one failed ⇒ failed). A send is not drawn until it is whole (@@@whole-send); a whole send of which
- * only one row is here is drawn as that row.
+ * worst of the files' (one failed ⇒ failed). A send is not drawn until it is whole (@@@whole-send; `wakeAt`: when the
+ * first one held back may be drawn); a whole send of which only one row is here is drawn as that row.
  */
 export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[], now: number): { rows: readonly Row[]; albums: MessageAlbums; wakeAt: number | null } {
-  const byKey = new Map<string, MessageItem[]>()
-  // Walking from the newest row: whose messages are newer than this one, and whether each send's sender had sent
-  // something after it by the time its newest row is reached.
+  // Walking from the newest row: each send's rows, and whether its sender had sent anything after it.
+  const sends = new Map<string, Send>()
   const sentSince = new Set<string>()
-  const sentAfter = new Map<string, boolean>()
-  for (let index = rows.length - 1; index >= 0; index--) {
-    const row = rows[index]!
+  for (const row of [...rows].reverse()) {
     if (row.type !== 'message') continue
-    const { sender_user_id: sender } = row.message
-    const key = sendKey(row.message)
-    if (key) {
-      if (!byKey.has(key)) sentAfter.set(key, sentSince.has(sender!))
-      byKey.set(key, [row.message, ...(byKey.get(key) ?? [])])
-    }
+    const key = sendKey(row.message), sender = row.message.sender_user_id
+    const send = key ? sends.get(key) : undefined
+    if (send) send.members.unshift(row.message)
+    else if (key) sends.set(key, { members: [row.message], sentAfter: sentSince.has(sender!) })
     if (sender) sentSince.add(sender)
   }
-  if (!byKey.size) return { rows, albums: NO_ALBUMS, wakeAt: null }
+  if (!sends.size) return { rows, albums: NO_ALBUMS, wakeAt: null }
   let wakeAt: number | null = null
-  const whole = new Map<string, boolean>()
-  for (const [key, members] of byKey) {
-    const send = sendWhole(members, sentAfter.get(key)!, now)
-    whole.set(key, send.whole)
-    if (send.wakeAt !== null) wakeAt = Math.min(wakeAt ?? send.wakeAt, send.wakeAt)
-  }
   const albums = new Map<string, readonly MessageItem[]>()
   const drawn: Row[] = []
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
-    const members = key ? byKey.get(key)! : null
-    if (!members) { drawn.push(row); continue }
-    if (!whole.get(key!)) continue
-    if (members.length < 2) { drawn.push(row); continue }
-    if (members[0] !== row.message) continue
-    albums.set(row.message.id, members)
-    drawn.push({ ...row, message: sendAsOneMessage(members) })
+    const send = key ? sends.get(key)! : null
+    if (!send) { drawn.push(row); continue }
+    const due = heldUntil(send, now)
+    if (due !== null) { wakeAt = Math.min(wakeAt ?? due, due); continue }
+    if (send.members.length < 2) { drawn.push(row); continue }
+    if (send.members[0] !== row.message) continue
+    albums.set(row.message.id, send.members)
+    drawn.push({ ...row, message: sendAsOneMessage(send.members) })
   }
   return { rows: drawn, albums: albums.size ? albums : NO_ALBUMS, wakeAt }
 }
