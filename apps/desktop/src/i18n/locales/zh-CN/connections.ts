@@ -1,6 +1,4 @@
 export default {
-  "device": "设备",
-  "allDevices": "全部设备",
   "chooseDevice": "请先选择一台设备，再连接此应用。",
   "platform": "平台",
   "accounts": "账号",

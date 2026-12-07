@@ -1,6 +1,4 @@
 export default {
-  "device": "Device",
-  "allDevices": "All devices",
   "chooseDevice": "Choose a device before connecting this app.",
   "platform": "Platform",
   "accounts": "Accounts",
