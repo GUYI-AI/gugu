@@ -27,7 +27,7 @@ import { CommandBlock } from './settings/addServer/CommandBlock'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
 import { useToast } from './toastContext'
-import { useNotice, type Notice } from '@/lib/notices'
+import { useNotice, type NoticeSpec } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { useSshLinkProblems } from '../hooks/useSshLinkProblems'
 
@@ -103,7 +103,7 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   useNotice(`ssh-link:${machine.device_id}`, shown && !inlineTarget ? card(shown) : null)
   return inlineTarget ? createPortal(question, inlineTarget) : null
 
-  function card(shown: SshLinkNotice): Omit<Notice, 'key'> {
+  function card(shown: SshLinkNotice): NoticeSpec {
     const confirmableUpdate = !ssh && update?.state === 'ready' && canRestartServerUpdate(update, machine.capabilities) ? update : null
 
     const dismiss = () => setDismissed(shown.reason)
@@ -130,8 +130,6 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
     }
     const reinstall = shown.reason === 'updateFailed' ? sshReinstallCommand(shown.deviceId) : null
 
-    // Clearing this notice in the inbox cancels its outstanding prompt. The deck close button only defers the notice.
-    const close = () => prompt ? answerSshSignInPrompt({ deviceId: shown.deviceId, promptId: prompt.id, value: null }) : dismiss()
     // The machine name and server icon belong to the notice title. Keep its body and actions flat.
     const description = () => (
       <div data-testid="ssh-link-sign-in">
@@ -195,7 +193,8 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
         )}
       </div>
     )
-    return { ongoing: true, shownInline: inPlace && !prompt, onDismiss: close,
+    // ✕ only reads the card (lib/notices): cancelling a prompt is the prompt's own Cancel.
+    return { ongoing: true, shownInline: inPlace && !prompt,
       title: prompt ? t('devices.recovery.promptTitle', { name: shown.name }) : shown.name, icon: <Server size={16} />, description: description() }
   }
 }

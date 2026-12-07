@@ -12,6 +12,7 @@ import { observer } from 'mobx-react-lite';
 import { createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import { ChatComposer, MessageProvider, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import type { LifeView } from '@shared/core/sessions/session-life';
+import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import { i18n } from '@/i18n';
 import { registerSessionLocaleResources } from '@renderer/localization/locale-store';
 import { nativeComposerAppearance, nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
@@ -19,9 +20,8 @@ import type { SessionInput } from '@/lib/sessionInput';
 import { openOutboxStorage } from '@/lib/outbox/storage';
 import type { OutboxStorage } from '@/lib/outbox/core';
 import { installSessionInputOutbox } from '../../../../../../../tests/helpers/sessionInputOutbox';
-import { state as outboxState, releaseQueuedSessionInput, retrySessionInputs, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
+import { state as outboxState, retrySessionInputs, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue';
-import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { sessionLifeView } from '@renderer/features/sessions/stores/session-life-views';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -79,6 +79,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   cleanup.push(() => machineRegistry.forgetMachine(deviceId));
   const events = new Map<string, Set<(value: unknown) => void>>();
   const rpcCalls: unknown[] = [];
+  const queueCalls: SessionpageQueueAction[] = [];
   const held: Array<{ input: SessionInput; accept: () => void }> = [];
   const received: SessionInput[] = [];
   let life: LifeView = { sessionId, version: 1, kind: 'ready', stage: null, hold: null, failure: null,
@@ -98,9 +99,34 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const input = received.find(input => input.id === request.clientMessageId)!;
       return new Promise(resolve => held.push({ input, accept: () => resolve({ ok: true, value: { accepted: 'queued', clientMessageId: request.clientMessageId } }) }));
     }
+    if (channel === 'sessionTimeline.sessionQueue') {
+      const { action } = args[0] as { action: SessionpageQueueAction };
+      queueCalls.push(action);
+      changeHostQueue(action);
+      return { ok: true, value: undefined };
+    }
     if (channel === 'integrations.list') return [];
     return timeline.invoke(channel) ?? [];
   });
+  const publish = () => { for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life); };
+  type HostRow = LifeView['pending']['items'][number];
+  const setRows = (items: readonly HostRow[]) => { life = { ...life, version: life.version + 1, pending: { count: items.length, items } }; publish(); };
+  // The host's side of the queue, as `changeConversationQueue` routes it: its own waiting rows, else the runtime's queue.
+  const changeHostQueue = (action: SessionpageQueueAction) => {
+    const rows = life.pending.items;
+    const hosted = (id: string) => rows.some(row => row.messageId === id);
+    if (action.kind === 'reorder' && !action.ids.every(hosted)) { void session.changeQueuePromptOrder(action.ids); return; }
+    if (action.kind === 'reorder') {
+      const order = action.ids.map(id => rows.find(row => row.messageId === id)!);
+      let next = 0;
+      setRows(rows.map(row => action.ids.includes(row.messageId) ? order[next++]! : row));
+    } else if (action.kind === 'delete') setRows(rows.filter(row => row.messageId !== action.id));
+    else if (action.kind === 'edit') setRows(rows.map(row => row.messageId !== action.id ? row : (() => {
+      const { queueEdit: _old, ...rest } = row;
+      return { ...rest, text: action.text, preview: action.text, ...(action.queueEdit ? { queueEdit: action.queueEdit } : {}) };
+    })()));
+    else if (action.kind === 'send-now') setRows(rows.map(row => row.messageId === action.id ? { ...row, state: 'dispatching' as const } : row));
+  };
 
   const busy = name.startsWith('B-');
   const direct = name.startsWith('direct-');
@@ -193,7 +219,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     };
     return <MessageProvider locale="zh-CN" translate={(key, values) => t(key, { ...values, interpolation: { prefix: '{', suffix: '}' } })}>
       <SessionInputQueue sessionId={sessionId} waitingForConnection life={currentLife}
-        inTranscript={[...(store.transcriptPendingId ? [store.transcriptPendingId] : []), ...currentLife?.pending.items.filter(isTranscriptDelivery).map(row => row.messageId) ?? []]} />
+        inTranscript={[...(store.transcriptPendingId ? [store.transcriptPendingId] : []), ...currentLife?.pending.items.map(row => row.messageId) ?? []]} />
       <ChatComposer isWorking={store.affordances.isWorking} canSubmit queuedPrompts={store.queuedPrompts}
         editorApiRef={editorApiRef} editorOptions={{ clearOnSubmit: false }}
         onSubmit={submit} onSubmitWhileWorking={submit} onStop={() => store.stop()}
@@ -271,7 +297,8 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     }
     await until('production outbox persists the input', () => own.rows.some(row => row.sessionId === sessionId));
     q = own.rows[0];
-    if (!busy) await until('ordinary input reaches host RPC', () => received.length === 1);
+    // Every input goes to its host at once, busy or not.
+    await until('the input reaches host RPC', () => received.some(input => input.id === q!.id));
     await paint('sender-enqueued');
   }
   async function lifeRow(state: 'queued' | 'accepted') {
@@ -282,6 +309,14 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life);
     await until('Life event version consumed', () => sessionLifeView(sessionId)?.version === life.version);
     await paint(`life-${state}`);
+  }
+  /** The host holds it as a waiting row (the agent works). */
+  async function hostWaits(input: SessionInput) {
+    eventLabel = 'life-waiting-inject';
+    setRows([...life.pending.items, { seq: life.pending.items.length + 1, messageId: input.id, kind: 'session-direct', state: 'queued', waits: true,
+      failure: null, preview: input.text, text: input.text }]);
+    await until('Life event version consumed', () => sessionLifeView(sessionId)?.version === life.version);
+    await paint('life-waiting');
   }
   async function accept() {
     eventLabel = 'rpc-accept-inject';
@@ -333,21 +368,23 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     if (name === 'direct-ack-first') { await lifeRow('queued'); await accept(); await lifeRow('accepted'); await nativeQ(); }
     else { await nativeQ(); await lifeRow('accepted'); await accept(); }
   } else if (busy) {
-    expect(q!.sendQueue).toBeDefined();
-    expect(received).toEqual([]);
+    expect(q!.queued).toBe(true);
     const queuedFramesStart = trace.findIndex(frame => frame.qId && frame.queueQ === 1);
+    expect(queuedFramesStart, 'its sender copy is in the queue from its first frame').toBeGreaterThanOrEqual(0);
     const firstQueueRect = (trace[queuedFramesStart].band as Array<{ rect: { y: number } }>)[0].rect;
     if (name === 'B-active-first') await activeA();
-    // Unrelated host updates must not reclassify a known-unsent local input.
-    life = { ...life, version: life.version + 1, pending: { count: 0, items: [] } };
-    for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life);
-    await paint('unrelated-life-ready');
+    await hostWaits(q!);
+    await accept();
     if (name === 'B-life-first' || name === 'B-durable-first-frame') await activeA();
-    await kick(); await paint('automatic-retry-does-not-send');
     const heldFrames = trace.slice(queuedFramesStart);
-    expect(heldFrames.every(frame => frame.bodyQ === 0 && frame.queueQ === 1)).toBe(true);
+    expect(heldFrames.every(frame => frame.bodyQ === 0 && frame.queueQ === 1), 'the sender copy hands over to the host row in place').toBe(true);
     expect(heldFrames.every(frame => (frame.band as Array<{ rect: { y: number } }>)[0].rect.y === firstQueueRect.y)).toBe(true);
-    expect(received).toEqual([]);
+    const takeIn = async (text: string) => {
+      await until('the input reaches host RPC', () => received.some(input => input.text === text));
+      const input = received.find(row => row.text === text)!;
+      await hostWaits(input); await accept();
+      return input;
+    };
     if (name === 'B-mixed-legacy') {
       phase = 'legacy-upgrade-order';
       session.sessionState.set({ ...session.sessionState.current(), queuedPrompts: ['legacy-1', 'legacy-2'].map(id => ({
@@ -355,23 +392,22 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       })) } as never);
       const editor = page.getByTestId('prompt-editor');
       await editor.fill('another local input'); await userEvent.keyboard('{Enter}');
-      await until('second held input is visible', () => own.rows.length === 2 && store.queuedPrompts.length === 4);
-      const second = own.rows.find(input => input.id !== q!.id)!;
+      const second = await takeIn('another local input');
+      await until('both host rows are in the queue', () => store.queuedPrompts.length === 4);
       const queueRow = (id: string) => host.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
       const drag = async (from: string, to: string) => userEvent.dragAndDrop(queueRow(from).querySelector<HTMLButtonElement>('button[draggable]')!, queueRow(to));
       await drag('legacy-2', 'legacy-1');
-      await until('legacy reorder reaches its original host API', () => session.changeQueuePromptOrder.mock.calls.length === 1);
+      await until('legacy reorder reaches its runtime through the host', () => session.changeQueuePromptOrder.mock.calls.length === 1);
       expect(session.changeQueuePromptOrder).toHaveBeenCalledWith(['legacy-2', 'legacy-1']);
       await drag(second.id, q!.id);
       const expected = ['legacy-2', 'legacy-1', second.id, q!.id];
-      await until('local reorder persists alongside legacy rows', () => store.queuedPrompts.map(input => input.id).join() === expected.join());
-      expect(session.changeQueuePromptOrder).toHaveBeenCalledTimes(1);
+      await until('the host reorders its own rows', () => store.queuedPrompts.map(input => input.id).join() === expected.join());
+      expect(queueCalls).toEqual([{ kind: 'reorder', ids: ['legacy-2', 'legacy-1'] }, { kind: 'reorder', ids: [second.id, q!.id] }]);
       const toasts = hostRpc.toast.mock.calls.length;
       await drag(q!.id, 'legacy-1'); await paint('cross-owner-drop-returns-to-original-slot');
       expect(store.queuedPrompts.map(input => input.id)).toEqual(expected);
-      expect(session.changeQueuePromptOrder).toHaveBeenCalledTimes(1);
+      expect(queueCalls).toHaveLength(2);
       expect(hostRpc.toast.mock.calls.length).toBe(toasts);
-      expect(received).toEqual([]);
       recording = false; cancelAnimationFrame(rafToken);
       return;
     }
@@ -381,10 +417,11 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const input = page.getByTestId('prompt-editor');
       for (const text of ['second queued', 'third queued']) {
         await input.fill(text); await userEvent.keyboard('{Enter}');
-        await until('additional input persists in send queue', () => own.rows.some(row => row.text === text));
+        await takeIn(text);
       }
-      const second = own.rows.find(row => row.text === 'second queued')!;
-      const third = own.rows.find(row => row.text === 'third queued')!;
+      const second = received.find(row => row.text === 'second queued')!;
+      const third = received.find(row => row.text === 'third queued')!;
+      const hostRow = (id: string) => life.pending.items.find(row => row.messageId === id);
       const queueRow = (id: string) => host.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
       const action = (id: string, title: string) => [...queueRow(id).querySelectorAll<HTMLButtonElement>('button')]
         .find(button => button.title === title)!;
@@ -393,7 +430,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const edit = [...queueRow(q!.id).querySelectorAll<HTMLButtonElement>('button')]
         .find(button => button.getAttribute('aria-label')?.startsWith('编辑'))!;
       await userEvent.click(edit);
-      await until('edit reserves the persistent entry', () => !!own.rows.find(row => row.id === q!.id)?.sendQueue?.edit);
+      await until('edit reserves the host row', () => !!hostRow(q!.id)?.queueEdit);
       // The reservation can publish before the store clears pending, while the composer still drops edits.
       // Wait for the rendered editor to accept input before selecting through its keymap.
       await until('the composer has opened the entry for editing', () => {
@@ -410,29 +447,26 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
         && store.queuedPromptEdit?.text === 'edited queued input' && !store.queuedPromptEdit.pending);
       await userEvent.keyboard('{Enter}');
       await until('the same queued identity has the saved text', () => ({
-        row: own.rows.find(row => row.id === q!.id), editor: editorApiRef.current?.getText(), edit: store.queuedPromptEdit,
-      }), ({ row }) => row?.text === 'edited queued input' && !row.sendQueue?.edit);
+        row: hostRow(q!.id), editor: editorApiRef.current?.getText(), edit: store.queuedPromptEdit,
+      }), ({ row }) => row?.text === 'edited queued input' && !row.queueEdit);
       expect(store.draftText).toBe('保留的草稿');
-      q = own.rows.find(row => row.id === q!.id)!;
       await userEvent.dragAndDrop(queueRow(third.id).querySelector<HTMLButtonElement>('button[draggable]')!, queueRow(second.id));
-      await until('drag changes the persistent order', () => [...own.rows].filter(row => row.sendQueue)
-        .sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(row => row.id).join() === [q!.id, third.id, second.id].join());
+      await until('drag changes the host order', () => life.pending.items.map(row => row.messageId).join() === [q!.id, third.id, second.id].join());
       await userEvent.click(action(second.id, t('composer.deleteQueuedPrompt')));
-      await until('delete removes only the selected persistent input', () => !own.rows.some(row => row.id === second.id));
-      expect(received).toEqual([]);
-      await userEvent.click(action(q.id, t('composer.sendNowCancelsTurn')));
-      await until('send now reaches the real custody RPC', () => received.some(row => row.id === q!.id));
-      expect(session.cancelTurn).toHaveBeenCalledTimes(1);
-      expect(own.rows.some(row => row.id === third.id && row.sendQueue)).toBe(true);
+      await until('delete removes only the selected host row', () => !hostRow(second.id));
+      await userEvent.click(action(q!.id, t('composer.sendNowCancelsTurn')));
+      await until('send now reaches the host', () => queueCalls.some(call => call.kind === 'send-now' && call.id === q!.id));
+      expect(queueCalls.at(-1)).toEqual({ kind: 'send-now', id: q!.id, steers: false });
+      expect(hostRow(third.id)?.state).toBe('queued');
+      q = { ...q!, text: 'edited queued input' };
       sentNow = true;
     }
     historyTurns = [{ ...foreground, outcome: { kind: 'done' }, endedAt: Date.now() }];
     running(null); session.sessionState.set(readyState);
     await until('foreground completion is in real history', () => store.chatState.transcript.state.committedTurns.some(turn => turn.id === foreground.id));
-    if (!sentNow) await releaseQueuedSessionInput(sessionId, historyTurns);
-    await until('the idle boundary sends exactly this input', () => received.length === 1);
-    await paint('actually-sent');
-    await lifeRow('queued'); await accept(); await queueEvent(); await lifeRow('accepted'); await nativeQ();
+    // The agent is idle: the host sends its head (or the one sent now) and the runtime takes it.
+    if (!sentNow) await lifeRow('queued');
+    await lifeRow('accepted'); await nativeQ();
   } else {
     expect(q!.queued).toBe(false);
     if (name === 'A-active-first') await activeA();
@@ -446,7 +480,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   if (busy) {
     const first = trace.findIndex(frame => frame.queueQ === 1);
     expect(trace.slice(first).every(frame => Number(frame.bodyQ) + Number(frame.queueQ) === 1),
-      'composer release and transcript mount have one visible owner on every frame').toBe(true);
+      'the queue entry and the transcript have one visible owner on every frame').toBe(true);
   }
   const violations = busy ? [] : preStart.slice(preStart.findIndex(frame => frame.bodyQ === 1)).filter(frame => frame.bodyQ !== 1 || frame.queueQ !== 0);
   expect(trace.at(-1)?.bodyQ, 'one native message after Q starts').toBe(1);

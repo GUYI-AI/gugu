@@ -20,7 +20,6 @@ components/preview/HtmlPreviewFrame.tsx: effect-flow(lifecycle) - registers a pr
 components/preview/HtmlPreviewFrame.tsx: effect-flow(command) - pushes the edited buffer to the registered preview (debounced)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
-components/session-watch/use-phone-input-queue.ts: effect-flow(outbox) - releases a queued phone input to its session (an outbox send); the state is the send's error
 components/session-watch/useSessionRestart.ts: effect-flow(command) - one check when the session is found missing: whether its machine can start it fresh
 components/session-watch/useSessionRestart.ts: effect-flow(command) - waits for the restart command to settle: its lifecycle passes the clicked version
 components/settings/AddServerPanel.tsx: effect-flow(command) - a re-login starts the install run once when the panel opens

@@ -37,7 +37,7 @@ export function ReplyFailureRecovery({ message, name, children }: { message: Mes
   const [expanded, setExpanded] = useState(false)
   if (!replyFailureReason(message) || !message.turnFailure?.recovered) return children
   return <div data-agent-failure-recovered="">
-    <div className="system-message-notice"><Button variant="ghost" size="sm" className="h-auto min-h-0 max-[719px]:min-h-0 p-0 text-[var(--faint-fg)] font-[inherit]" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <div className="system-message-notice"><Button variant="ghost" size="sm" className="h-auto min-h-0 max-[719px]:min-h-0 p-0 text-[var(--muted-fg)] font-[inherit]" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {t('agent.turnFailure.card.recovered', { name, count: message.turnFailure.count })}
     </Button></div>
     {expanded ? children : null}

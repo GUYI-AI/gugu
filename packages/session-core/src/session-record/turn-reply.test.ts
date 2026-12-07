@@ -8,7 +8,7 @@ import { canBeReply, replyRoleOf } from './turn-reply';
 const message = (role: 'user' | 'assistant', text: string, extra: Record<string, unknown> = {}) =>
   ({ kind: 'message', id: `t:message:${role}-${text.length}`, seq: 0, role, text, ...extra }) as TranscriptItem;
 const send = (status: 'done' | 'error' | 'running', text = 'WH-ACK-2'): McpToolCall => ({ kind: 'mcp-tool-call', id: 't:tool:s1', toolCallId: 's1', seq: 1,
-  title: 'Send', tool: 'message_send', server: 'plugin_gugu-product_gugu', status, rawInput: JSON.stringify({ chat_id: 'group', text }),
+  title: 'Send', tool: 'message_send', server: 'gugu', status, rawInput: JSON.stringify({ chat_id: 'group', text }),
   ...(status === 'done' ? { outputText: JSON.stringify({ status: 'sent', message_id: '6417511d-8f36-4cbc-8cbb-81ce9f97df73' }) } : {}) } as McpToolCall);
 
 describe('what can be a turn\'s reply', () => {

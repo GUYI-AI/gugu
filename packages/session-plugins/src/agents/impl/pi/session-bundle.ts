@@ -2,6 +2,7 @@ import { contextCompactionSettings } from '@gugu/session-core/models/context-thr
 import { harnessPlatform, piProviderApi, piProviderCompat } from './platform';
 import { join } from 'node:path';
 import { customModelAcceptsImages, customModelThinks } from '@gugu/session-core/models/custom-model';
+import { platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
   Degradation,
@@ -360,11 +361,17 @@ function modelArtifact(
   const guguHome = bundle.env.GUGU_HOME?.trim();
   if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
   const entries = [
-    { id: model.model, name: model.model, contextWindow: model.contextWindow },
+    {
+      id: model.model,
+      name: model.model,
+      contextWindow: model.contextWindow,
+      reasoningEfforts: model.platformModels?.find((entry) => entry.id === model.model)?.reasoningEfforts ?? model.reasoningEfforts,
+    },
     ...(model.platformModels ?? []).map((entry) => ({
       id: entry.id,
       name: entry.displayName,
       contextWindow: entry.contextWindow,
+      reasoningEfforts: entry.reasoningEfforts,
     })),
   ].filter((entry, index, all) => all.findIndex((candidate) => candidate.id === entry.id) === index);
   const customProviders = model.customModels?.piProviders;
@@ -415,19 +422,12 @@ function modelArtifact(
             id: entry.id,
             name: entry.name,
             api,
-            // pi `docs/models.md` 的模型字段表:`reasoning` 缺省 **false** = 「不支持扩展思考」。
-            // 而 pi 把它当**硬门**:`model.reasoning` 为假时,`setThinkingLevel` 会被它自己钉回
-            // `off`(2026-09-13 实测:逐档设、read_back 恒 "off"、上游请求体里根本没有
-            //  `reasoning_effort`)⇒ 不写这一行,咕咕里的 thinking 档**无论重不重启都不生效**。
-            //
-            // ⚠️ 这里对整组平台模型**一视同仁**写 true,而那是**权宜,不是设计** —— 见 #5566。
-            // 「这个平台模型到底支不支持扩展思考」今天在咕咕里**没有真值**:
-            // `billing.platform_models` 没有这一列、目录项(`PlatformModelCatalogItem`)与签发的
-            // `switchableModels` 都没有这一格;而 `harness-model-catalog.ts` 明文禁止伪造
-            // per-model 的推理事实(「❌ 不要伪装成 per-model:那会编出一个协议没说过的事实」)。
-            // ⇒ 在 #5566 把这一列补进控制面之前,只能整组声明,由上游的拒绝当裁判。
-            // ❌ 别把这行读成「我们认定所有平台模型都支持思考」。
-            reasoning: true,
+            // pi `docs/models.md`:`reasoning` 缺省 false = 不支持扩展思考,而且是硬门 —— 为假时
+            // `setThinkingLevel` 被钉回 `off`,请求体里没有 `reasoning_effort`(2026-09-13 实测)。
+            // 所以照模型规格(gugu-cloud#259)的推理档写:有档 = true,[] = 这个模型没有推理档。
+            reasoning: (entry.reasoningEfforts?.length ?? 0) > 0,
+            // pi 的 `input` 缺省是 ['text']:没声明收图的模型,pi 把图片块换成「image omitted」再发。
+            ...(platformModelAcceptsImages(model, entry.id) ? { input: ['text', 'image'] } : {}),
             ...(entry.contextWindow ? { contextWindow: entry.contextWindow } : {}),
           })),
         },

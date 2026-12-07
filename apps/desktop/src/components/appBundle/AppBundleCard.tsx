@@ -252,7 +252,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
     }
   }
   const strong = isMine ? 'text-[var(--text-on-bubble-strong)]' : 'text-[var(--fg)]'
-  const muted = isMine ? 'text-[var(--text-on-bubble-muted)]' : 'text-[var(--text-tertiary)]'
+  const muted = isMine ? 'text-[var(--text-on-bubble-muted)]' : 'text-[var(--text-secondary)]'
   const t = translateSessionMessage
   const manifest = summary?.ok ? summary.manifest : null
   const { resolvedLocale: locale } = useLocale()

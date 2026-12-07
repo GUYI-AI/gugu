@@ -14,12 +14,12 @@ import { createGroupAdmin } from '@gugu/core/cloud/groupAdmin'
 import { listAgents, updateAgent } from '@gugu/core'
 import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionShellBirthGroupJoin } from '../../src/session/shared/lib/ipc/shell-port'
-import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
+import { localAgentForSession, SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import type { createLogger } from '../lib/logger'
 
 /** Roster cache key: the birth chat this agent has not joined yet, and why (absent = nothing pending). */
-const BIRTH_GROUP_JOIN_CACHE_KEY = 'sessionpage_birth_group_join_failed'
+const BIRTH_GROUP_JOIN_CACHE_KEY = SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY
 
 type PendingJoin = BirthGroup & { reason: string }
 

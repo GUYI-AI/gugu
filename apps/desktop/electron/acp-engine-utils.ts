@@ -5,6 +5,7 @@ import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } 
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
 import { GENERATE_VIDEO_TOOL, type SessionVideoGeneration } from './mcp/gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, type SessionImageGeneration } from './mcp/gugu-image-generation'
 import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gugu-audio-transcription'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
 // 纯生产函数：引擎配置加载 / provider 凭据 allowlist / 注入式社交桥。
@@ -144,8 +145,13 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
-type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
+type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run' | 'models'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
+  models(signal: AbortSignal): ReturnType<SessionVideoGeneration['models']>
+}
+type BoundImageGeneration = Omit<SessionImageGeneration, 'run' | 'models'> & {
+  run(input: Parameters<SessionImageGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionImageGeneration['run']>
+  models(signal: AbortSignal): ReturnType<SessionImageGeneration['models']>
 }
 
 interface GuguMcpContextBase {
@@ -191,6 +197,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       transcribeAudio?: SessionAudioTranscription
       generateVideo?: BoundVideoGeneration
+      generateImage?: BoundImageGeneration
       resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -226,6 +233,7 @@ export function guguListedTools(context: GuguMcpContext): Set<string> {
   if (context.kind === 'social') {
     listed.add(TRANSCRIBE_AUDIO_TOOL)
     listed.add(GENERATE_VIDEO_TOOL)
+    listed.add(GENERATE_IMAGE_TOOL)
   }
   return listed
 }
@@ -341,6 +349,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const latest = getContext()
     if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
     if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
     return true
   })
   return server
@@ -395,6 +404,7 @@ export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
   transcribeAudio?: SessionAudioTranscription
   generateVideo?: SessionVideoGeneration
+  generateImage?: SessionImageGeneration
   resolveFile?: (ref: FileRef, actor: FileActor, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
   /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
@@ -438,6 +448,7 @@ export async function buildSocialBridge(
     }
     const transcription = deps.transcribeAudio
     const video = deps.generateVideo
+    const image = deps.generateImage
     const grantContext = {
       kind: 'social' as const,
       expectedOwnerUserId,
@@ -460,12 +471,22 @@ export async function buildSocialBridge(
       } } : {}),
       ...(video ? { generateVideo: {
         available: video.available,
+        models: (signal) => video.models(getBoundAuth, signal),
         run: async (input, signal) => {
           const artifact = await video.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
           return artifact
         },
       } satisfies BoundVideoGeneration } : {}),
+      ...(image ? { generateImage: {
+        available: image.available,
+        models: (signal) => image.models(getBoundAuth, signal),
+        run: async (input, signal) => {
+          const picture = await image.run(input, getBoundAuth, signal)
+          await getBoundAuth(signal)
+          return picture
+        },
+      } satisfies BoundImageGeneration } : {}),
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {

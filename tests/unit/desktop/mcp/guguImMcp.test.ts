@@ -379,6 +379,47 @@ describe('generate_video', () => {
     }
   })
 
+  test('without chat_id the video goes to the private chat with the owner, opened if there is none', async () => {
+    const h = harness(['agent-1'])
+    const dm = '00000000-0000-4000-8000-0000000000d1'
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const { chat_id: _chat, ...withoutChat } = args
+      const result = await client.callTool({ name: 'generate_video', arguments: withoutChat, _meta: { 'claudecode/toolUseId': 'toolu_video_dm' } })
+      expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ chatId: dm }), expect.any(AbortSignal))
+      expect(JSON.parse(text(result))).toMatchObject({ link: `gugu-file://${W_NEW}` })
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('passes the chosen model and options through, and lists media models from the service', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))
+    const listing = { modality: 'video', models: [{ id: 'video-cheap', name: 'Cheap', tagline: '', price_cny: 0.58 }], default: 'video-cheap' }
+    const models = vi.fn(async () => listing)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run, models } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: { ...args, model: 'video-cheap', options: { ratio: '9:16' } } })
+      expect(result.structuredContent).toMatchObject({ model: 'video-cheap', price_cny: 0.58 })
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
+      const listed = await client.callTool({ name: 'media_models', arguments: { modality: 'video' } })
+      expect(JSON.parse(text(listed))).toEqual(listing)
+      expect(models).toHaveBeenCalledWith(expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
   test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
     const h = harness(['owner-1'])
     const run = vi.fn()
@@ -543,6 +584,13 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
     await callTool('message_members', { chat_id: ` ${chatId} ` }, { restGet, restRpc })
     expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+  test.each(['f88978e6', 'f88978e622fa4bdfaeb70ffdc51b4d8f'])('a shortened or dashless chat id %s is refused before any read', async (chatId) => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: chatId }, { restGet, restRpc }))
+      .rejects.toThrow(`chat_id ${chatId} is a shortened ID`)
+    expect(restRpc).not.toHaveBeenCalled()
   })
   test.each([
     '00000000-0000-4000-8000-e000000000001', // an extra e in the last segment, as copied wrong
@@ -802,7 +850,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'media_models', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -2377,7 +2425,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return bytes
     }
     const PREVIOUS = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.agent-1-old.webp`
-    function avatarServer() {
+    function avatarServer(restRpc?: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>, refuseUpload = false) {
       const h = harness()
       const uploads: Array<[string, string, string]> = []
       const removes: Array<[string, string]> = []
@@ -2387,11 +2435,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         ...h.deps,
         restGet: async (path: string) => path.startsWith('users?id=eq.agent-1&select=avatar') ? [row] : h.deps.restGet(path),
         restPatch: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body } },
-        uploadPublicObject: async (bucket: string, path: string, file: File) => { uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
+        uploadPublicObject: async (bucket: string, path: string, file: File) => { if (refuseUpload) throw new Error('upload refused'); uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
         removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
+        ...(restRpc ? { restRpc } : {}),
         scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
           scales.push({ contentType, ...options })
-          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 512, height: 512 }
+          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 256, height: 256 }
         },
       }
       const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }), { trackRequest: passThrough, ...injected })
@@ -2404,12 +2453,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return client
     }
 
-    test('a 1024 px PNG is scaled to 512 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
+    test('a 1024 px PNG is scaled to 256 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
       const { h, uploads, removes, scales, server } = avatarServer()
       const client = await clientOf(server)
       const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()), bio: 'new bio' } })
       expect(text(result)).toBe('profile updated (bio, avatar)')
-      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 512, type: 'image/webp', quality: 0.9 }])
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
       expect(uploads).toHaveLength(1)
       expect(uploads[0][0]).toBe('avatars')
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
@@ -2437,6 +2486,55 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(result.isError).toBe(true)
       expect(text(result)).toMatch(/huge\.png is 6\.0 MB; an avatar file is at most 5 MB/)
       expect(scales).toEqual([])
+      expect(uploads).toEqual([])
+      await client.close()
+    })
+
+    test('expert_save avatar_path: the same scaled upload, under the owner\'s key, saved on the expert; the replaced one removed', async () => {
+      const OLD = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.expert-e-1-old.webp`
+      const rpcs: Array<[string, Record<string, unknown>]> = []
+      const { uploads, removes, scales, server } = avatarServer(async (name, body) => {
+        rpcs.push([name, body])
+        return name === 'save_expert' ? 'e-1' : name === 'set_expert_avatar' ? OLD : null
+      })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(JSON.parse(text(result))).toEqual({ expert_id: 'e-1' })
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toHaveLength(1)
+      expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.expert-e-1-[0-9a-f-]{36}\\.webp$`))
+      expect(rpcs.map(([name]) => name)).toEqual(['save_expert', 'set_expert_avatar'])
+      expect(rpcs[1][1]).toEqual({ p_expert_id: 'e-1', p_avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` })
+      expect(removes).toEqual([['avatars', `${OWNER}.expert-e-1-old.webp`]])
+      await client.close()
+    })
+
+    test('expert_save whose picture fails to go up names the expert already saved, so a retry does not make a second one', async () => {
+      const { server } = avatarServer(async (name) => name === 'save_expert' ? 'e-1' : null, true)
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert e-1 was saved, but its picture was not \(upload refused\)\. Call expert_save again with expert_id e-1/)
+      await client.close()
+    })
+
+    test('expert_save with a file that is not a picture saves nothing', async () => {
+      const rpcs: string[] = []
+      const { uploads, server } = avatarServer(async (name) => { rpcs.push(name); return 'e-1' })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', 'not a picture'),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert_save: expert\.png is not a picture/)
+      expect(rpcs).toEqual([])
       expect(uploads).toEqual([])
       await client.close()
     })
@@ -2870,6 +2968,33 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([expect.objectContaining({ chat_id: '00000000-0000-4000-8000-000000000001', file_name: 'a b.png', folder: '附件', as_user_id: 'agent-1', content_type: 'image/png' })])
     expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_NEW, sender_user_id: 'agent-1' })])
     expect(h.commitBodies).toEqual([])
+    await client.close()
+  })
+  test('message_send files → 几个文件是一次发送(一个组号、几个文件),各自照 file_put 放好,文字是最后一个的说明', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const files = [{ file_path: fixtureFile('one.png', Buffer.from([1, 2, 3])) }, { file: `gugu-file://${W_FILE}` }]
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'both', folder: '设计稿/12月', files } })
+    const receipt = JSON.parse(text(r))
+    expect(receipt).toMatchObject({ status: 'sent', files: [{ file_name: 'one.png', file: `gugu-file://${W_NEW}` }, { file: `gugu-file://${W_FILE}` }] })
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'one.png', folder: '设计稿/12月' })])
+    const [first, last] = h.shareBodies
+    expect([first, last].map((body) => [body!.item_id, body!.send_group_size, body!.caption])).toEqual([[W_NEW, 2, undefined], [W_FILE, 2, 'both']])
+    expect(first!.send_group_id).toBe(last!.send_group_id)
+    expect(first!.message_id).not.toBe(last!.message_id)
+    expect(receipt.message_id).toBe(`msg:${String(last!.message_id)}`)
+    await client.close()
+  })
+  test.each([
+    ['只给一个', { files: [{ file: `gugu-file://${W_FILE}` }] }, /2 to 10 files/],
+    ['和 file 一起', { file: `gugu-file://${W_FILE}`, files: [{ file: `gugu-file://${W_FILE}` }, { file: `gugu-file://${W_DOC}` }] }, /give files, or file \/ file_path/],
+  ])('message_send files 拒绝 %s,不发任何消息', async (_label, extra, pattern) => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', ...extra } })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(pattern)
+    expect(h.shareBodies).toEqual([])
     await client.close()
   })
   // 「PNG 有时渲染有时不渲染」:agent 这次带没带 mime_type 不该决定它是图还是文件卡片。
@@ -4078,8 +4203,9 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const writers = (TOOL_DEFS as Array<{ name: string; writer?: boolean }>).filter((def) => def.writer).map((def) => def.name)
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
-    // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts.
-    expect(writers).toHaveLength(25)
+    // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
+    // generate_image spends the account's credits, as generate_video does.
+    expect(writers).toHaveLength(26)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

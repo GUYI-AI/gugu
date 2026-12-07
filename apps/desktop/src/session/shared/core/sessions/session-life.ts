@@ -30,7 +30,7 @@ export interface LifeView {
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; state: Receipt['state']; failure: string | null }[];
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;

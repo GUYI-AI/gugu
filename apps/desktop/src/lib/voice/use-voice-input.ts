@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { ComposerVoice, PromptEditorRef } from '@gugu/session-ui/react/components'
-import { notify } from '@/lib/notices'
+import { notify, dismissNotice } from '@/lib/notices'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
@@ -59,6 +59,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
     current.current = run; setBusy(true)
+    // A new attempt: the last one's failure card is over (kept in the bell), so a failure now arrives as a new one.
+    dismissNotice('voice-input')
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
       const choice = readDevicePreferences().voiceInputLanguage

@@ -36,33 +36,22 @@ function senderPrompt(input: SessionInput): PendingPrompt {
   }
 }
 
-function receiptPrompt(prompt: PendingPrompt, input: SessionInput | undefined, receipt: HostPendingRow | undefined): PendingPrompt {
-  if (receipt?.state === 'failed' || receipt?.state === 'unknown') {
-    return { ...prompt, delivery: { state: receipt.state, retryable: receipt.resendable === true, error: receipt.failure ? messageForUser(receipt.failure)
-      : i18n.t('message.sendStatus.unknownNotResent', { ns: 'messaging' }) } }
-  }
-  if (!input || receipt?.state === 'accepted' || (receipt && !input.failure)) {
-    return { ...prompt, delivery: { state: 'receiving' } }
-  }
-  return prompt
-}
-
-/** One ordinary input follows sender custody, host custody and its native echo without changing its row. */
+/** The sender's copy of one ordinary input, until the host holds it: from then on its host row is its one owner
+ * (`projectSessionPendingDeliveries`), and this copy draws nothing. */
 export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
   host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt | null {
+  const hosted = (id: string) => host.some(row => row.messageId === id)
   const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
-  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue)
+  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  const prompt: PendingPrompt | null = input ? senderPrompt(input)
-    : previous?.delivery && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true
-      && !host.some(row => row.messageId === previous.id))
-      ? { ...previous, held: true, delivery: { state: 'receiving' } } : null
-  if (!prompt) return null
-  const promptId = prompt.id
-  const next = receiptPrompt(prompt, input, host.find(row => row.messageId === promptId))
-  return pendingPromptLanded(next, turns) ? null : next
+  // Its sender row ended (the host acknowledged it), its host row not seen yet: the copy holds its place, receiving,
+  // until the host row takes it.
+  const prompt = input ? senderPrompt(input) : previous?.delivery && !hosted(previous.id)
+    && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
+    ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
+  return prompt && !pendingPromptLanded(prompt, turns) ? prompt : null
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */

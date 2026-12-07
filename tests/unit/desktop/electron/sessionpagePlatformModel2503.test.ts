@@ -1908,12 +1908,12 @@ describe('平台会话的 settings:静态 key 要置空,不能只删(#static-key
 // (签发 → 平台声明 → ACP 信封 / pty 嫁接 → zod 边界 → catalog 事实)都漏过字段(见 main.ts 那段三次事故),
 // 所以整条链一次钉住:任何一格丢了它,codex 对 glm-5.3 就会报不出 max、对 claude-opus-5 报不出 xhigh。
 describe('#6447 平台模型的推理档逐模型到达 codex catalog', () => {
-  const GLM = { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: ['low', 'high', 'max'] }
+  const GLM = { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: ['low', 'high', 'max'], inputImage: false }
   const OPUS = {
     id: 'claude-opus-5', displayName: 'Claude Opus 5', contextWindow: 1_000_000,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], inputImage: true,
   }
-  const MINIMAX = { id: 'minimax-m3', displayName: 'MiniMax M3', contextWindow: 512_000, reasoningEfforts: [] as string[] }
+  const MINIMAX = { id: 'minimax-m3', displayName: 'MiniMax M3', contextWindow: 512_000, reasoningEfforts: [] as string[], inputImage: true }
   const expected = [
     { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, efforts: ['low', 'high', 'max'] },
     { id: 'claude-opus-5', displayName: 'Claude Opus 5', contextWindow: 1_000_000, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },

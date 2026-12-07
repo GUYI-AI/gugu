@@ -70,6 +70,7 @@ import { openDiagramViewer } from '@/lib/imageViewer';
 import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
+import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
@@ -396,8 +397,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const retry = { label: translate('transcript.condition.retry'), run: () => store.retry() };
     const condition = ((): PanelCondition => {
       switch (error.kind) {
-        case 'agent_home_import':
-          return { code: 'start-failed', detail: error.message, actions: [retry] };
         case 'harness_not_installed':
           // 引擎不在盘上 —— 重试修不好它,所以这一行 ❌ 不给「再试一次」,给安装入口。
           return {
@@ -723,6 +722,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       resolveAttachment: (attachment) =>
         store ? resolveAttachmentDataUrl(store, attachment.id) : Promise.resolve(null),
+      heldAttachment: (attachment) => heldDeliveredAttachment(attachment.id),
       onViewMermaid: (arg) => {
         if (!store) return;
         mermaidViewerRender.current?.abort();

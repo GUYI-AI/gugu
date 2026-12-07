@@ -49,9 +49,9 @@ const profilePrimaryActionClass = 'w-full gap-2'
 const profileSecondaryRowClass = 'grid grid-cols-3 gap-1'
 const profileFieldsClass = 'gg-pop-fields gap-x-2 gap-y-1.5 px-4 pb-3.5'
 const profileFieldRowClass = 'gg-pop-field-row col-span-2 grid grid-cols-subgrid items-start text-[length:var(--font-caption)] leading-[var(--lh-caption)]'
-const profileFieldLabelClass = 'gg-pop-field-label whitespace-nowrap text-[var(--text-tertiary)]'
+const profileFieldLabelClass = 'gg-pop-field-label whitespace-nowrap text-[var(--text-secondary)]'
 const profileFieldValueClass = 'gg-pop-field-value min-w-0 [overflow-wrap:anywhere] text-[var(--text-secondary)]'
-const profileAgentMetaClass = 'mt-1 flex min-w-0 items-start gap-2 text-xs leading-4 text-[var(--text-tertiary)]'
+const profileAgentMetaClass = 'mt-1 flex min-w-0 items-start gap-2 text-xs leading-4 text-[var(--text-secondary)]'
 const profileListenClass = 'gg-pop-lm mx-4 border-t border-[var(--border-subtle)] pb-4 pt-3'
 const profileListenLabelClass = 'gg-pop-lml flex min-w-0 items-center gap-2 text-sm leading-5 text-[var(--fg)]'
 const profileListenSegmentClass = 'gg-pop-lmseg ml-auto flex h-8 w-32 shrink-0 rounded-[var(--radius-control)] bg-[var(--listen-mode-bg)] p-[2px]'
@@ -547,7 +547,7 @@ function profileManage(
         </button>
       ) : null}
       {editControls?.canRemove && editControls.removeHint ? (
-        <div className="text-[length:var(--font-caption)] leading-[1.4] text-[var(--faint-fg)]" data-profile-remove-hint={member.id}>{editControls.removeHint}</div>
+        <div className="text-[length:var(--font-caption)] leading-[1.4] text-[var(--muted-fg)]" data-profile-remove-hint={member.id}>{editControls.removeHint}</div>
       ) : null}
       {editControls?.editError ? (
         <div className={profileManageErrorClass} role="alert" data-profile-edit-error={member.id}>
@@ -578,6 +578,6 @@ function profileTransferOwnerButton(
 
 function profileTransferOwnerHint(memberId: string, transfer: MemberProfileEditControls['transferOwner']) {
   return transfer && 'blockedReason' in transfer ? (
-    <div className="text-[length:var(--font-caption)] leading-[1.4] text-[var(--faint-fg)]" data-profile-transfer-owner-hint={memberId}>{transfer.blockedReason}</div>
+    <div className="text-[length:var(--font-caption)] leading-[1.4] text-[var(--muted-fg)]" data-profile-transfer-owner-hint={memberId}>{transfer.blockedReason}</div>
   ) : null
 }

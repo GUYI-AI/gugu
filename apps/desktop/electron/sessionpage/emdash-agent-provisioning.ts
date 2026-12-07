@@ -69,6 +69,7 @@ import { agentNameSerial, nextAgentDefaultName, uniqueAgentDisplayName } from '@
 import { listAgentNameSerialsViaSupabase } from '@gugu/core/cloud/agentIdentityReconcile'
 import { registerOfflineLocalSessionDelivery, unregisterLocalSessionDeliveryForAgent } from './local-session-delivery'
 import {
+  birthChatSeat,
   SESSIONPAGE_SESSION_CACHE_KEY,
   SESSIONPAGE_GROUP_CHAT_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY,
@@ -850,12 +851,12 @@ async function reuseSessionpageAgentBinding(
   }
   if (!info.deferProvisionedEvent) emitProvisioned(event)
   // #2347 — the roster records the chat only after the landed identity joined it. A refused or still pending join leaves
-  // it empty; the session is still told the chat it was created in, as unconfirmed.
-  const contextChatId = groupChatId || birth?.chatId || ''
+  // it empty; the session is still told the chat it was created in, as unconfirmed, with the reason a join failed.
+  const seat = birthChatSeat({ ...existing, cache: { ...(existing.cache ?? {}), [GROUP_CACHE_KEY]: groupChatId } }, birth?.chatId)
   return {
     guguAgentUserId: existing.gugu_user_id,
     chatId: directChatId,
-    ...(contextChatId ? { chatContext: { chatId: contextChatId, membership: groupChatId && landed ? 'member' as const : 'unconfirmed' as const } } : {}),
+    ...(seat ? { chatContext: seat } : {}),
     event,
   }
 }

@@ -3,27 +3,24 @@ import type { AnnotatedSend } from '../annotations/session-annotations';
 
 type ComposerSendPort = {
   started?(): void;
-  unsettled(): boolean;
-  waitForUploads(): Promise<void>;
   hasFailedAttachments(): boolean;
-  /** How many attached files are placed (their links go with the words). */
-  placedFiles(): number;
-  status(value: 'waiting' | 'blocked' | null): void;
+  /** How many files are attached (they go with the words, in the folder or on their way there). */
+  attachedFiles(): number;
+  status(value: 'blocked' | null): void;
   deliver(text: string, annotations?: TurnAnnotation[]): void | Promise<void>;
   committed(): void;
 };
 
-/** The editor keeps custody of its live draft until persistence succeeds; failures never rewrite it. */
+/**
+ * The editor keeps custody of its live draft until persistence succeeds; failures never rewrite it. Files still going
+ * into the folder go with the turn (`handOver`): the send never waits for them.
+ */
 export async function sendComposerInput({ text, annotations }: AnnotatedSend, port: ComposerSendPort): Promise<void> {
-  if (text || annotations?.length || port.unsettled() || port.placedFiles()) port.started?.();
-  if (port.unsettled()) {
-    port.status('waiting');
-    await port.waitForUploads();
-  }
-  const failed = port.unsettled() || port.hasFailedAttachments();
+  if (!text && port.attachedFiles() === 0 && !annotations?.length) return;
+  port.started?.();
+  const failed = port.hasFailedAttachments();
   port.status(failed ? 'blocked' : null);
   if (failed) return;
-  if (!text && port.placedFiles() === 0 && !annotations?.length) return;
   try { await port.deliver(text, annotations); } catch { return; }
   port.committed();
 }

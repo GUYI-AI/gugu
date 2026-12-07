@@ -164,7 +164,7 @@ export function TabChip({
       >
         {iconClose ? (
           // 只剩图标的活动页签:悬浮时关闭钮浮在正中,图标让开(Chrome 窄页签同样只露一个 ×)。
-          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-kbd-focus:opacity-0">
             {preSlot}
           </span>
         ) : (
@@ -207,7 +207,7 @@ export function TabChip({
  * 不画任何底色 —— 所以钮下永远是页签此刻的真实底色。钮 20px 盖住标题最后 20px;淡出在钮前 4px 就到零(缩放抗锯齿不让笔画边缘溢进钮下),过渡 16px。
  */
 const TITLE_FADE_UNDER_CLOSE =
-  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-focus-within:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
+  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-kbd-focus:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
 
 /** 这一枚页签此刻多宽 → 该收成哪一档(尺寸变了才重算)。 */
 function useTabDensity(hasIcon: boolean): { ref: (el: HTMLDivElement | null) => void; value: TabDensity } {

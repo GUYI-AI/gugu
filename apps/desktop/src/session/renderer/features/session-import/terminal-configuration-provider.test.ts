@@ -48,9 +48,12 @@ it('offers the first import with the ticked groups, for the person to start and 
   expect(await provider.scan(null)).toEqual({ count: 4, pending: false, manualOnly: true })
   pickGroups(null, 'first-cli', ['hooks', 'mcp'])
   expect(await provider.scan(null)).toEqual({ count: 5, pending: false, manualOnly: true })
-  calls.import.mockResolvedValue({ success: true, data: { issues: [] } })
+  calls.import.mockResolvedValue({ success: true, data: { issues: [{ path: 'settings.json', reason: 'kept' }] } })
   const result = await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
   expect(calls.import).toHaveBeenCalledWith({ providerId: 'first-cli', groups: ['hooks', 'mcp'] })
+  // A file already changed in Gugu was left as it is: it counts as already there, with why.
+  expect(result.details).toContainEqual({ id: 'first-cli:settings.json', title: 'settings.json', category: 'configuration', status: 'existing', reason: 'agentHome.issue.kept' })
+  expect(result.existing).toBe(1)
   expect(result.entities).toEqual([
     { id: 'first-cli:hooks', title: 'agentHome.groups.hooks', category: 'configuration' },
     { id: 'first-cli:mcp', title: 'agentHome.groups.mcp', category: 'configuration' },
