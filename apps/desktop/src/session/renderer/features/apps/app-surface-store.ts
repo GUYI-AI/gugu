@@ -14,7 +14,7 @@ import { appViewStore } from './app-view-store';
  * was allowed to travel.
  */
 
-export interface AppSurfaceState {
+interface AppSurfaceState {
   /** Null means "the extension has not renamed it", so the manifest title shows. */
   title: string | null;
   badge: number | string | null;

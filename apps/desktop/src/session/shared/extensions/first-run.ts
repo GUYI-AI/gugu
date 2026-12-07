@@ -53,7 +53,7 @@ interface FirstRunArriving {
  * What a window knows of the set: the Apps on their way, and whether it is still to be done here (`pending`) — true also
  * when the market could not be read yet, so nobody knows which Apps they are: a file opened then is the reason to try again.
  */
-export interface FirstRunState {
+interface FirstRunState {
   apps: FirstRunArriving[];
   pending: boolean;
 }

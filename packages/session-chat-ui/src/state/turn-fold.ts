@@ -1,8 +1,8 @@
 /**
  * 一轮工作的过程折叠:哪些条目折进时间头、头上写什么(#4874 → #4981)。
  *
- * 桌面会话页(`flatten.ts` / `turn-process.def.tsx`)与手机会话页(`thread-messages.ts`)读的都是
- * 这一份 —— 两端对「一轮怎么折、头写什么」给出同一个答案。纯函数,不碰 Solid / React。
+ * 会话页(`flatten.ts` / `turn-process.def.tsx`)读的是这一份 ——「一轮怎么折、头写什么」只在这里回答。
+ * 纯函数,不碰 Solid / React。
  */
 import type { TranscriptCompaction, TranscriptContextReset, TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';

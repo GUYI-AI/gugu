@@ -4,8 +4,8 @@ import { withinCredentialDeadline } from '../foundation/platform-credential/plat
 import {
   TRANSCRIPTION_ROUTE, transcriptionMarkdown, type SessionAudioTranscription,
 } from '../mcp/gugu-audio-transcription'
-import { credentialForRuntimeRequest, platformToolRelayForSession } from './sessionpage-platform-model'
-import { platformToolFailure } from './platform-tool-failure'
+import { credentialForRuntimeRequest, platformSpendBlockedForSession, platformToolRelayForSession } from './sessionpage-platform-model'
+import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MODEL = 'gpt-transcribe'
 const DIARIZATION_MODEL = 'gpt-4o-transcribe-diarize'
@@ -18,6 +18,8 @@ export function platformAudioTranscriptionForSession(sessionId: string): Session
     run: async (file, diarize, requestSignal) => {
       const model = modelFor(diarize)
       if (!relay(model)) throw new Error('The current platform session does not grant this transcription mode')
+      const blocked = platformSpendBlockedForSession(sessionId)
+      if (blocked) throw new Error(blocked)
       const signal = anySignal([requestSignal, AbortSignal.timeout(120_000)])
       signal.throwIfAborted()
       const token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
@@ -38,11 +40,7 @@ export function platformAudioTranscriptionForSession(sessionId: string): Session
           ? platformToolFailure('The transcription was cancelled or timed out.', 'may-be-charged', 'Try again, or with a shorter recording.')
           : platformToolFailure('The transcription service could not be reached.', 'not-charged', 'Try again in a moment.')
       }
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {})
-        throw platformToolFailure(`The transcription service refused the request (HTTP ${response.status}).`, 'not-charged',
-          'Try again in a moment; if it keeps failing, the recording may be unsupported or too long.')
-      }
+      if (!response.ok) throw await gatewayRefusal(response, 'transcription')
       let result: unknown
       try { result = await response.json() } catch {
         throw signal.aborted

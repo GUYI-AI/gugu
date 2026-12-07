@@ -11,9 +11,7 @@ import type { ModelProvider } from './model-provider';
 // 因为黑盒 e2e 也要引它们来定位平台模型那一段,而经本文件引就得连整张 renderer 模块图
 // 一起加载。原路径继续导出,产品侧的 import 一个字不用改。
 export {
-  PLATFORM_BILLING_LABEL_KEY,
   PLATFORM_GROUP_HEADING_KEY,
-  PLATFORM_GROUP_LABEL_KEY,
   PLATFORM_RATE_KEY,
 } from '@/session/shared/platform-model-labels';
 import {

@@ -298,8 +298,6 @@ final class GuguIOSTaskScheduler {
             do {
                 try self.check(); try self.validate(agent)
                 let session = agent["sessionId"] as! String, agentId = agent["agentUserId"] as! String
-                let rows = try self.store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
-                guard !rows.values.contains(where: { $0["sessionId"] as? String == session && ["queued", "starting", "running", "needs_user"].contains($0["status"] as? String ?? "") }) else { throw Self.failure("session_busy", "Finish or cancel the task before changing its model") }
                 let persist = { try self.store.update("agents", id: agentId) { $0["modelId"] = modelId } }
                 if let model = self.models[session] { model.selectModel(modelId, persist: persist) { response in self.queue.async {
                     completion(response); self.changed()

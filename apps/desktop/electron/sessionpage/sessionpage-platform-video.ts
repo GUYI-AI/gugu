@@ -46,8 +46,9 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
         }, signal)
       }
       if (result.status !== 'completed') {
-        const failure = result.error as { code?: unknown } | undefined
-        throw videoJobFailure(jobId, String(result.status), typeof failure?.code === 'string' ? failure.code : undefined)
+        const failure = result.error as { code?: unknown; message?: unknown } | undefined
+        throw videoJobFailure(jobId, String(result.status), typeof failure?.code === 'string' ? failure.code : undefined,
+          typeof failure?.message === 'string' ? failure.message : undefined)
       }
       const artifact = videoArtifact.safeParse(result.artifact)
       if (!artifact.success) throw new Error(`Video job ${jobId} has no valid published file`)

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { fetch, relay, credential, held, invoke } = vi.hoisted(() => ({
+const { fetch, relay, credential, held, invoke, spendBlocked } = vi.hoisted(() => ({
+  spendBlocked: vi.fn<(_session: string) => string | undefined>(),
   fetch: vi.fn<(_url: string, _init?: RequestInit) => Promise<Response>>(),
   relay: vi.fn<(_session: string, _route: string, _models: string[]) => string | undefined>(),
   credential: vi.fn<() => Promise<string>>(),
@@ -12,6 +13,7 @@ vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch } }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: invoke }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
   credentialForRuntimeRequest: credential, platformToolRelayForSession: relay, heldPlatformModelForSession: held,
+  platformSpendBlockedForSession: spendBlocked,
 }))
 
 import { platformImageGenerationForSession } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-image'
@@ -121,6 +123,21 @@ describe('platform image generation', () => {
     expect(invoke).not.toHaveBeenCalled()
     expect(credential).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('an account with no credit to spend hears the gateway\'s sentence before anything is sent (gugu-dev#2368)', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'], '/v1/images/edits': ['MiniMax-H3-Image'] })
+    spendBlocked.mockReturnValue('咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。')
+    await expect(tool().run({ prompt: 'p', size: '1024x1024', image: { bytes: PNG, contentType: 'image/png' } }, auth, signal())).rejects.toThrow(/^咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。$/)
+    expect(invoke).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('a refusal in the gateway\'s words is said in those words (gugu-dev#2368)', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    fetch.mockResolvedValueOnce(Response.json({ error: { message: '咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。', code: 'credits_exhausted' } }, { status: 400 }))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow(/^咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。$/)
   })
 
   test('a refusal says what happened without the provider\'s text; an answer that is no picture is not saved', async () => {

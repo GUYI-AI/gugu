@@ -68,7 +68,7 @@ const folderKey = (path: string) => resolve(path).replace(/[\\/]+$/, '') || sep;
  * folder outside them and never the task workspace. A cwd named must be one; omitted, the caller's own folder when it
  * is one, else the group's only folder here. Anything else fails naming the folders, before any agent exists.
  */
-export async function groupFolderOf(chatId: string, cwd: string | undefined, callerFolder?: string): Promise<string> {
+async function groupFolderOf(chatId: string, cwd: string | undefined, callerFolder?: string): Promise<string> {
   const folders = await otherMachines().groupFolders(chatId);
   const add = `mount one with group_folder_add (group_id ${chatId}, path, device), or pass chat_id "${NOT_IN_ANY_CHAT}"`;
   if (!folders.length) throw new Error(`group ${chatId} has no folder on this machine for the agent to work in; ${add}`);

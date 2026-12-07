@@ -19,7 +19,7 @@ type Translate = ReturnType<typeof useSessionMessages>['translate'];
 /**
  * 隐藏工作区失败的展示边界:稳定语义码映射成本地化外壳,未知错误保留可诊断的原文作为 detail。
  */
-export function describeImplicitProjectFailure(failure: unknown, translate: Translate): string {
+function describeImplicitProjectFailure(failure: unknown, translate: Translate): string {
   if (failure instanceof ImplicitSessionHomeProjectError) {
     switch (failure.reason) {
       case 'unavailable':

@@ -1095,7 +1095,10 @@ describe('pluginRegistry', () => {
       { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
       bundle,
     );
-    expect(materialized.env[root.envVar]).toBe(join(bundle.env.GUGU_HOME!, ...root.guguHomePath));
+    // The session runs on its own view of that root (`sessionConfigRootView`): every entry links back to it.
+    expect(materialized.directorySymlinkOverlays).toEqual([
+      expect.objectContaining({ sourcePath: join(bundle.env.GUGU_HOME!, ...root.guguHomePath), path: materialized.env[root.envVar] }),
+    ]);
   });
 
   // The renderer wires `reload-session` only for the model dimension (planModelSwitch); any other dimension
@@ -1130,15 +1133,14 @@ describe('pluginRegistry', () => {
   });
 
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
-  // running turn ⇒ busy reject. Without this dimension a qwen Work session opened only in full access — on qwen's own
+  // running turn (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
   it('declares the qwen permission dimension on the measured config channel (#6953)', () => {
     expect(pluginRegistry.get('qwen')!.capabilities.acp.liveSettings).toEqual({
-      model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+      model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1152,14 +1154,12 @@ describe('pluginRegistry', () => {
       model: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
       },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1167,10 +1167,17 @@ describe('pluginRegistry', () => {
       effort: {
         channel: 'unsupported',
         ack: 'none',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'unsupported',
       },
+    });
+  });
+
+  // #4846: Copilot 1.0.121 neither switches model in a session nor after a reload; the model is chosen at creation,
+  // and the undeclared `model` option is still reached through `configId` when a session starts.
+  it('declares the Copilot model as chosen at creation, still assertable at startup', () => {
+    expect(pluginRegistry.get('copilot')!.capabilities.acp.liveSettings?.model).toEqual({
+      channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported',
     });
   });
 

@@ -460,7 +460,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
     <AppProductBack label={backLabel} onBack={onBack} testId="app-manage-back" />
     <ResourceMenu resource={resource ?? { kind: 'app', target: { kind: 'app-detail', extensionId: manifest.id } }}>
       <header className="mg-head">
-        <span className="mk-icon is-56"><AppMonogram name={name} iconDataUrl={iconDataUrl} /></span>
+        <span className="mk-icon is-56"><AppMonogram name={name} appId={manifest.id} iconDataUrl={iconDataUrl} /></span>
         <div className="mg-head-tx">
           <h2 ref={headingRef} tabIndex={-1} title={name}>{name}</h2>
           <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('apps.manageBuiltIn') : enabled ? undefined : translate('apps.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>

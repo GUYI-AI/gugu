@@ -30,7 +30,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  * `opencode-ai`(0.15.0、1.0.0、1.18.0、1.19.6)打裸版本号 `1.19.6`;`@opencode/cli`(OpenCode v2,从 2.0.0 起,
  * 实测 2.0.0、2.4.3)打 `opencode v2.4.3`。两种都认。
  */
-export const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
+const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
@@ -91,19 +91,20 @@ export const plugin = definePlugin(
        *
        * ❌ `reload-session` 这个档本身不要删:qwen 的 model 在 ACP 腿上只 advertise 注入的那一条,
        *    热切被拒、重开才换得成(#6182 实测)。要死的是「opencode 这三维是 reload-session」这句话,不是那个档。
+       *
+       * 一轮在跑时(#4846 矩阵,opencode 2.4.3,按效果量):三维都当轮生效 —— 下一个请求就是新模型 / 新
+       * `reasoning_effort`;切到 plan 后同一轮的写文件被拒、没落盘 ⇒ `apply`。
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           // 见上:这一格管的是启动期降档,与「能不能热改」无关。
@@ -112,7 +113,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },

@@ -797,12 +797,12 @@ export default {
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {
-        "follow": "Same as interface",
+        "follow": "Detect automatically (default)",
         "zh-CN": "简体中文",
         "zh-TW": "繁體中文",
         "en": "English",
         "ja": "日本語",
-        "auto": "Detect automatically"
+        "auto": "Detect automatically, keep script"
       },
       "light": "Light",
       "notifications": "Notifications",

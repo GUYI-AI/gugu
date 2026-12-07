@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@shared/lib/base64'
 import { replica, useReplica, type Reading } from '../../lib/replica'
 import { useEffect } from 'react'
 import { marketUpdates, PHONE_HOST, type MarketUpdates } from '@/session/renderer/features/apps/installed-apps'
@@ -59,10 +60,7 @@ export const phoneProductApi: ProductPageApi = {
   // 桌面主进程的 marketRead 同一个形状:页面那一套(精选卡的首帧占位图)两端一样调。
   marketRead: async ({ path }) => {
     try {
-      const bytes = await phoneApps.market.media(path)
-      let binary = ''
-      for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-      return { success: true as const, data: { base64: btoa(binary) } }
+      return { success: true as const, data: { base64: bytesToBase64(await phoneApps.market.media(path)) } }
     } catch (error) {
       return { success: false as const, error: String(error) }
     }

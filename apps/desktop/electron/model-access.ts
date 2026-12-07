@@ -130,6 +130,12 @@ export interface IssuedModelAccess {
    * 只是这几个不在票的白名单里:调它们那一轮网关回 403(说明由网关自己给);宿主据此让界面刷新目录。旧服务端不带 ⇒ 空。
    */
   membershipLocked: readonly string[]
+  /**
+   * The gateway's sentence for "this account has no credit to spend" (server `spend_blocked.message`, gugu-dev#2368), while
+   * it holds. Text turns hear it from the gateway itself; tools whose route the gateway cannot answer in words (multipart,
+   * task) say it before calling. Absent = can spend, or an older server.
+   */
+  spendBlocked?: string
 }
 
 // A ticket's `expires_at` is on the backend's clock: its answers tune the main process's `serverNow()` (`@@@server-clock`).
@@ -428,6 +434,7 @@ export async function issuePlatformModelAccess(input: {
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
+    ...spendBlockedField(payload.spend_blocked),
     ...(typeof payload.model_id === 'string' && payload.model_id.trim()
       ? { modelId: payload.model_id.trim() }
       : {}),
@@ -475,6 +482,11 @@ const accessLog = createLogger('model-access')
  * 在产品面上一模一样(generate_image 与联网搜索不在),而排查要从界面一路挖到 edge function。
  */
 /** 服务端 `membership_locked`:签发与续期同一个形状,坏值丢掉。 */
+function spendBlockedField(value: unknown): { spendBlocked?: string } {
+  const message = (value as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string' && message.trim() ? { spendBlocked: message.trim() } : {}
+}
+
 function membershipLockedAliases(value: unknown): string[] {
   return Array.isArray(value)
     ? value.flatMap((alias) => typeof alias === 'string' && alias.trim() ? [alias.trim()] : [])
@@ -911,7 +923,7 @@ export async function checkpointPlatformModelAccess(
 export async function renewPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
   accessSessionId: string,
-): Promise<{ expiresAt: string; membershipLocked: readonly string[] }> {
+): Promise<{ expiresAt: string; membershipLocked: readonly string[]; spendBlocked?: string }> {
   const ledger = await readAccessLedgerEntry(accessLedgerPath(accessSessionId))
   const auth = await requireRuntimeAuth(authProvider, 'platform model renewal')
   assertTeamTaskSession(auth, ledger?.teamTask)
@@ -920,7 +932,7 @@ export async function renewPlatformModelAccess(
   const payload = await invokeModelAccessAs(auth, { action: 'renew', session_id: accessSessionId })
   const locked = membershipLockedAliases(payload.membership_locked)
   if (ledger?.teamTask) assertSameTeamFunding(parseTeamTaskFunding(payload.funding), ledger.teamTask.funding)
-  return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked }
+  return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked, ...spendBlockedField(payload.spend_blocked) }
 }
 
 export async function resolveAgentModelLaunch(input: {

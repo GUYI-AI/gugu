@@ -118,8 +118,6 @@ import { sidebarIdentityCard } from '@renderer/features/sidebar/sidebar-identity
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/styles/tokens.css'
-// The app's entry installs the input modality; the row's keyboard reveal reads the mark it keeps (@@@kbd-focus-within).
-import '@/lib/focus-modality'
 import '@renderer/index.css'
 import { installedApps } from '@renderer/features/apps/installed-apps'
 

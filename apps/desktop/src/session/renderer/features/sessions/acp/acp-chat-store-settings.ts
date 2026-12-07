@@ -2,7 +2,6 @@ import { runInAction } from 'mobx';
 import type { LiveSettingResult } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
-import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -89,7 +88,6 @@ async function chooseAtStartup(
  *      的错误提示:产品告诉用户「必须先重启会话」,而那句话里点不到任何东西(#5556,
  *      owner 亲手撞到)。重启这件事产品**早就有**(`requestSessionReload`,会话标题菜单里那个),
  *      缺的只是这条状态和那个动作之间的线。⇒ 分流在这里,接线在 `acp-chat-panel`。
- * · `pending_next_turn` ⇒ 下一轮才生效,照旧只提示。
  */
 function settleLiveSetting(
   store: SettingsHost,
@@ -100,26 +98,16 @@ function settleLiveSetting(
     store._toastError(title, result.error);
     return null;
   }
-  if (result.data.status === 'applied') {
-    return { kind: 'applied', effectiveValue: result.data.effectiveValue };
-  }
   if (result.data.status === 'restart_required') {
     return { kind: 'restart-required', requestedValue: result.data.requestedValue };
   }
-  toast({ title: translateSessionMessage('acpNotice.pendingNextTurn', { value: result.data.requestedValue }) });
-  return null;
+  return { kind: 'applied', effectiveValue: result.data.effectiveValue };
 }
 
 function settleModelChange(
   store: SettingsHost,
   result: Result<LiveSettingResult, unknown>,
 ): LiveSettingOutcome {
-  // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
-  // model or the session, so nothing stays on the picker.
-  if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-    toast({ title: translateSessionMessage('composer.modelBusy') });
-    return null;
-  }
   const rejection = result.success ? null : modelSettingRejection(result.error);
   const reason = result.success ? undefined : describeFailureCause(result.error);
   const displayReason = rejection ? reason?.split('\n')[0] : reason;
@@ -173,7 +161,7 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
   }
   const session = store._requireSession('acpFailure.changeSetting');
   if (!session) return null;
-  // 回合中改权限模式 ⇒ 排队记为「下一回合生效」,getter/notice 投影这个队首;落定后按结局清留。
+  // 回合中改权限模式 ⇒ 选择器先摆这一档(getter 投影它),落定后按结局清留;❌ 不另作提示。
   const activeTurnId = session.sessionState.current().activeTurnId;
   const requestId = ++store._permissionModeRequestId;
   if (activeTurnId) store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
@@ -184,13 +172,10 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
     const result = await session.setModeOption(modeId);
     if (!result.success) {
       clearPending();
-      if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-        toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
-      } else store._toastError('acpFailure.changeSetting', result.error);
+      store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
     const setting = result.data;
-    if (setting.status === 'pending_next_turn') return null;
     clearPending();
     if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue };
     // Save the provider's applied value.

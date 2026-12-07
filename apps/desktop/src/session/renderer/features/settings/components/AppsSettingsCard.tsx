@@ -28,6 +28,7 @@ import {
   setAutoUpdate,
   setDisclosure as setDisclosureOn,
   useInstalledApps,
+  WORKSPACE_APP_ID,
   type AppDisclosureLevel,
 } from '@renderer/features/apps/installed-apps';
 import { useReplica, refreshFailure } from '@/lib/replica';
@@ -908,6 +909,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         busyLabel: active?.phase ? pendingLabel(active.phase, translate, active.percent) : undefined,
         icon: (size) => icon
           ? <img aria-hidden="true" alt="" src={icon} width={size} height={size} />
+          : manifest.id === WORKSPACE_APP_ID ? <AppMonogram name={name} appId={manifest.id} style={{ width: size, height: size }} />
           : <AppIcon id={manifest.id} size={size} />,
         open: onOpenInstalledApp ? () => onOpenInstalledApp(manifest.id) : undefined,
         busy: !!operation(manifest.id)?.phase || !!switching[manifest.id],

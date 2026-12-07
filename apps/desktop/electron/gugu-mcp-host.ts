@@ -13,7 +13,7 @@ import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 const MCP_PATH = '/mcp'
 /** `<grant url>` + this = the session context of that grant's session (see `handleSessionContext`). */
-export const SESSION_CONTEXT_SUFFIX = '/session-context'
+const SESSION_CONTEXT_SUFFIX = '/session-context'
 const MCP_BODY_MAX_BYTES = 40 * 1024 * 1024
 const MCP_DRAIN_TIMEOUT_MS = 5_000
 const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')

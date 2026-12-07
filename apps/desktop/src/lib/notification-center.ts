@@ -20,7 +20,7 @@
  *   holds is what keeps it closed.
  */
 export type NotificationKind = 'agent' | 'password' | 'card' | 'event'
-export type NotificationTone = 'needs_user' | 'error' | 'handled' | 'info'
+type NotificationTone = 'needs_user' | 'error' | 'handled' | 'info'
 
 export interface NotificationEntry {
   key: string

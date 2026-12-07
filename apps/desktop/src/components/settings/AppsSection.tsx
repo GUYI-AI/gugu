@@ -72,7 +72,7 @@ export function AppsSection({ installed, offered, onManage }: {
                 <SettingsRow
                   data-app-id={manifest.id}
                   data-testid="settings-apps-row"
-                  leading={<span className="mk-icon"><AppMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
+                  leading={<span className="mk-icon"><AppMonogram name={localizedManifestText(manifest, i18n.language).name} appId={manifest.id} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
                   onClick={() => onManage(manifest.id)}
                   // 名字跟界面语言走,和电脑上 App 页同一个挑法(manifest 的 localized)。
                   title={localizedManifestText(manifest, i18n.language).name}
