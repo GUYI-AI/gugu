@@ -1064,7 +1064,7 @@ button, [role="button"] {
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
 }
 
-/* 勾选框 = 产品勾选框(@renderer/lib/ui/checkbox):16 方、细边,选中填墨 + 反相勾(gugu-dev#2354)。
+/* 勾选框 = 产品勾选框(@renderer/lib/ui/checkbox):16 圆、细边,选中填墨 + 反相勾(gugu-dev#2354)。
    桌面里的原生 <input type="checkbox"> 都画成这一颗,不再是系统的蓝色;:where() 零特异性,任务列表等有意用原生样式的地方照旧覆盖。 */
 :where(input[type='checkbox']:not([role='switch'])) {
   appearance: none; -webkit-appearance: none;
@@ -1073,15 +1073,15 @@ button, [role="button"] {
   width: 16px; height: 16px;
   margin: 0;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xs);
+  border-radius: 50%;
   background: transparent;
   vertical-align: -3px;
   cursor: pointer;
 }
 :where(input[type='checkbox']:not([role='switch'])):checked { border-color: var(--fg); background-color: var(--fg); }
 :where(input[type='checkbox']:not([role='switch'])):checked::after {
-  content: ''; position: absolute; left: 4.5px; top: 1.5px; width: 4px; height: 8px;
-  border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  content: ''; position: absolute; left: 5px; top: 2.5px; width: 3.5px; height: 7px;
+  border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
 :where(input[type='checkbox']:not([role='switch'])):disabled { opacity: 0.5; cursor: not-allowed; }
 
