@@ -935,11 +935,13 @@ export default {
       "remoteDescription": "Import from other computers on your account. Sessions stay on their original computer.",
       "deviceUnavailable": "This device is offline. Its import sources are unavailable.",
       "groupPick": {
-        "title": "Put the {{count}} {{source}} agents in a group",
-        "new": "New group: {{name}}",
+        "title": "Where should the {{count}} {{source}} agents go?",
+        "body": "In a group you can see them together and hand them work.",
+        "new": "New group (recommended)",
         "newName": "{{source}} imports",
-        "or": "Or",
-        "alone": "Keep each on its own in the sidebar",
+        "existing": "Add to an existing group…",
+        "existingTitle": "Pick a group",
+        "alone": "Keep each in the sidebar",
         "search": "Search groups",
         "noMatch": "No group matches",
         "failed": "Couldn't create the group. Try again."

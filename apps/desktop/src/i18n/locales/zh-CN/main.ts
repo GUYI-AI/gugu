@@ -916,11 +916,13 @@ export default {
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
       "deviceUnavailable": "当前设备离线，无法获取可导入的数据。",
       "groupPick": {
-        "title": "把 {{count}} 个 {{source}} agent 放进哪个群",
-        "new": "新建群：{{name}}",
+        "title": "把 {{count}} 个 {{source}} agent 放到哪",
+        "body": "放进一个群，就能在群里一起看它们、给它们派活。",
+        "new": "新建群（推荐）",
         "newName": "{{source}} 导入",
-        "or": "或者",
-        "alone": "不放进群，各自留在侧栏",
+        "existing": "放进已有的群…",
+        "existingTitle": "选一个群",
+        "alone": "各自放在侧栏",
         "search": "搜索群",
         "noMatch": "没有匹配的群",
         "failed": "没能建群，请再试一次"

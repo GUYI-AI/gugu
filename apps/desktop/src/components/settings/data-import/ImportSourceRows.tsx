@@ -16,7 +16,7 @@ import { AppIcon } from '@renderer/lib/components/app-icon'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { importsAgents, type ImportProvider } from './import-providers'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
-import { ImportGroupPicker } from './ImportGroupPicker'
+import { ImportGroupPrompt } from './ImportGroupPrompt'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
 import { TerminalConfigurationDetail, TerminalConfigurationReview } from './AgentConfigImport'
@@ -181,7 +181,7 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
   }, [afterImports, jobs, modelImports, ownerId])
   const sources = useSources(providers, deviceId)
   const groups = groupImportProviders(providers)
-  // Agents are not imported before the person says which group they go into (ImportGroupPicker).
+  // Agents are not imported before the person says which group they go into (ImportGroupPrompt).
   const [asking, setAsking] = useState<{ source: string; count: number; run: (group: BirthGroup | null) => void } | null>(null)
   const start = (source: string, targets: readonly { provider: ImportProvider; count: number }[], after?: () => void) => {
     const run = (group: BirthGroup | null) => {
@@ -194,7 +194,7 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
     if (agents) setAsking({ source, count: agents, run })
     else run(null)
   }
-  const picker = asking && <ImportGroupPicker key="import-group-picker" source={asking.source} count={asking.count}
+  const picker = asking && <ImportGroupPrompt key="import-group-prompt" source={asking.source} count={asking.count}
     onClose={() => setAsking(null)} onPick={(group) => { setAsking(null); asking.run(group) }} />
   return [picker, ...groups.map(group => {
     const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
