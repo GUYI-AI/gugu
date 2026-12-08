@@ -6,7 +6,6 @@ import { windowsSystemProgram } from '../../../core/src/local/childProcess.ts';
 // `.ts` 扩展名:Codex ACP 桥(codex-app-server-acp.mjs)经 owned-child.ts 用 Node 原生的 TS 剥离直接加载这条链,
 // 无扩展名的值导入在那边解析不到,桥当场 exit 1(类型导入会被擦掉,所以从前没事)。
 import { readShimEnv, type WindowsShimReader } from './windows-node-entry.ts';
-// cross-spawn 7.x 没有 exports 字段,转义模块可按深路径导入(类型在 cross-spawn-escape.d.ts)。
 import cmdEscape from 'cross-spawn/lib/util/escape.js';
 
 /**
@@ -53,12 +52,7 @@ function windowsEnvValue(env: NodeJS.ProcessEnv, name: string): string | undefin
   return undefined;
 }
 
-/**
- * 经 cmd.exe 跑一个 `.cmd` / `.bat` 壳的 argv。转义交给 cross-spawn 的 batch 做法(❌ 再抄一份):
- * cmd.exe 解析一次、npm 壳里的 `%*` 再转发一次,`^` 转义在第二遍已被吃掉 ⇒ 靠双引号让元字符两遍都保持字面,
- * `%` 用 `%%cd:~,%` 打断变量展开,换行直接拒(cmd 没法转义它,throw)。`/e:on` 是 `%cd:~,%` 要的,
- * `/v:off` 防注册表开着延迟展开时 `!VAR!` 被展开。探测路与 codex 那条路(`codex-app-server-transport.ts`)共用这一份。
- */
+/** 经 cmd.exe 跑 `.cmd` / `.bat` 壳的 argv;转义用 cross-spawn 的 batch 做法,参数里有换行会 throw。 */
 export function cmdShimArgs(command: string, args: readonly string[]): string[] {
   const commandLine = [cmdEscape.batchCommand(command), ...args.map(cmdEscape.batchArgument)].join(' ');
   return ['/d', '/e:on', '/v:off', '/s', '/c', `"${commandLine}"`];

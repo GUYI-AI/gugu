@@ -248,8 +248,6 @@ interface CodexAppServerSpawn {
   env?: NodeJS.ProcessEnv
 }
 
-// 经 cmd.exe 跑壳的 argv(含转义)收在 `@gugu/session-core/exec` 的 `cmdShimArgs` 里，探测路与这条路共用同一份（#5719）。
-
 /**
  * cmd.exe 一条命令行最多 8191 个字符。app-server 的 argv 带着进程级 `-c developer_instructions=…`
  * (codexThreadConfigProcessArgs),实测两万多字符:经 cmd 起,cmd 直接 exit 1,stderr 只有一句
