@@ -61,6 +61,7 @@ const html = `<!doctype html>
   .col { position: relative; }
   .verdict { margin-top: 6px; min-height: 40px; font-size: 13px; }
   .verdict .bad { color: var(--bad); font-weight: 600; }
+  .verdict details { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .verdict .good { color: var(--good); font-weight: 600; }
   .events { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
   .ev { padding: 2px 8px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
@@ -214,7 +215,7 @@ function render() {
   mount($('specFrame'), e ? e.html : s.html, e ? e.scroll : s.scroll, { dots: true, focus: c.specFocus || c.focus, mark: violation && drawable ? '#079455' : '', tag: violation && drawable ? '应为' : '' });
   $('devFrame').classList.toggle('bad', violation);
   $('devVerdict').innerHTML = violation ? '<span class="bad">✗ ' + c.rule + '</span>' + (devMarked ? '' : '（出错的元素在这一步已经不在页面上：虚线框是它上一步的位置）')
-    + (s.findings.length ? '<br>浏览器层同时记下：' + s.findings.map((f) => f.replace(/</g, '&lt;')).join('；') : '') : '';
+    + (s.findings.length ? '<details><summary>浏览器层的原始记录</summary>' + s.findings.map((f) => f.replace(/</g, '&lt;')).join('<br>') + '</details>' : '') : '';
   $('specVerdict').innerHTML = !violation ? (e ? '这一步右栏用的是规格的结果' : '')
     : drawable ? '<span class="good">✓ 规格应为</span>' + (e ? '（真实页面按规格的事件串 / 记录形状捕获）' : '（三点组件替换了圈，其余照 dev）')
     : '<span class="bad">右栏画不出：</span>现有组件没有规格要的画法，右栏照抄 dev，应为的样子见下面的说明。';
