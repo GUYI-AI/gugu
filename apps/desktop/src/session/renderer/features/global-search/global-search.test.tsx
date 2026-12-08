@@ -31,8 +31,7 @@ import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
 const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
-vi.mock('@/lib/realtimeChannel', async (original) => ({
-  ...await original<typeof import('@/lib/realtimeChannel')>(),
+vi.mock('@/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: starBus,
   unsubscribePrivateUserEventBus: vi.fn(),
 }))
