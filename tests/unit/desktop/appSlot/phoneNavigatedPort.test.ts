@@ -23,6 +23,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
     const query = { select: () => query, eq: () => query, in: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: null, error: null }) }
     return {
+      rest: {},
       from: () => query,
       // The live notes file, as the person reads it by its id; theirs to delete.
       rpc: rpcQuery(async (name: string, args: Record<string, unknown>) =>
