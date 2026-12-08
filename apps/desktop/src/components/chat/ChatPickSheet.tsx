@@ -126,7 +126,7 @@ export function ChatPickOption({ row, checked, single = false, mobile, ...rest }
 export function ChatPickPanel(props: ChatPickPanelProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
-  const { rows, sections = [], selected, query, actionDisabled = false, single = false } = props
+  const { rows, sections = [], selected, query, single = false } = props
   // A chip outlives the search that hid its row.
   const seen = useRef(new Map<string, ChatPickRow>()).current
   const renderRow = (row: ChatPickRow, topic = false): ReactNode => {
@@ -143,23 +143,16 @@ export function ChatPickPanel(props: ChatPickPanelProps) {
       </Fragment>
     )
   }
-  const list = props.list ? null : rows.map(row => renderRow(row))
-  if (list) for (const section of sections) {
-    if (section.rows.length === 0) continue
-    list.push(<div key={section.id} data-pick-section={section.id}>
-      <SectionLabel>{section.title}</SectionLabel>
-      {section.rows.map(row => renderRow(row))}
-    </div>)
-  }
+  const list = props.list ? null : [
+    ...rows.map(row => renderRow(row)),
+    ...sections.filter(section => section.rows.length > 0).map(section => (
+      <div key={section.id} data-pick-section={section.id}>
+        <SectionLabel>{section.title}</SectionLabel>
+        {section.rows.map(row => renderRow(row))}
+      </div>
+    )),
+  ]
   const chips = single ? [] : props.chips ?? [...selected].flatMap((id) => seen.get(id) ?? [])
-  const action = (
-    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}
-      className={mobile ? 'flex-1' : undefined}>
-      {props.actionLabel}
-    </Button>
-  )
-  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
-  const back = props.onBack ? <IconButton aria-label={t('common.back')} onClick={props.onBack} data-testid={`${props.testId}-back`}><ChevronLeft size={18} /></IconButton> : null
   const inset = mobile ? '!px-3' : '!px-5'
   const line = (text: string | null | undefined, alert: boolean) => text
     ? <p role={alert ? 'alert' : 'status'} className={cn('!m-0 !py-2 text-[length:var(--font-caption)]', inset, alert ? 'text-[var(--danger-fg)]' : 'text-[var(--text-secondary)]')}>{text}</p>
@@ -174,12 +167,7 @@ export function ChatPickPanel(props: ChatPickPanelProps) {
   )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-        {back ?? (mobile ? close : null)}
-        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
-        {props.headerAction}
-        {!mobile || back ? close : props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />}
-      </div>
+      <PickHeader {...props} mobile={mobile} />
       {props.blank ? <div className="flex min-h-0 flex-1 items-center justify-center !p-6">{props.blank}</div> : <>
         {mobile && props.actions ? <div className="flex shrink-0 !px-3 !pb-2">{props.actions}</div> : null}
         <div className={cn('flex flex-col gap-2 !pb-2', inset)}>
@@ -187,16 +175,7 @@ export function ChatPickPanel(props: ChatPickPanelProps) {
           <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile}
             clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} {...props.searchProps} />
         </div>
-        {chips.length > 0 ? (
-          <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', inset)}>
-            {chips.map((row) => (
-              <Button key={row.id} variant="secondary" size="sm" onClick={() => props.onToggle(row.id)} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
-                {row.avatar ? <Avatar {...row.avatar} size="xs" /> : TOPIC_MARK}
-                <span className="max-w-[160px] truncate">{row.name}</span><X size={12} />
-              </Button>
-            ))}
-          </div>
-        ) : null}
+        {chips.length > 0 ? <PickChips chips={chips} inset={inset} onToggle={props.onToggle} /> : null}
         {mobile ? props.sources : null}
         <div className={cn('flex min-h-0 flex-1', !(mobile && props.sources) && 'border-t border-[var(--border-subtle)]')}>
           {mobile ? null : props.sources}
@@ -204,16 +183,59 @@ export function ChatPickPanel(props: ChatPickPanelProps) {
         </div>
         {props.below}
         {line(props.error, true) ?? line(props.notice, false)}
-        {single ? null : mobile ? (
-          <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{props.besideAction}{action}</div>
-        ) : (
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
-            {props.actions ? <div className="me-auto min-w-0">{props.actions}</div>
-              : <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>}
-            <div className="flex items-center gap-2" data-picker-confirm-actions="">{props.besideAction}{action}</div>
-          </div>
-        )}
+        {single ? null : <PickFoot {...props} mobile={mobile} />}
       </>}
+    </div>
+  )
+}
+
+type PartProps = ChatPickPanelProps & { mobile: boolean }
+
+/** Back (when there is one), the title, the caller's header action, and close; on the phone the title is centred. */
+function PickHeader(props: PartProps) {
+  const { t } = useTranslation('messaging')
+  const { mobile } = props
+  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
+  const back = props.onBack ? <IconButton aria-label={t('common.back')} onClick={props.onBack} data-testid={`${props.testId}-back`}><ChevronLeft size={18} /></IconButton> : null
+  return (
+    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+      {back ?? (mobile ? close : null)}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
+      {props.headerAction}
+      {!mobile || back ? close : props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />}
+    </div>
+  )
+}
+
+/** What is picked, one capsule each; tapping one unpicks it. */
+function PickChips({ chips, inset, onToggle }: { chips: readonly ChatPickRow[]; inset: string; onToggle: (id: string) => void }) {
+  return (
+    <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', inset)}>
+      {chips.map((row) => (
+        <Button key={row.id} variant="secondary" size="sm" onClick={() => onToggle(row.id)} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
+          {row.avatar ? <Avatar {...row.avatar} size="xs" /> : TOPIC_MARK}
+          <span className="max-w-[160px] truncate">{row.name}</span><X size={12} />
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+/** The action: a full-width bar at the foot on the phone; on the desktop, what is picked (or the caller's actions) beside it. */
+function PickFoot(props: PartProps) {
+  const { mobile } = props
+  const action = (
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={props.actionDisabled ?? false} data-testid={`${props.testId}-action`}
+      className={mobile ? 'flex-1' : undefined}>
+      {props.actionLabel}
+    </Button>
+  )
+  if (mobile) return <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{props.besideAction}{action}</div>
+  return (
+    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
+      {props.actions ? <div className="me-auto min-w-0">{props.actions}</div>
+        : <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>}
+      <div className="flex items-center gap-2" data-picker-confirm-actions="">{props.besideAction}{action}</div>
     </div>
   )
 }

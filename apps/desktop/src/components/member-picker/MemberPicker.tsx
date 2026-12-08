@@ -73,7 +73,7 @@ type MemberPickerProps = PickerSelection & {
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, error, notice, actions, empty, onBack, besideConfirm, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy, busyLabel, error, notice, actions, empty, onBack, besideConfirm, underlineMobileSources }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -127,7 +127,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
-  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !selectionUnavailable
+  const ready = !loadingContacts && contactsStatus === 'ready'
+  const actionLabel = () => busy && busyLabel ? busyLabel : confirmLabel(selected.length)
+  const canSubmit = () => !busy && ready && selected.length > 0 && !selectionUnavailable
   const readRows = () => {
     const source = sources.find(source => source.key === chosenSource)
       ?? sources.find(source => source.entries.length && !(source.kind === 'people' && peopleDenied))
@@ -242,7 +244,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       }}
     />
   )
-  const showEmpty = empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
+  const showEmpty = empty != null && ready && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0)
 
   const renderRows = () => {
@@ -273,7 +275,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     const contact = entryOf.get(id)?.contact
     return contact ? [personPickRow({ id, name: displayName(contact), avatar: contact.avatar, isAgent: contact.type === 'agent' })] : []
   })
-  const unavailable = !loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? t('memberPicker.selectionUnavailable') : null
+  const unavailable = ready && selectionUnavailable ? t('memberPicker.selectionUnavailable') : null
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
       <ChatPickPanel
@@ -296,7 +298,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         onBack={onBack ? () => onBack(selected) : undefined}
         actions={actions}
         besideAction={besideConfirm}
-        actionLabel={busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
+        actionLabel={actionLabel()}
         actionDisabled={!canSubmit()}
         onAction={() => void confirm()}
         error={error ?? unavailable}

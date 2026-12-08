@@ -18,7 +18,7 @@ export function MemberPickerSources({ items, value, onChange, mobile, underline,
   value: string
   onChange: (key: string) => void
   mobile: boolean
-  underline: boolean
+  underline?: boolean
   searching: boolean
 }) {
   const { t } = useTranslation('contacts')
