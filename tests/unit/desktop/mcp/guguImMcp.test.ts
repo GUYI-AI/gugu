@@ -2769,6 +2769,28 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement
+  // named by the topic's id is a replacement in that folder; a file of an unrelated chat is still refused, saying why.
+  test('file_put with file: a topic replaces a file of its source chat\'s folder; another chat\'s file is refused', async () => {
+    const h = harness()
+    const group = '00000000-0000-4000-8000-000000000001'
+    const topic = '00000000-0000-4000-8000-0000000000a1'
+    const rpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) =>
+      name === 'chat_facts' && body.p_chat_id === topic ? [{ id: topic, kind: 'topic', source_chat_id: group }] : rpc(name, body, profile)
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const plan = join(dir, 'brief.md')
+    writeFileSync(plan, '# brief, changed')
+    const read = '2026-12-02T07:00:00.000001+00:00'
+    const next = JSON.parse(await callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_DOC}`, stamp: read }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_updated_at: read, as_user_id: 'agent-1' }))
+    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}`, stamp: PUT_AT })
+    const placed = h.placeBodies.length
+    await expect(callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_OTHER}`, stamp: read }, h.deps))
+      .rejects.toThrow(`file_put: gugu-file://${W_OTHER} is in the folder of another chat`)
+    expect(h.placeBodies).toHaveLength(placed)
+  })
+
   // owner 12-02 msg:06035eb5: read_only is fixed when a file is made. A read-only new file has no file link to change it from.
   test('file_put read_only: a new file made read-only; never with file', async () => {
     const h = harness()

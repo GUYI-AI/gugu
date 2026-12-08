@@ -582,8 +582,8 @@ function createSessionState() {
     chatKinds: new Map(),
     // 入群事实只应随该 MCP session 的第一次 rules 查询展示一次；事实本身由数据库 RPC 提供。
     joinContextShown: new Set(),
-    // 话题 → 它的来源线。与 chatKinds 同理:溯源指针建立时写死、终身不变,可以记忆化。
-    topicSources: new Map(),
+    // chat → the chat whose folder holds its files (a topic: its source). Like chatKinds, fixed for life: memoised.
+    folderChats: new Map(),
   }
 }
 
@@ -1020,7 +1020,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
   if (itemId !== undefined) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_install')
-    if (String(item.chat_id) !== chat) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
+    if (String(item.chat_id) !== await folderChatIdOf(deps, chat)) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
     if (item.kind !== 'document') throw new Error(`data.file ${groupFileLink(itemId)} (${item.filename}) is a stored file, not a document an App opens`)
     return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: true }
   }
@@ -1068,7 +1068,7 @@ export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}
   // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
   // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
   const addressed = chatId ? await requireChat({ chat_id: String(chatId) }, deps) : null
-  const chat = addressed ? (await topicSourceChatIdOf(deps, addressed)) ?? addressed : null
+  const chat = addressed ? await folderChatIdOf(deps, addressed) : null
   if (itemId) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
     const itemChat = String(item.chat_id)
@@ -1350,15 +1350,15 @@ async function assertIsTopic(args, deps, toolName) {
   return chatId
 }
 
-/** 话题的来源线(溯源指针,建立时写死)。非话题回 null。 */
-async function topicSourceChatIdOf(deps, chatId) {
-  if (deps.state.topicSources.has(chatId)) return deps.state.topicSources.get(chatId)
+/** The chat whose folder `chatId`'s files are in: a topic has no folder of its own, so its source chat's (fixed when the topic is made); any other chat's, its own. */
+async function folderChatIdOf(deps, chatId) {
+  if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
   const row = await chatFactsOf(deps, chatId)
-  // 同上:读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return null
-  const sourceChatId = row.kind === 'topic' ? (row.source_chat_id ?? null) : null
-  deps.state.topicSources.set(chatId, sourceChatId)
-  return sourceChatId
+  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
+  if (!row) return chatId
+  const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
+  deps.state.folderChats.set(chatId, folderChatId)
+  return folderChatId
 }
 
 // ── 业务逻辑（每域一个 handler，按 action 分派；deps 可注入便于单测） ──
@@ -2759,13 +2759,16 @@ function folderWriteRefusal(label, file, error) {
 }
 
 /**
- * The folder file a replacement goes to, read under the agent's membership: in this chat, writable, a file or a text
+ * The folder file a replacement goes to, read under the agent's membership: in this chat's folder, writable, a file or a text
  * document (which decides how its bytes go up). Whether it changed since the agent read it is the server's to say, at the
  * write (the stamp in the link).
  */
 async function replacementTarget(label, deps, chatId, file, link) {
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, label)
-  if (item.chat_id !== chatId) throw new Error(`${label}: the file belongs to another chat; nothing was written`)
+  // A topic's files are in its source chat's folder: the topic's own id names that folder too.
+  if (item.chat_id !== await folderChatIdOf(deps, chatId)) {
+    throw new Error(`${label}: ${link} is in the folder of another chat (${item.chat_id}), not of ${chatId}; nothing was written. Replace it from that chat (its chat_id), or leave out file and stamp to put your copy here as a new file.`)
+  }
   if (item.read_only === true) throw readOnlyRefusal(label, link)
   if (item.kind !== 'file' && item.kind !== 'document') throw new Error(`${label}: the target is not a file or text document; nothing was written`)
   return item
