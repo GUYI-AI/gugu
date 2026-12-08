@@ -110,12 +110,12 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
   expect(bounds.width).toBeGreaterThan(100);
   expect(bounds.height).toBeGreaterThan(10);
   await act(async () => { state().rows = []; changed(); });
-  await until('host acknowledgement keeps the one sending ring', () => !!harness.container.querySelector('svg[data-send-state="receiving"]'));
+  await until('host acknowledgement: three dots, waiting to be received', () => !!harness.container.querySelector('svg[data-send-state="receiving"]'));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
   const received = harness.container.querySelector('[data-user-card]')!.getBoundingClientRect();
   expect([received.top, received.height]).toEqual([bounds.top, bounds.height]);
   const status = harness.container.querySelector('[data-send-state="receiving"]')!;
-  expect(status.querySelectorAll('circle')).toHaveLength(1);
+  expect(status.querySelectorAll('circle.gg-receive-dot')).toHaveLength(3);
   expect(getComputedStyle(status).position).toBe('absolute');
   await page.screenshot({ path: '__screenshots__/1344-phone-receiving.png' });
   await act(async () => { state().rows = [{ ...input, failure: { code: 'host-offline' } }]; changed(); });
