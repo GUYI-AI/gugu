@@ -174,6 +174,12 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       });
       return;
     }
+    // A markdown link the sanitizer kept without its address still looks like a link: its click is said, not dropped.
+    if (target.closest('a[data-pane-opener]:not([href])')) {
+      event.preventDefault();
+      commands().onUnopenableLink?.();
+      return;
+    }
     const link = target.closest<HTMLAnchorElement>('a[href]');
     if (!link) return;
     event.preventDefault();

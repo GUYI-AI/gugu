@@ -184,6 +184,8 @@ describe('markdown dialect', () => {
     expect(hrefAfter(conversation)).toBe(conversation);
     const session = 'gugu://session/f531076b-76ad-4186-b6b0-e5f0d8963dba';
     expect(hrefAfter(session)).toBe(session);
+    // An agent's link to a file on this computer (render-verify #172: dropped, it drew as a link that clicked to nothing).
+    expect(hrefAfter('file:///Users/me/%E4%B8%AD.html')).toBe('file:///Users/me/%E4%B8%AD.html');
     expect(hrefAfter('javascript:alert(1)')).toBeUndefined();
     expect(hrefAfter('ab:x')).toBeUndefined();
     // An image may name a group's file (an App page's markdown draws it); no other new scheme reaches an image.

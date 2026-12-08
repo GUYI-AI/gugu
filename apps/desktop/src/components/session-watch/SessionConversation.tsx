@@ -1,6 +1,7 @@
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link'
 import { annotatedSend, sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareAnnotationImages } from '@renderer/features/sessions/annotations/annotation-images'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
@@ -574,6 +575,8 @@ function useSessionTranscriptCommands(
     },
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink,
+    onOpenWebLink: href => refuseUnopenableLink(href),
+    onUnopenableLink: () => refuseLink(null),
     // On the desktop a link here is asked on this session's page (`followConversationLink`): a folder file opens beside it.
     onOpenLink: href => followConversationLink(href, phoneHost || !projectId ? null : { kind: 'session', projectId, sessionId }), onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),

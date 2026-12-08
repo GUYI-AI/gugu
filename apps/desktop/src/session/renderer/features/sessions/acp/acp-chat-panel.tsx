@@ -50,6 +50,7 @@ import {
 } from '@renderer/lib/chat/chat-mention-provider';
 import { AgentConversationView as ChatTranscript } from '@renderer/lib/chat/agent-conversation-view';
 import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout';
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link';
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
@@ -657,7 +658,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
       onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
-      onOpenWebLink: openWebLink,
+      onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
+      onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，
       // 与 #3500 同形）。composer 上那颗是另一条路，它一直是通的，于是这颗死按钮
