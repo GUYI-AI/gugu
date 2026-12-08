@@ -266,9 +266,11 @@ export function SubscriptionConnections({
   const confirm = useSurfaceModal('confirmActionModal')
   const remove = ({ id, kind }: HarnessConnection) => {
     if (kind !== 'native') return action.mutate({ kind: 'remove', id })
+    // Codex reads the terminal's own CODEX_HOME; Claude Code's sign-in here is Gugu's own config root, apart from ~/.claude.
+    const terminal = agent.id === 'codex'
     confirm({
-      title: translate('subscriptions.connections.removeTerminalTitle', { agent: agent.name }),
-      description: translate('subscriptions.connections.removeTerminalBody', { agent: agent.name }),
+      title: translate(terminal ? 'subscriptions.connections.removeTerminalTitle' : 'subscriptions.connections.removeOwnCopyTitle', { agent: agent.name }),
+      description: translate(terminal ? 'subscriptions.connections.removeTerminalBody' : 'subscriptions.connections.removeOwnCopyBody', { agent: agent.name }),
       confirmLabel: translate('customModels.remove'),
       onSuccess: () => action.mutate({ kind: 'remove', id }),
     })

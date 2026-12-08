@@ -12,5 +12,6 @@ export function useQuotaWindows(machine: string | null, provider: SubscriptionUs
 }
 
 function lengthsOf(windows: readonly SubscriptionUsageWindow[]) {
-  return [...new Set(windows.flatMap(window => window.windowMinutes ?? []))].sort((a, b) => a - b)
+  // Plan-wide windows set the lengths: a limit of one model alone (Codex `additional_rate_limits`) is not the plan's bar.
+  return [...new Set(windows.flatMap(window => !window.group && window.windowMinutes !== undefined ? [window.windowMinutes] : []))].sort((a, b) => a - b)
 }

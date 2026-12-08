@@ -315,7 +315,9 @@ export class AgentAuthManager {
     const signedOut = await this.deps.agentHost.signOut(providerId, runContext);
     this.forgetRecentReadings(providerId);
     if (!signedOut.success) return err({ type: 'invalid-state', message: agentConfigAuthErrorMessage(signedOut.error) });
-    await this.probeStatus({ providerId, connectionId, runContext });
+    const status = await this.probeStatus({ providerId, connectionId, runContext });
+    // A sign-in kept somewhere the CLI's sign-out does not reach must not look removed.
+    if (status.kind === 'authenticated') return err({ type: 'invalid-state', message: 'The CLI signed out, but this sign-in still reads as signed in' });
     return ok();
   }
 

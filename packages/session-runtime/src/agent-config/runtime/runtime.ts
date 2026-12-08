@@ -267,6 +267,11 @@ export class AgentConfigRuntime {
   }
 
   signOut(providerId: string, runContext: AgentRunContext, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
+    // The usage read for this provider's sign-ins is no longer this account's.
+    for (const key of this.lastUsage.keys()) if (key.startsWith(`${providerId}\u0000`)) {
+      this.lastUsage.delete(key);
+      this.usageRevisions.set(key, (this.usageRevisions.get(key) ?? 0) + 1);
+    }
     return this.auth.signOut(providerId, runContext, connectionId);
   }
 
