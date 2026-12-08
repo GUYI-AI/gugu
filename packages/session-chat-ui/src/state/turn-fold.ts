@@ -586,16 +586,33 @@ export function startPhaseLabel(starting: StartPhase, translate: (key: string, v
     : translate(`transcript.${phase}`);
 }
 
+type ProcessHead = { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number };
+
+/**
+ * The words of a live head that is not working yet, the same in every layout: its session still starting, or a
+ * placeholder (no process to fold yet — the input may not even have reached its machine).
+ */
+export function liveHeadWithoutWork(process: ProcessHead, translate: (key: string, vars?: Record<string, string>) => string): string | null {
+  if (!process.live) return null;
+  // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
+  if (process.starting) return startPhaseLabel(process.starting, translate);
+  return process.placeholder ? translate('transcript.turnPlaceholder') : null;
+}
+
+/** A placeholder has nothing to time: seconds appear with the work (owner 2026-10-23), whatever the layout. */
+export function untimedHead(process: ProcessHead): boolean {
+  return !!process.live && !!process.placeholder && !process.starting;
+}
+
 export function turnProcessLabel(
-  process: { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number },
+  process: ProcessHead,
   now: number,
   translate: (key: string, vars?: Record<string, string>) => string
 ): string {
   const { live, startedAt, endedAt } = process;
   if (live) {
-    // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
-    if (process.starting) return startPhaseLabel(process.starting, translate);
-    if (process.placeholder) return translate('transcript.turnPlaceholder');
+    const waiting = liveHeadWithoutWork(process, translate);
+    if (waiting) return waiting;
     if (startedAt === undefined) return translate('transcript.working');
     return translate('transcript.turnElapsed', { elapsed: formatElapsed(Math.max(0, now - startedAt)) });
   }
