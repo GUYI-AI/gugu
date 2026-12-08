@@ -200,3 +200,26 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   expect(bus.subscribes).toBe(1)
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
 })
+
+// @@@read-clock: a presence read that failed on the way waits on that agent's clock; a push naming the agent meanwhile
+// does not read it again, and the topic standing again clears the clock and reads at once.
+it('a failed read waits on its clock: a push does not read it, the clock does, and the topic standing again reads at once', async () => {
+  vi.useFakeTimers()
+  try {
+    rpc.mockResolvedValue({ data: null, error: { message: 'Failed to fetch' } })
+    const stop = subscribeAgentPresence('clocked', () => undefined)
+    const stopChanges = subscribeAgentPresenceChanges('fixture-owner')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await refreshObservedAgentPresence(['clocked'])
+    expect(rpc, 'a push does not read an agent on its clock').toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(rpc, 'the clock reads it after 1 s').toHaveBeenCalledTimes(2)
+    rpc.mockResolvedValue(response({ clocked: snapshot('clocked') }))
+    bus.topic?.onSubscribed?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc, 'the topic standing again reads at once (one batch)').toHaveBeenCalledTimes(3)
+    expect(getAgentPresenceSnapshot('clocked')).toMatchObject({ source: 'snapshot', error: null })
+    stopChanges(); stop()
+  } finally { vi.useRealTimers() }
+})

@@ -3,6 +3,7 @@ import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import type { TopicPort } from './listChannels'
 import { rendererLogger } from './log'
+import { createReadClock } from './connection/readClock'
 
 /**
  * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
@@ -112,6 +113,9 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
+  // @@@read-clock — a failed read of this conversation goes on its clock (1/2/5/10/30 s); the link coming back or the
+  // channel standing clears it and reads at once. An event arriving meanwhile does not read it again.
+  const clock = createReadClock<string>(() => { if (!stopped) void refresh() })
   const serial = (step: () => Promise<void>) => {
     work = work.then(() => (stopped ? undefined : step())).catch((error: unknown) => {
       settleOpened()
@@ -119,6 +123,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
       held = null
       pending.clear()
       ports.failed(error)
+      clock.failed(chatId)
     })
     return work
   }
@@ -213,7 +218,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     if (event.kind === 'room') { noteRoom(event.room, event.v); return }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)
-    if (held !== null) serial(drain)
+    if (held !== null && !clock.waiting(chatId)) serial(drain)
   }
 
   let subscribedOnce = false
@@ -228,26 +233,30 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
    * channel standing call this, whichever comes first; the second finds the number held and reads only what came between.
    */
   const refresh = () => serial(async () => {
-    if (held === null) { await open(); return }
+    if (held === null) { await open(); clock.answered(chatId); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
+    clock.answered(chatId)
   })
-  const stopWake = ports.wake(() => { if (!stopped) void refresh() })
+  /** A return (the link back, the channel standing): the clock starts over and the conversation reads now. */
+  const back = () => { if (stopped) return; clock.forget(chatId); void refresh() }
+  const stopWake = ports.wake(back)
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
     // One bus per topic: the first listener hears the subscription for all of them.
     onSubscribed: index !== 0 ? () => undefined : () => {
       if (stopped) return
       subscribedOnce = true
-      void refresh()
+      back()
     },
   }))
   return {
     stop: () => {
       stopped = true
+      clock.stop()
       if (sendTimer !== null) clearTimeout(sendTimer)
       stopWake()
       settleOpened()

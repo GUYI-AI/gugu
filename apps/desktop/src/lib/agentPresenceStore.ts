@@ -35,6 +35,7 @@ import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agen
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
 import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
 import { readerSignal } from './readLedger'
+import { createReadClock } from './connection/readClock'
 
 /**
  * 本机宿主按 agent 的流里这个 agent 的那一条(spec agent-status-writer「宿主按 agent 的流」):这台机器就是它的
@@ -122,6 +123,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
   // `null → 某个身份` 是**激活**,不是换人:那一刻屏上已经确认过的状态仍然是这个人自己的,
   // 把它打回 pending 只会在启动时白闪一次(shell 提交发生在会话列表已经订阅之后)。
   const leftAnIdentity = previousUserId !== null
+  presenceClock.stop() // the clocks were the previous identity's reads
   for (const entry of [...entries.values()]) {
     if (leftAnIdentity) {
       // 没人看的直接丢。有人看的退回 pending —— 这正是 pending 唯一合法的场合:
@@ -148,7 +150,8 @@ export async function refreshObservedAgentPresence(agentUserIds: readonly string
   const owner = accountContext.currentUserId
   await Promise.all([...new Set(agentUserIds)].map(async (id) => {
     const entry = entries.get(id)
-    if (!entry) return
+    // An agent whose last read failed is on its clock: a push does not read it again (@@@read-clock).
+    if (!entry || presenceClock.waiting(id)) return
     // A snapshot already in flight may predate this change. Let it finish before
     // fetching again or marking a cooled entry dirty, so it cannot consume this change.
     if (entry.snapshotPromise) await entry.snapshotPromise
@@ -200,7 +203,7 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
       }
       for (const id of ids) pending.add(id)
       timer ??= setTimeout(flush, AGENT_PRESENCE_EVENT_WINDOW_MS)
-    }, { onSubscribed: () => { void rereadAllAgentPresence() } })
+    }, { onSubscribed: () => { presenceClock.back(); void rereadAllAgentPresence() } })
     unlisten = () => unsubscribePrivateUserEventBus(handle)
   }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
   return () => {
@@ -414,6 +417,7 @@ function cool(entry: Entry): void {
 
 function dropEntry(entry: Entry): void {
   entries.delete(entry.agentUserId)
+  presenceClock.forget(entry.agentUserId)
 }
 
 // @@@3839 缓存必须有界,否则一个长会话里的 agent 知识只增不减。淘汰只碰没有订阅者的 entry:
@@ -517,6 +521,16 @@ type BatchWaiter = {
 }
 
 let batchQueue: BatchWaiter[] = []
+
+// @@@read-clock — a presence read that failed on the way (the request, not the answer) goes on that agent's clock. Only
+// the presence channel standing again clears the clocks (subscribeAgentPresenceChanges). An answer of "not viewable" or
+// "not found" is an answer, not a retry.
+const presenceClock = createReadClock<string>((agentUserId) => {
+  const entry = entries.get(agentUserId)
+  if (!entry) return
+  if (entry.listeners.size === 0) entry.dirty = true
+  else void fetchSnapshot(entry, 'presence.retry')
+})
 let batchScheduled = false
 let presenceClient: Promise<typeof import('./supabase')> | null = null
 
@@ -609,9 +623,10 @@ async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
       .rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
       .abortSignal(readerSignal([...new Set(waiters.map((waiter) => waiter.reader))].sort().join('+')))
     if (error) {
-      for (const waiter of waiters) settleWaiter(waiter, error.message)
+      for (const waiter of waiters) { presenceClock.failed(waiter.entry.agentUserId); settleWaiter(waiter, error.message) }
       return
     }
+    for (const id of ids) presenceClock.answered(id)
     const results = readBatchResults(data)
     if (!results) {
       for (const waiter of waiters) settleWaiter(waiter, 'Invalid agent presence batch snapshot')
@@ -631,7 +646,7 @@ async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
       waiter.resolve()
     }
   } catch (err) {
-    for (const waiter of waiters) settleWaiter(waiter, errorMessage(err))
+    for (const waiter of waiters) { presenceClock.failed(waiter.entry.agentUserId); settleWaiter(waiter, errorMessage(err)) }
   }
 }
 
