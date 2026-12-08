@@ -168,6 +168,7 @@ const plugin = definePlugin(
           // 默认的 `login` 回跳 localhost:1455,浏览器在用户自己电脑上时回不到那台机器。
           // 出处:openai/codex `codex-rs/login/src/device_code_auth.rs`(run_device_code_login)。
           headlessArgs: ['login', '--device-auth'],
+          logoutArgs: ['logout'],
           description: 'Open the Codex CLI sign-in flow in a terminal.',
         },
         {

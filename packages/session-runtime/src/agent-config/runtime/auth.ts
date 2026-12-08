@@ -305,6 +305,20 @@ export class AgentAuthManager {
     return ok();
   }
 
+  /** The CLI's own sign-out: the credentials change right here, so the next reading is probed afresh, as after a sign-in. */
+  async signOut(
+    providerId: string,
+    runContext: AgentRunContext,
+    connectionId?: string
+  ): Promise<Result<void, AgentConfigAuthError>> {
+    if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
+    const signedOut = await this.deps.agentHost.signOut(providerId, runContext);
+    this.forgetRecentReadings(providerId);
+    if (!signedOut.success) return err({ type: 'invalid-state', message: agentConfigAuthErrorMessage(signedOut.error) });
+    await this.probeStatus({ providerId, connectionId, runContext });
+    return ok();
+  }
+
   sendLoginInput(
     providerId: string,
     data: string,

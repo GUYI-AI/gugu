@@ -266,6 +266,10 @@ export class AgentConfigRuntime {
     return this.auth.cancelLogin(providerId, connectionId);
   }
 
+  signOut(providerId: string, runContext: AgentRunContext, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
+    return this.auth.signOut(providerId, runContext, connectionId);
+  }
+
   sendLoginInput(providerId: string, data: string, connectionId?: string): Result<void, AgentConfigAuthError> {
     return this.auth.sendLoginInput(providerId, data, connectionId);
   }
