@@ -5,6 +5,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
 import { noteRead } from '../readLedger'
 import { noteRequest } from '../connection/connectionOwner'
+import { getRendererSession } from '../sessionPublication'
 
 // @@@clock-skew-guard-removed (#4935, owner 2026-09-04) — 这里曾有 #2755 的时钟偏移守卫:拿「响应被处理的时刻」减
 // 响应头 Date,两次一致就整屏锁死并指控用户电脑。它把页面挂起(合盖/App Nap/后台冻结)期间在路上的响应
@@ -81,6 +82,12 @@ function isUserAccessToken(token: string): boolean {
   }
 }
 
+/** The token is the published session's and that session is past its (local-clock) expiry. */
+function publishedTokenExpired(token: string): boolean {
+  const session = getRendererSession()
+  return session?.access_token === token && !!session.expires_at && session.expires_at * 1_000 <= Date.now()
+}
+
 // PostgREST / edge functions 用 401 说「这张证不认」;storage 用 400/403 + 描述 JWT 的正文。
 async function isRejectedTokenResponse(input: RequestInfo | URL, response: Response): Promise<boolean> {
   if (response.status === 401) return true
@@ -147,24 +154,42 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       .catch((error: unknown) => {
         throw deadline?.aborted && !sessionBoundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
       })
-  const response = await send(init, boundary)
-
-  const sent = bearerOf(init?.headers)
-  if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
-  if (!(await isRejectedTokenResponse(input, response))) return response
-  const next = await waitForRecovery(recoverRejectedAccessToken(sent),
+  const recover = (token: string) => waitForRecovery(recoverRejectedAccessToken!(token),
     [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
     throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
   })
+  const withBearer = (token: string): RequestInit => {
+    const headers = new Headers(init?.headers)
+    headers.set('Authorization', `Bearer ${token}`)
+    return { ...init, headers }
+  }
+
+  // @@@no-expired-token — a request never leaves with a user token already past its expiry: it waits for the
+  // coordinator's one renewal (the same single flight a rejected token joins) and goes out with the new token. When no
+  // renewal can land now (its retry is backing off), the request fails here without leaving; its own retry clock reads
+  // again. Expiry is the published session's `expires_at`, on the local clock (@@@local-clock-expiry), never the token's
+  // server-stamped `exp`: a PC whose clock is off would otherwise hold every request.
+  let ready = init
+  const bearer = bearerOf(init?.headers)
+  if (recoverRejectedAccessToken && bearer && !(input instanceof Request) && publishedTokenExpired(bearer)) {
+    const renewed = await recover(bearer)
+    if (boundary.aborted) throw new DOMException('Auth session ended during token renewal', 'AbortError')
+    if (!renewed || renewed === bearer) throw Object.assign(new Error('Access token expired and its renewal has not landed'), { name: 'ExpiredAccessTokenError' })
+    ready = withBearer(renewed)
+  }
+  const response = await send(ready, boundary)
+
+  const sent = bearerOf(ready?.headers)
+  if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
+  if (!(await isRejectedTokenResponse(input, response))) return response
+  const next = await recover(sent)
   // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
   // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
   if (boundary.aborted) throw new DOMException('Auth session ended during token recovery', 'AbortError')
   if (!next || next === sent) return response
-  const headers = new Headers(init?.headers)
-  headers.set('Authorization', `Bearer ${next}`)
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   const retryBoundary = currentAuthSessionSignal()
-  return send({ ...init, headers }, retryBoundary)
+  return send(withBearer(next), retryBoundary)
 }
 
 // 秒级的网络抖动(Failed to fetch、503/520)仍由 postgrest-js 重试;超时这一种失败只留上层一层重试。
