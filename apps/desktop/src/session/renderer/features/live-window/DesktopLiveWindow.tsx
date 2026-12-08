@@ -6,7 +6,8 @@ import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from 
 import { useLiveWindowLabels } from './desktop-labels';
 import { LiveWindowDisconnected } from './LiveWindowHeaderIcon';
 
-const DEFAULT_WIDTH = 240, MIN_WIDTH = 160, GAP = 16;
+// Every source opens in the same box (Browser and Computer alike); a tall page shrinks into it rather than towering.
+const DEFAULT_BOX = { width: 240, height: 195 }, MIN_WIDTH = 160, GAP = 16;
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 type Corner = typeof CORNERS[number];
 type Gesture = { corner: Corner | null; x: number; y: number; left: number; top: number; width: number; height: number; moved: boolean };
@@ -25,9 +26,11 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
   const gesture = useRef<Gesture | null>(null);
   const switchSources = sources.some(item => item.kind === 'browser') && sources.some(item => item.kind === 'computer');
   const sourceTabsHeight = switchSources ? 32 : 0;
-  // The picture keeps the source's aspect ratio at any size; the person sets the width by dragging a corner.
+  // The picture keeps the source's aspect ratio at any size; the person sets the width by dragging a corner, and the
+  // width they chose is kept.
   const room = { width: bounds.width - 2 * GAP, height: bounds.composerTop - 2 * GAP - sourceTabsHeight };
-  const fit = fitLiveWindow(source.size, { width: Math.min(state.small.width ?? DEFAULT_WIDTH, room.width), height: room.height });
+  const box = state.small.width ? { width: state.small.width, height: room.height } : DEFAULT_BOX;
+  const fit = fitLiveWindow(source.size, { width: Math.min(box.width, room.width), height: Math.min(box.height, room.height) });
   const width = fit?.width ?? 0, height = fit?.height ?? 0;
   // Position is stored as a share of the free space, so the window stays put when the chat resizes.
   const freeX = (w: number) => Math.max(0, bounds.width - w - 2 * GAP);

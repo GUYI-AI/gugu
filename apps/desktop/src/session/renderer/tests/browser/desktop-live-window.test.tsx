@@ -50,7 +50,8 @@ it('keeps the small window read-only, resizes it proportionally from its corners
     expect(Math.abs(box.width - box.height * 723 / 960)).toBeLessThan(1 / 32);
   };
   proportional();
-  expect(window().width).toBe(240);
+  // A tall picture opens inside the same 240×195 box as any other source.
+  expect(picture().getBoundingClientRect().height).toBe(195);
   expect(host.querySelector('button[aria-label="Enlarge"],button[aria-label="放大"]')).toBeNull();
   const sidebar = host.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"],button[aria-label="在侧边栏打开"]')!;
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
