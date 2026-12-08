@@ -8,7 +8,7 @@ import {
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow } from '@main/core/sessions/build-session-row';
-import { admitBirthIdentity } from '@main/core/sessions/session-birth-identity';
+import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
 import {
   checkLocalHarnessAvailable,
@@ -53,6 +53,8 @@ interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
+  /** Created in a chat: the chat's answer (session-birth-identity.ts); null = created in no chat. */
+  admitted: Promise<void> | null;
 }
 
 /**
@@ -99,14 +101,14 @@ export async function prepareCreateSession(
   }
 
   const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
-  // Created in a chat: admitted there before anything is written; a refusal returns the chat's reason
-  // (session-birth-identity.ts). Same as the harness gate above: no row, nothing for the user to delete.
+  // Created in a chat: its identity is bound now and the chat answers while the creation goes on (session-birth-identity.ts).
+  let admitted: Promise<void> | null = null;
   if (params.birthGroup) {
     try {
-      await admitBirthIdentity({
+      ({ admitted } = await bindBirthIdentity({
         sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
         displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
-      });
+      }));
     } catch (error) {
       return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
     }
@@ -150,7 +152,17 @@ export async function prepareCreateSession(
     claimsFirstSpawn: false,
   });
 
-  return ok({ params, workspaceId, convInsert });
+  return ok({ params, workspaceId, convInsert, admitted });
+}
+
+/** The chat's answer to a creation in it, as a create result: a refusal carries the chat's reason. */
+export async function creationAdmitted(prepared: PreparedCreateSession): Promise<Result<void, CreateSessionError>> {
+  try {
+    await prepared.admitted;
+    return ok(undefined);
+  } catch (error) {
+    return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /**
@@ -184,6 +196,9 @@ export async function createSession(
 ): Promise<Result<CreateSessionSuccess, CreateSessionError>> {
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) return prepared;
+  // This creation starts no engine: there is nothing to overlap with the chat's answer, so it waits before writing.
+  const admitted = await creationAdmitted(prepared.data);
+  if (!admitted.success) return admitted;
 
   let convRow!: SessionRow;
   db.transaction((tx) => {

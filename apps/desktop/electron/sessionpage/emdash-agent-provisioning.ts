@@ -329,6 +329,12 @@ export interface ProvisionedSessionpageAgent {
   agentIdentityFacts?: { specialFocus: string | null }
   /** Dynamic facts for the session system bootstrap: the chat this session belongs to; absent when it belongs to none. */
   chatContext?: SessionpageChatContext
+  /**
+   * A fresh identity created in a chat: the chat's answer, which arrives after this returns. Resolves once the chat
+   * admitted it (or queued it for approval); rejects with the chat's reason after this creation's local identity was
+   * withdrawn. The creation awaits it at its end, so the engine starts meanwhile (session-birth-identity.ts).
+   */
+  admission?: Promise<void>
   event: SessionpageAgentProvisionedEvent
 }
 
@@ -388,6 +394,12 @@ const pendingProvisionedEvents = new Map<string, SessionpageAgentProvisionedEven
  * ❌ 撤行那一刻就收:那会让照跑的会话当场没了 gugu MCP。进程内记账:重启后 host 的活卡也没了,不会撞。
  */
 const withdrawnIdentityBySession = new Map<string, string>()
+/**
+ * Creations in a chat whose mint failed: the creation is being taken back (session-birth-identity.ts), so the session
+ * gets no identity. ❌ Mint again for it: its engine may ask after the local row was withdrawn, and a second mint into the
+ * same chat could land an agent for a session about to be deleted.
+ */
+const refusedBirthSessions = new Set<string>()
 let revokeAgentCards: ((agentUserId: string) => Promise<void>) | null = null
 
 /** 宿主收卡的口(main.ts:三个 gugu MCP host 的 `revokeSubject`)。没有 gugu MCP 卡的宿主(网页版无头宿主)不装。 */
@@ -669,6 +681,7 @@ export async function provisionSessionpageAgentForSession(
   // 它曾经是 `canProvisionSessionpageAgent` 的德摩根对偶,内联在这里、相距约 130 行、而且**不调用**它:
   // 于是"改了那个有名字的函数"与"改了真正把门的这一条"是两件事,产品会静默地不跟着变。
   if (!canProvisionSessionpageAgent(info.providerId, info.surface)) return null
+  if (refusedBirthSessions.has(info.sessionId)) return null
   // @@@4526 owner 删过这条会话的 agent ⇒ 这条会话此后**没有**可寻址身份,和上面那两道闸是同一种回答。
   //
   // 幂等键是花名册记录上缓存的 conversation id;owner 删除会把那条记录摘掉,于是"重开这条会话"与
@@ -883,11 +896,11 @@ async function provisionNewSessionpageAgentBinding(
   let directChatId: string
   let displayName: string
   let identityCreated: boolean
-  let seatedInBirth = false
+  let admission: Promise<void> | undefined
   if (!info.agentUserId?.trim()) {
     const fresh = await provisionFreshLocalFirst(info, deps, { env, ownerAuth: { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, userId: ownerUserId }, roster, birth, mark, afterBinding })
     guguAgentUserId = fresh.guguAgentUserId
-    seatedInBirth = fresh.seatedInBirth
+    admission = fresh.admission
     displayName = fresh.displayName
     directChatId = ''
     identityCreated = true
@@ -953,8 +966,9 @@ async function provisionNewSessionpageAgentBinding(
     chatId: directChatId,
     // 刚铸的身份:persona 必然为空 —— 不必再去库里读。
     ...(identityCreated ? { agentIdentityFacts: { specialFocus: null } } : {}),
-    // A fresh identity created in a chat was admitted before this returned; still unconfirmed = queued for approval.
-    ...(birth ? { chatContext: { chatId: birth.chatId, membership: seatedInBirth ? 'member' as const : 'unconfirmed' as const } } : {}),
+    // The chat answers in the background (admission); until then the seat is unconfirmed.
+    ...(birth ? { chatContext: { chatId: birth.chatId, membership: 'unconfirmed' as const } } : {}),
+    ...(admission ? { admission } : {}),
     event,
   }
 }
@@ -971,7 +985,7 @@ async function provisionFreshLocalFirst(
     mark: ReturnType<typeof provisionStage>
     afterBinding: Promise<void>
   },
-): Promise<{ guguAgentUserId: string; displayName: string; seatedInBirth: boolean }> {
+): Promise<{ guguAgentUserId: string; displayName: string; admission?: Promise<void> }> {
   const { env, ownerAuth, roster, mark } = ctx
   const agentType = normalizeAgentType(info.providerId)
   // 设备 id 是**铸公网身份**的入参(death-bind),本机身份不需要它 —— 冷的那一次是一发云往返
@@ -1017,10 +1031,11 @@ async function provisionFreshLocalFirst(
     nameMode: agentNameSerial(displayName, label) === null ? 'explicit' : 'serial',
     provisionalLocalRow: true,
   })
-  // Created in a chat: the agent exists only if the chat admits it, so the creation waits for that answer (mint and
-  // admission are one server transaction) and fails with the chat's reason. The failed job withdraws this local row.
-  const seatedInBirth = ctx.birth && !info.replacesRemovedIdentity ? isSeated(await minted) : false
-  return { guguAgentUserId, displayName, seatedInBirth }
+  // Created in a chat: mint and admission are one server transaction, and the chat's answer goes back to the creation,
+  // which awaits it after starting the engine. A refusal arrives after the failed job withdrew this local row.
+  const admission = ctx.birth && !info.replacesRemovedIdentity ? minted.then(() => undefined) : undefined
+  admission?.catch(() => undefined)
+  return { guguAgentUserId, displayName, ...(admission ? { admission } : {}) }
 }
 
 /** The chat admitted the agent (a queued approval request is not a seat). */
@@ -1076,8 +1091,8 @@ function startCloudBinding(
  * 公网那一发,在会话已经起来之后跑。成功:名字以服务端为准、进了的群回写名册,发「身份就绪」通知;
  * 失败(重试两次之后):记 failed、响亮打日志 —— 会话照跑,只是分享 / 云端投递这些**公网能力**不可用,
  * 下次重开这条会话再试。❌ 不拿供给锁:锁是给交互路径排队用的,后台一发云往返不该挡下一条会话。
- * Returns what the mint answered: the chat's admission status (null: no chat), or the mint's failure. A creation in a
- * chat awaits it (provisionFreshLocalFirst): there the failure fails the creation instead of leaving a running session.
+ * Returns what the mint answered: the chat's admission status (null: no chat), or — after the local row was withdrawn —
+ * the mint's failure. A creation in a chat awaits it (ProvisionedSessionpageAgent `admission`) and is taken back on failure.
  */
 function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   const log = createLogger('sessionpage/provision')
@@ -1092,7 +1107,6 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   cloudStateByAgent.set(job.guguAgentUserId, 'pending')
   const tracked = runCloudProvision(job, log, startedAt, minted.resolve)
     .catch(async (error: unknown) => {
-      minted.reject(error)
       cloudStateByAgent.set(job.guguAgentUserId, 'failed')
       pendingProvisionedEvents.delete(job.sessionId)
       log.error(
@@ -1105,7 +1119,7 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
         },
         job.provisionalLocalRow
           // #5419 会话本体照跑,但它此后没有 gugu 身份 —— ❌ 不留一个服务端查不到、却在名册里占着名字的联系人。
-          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; the session keeps running without a gugu identity'
+          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; a creation in a chat is taken back, any other session keeps running without a gugu identity'
           : '#5331 cloud identity provisioning failed — the session keeps running on its local identity; public-facing capabilities stay unavailable until the next start',
       )
       try {
@@ -1122,6 +1136,7 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           // No cloud identity was created; withdraw the provisional binding rather than retaining it for Restore.
           await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
           withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
+          if (job.birthGroup) refusedBirthSessions.add(job.sessionId)
         } else {
           const current = await currentCloudRosterRow(job)
           await updateAgent({ guguUserId: job.guguAgentUserId }, {
@@ -1129,6 +1144,8 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           }, job.env)
         }
       } catch { /* 名册写不进去就只剩日志 */ }
+      // Answered only now: whoever awaits the mint (a creation in a chat) finds this creation's local identity gone.
+      minted.reject(error)
       throw error
     })
     .finally(() => {

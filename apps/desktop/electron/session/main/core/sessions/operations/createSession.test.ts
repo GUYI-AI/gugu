@@ -15,11 +15,11 @@ const mocks = vi.hoisted(() => ({
   recordSessionPlatformModel: vi.fn(async () => {}),
   checkLocalHarnessAvailable: vi.fn(async () => null as unknown),
   resolveProjectFolder: vi.fn(async () => ({ kind: 'root' }) as unknown),
-  provisionIdentity: vi.fn(async (): Promise<unknown> => ({ guguAgentUserId: 'agent-1', chatId: '' })),
+  provisionIdentity: vi.fn(async (): Promise<unknown> => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
 }));
 
-// A creation in a chat binds its identity (mint + admission, one server transaction) before the row: the provisioner is
-// the host's, so it is stubbed with both answers; the workspace it runs in is the one named.
+// A creation in a chat binds its identity before the row; the chat's answer (mint + admission, one server transaction)
+// comes back as `admission`. The provisioner is the host's, so it is stubbed with both answers.
 vi.mock('@main/core/acp/emdash-mcp-injector', () => ({ getEmdashIdentityProvisioner: () => mocks.provisionIdentity }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/work/repo' }) }));
 
@@ -286,7 +286,10 @@ describe('createTask', () => {
       };
 
       it('a chat that refuses the agent fails the creation with its reason; nothing is written', async () => {
-        mocks.provisionIdentity.mockRejectedValueOnce(new Error('provision_agent_in_chat failed (400): member_limit_reached'));
+        mocks.provisionIdentity.mockResolvedValueOnce({
+          guguAgentUserId: 'agent-1', chatId: '',
+          admission: Promise.reject(new Error('provision_agent_in_chat failed (400): member_limit_reached')),
+        });
         const result = await createSession(params);
         expect(result).toEqual({
           success: false,
@@ -298,17 +301,28 @@ describe('createTask', () => {
 
       it('binds the identity in that chat before the row, on the leg the session runs', async () => {
         const order: string[] = [];
-        mocks.provisionIdentity.mockImplementationOnce(async () => { order.push('identity'); return { guguAgentUserId: 'agent-1', chatId: '' }; });
+        mocks.provisionIdentity.mockImplementationOnce(async () => {
+          order.push('identity');
+          return { guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve().then(() => { order.push('admitted'); }) };
+        });
         setupTransactionMock();
         const insert = mocks.transaction.getMockImplementation()!;
         mocks.transaction.mockImplementationOnce((cb: (tx: unknown) => void) => { order.push('row'); return insert(cb); });
         const result = await createSession(params);
         expect(result.success).toBe(true);
-        expect(order).toEqual(['identity', 'row']);
+        // This path starts no engine, so the chat's answer comes before the row.
+        expect(order).toEqual(['identity', 'admitted', 'row']);
         expect(mocks.provisionIdentity).toHaveBeenCalledExactlyOnceWith({
           sessionId: 'conv-1', providerId: 'codex', projectId: 'project-1', cwd: '/work/repo', displayName: expect.any(String),
           lifecycle: 'fresh', surface: 'tui', birthGroup: { chatId: 'chat-group-1', asTask: true },
         });
+      });
+
+      it('binding the identity locally fails the creation the same way', async () => {
+        mocks.provisionIdentity.mockRejectedValueOnce(new Error('session-page agent provisioning: owner not authenticated'));
+        const result = await createSession(params);
+        expect(result).toEqual({ success: false, error: { type: 'provision-failed', message: 'session-page agent provisioning: owner not authenticated' } });
+        expect(mocks.transaction).not.toHaveBeenCalled();
       });
 
       it('a provider without an agent identity cannot be created in a chat', async () => {
