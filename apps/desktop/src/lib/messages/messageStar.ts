@@ -1,3 +1,4 @@
+import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../realtimeChannel'
 import { chatDb } from '../supabase'
 import { readSignal, replica, useReplica } from '../replica'
 
@@ -5,13 +6,30 @@ export type StarMessage = { chat_id: string; seq: number; id: string }
 const PAGE = 100
 const beforeSeq = (seq: number) => Math.ceil(seq / PAGE) * PAGE + 1
 
+// One listener per account and model. A resubscription repairs hints missed while disconnected.
+export function watchMessageStars(refresh: () => void) {
+  return {
+    start(owner: string) {
+      let subscribed = false
+      const handle = subscribePrivateUserEventBus(owner, 'star_changed', refresh, {
+        onSubscribed() {
+          if (subscribed) refresh()
+          subscribed = true
+        },
+      })
+      return () => unsubscribePrivateUserEventBus(handle)
+    },
+  }
+}
+
 // At most PAGE messages have sequence numbers in this range. One read therefore covers every bubble in it,
-// even if every message is starred. Only keep mounted ranges, and reconcile them when returning to this device.
+// even if every message is starred. Keep recently viewed ranges when scrolling or switching chats.
 const starRange = replica({
   name: 'messageStarRange',
   scope: 'account',
   fresh: Infinity,
-  keep: 0,
+  keep: 5 * 60_000,
+  watch: watchMessageStars(() => { void starRange.refresh() }),
   refreshOnFocus: true,
   read: async (_owner, chatId: string, before: number): Promise<string[]> => {
     const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: before,

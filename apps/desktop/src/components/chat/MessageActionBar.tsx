@@ -28,7 +28,7 @@ export interface MessageActions {
  * mine (my read ring sits between the bubble and them). The slot is always reserved (--gg-msg-actions-w, which the message
  * column adds to its width and the bubble's max width leaves out), so showing the buttons never moves the bubble. Hover, keyboard focus or an open menu shows them.
  * They are centred on the bubble and stick to the visible edge of the list when a long bubble is half scrolled out
- * (messageBubbleChrome.css). No layer, no coordinates: a pop-out window draws them in its own row.
+ * (messageBubbleChrome.css). The inner row anchors the personal star at the bubble corner outside normal flow.
  * `actions` null = no bar in this row (phones use the long-press menu).
  */
 export function MessageActionRow({ mine, starMessage, actions, children }: { mine: boolean; starMessage?: StarMessage; actions: MessageActions | null; children: ReactNode }) {

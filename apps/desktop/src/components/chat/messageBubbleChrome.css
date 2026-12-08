@@ -115,10 +115,7 @@
   .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }
 
-/* The corner badge is outside the bubble's flow. IconButton supplies its phone touch target and keyboard focus. */
+/* Keep the shared small IconButton dimensions: its phone hit area extends to the touch control size. */
 [data-message-bubble-row] .gg-message-star {
-  width: 20px;
-  height: 20px;
   background: var(--bg);
-  border: 1px solid var(--border-subtle);
 }

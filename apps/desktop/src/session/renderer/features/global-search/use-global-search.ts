@@ -20,12 +20,12 @@ import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
-import { subscribeStarChange } from '@/lib/messages/messageStar'
+import { subscribeStarChange, watchMessageStars } from '@/lib/messages/messageStar'
 
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
 
-type MessageRow = { id: string; seq: number; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean
+type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean
   /** The message calls the reader (an @, @all or a reply to them): the database's rule, the one the @me filter uses. */
   mentions_reader: boolean }
 
@@ -56,26 +56,17 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[], throughSeq?: number): Promise<MessageRow[]> => {
+  read: async (owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
-    const signal = readSignal()
-    const rows: MessageRow[] = []
-    let before: number | undefined
-    do {
-      const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
-        p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null,
-        ...(throughSeq !== undefined && { p_with_topics: false, p_before_seq: before }) }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const page = data as MessageRow[]
-      rows.push(...page)
-      if (throughSeq === undefined || page.length < SEARCH_LIMIT) break
-      before = page[page.length - 1]!.seq
-    } while (before > throughSeq)
-    return visibleMessageRows(owner, rows)
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }).abortSignal(readSignal())
+    if (error) throw new Error(error.message)
+    return visibleMessageRows(owner, data as MessageRow[])
   },
   fresh: 5_000,
   keep: 30_000,
+  watch: watchMessageStars(() => { void messageSearch.refresh() }),
 })
 
 // A star set or removed changes what a search for stars finds, and every row's starred.
@@ -197,7 +188,7 @@ export const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boole
 const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
 
 /** Merge the cloud messages and this device's indexed session turns: by relevance when searching everywhere, else newest first. */
-export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean, throughSeq?: number): SearchView {
+export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
@@ -206,12 +197,10 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
-  const options = { keepPrevious: throughSeq === undefined }
+  const options = { keepPrevious: true }
   const fromId = from?.userId ?? null, starred = kinds.includes('starred')
   const kindsAsked = kinds.filter((kind) => kind !== 'starred').sort()
-  const messageArgs: Parameters<typeof messageSearch.key> = [query, inChat?.chatId ?? null, fromId, starred, kindsAsked]
-  if (throughSeq !== undefined) messageArgs.push(throughSeq)
-  const messages = useReplica(messageSearch, messagesApply ? messageArgs : null, options)
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
