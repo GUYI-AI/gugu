@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { notificationAudience } from '@/components/chat/notificationAudience'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
@@ -209,7 +210,7 @@ it.each(['zh-CN', 'en-US'] as const)('lays the %s explanation diagram out from i
   expect(Math.abs(centre(targets[1]) - (line.top + line.height * 3 / 4))).toBeLessThanOrEqual(1)
 })
 
-it('previews a self-reply with the address that the send actually submits', async () => {
+it('previews inherited recipients and submits a self-reply without explicit mentions', async () => {
   await mount(agents, { messageId: 'my-message', senderName: 'Me', content: '@Agent 2',
     source: { sender_user_id: 'user-1', to_user_ids: [members[2].id], is_whisper: false } })
   await type('hello')
@@ -219,5 +220,20 @@ it('previews a self-reply with the address that the send actually submits', asyn
   })
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('reply sent', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][1]).toMatchObject({ replyToMessageId: 'my-message', toUserIds: null })
+  expect(send.mock.calls[0][1]).toMatchObject({ replyToMessageId: 'my-message', toUserIds: [] })
+})
+
+it('keeps sending available when the backend has no preview RPC', async () => {
+  await mount()
+  const missing = { code: 'PGRST202', message: 'Missing preview RPC' }
+  audienceRpc.mockResolvedValue({ data: null, error: missing })
+  await type('hello')
+  await until('missing RPC recorded', () => {
+    const reading = notificationAudience.peek('notification-room', null, null)
+    return reading.state !== 'unknown' && reading.error?.message === missing.message
+  })
+  expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('sent without a preview', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
 })

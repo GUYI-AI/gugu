@@ -62,6 +62,26 @@ export default {
     },
     "turnFailure": {
       "reply": {
+        "fiveHourQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its 5-hour limit",
+          "tail": ". "
+        },
+        "weeklyQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its weekly limit",
+          "tail": ". "
+        },
+        "monthlyQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its monthly limit",
+          "tail": ". "
+        },
+        "creditsQuota": {
+          "lead": "I have ",
+          "cause": "run out of Gugu credits",
+          "tail": ". "
+        },
         "quota": {
           "lead": "My model account has ",
           "cause": "run out of quota",
@@ -116,6 +136,8 @@ export default {
       },
       "state": {
         "quota": "out of credits",
+        "fiveHourQuota": "5-hour limit reached",
+        "creditsQuota": "out of Gugu credits",
         "weeklyQuota": "weekly limit reached",
         "monthlyQuota": "monthly limit reached",
         "modelUnavailable": "model unavailable"
@@ -123,6 +145,8 @@ export default {
       "stateAction": "{{name}}: {{state}}. Click to change model",
       "authentication": "The model service refused authorization for this reply.",
       "network": "The connection to the model service was interrupted; this reply could not be completed.",
+      "fiveHourQuota": "5-hour usage limit reached. This account cannot reply right now.",
+      "creditsQuota": "Out of Gugu credits. Top up or choose another model, then retry.",
       "weeklyQuota": "Weekly usage limit reached. This account cannot reply right now.",
       "monthlyQuota": "Monthly usage limit reached. This account cannot reply right now.",
       "rateLimited": "Too many requests. Please try again shortly.",
@@ -168,7 +192,7 @@ export default {
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "The connection is stuck; reading resumes where it stopped once it recovers…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "imageInViewer": "Pictures open in the image viewer.", "openInViewer": "Open in image viewer", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "The connection is stuck; reading resumes where it stopped once it recovers…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -881,6 +905,8 @@ export default {
       "more": "More",
       "openTopic": "Open a topic",
       "star": "Star",
+      "starMenu": "Starred message actions",
+      "findInSearch": "Find in search",
       "starFailed": "Could not change the star",
       "unstar": "Unstar",
       "react": "React",
@@ -928,11 +954,6 @@ export default {
       }
     },
     "showQuoted": "Go to the quoted message",
-    "htmlRender": {
-      "close": "Close",
-      "expand": "Expand",
-      "title": "Rendered page"
-    },
     "svgFigure": {
       "invalid": "This SVG could not be drawn: it is not a well-formed SVG document",
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",

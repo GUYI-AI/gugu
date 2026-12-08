@@ -57,7 +57,7 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
  */
 const OPENCODE_V2_TERMINAL_UNSUPPORTED = {
   unsupportedFrom: '2.0.0',
-  unsupportedHint: 'OpenCode 2.x does not support Terminal mode yet. Start the conversation in General mode.',
+  unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
 } as const;
 
 export const opencodeSessionBundleDescriptor = {

@@ -319,6 +319,9 @@ export interface AcpStorageForkContext {
 export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolean; autoReviewUnavailable?: boolean; autoReviewByHaiku?: boolean;
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
 
+/** A failure explained in the person's language: a session-catalog key and its parameters. */
+export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+
 export interface IAcpBehavior {
   /**
    * Reuse vendor metadata from a real new/load/fork response. Called before that request is sent; the returned
@@ -328,11 +331,13 @@ export interface IAcpBehavior {
    */
   observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli'>): Promise<(response: unknown) => Promise<void>>;
   /**
-   * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
-   * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
-   * its exit and `stderrTail`, its last lines).
+   * What a failure means for the person, as a key of the renderer's session catalog plus its parameters (plugins
+   * have no catalog; see `acp.startup.noticeKey`); undefined = nothing to add. The runtime puts it on the failure as
+   * `data.explanation` and the panel shows it in the UI's language. Asked when a model cannot be applied at start,
+   * and when the agent exits before answering `initialize` (then `cause.data` carries its exit and `stderrTail`,
+   * its last lines).
    */
-  explainError?(cause: SerializedError): string | undefined;
+  explainError?(cause: SerializedError): AcpErrorExplanation | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */

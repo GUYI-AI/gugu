@@ -48,7 +48,7 @@ it('keeps a wide markdown table inside a phone message bubble', async () => {
 
   await until('markdown table rendered', () => !!harness.container.querySelector('.gg-md table'))
   const bubble = harness.container.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!
-  const tableScroller = harness.container.querySelector<HTMLElement>("[data-streamdown='table-wrapper'] > div")!
+  const tableScroller = harness.container.querySelector<HTMLElement>('.gg-md .gg-md-table-scroll')!
   const viewportRight = harness.container.getBoundingClientRect().right
 
   expect(bubble.getBoundingClientRect().right, 'the bubble escaped the phone viewport').toBeLessThanOrEqual(viewportRight)

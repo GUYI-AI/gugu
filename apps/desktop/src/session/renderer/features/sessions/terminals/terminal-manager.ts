@@ -28,7 +28,8 @@ export class TerminalManagerStore implements IDisposable {
     this.sessionId = sessionId;
 
     this.list = new Resource<Terminal[]>(
-      () => rpc.terminals.getTerminalsForSession(sessionId),
+      // The project id only routes the call to the machine that has them (another machine's is its alias).
+      () => rpc.terminals.getTerminalsForSession(sessionId, projectId),
       [{ kind: 'demand' }]
     );
 

@@ -371,7 +371,7 @@ export function ChatRoot(props: ChatRootProps) {
     { equals: (a, b) => a.length === b.length && a.every((turn, index) => turn === b[index]) });
 
   // Assemble the full ChatCaches bundle from context (shared) + state (parse).
-  // Leaf components (Code.tsx, Diff.tsx) consume this via useCaches().
+  // Leaf components (the html block, Diff.tsx) consume this via useCaches().
   // Memo so it recomputes when the model swaps (new parseCaches).
   const caches = createMemo<ChatCaches>(() => ({
     ...props.context.sharedCaches,
@@ -393,7 +393,6 @@ export function ChatRoot(props: ChatRootProps) {
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
     ...props.commands?.(),
-    isLatestTurn: (turnId: string) => latestTurnId() === turnId,
   });
   const editingMessage = () => commands().editingMessage;
   const [composerPlacement, setComposerPlacementSignal] = createSignal<ComposerPlacement>(

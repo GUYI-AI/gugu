@@ -34,15 +34,13 @@ describe('the folders offered to a new Agent', () => {
   ];
   const owned = (id: string) => id !== 'phone';
 
-  it('in a group: the group\'s mounts, nothing else', () => {
-    expect(agentFolderPlaces({ groupMounts: [remote], remembered: local, mounts, owned, first: 'desktop' })).toEqual([remote]);
+  it('orders task mounts by the last choice, then by computer and date, listing each place once', () => {
+    expect(agentFolderPlaces([...mounts, mounts[0]!], { remembered: other, owned, first: 'desktop' })).toEqual([other, local]);
+    expect(agentFolderPlaces(mounts, { remembered: null, owned, first: 'desktop' })).toEqual([local, other]);
   });
 
-  it('outside one: the folder used last, then my computers\' mounts, the first computer\'s first, each once', () => {
-    expect(agentFolderPlaces({ groupMounts: null, remembered: other, mounts, owned, first: 'desktop' }))
-      .toEqual([other, local]);
-    expect(agentFolderPlaces({ groupMounts: null, remembered: null, mounts, owned, first: null }))
-      .toEqual([other, local]);
+  it('does not add a remembered path that has no task mount on that device', () => {
+    expect(agentFolderPlaces(mounts, { remembered: remote, owned, first: null })).toEqual([other, local]);
   });
 });
 

@@ -239,28 +239,20 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
   // One frontier Map per mounted instance — persists across streaming chunks
   // because the <For> in UnitRow keeps this component alive. Shared by ref with
   // StreamContext so an html block can update it after each paint without reactivity.
-  //
-  // `streaming` and `settledCount` are reactive accessors so Code.tsx effects
-  // track the per-block settled transition (fence close or blank-line boundary)
-  // and highlight each block exactly once when it crosses that boundary.
   const parsed = createMemo(() => {
     const ctx = mCtx();
-    if (!ctx) return { blocks: [] as Block[], settledCount: 0 };
-    const blocks = props.data.streaming
+    if (!ctx) return [] as Block[];
+    return props.data.streaming
       ? ctx.caches.parseBlocksStreaming(props.data.id, props.data.text)
       : ctx.caches.parseBlocks(props.data.id, props.data.text);
-    const settledCount = props.data.streaming
-      ? ctx.caches.settledBlockCount(props.data.id)
-      : blocks.length;
-    return { blocks, settledCount };
   });
 
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true, () => parsed().settledCount);
+  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
 
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
     if (!ctx) return null;
-    const blocks = parsed().blocks;
+    const blocks = parsed();
     if (blocks.length === 0) return null;
     return layoutBlockStack(blocks, ctx, { isCollapsed: ctx.isCollapsed });
   });

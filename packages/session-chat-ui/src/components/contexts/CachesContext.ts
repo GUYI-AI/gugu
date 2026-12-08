@@ -5,7 +5,7 @@
  * ChatRoot (or any test harness) provides the bundle via:
  *   <CachesContext.Provider value={caches}>…</CachesContext.Provider>
  *
- * Render leaf components that need caches (Code.tsx, Diff.tsx, etc.) call
+ * Render leaf components that need caches (the html block, Diff.tsx, etc.) call
  * `useCaches()` to read the bundle rather than accessing module-level state.
  *
  * The context default is the module-level fallback bundle so that direct-mount

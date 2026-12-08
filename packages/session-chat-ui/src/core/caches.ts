@@ -216,13 +216,6 @@ export type ParseCaches = {
    *     context.
    */
   parseBlocksStreaming(id: string, markdown: string): Block[];
-  /**
-   * Returns the number of blocks currently in the stable settled prefix for a
-   * streaming message. Blocks with index `< settledBlockCount(id)` have crossed
-   * a safe parse boundary and will not be re-parsed. Returns 0 when no record
-   * exists (not streaming / not yet parsed).
-   */
-  settledBlockCount(id: string): number;
   /** Drop all parse caches. Call when the ChatState disposes or its transcript is released. */
   clearAll(): void;
 };
@@ -456,10 +449,6 @@ export function createParseCaches(
         : parsedGrowingBlocks;
 
       return growingBlocks.length > 0 ? [...rec.stableBlocks, ...growingBlocks] : rec.stableBlocks;
-    },
-
-    settledBlockCount(id) {
-      return streamCache.get(id)?.counter ?? 0;
     },
 
     clearAll() {

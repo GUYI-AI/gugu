@@ -58,6 +58,7 @@ export type AppHostAction =
   | { kind: 'setTabBadge'; badge: number | string | null }
   | { kind: 'setTabDirty'; tabId: string; dirty: boolean; webContentsId: number }
   | { kind: 'openBrowserTab'; url: string }
+  | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
   | { kind: 'reportError'; message: string }
   /** The page loaded another document (a reload, another of the App's pages): what the old one said about itself goes. */
   | { kind: 'newDocument' }
@@ -119,6 +120,10 @@ export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
 
 /** #7158 Main asks the window which project its task list has a session under: `{ sessionId }` → the project id, or null. */
 export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
+
+export const APP_FOLDER_TERMINAL_OFFER_METHOD = 'extensions.folderTerminalOffer';
+/** null: not offered (the terminal switch is off). */
+export type FolderTerminalOffer = { ok: true } | { ok: false; reason: string } | null;
 
 /**
  * `gugu.dispatch` naming no target: main asks the window that draws the page to let the person pick one (`DispatchSheet`):

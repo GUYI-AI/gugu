@@ -20,11 +20,8 @@
  * paints, so the next streaming tick finds the correct frontier without any
  * extra reactivity.
  *
- * `streaming` and `settledCount` are reactive accessors (not plain values).
- * Code.tsx reads them to highlight each block as soon as it crosses a safe
- * parse boundary (fence close or blank line), rather than waiting for the
- * whole message to commit. Using accessors (not plain values in the context)
- * is necessary because Solid context values are not reactive when swapped.
+ * `streaming` is a reactive accessor (not a plain value): a Solid context value
+ * is not reactive when swapped.
  */
 
 import { createContext, untrack, useContext } from 'solid-js';
@@ -38,14 +35,6 @@ type StreamAnimation = {
    * false once the message commits.
    */
   streaming: Accessor<boolean>;
-  /**
-   * Reactive accessor: the number of blocks currently in the stable settled
-   * prefix for this message. A block at index `i` has crossed a safe parse
-   * boundary (fence close or blank line outside a fence) when `i < settledCount()`.
-   * Code blocks use this to highlight as soon as they settle rather than
-   * waiting for the whole message to commit.
-   */
-  settledCount: Accessor<number>;
   /** True once the reply's text differs from what it was when the row mounted. */
   grewSinceMount: Accessor<boolean>;
 };
@@ -59,7 +48,7 @@ export const useStreamAnimation = (): StreamAnimation | null => useContext(Strea
  * One row's StreamAnimation, made once per mounted row: its frontier persists across streaming chunks because the
  * row stays mounted while its message grows.
  */
-export function createStreamAnimation(text: Accessor<string>, streaming: Accessor<boolean>, settledCount: Accessor<number>): StreamAnimation {
+export function createStreamAnimation(text: Accessor<string>, streaming: Accessor<boolean>): StreamAnimation {
   const mounted = untrack(text);
-  return { frontier: new Map(), streaming, settledCount, grewSinceMount: () => text() !== mounted };
+  return { frontier: new Map(), streaming, grewSinceMount: () => text() !== mounted };
 }

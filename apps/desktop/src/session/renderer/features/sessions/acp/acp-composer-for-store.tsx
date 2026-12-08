@@ -122,15 +122,8 @@ import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { startupPlaceholderKey } from './startup-placeholder';
-import { enUSMessages, type SessionMessageKey } from '@renderer/localization/messages';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
-function declaredMessageKey(key: string | null | undefined): SessionMessageKey | undefined {
-  if (!key) return undefined;
-  if (!Object.prototype.hasOwnProperty.call(enUSMessages, key)) {
-    throw new Error(`ACP startup notice '${key}' is not present in the session message catalog`);
-  }
-  return key as SessionMessageKey;
-}
 
 // ── Composer for a single store ────────────────────────────────────────────────
 //
@@ -414,7 +407,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     historyLoading: store.historyLoading,
     noticeKey: providerCapabilities?.acp.startup?.noticeKey,
   });
-  const startupPlaceholderKeyValue = declaredMessageKey(startupPlaceholder);
+  const startupPlaceholderKeyValue = declaredMessageKey(startupPlaceholder, 'ACP startup notice');
   // 会话内的「咕咕提供的模型」目录 —— 与新建任务那侧同一个 hook、同一份真值。
   // 档位下拉与「当前选中哪一行」必须读同一张表 —— 两处各查一次,改一处漏一处就会
   // 出现「摆着三档,却哪一档都没选中」。
@@ -1122,7 +1115,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
-        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
+        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       {promptEditor.preview}
