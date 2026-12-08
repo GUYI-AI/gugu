@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
+import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
 
 const mocks = vi.hoisted(() => ({
   binding: null as null | {
@@ -206,6 +207,12 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     expect(dom.window.document.body.textContent).not.toContain('ECONNRESET');
     expect(dom.window.document.body.textContent).toContain('agentsPage.signInRetry');
     expect(mocks.logged).toHaveLength(1);
+  });
+
+  it('宿主拒绝起这趟登录 ⇒ 把它说的原因摆出来,不只说「登录未完成」', async () => {
+    mocks.startFailure = new LoginRefusedError('现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。');
+    await render();
+    expect(q('agent-sign-in-failed')?.textContent).toContain('现有 CLI 配置不支持在这里重新登录');
   });
 
   it('读数翻成已登录 ⇒ 收掉登录进程并算成功', async () => {

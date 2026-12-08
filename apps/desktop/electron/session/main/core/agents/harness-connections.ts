@@ -513,7 +513,12 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     return reconcileCodexNativeReference({ sourceRoot, managedRoot: paths.nativeRoot,
     stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
-    commit: value => registry.commitCodexNativeReference(value),
+    commit: async value => {
+      await registry.commitCodexNativeReference(value);
+      if (value.aliases.length) log.info('Codex sign-ins merged into the existing CLI configuration', {
+        merged: value.aliases, kept: value.retained.map(row => row.id), selected: value.defaultId,
+      });
+    },
     beforeMove: () => prepareMigration('codex'),
     });
   })();
