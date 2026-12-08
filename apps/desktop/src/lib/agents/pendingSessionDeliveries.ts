@@ -45,7 +45,9 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
   const rows = view.pending.items.filter(row => !waitingInQueue(row, view.hold))
-  const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
+  // A row that waits in the queue is drawn there, whatever this projection drew before (a stop held it after it went).
+  const waiting = new Set(view.pending.items.filter(row => !rows.includes(row)).map(row => row.messageId))
+  const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)].filter(id => !waiting.has(id)))
   const tail = turns.at(-1)
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)

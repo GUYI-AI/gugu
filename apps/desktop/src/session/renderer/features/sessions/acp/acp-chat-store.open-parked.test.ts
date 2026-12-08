@@ -1178,7 +1178,8 @@ describe('the first message keeps one place while its session starts', () => {
     const running = { ...turn('live', 9), items: [] };
     runInAction(() => store.chatState.transcript.activeTurn.set(running));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages).toEqual([]));
+    // Taken by the agent: drawn accepted until its echo lands, under the running turn that keeps its place.
+    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages.map(input => [input.id, input.delivery?.state])).toEqual([['m-first', 'accepted']]));
     expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('live');
   });
 

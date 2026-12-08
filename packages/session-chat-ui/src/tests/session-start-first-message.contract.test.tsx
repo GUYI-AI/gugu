@@ -467,7 +467,7 @@ describe('incoming deliveries share the transcript layout', () => {
     // turn-1 only compacts: that step is the turn, with no process header over it (option A, owner 2026-11-30), ❌ a divider.
     expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toContain('Compacting context…')
     expect(host.querySelector('[data-slot="compaction"]')).toBeNull()
-    expect(host.textContent).toContain('Stopped')
+    expect(host.textContent).toContain('You stopped')
     expect(host.textContent).toContain('Host status remains visible')
     // Geometry is read once the rows stop moving: the markers are replaced a frame before the rows above them finish
     // measuring, and a loaded CI runner read two rows overlapping by 3.6px in that frame (#2597 run 43288653984).
