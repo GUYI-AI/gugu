@@ -65,7 +65,7 @@
     "string": "T K G A W w E H",
     "saw": "一轮结束时，消息之后才写出来的字，跳到了消息上面。",
     "focus": [
-      "[data-item-id='rv-claude:ref:0:message:a1']",
+      "[data-item-id='rv-claude:ref:0:message:a2']",
       "[data-rv-id*='00000001']"
     ],
     "status": "已在产品复现（RO1）",
