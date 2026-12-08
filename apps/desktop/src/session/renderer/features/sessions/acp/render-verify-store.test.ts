@@ -70,8 +70,9 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
     await settle();
   };
   await push();
-  const opening = store as unknown as { _historyGeneration: number; _openHistory(generation: number): Promise<void> };
-  await opening._openHistory(opening._historyGeneration);
+  // As the page opens a session: the host's queue and the sender's outbox are watched from here (`bootstrap`).
+  store.bootstrap();
+  await settle();
   store.session = { sessionState: { current: () => sessionState.get() } } as never;
   await push();
   const page = (): Seen[] => {
