@@ -327,7 +327,8 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
       ...(prompt.sentAt !== undefined ? { at: prompt.sentAt } : {}),
       role: 'user',
       text: prompt.text,
-      _meta: { guguClientMessageId: prompt.id },
+      // The optimistic row says so (@@@rv-marker): a record's copy can carry the same client id as its own id.
+      _meta: { guguClientMessageId: prompt.id, guguOptimistic: true },
       attachments: prompt.attachments,
       ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
       ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),

@@ -12,7 +12,7 @@ export const INPUT_SEND_FAILURE_HEIGHT = 22;
 function sendLook(item: ChatMessage, status: ChatMessage['sendStatus']): 'sending' | 'delivered' | 'failed' | null {
   if (item.publicationFailed) return 'failed';
   const marker = saidMarker({ ...item, sendStatus: status });
-  return marker && status ? SAID_LOOK[marker.state] : inputSendLook(status);
+  return marker ? SAID_LOOK[marker.state] : inputSendLook(status);
 }
 export const inputSendStatusHeight = (item: ChatMessage): number => sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
