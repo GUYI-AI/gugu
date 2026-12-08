@@ -1,8 +1,11 @@
 import { observable, runInAction } from 'mobx';
 import { messageForUser } from '@/lib/account/userFacingError';
+import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { rpcOn } from '@renderer/lib/ipc';
 import { aliasFixedId } from '@renderer/lib/machine-routing';
 import { PtySession } from '@renderer/lib/pty/pty-session';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
@@ -79,7 +82,7 @@ class ChatFolderTerminals implements WorkspaceTerminals {
             session.destroy();
             runInAction(() => {
               this.sessions.delete(id);
-              this.failures.set(id, messageForUser(error));
+              this.failures.set(id, failureText(place, error));
             });
           });
       },
@@ -89,6 +92,15 @@ class ChatFolderTerminals implements WorkspaceTerminals {
       this.sessions.set(id, session);
     });
   }
+}
+
+/** Why no shell came: a machine whose Gugu predates folder terminals says so by name, as other features do (TOO_OLD_CODES). */
+function failureText(place: FolderTerminalPlace, error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (place.deviceId && typeof code === 'string' && TOO_OLD_CODES.has(code)) {
+    return translateSessionMessage('remoteHost.notice.serverTooOld', { device: remoteHostsStore.device(place.deviceId)?.label ?? place.name });
+  }
+  return messageForUser(error);
 }
 
 const byChat = new Map<string, ChatFolderTerminals>();
