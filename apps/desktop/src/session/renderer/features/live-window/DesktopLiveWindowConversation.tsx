@@ -73,6 +73,7 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   // The page's own tab on screen already shows it: a small window over the chat would show the same page twice.
   const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind) : null;
   const tabShown = !!sourceTab && sourceTabShown(layout, sourceTab.kind);
+  useEffect(() => { live.conversation.setSourceTabShown(tabShown); }, [live.conversation, tabShown]);
   return <div data-live-window-chat={chatTabId} className="contents">
     {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow
       source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}

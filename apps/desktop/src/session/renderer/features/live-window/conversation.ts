@@ -20,6 +20,7 @@ export class LiveWindowConversation {
   private pictures = new Map<string, Picture>();
   private context: LiveWindowContext;
   private operating = false;
+  private sourceTabShown = false;
   private visible = new Set<string>();
   private generation = 0;
   private offSources: (() => void) | null = null;
@@ -54,6 +55,12 @@ export class LiveWindowConversation {
     this.publish();
     // A turn ending does not end the picture: the person keeps watching and using it.
     if (value && this.context.shown) void this.refresh();
+  }
+  /** The source's own tab is on screen (desktop): the page is shown there, so no picture of it is drawn or streamed. */
+  setSourceTabShown(shown: boolean): void {
+    if (this.sourceTabShown === shown || this.disposed) return;
+    this.sourceTabShown = shown;
+    this.inputState();
   }
   setVisible(holder: string, shown: boolean): void {
     if (this.disposed) return;
@@ -130,7 +137,8 @@ export class LiveWindowConversation {
     this.model.observe(this.context, sources);
   }
   private startPictures(): void {
-    if (!this.context.shown || this.context.connected === false || this.disposed || this.model.getSnapshot().presentation?.mode === 'closed') return;
+    if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTabShown
+      || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
       if (!picture.present || !displayed.has(picture.source.id) || picture.view || picture.opening) continue;
@@ -189,7 +197,7 @@ export class LiveWindowConversation {
   }
   private inputState(): void {
     const snapshot = this.model.getSnapshot(), state = snapshot.presentation;
-    if (state?.mode === 'closed') {
+    if (state?.mode === 'closed' || this.sourceTabShown) {
       for (const picture of this.pictures.values()) this.freeze(picture);
       return;
     }

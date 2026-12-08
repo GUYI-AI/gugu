@@ -111,6 +111,17 @@ describe('live conversation picture lifetime', () => {
     expect(s.unwatch).not.toHaveBeenCalled();
     expect(s.report).not.toHaveBeenCalled();
   });
+  it('streams no picture while the source tab is on screen, and resumes once it leaves', async () => {
+    const s = setup();
+    s.current.setOperating(true); s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    s.current.setSourceTabShown(true);
+    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
+    s.current.setSourceTabShown(false);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
+    expect(s.report).not.toHaveBeenCalled();
+  });
   it('reconciles a closed browser stream before the surrounding agent turn ends', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));

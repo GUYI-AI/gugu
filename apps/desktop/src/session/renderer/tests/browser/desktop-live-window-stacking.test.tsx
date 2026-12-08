@@ -20,7 +20,7 @@ vi.mock('../../features/live-window/use-live-window-conversation', () => ({
   useLiveWindowConversation: () => {
     const snapshot = useSyncExternalStore(state.model.subscribe, state.model.getSnapshot);
     return { ...snapshot, sources: snapshot.sources.map(source => ({ ...source, picture: <div>Live picture</div> })),
-      conversation: state.model, dispatch: state.model.dispatch.bind(state.model) };
+      conversation: Object.assign(state.model, { setSourceTabShown: () => {} }), dispatch: state.model.dispatch.bind(state.model) };
   },
 }));
 const chatPane = vi.hoisted(() => ({ paneId: 'pane', pane: {
