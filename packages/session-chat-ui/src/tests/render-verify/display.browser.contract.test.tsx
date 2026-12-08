@@ -102,10 +102,12 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
           const o = now.find((x) => x.id === p.id);
           if (o && p.box.top < was.box.top && o.box.top > d.box.top) above.push(`${p.id} moved below it`);
         }
-        // The three folds the spec allows (§三 5) are judged as such; a trace that folds because an insert closed its
-        // paragraph is not one of them (the spec names a run finishing), so it is reported under its own name.
+        // §三 5's exception: a paragraph's trace folds the moment the paragraph closes (it ran out or an insert closed
+        // it; yangchichi 12-08 #201). Folding at any other moment moves a closed paragraph: a violation.
         const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
-        report(ownTraceFolded ? 'R5 the trace folds when an insert closes its paragraph' : 'R5 closed paragraph keeps its place', `${d.id}: top ${Math.round(was.box.top)}→${Math.round(d.box.top)}, height ${Math.round(was.box.height)}→${Math.round(d.box.height)}; above it: ${above.join(', ') || 'nothing changed'}`);
+        const closedThisStep = atStepStart.some((p) => p.paragraph === d.paragraph && p.open);
+        if (ownTraceFolded && closedThisStep) continue;
+        report(ownTraceFolded ? 'R5 the trace folds after its paragraph closed' : 'R5 closed paragraph keeps its place', `${d.id}: top ${Math.round(was.box.top)}→${Math.round(d.box.top)}, height ${Math.round(was.box.height)}→${Math.round(d.box.height)}; above it: ${above.join(', ') || 'nothing changed'}`);
       }
     }
     before = now;
