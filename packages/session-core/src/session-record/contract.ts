@@ -1246,6 +1246,7 @@ const REMOTE_FAILURE_KIND_BY_CODE: Readonly<Record<string, RemoteFailureKind>> =
   project_not_found: 'folder-unavailable',
   project_open_failed: 'folder-unavailable',
   project_not_open: 'folder-unavailable',
+  folder_not_in_project: 'folder-unavailable',
   device_offline: 'machine-unreachable',
   timeout: 'machine-unreachable',
   // The task-host client's own refusal while the directory says that machine is away (session-host-client `connect`).
