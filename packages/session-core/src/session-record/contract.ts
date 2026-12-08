@@ -386,6 +386,17 @@ type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
  * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
  * a reader then reads the turns as before. Every snapshot and batch carries it whole.
  */
+/** A message from another source than the agent (the person's, a delivery), as its host holds it (`inserts.ts`). */
+export type TimelineInsert = {
+  /** The host's id of the message: what its echo in the agent's turn carries (`matchesDeliveryIdentity`). */
+  id: string;
+  text: string;
+  sentAt?: number;
+  annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
+  undelivered?: true;
+};
+
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
   /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
@@ -582,6 +593,11 @@ export interface SessionTimeline {
    * 宿主把**活运行时**里这条会话的排队提示（`session.state` 的 `queuedPrompts`）整份同步进来（ACP 腿）。
    */
   syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[]): void;
+  /**
+   * The messages from other sources than the agent that the host holds for this session now (`inserts.ts`), whole,
+   * oldest first: each is drawn from the moment it is first told here, where the timeline then ends.
+   */
+  syncInserts(inserts: readonly TimelineInsert[]): void;
   syncLiveReply(reply: SessionLiveReply | null): void;
   syncTerminals(terminals: readonly TerminalState[]): void;
   /**

@@ -1,4 +1,4 @@
-import { pendingInputPosition, pendingPromptLanded, pendingPromptNativeEcho, type PendingPrompt } from '@session-chat/state/pending-prompt'
+import { pendingPromptLanded, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { lifeHoldIsFailure, type LifeView } from '@/session/shared/core/sessions/session-life'
 import { sessionInputBaseline } from '../pendingSessionInput'
@@ -43,23 +43,20 @@ function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boo
 export function projectSessionPendingDeliveries(previous: readonly PendingPrompt[], view: LifeView | null,
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
-    || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
+    || !pendingPromptLanded(input, turns))
   const rows = view.pending.items.filter(row => !waitingInQueue(row))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
   const tail = turns.at(-1)
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)
     const row = rows.find(input => input.messageId === id)
-    // Discarded/settled host rows leave the projection; new rows need a prompt to track their echo.
-    if (!row && (!prior || prior.delivery?.state === 'unknown' || prior.delivery?.state === 'failed')) return []
-    const input: PendingPrompt = prior ?? { id, text: row!.text, sentAt: row!.sentAt, received: readDeliveryEnvelope(row!.text) !== null,
-      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true, position: pendingInputPosition(tail),
-      ...(row!.annotations?.length ? { annotations: row!.annotations } : {}) }
-    const stopped = view.hold === 'user-stop' && row?.state === 'queued'
-    const delivery = deliveryReceipt(row, view, prior, stopped)
-    const nativeEcho = pendingPromptNativeEcho(input, turns)
-    if (!stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && nativeEcho) return []
-    return [{ ...input, starting, stopped, delivery, nativeEcho }]
+    // A row the host let go of leaves the projection: the timeline draws its message from then on.
+    if (!row) return []
+    const input: PendingPrompt = prior ?? { id, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
+      hostSequence: row.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true,
+      ...(row.annotations?.length ? { annotations: row.annotations } : {}) }
+    const stopped = view.hold === 'user-stop' && row.state === 'queued'
+    return [{ ...input, starting, stopped, delivery: deliveryReceipt(row, view, prior, stopped) }]
   }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 

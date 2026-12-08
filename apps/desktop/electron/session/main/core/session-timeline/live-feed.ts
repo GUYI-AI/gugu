@@ -14,6 +14,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
+import { lifeInserts } from '@shared/core/sessions/session-life';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -32,11 +33,13 @@ function attachPendingRequests(entry: TimelineEntry): void {
   let runtimeQueue: QueuedPrompt[] = [];
   const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]
     .map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+  const syncInserts = () => { if (isLifeSession(entry.conversationId)) entry.timeline.syncInserts(lifeInserts(sessionLife().read(entry.conversationId))); };
   const stopLife = onSessionLifeView(view => {
     if (entry.disposed) stopLife();
-    else if (view.sessionId === entry.conversationId) syncQueue();
+    else if (view.sessionId === entry.conversationId) { syncQueue(); syncInserts(); }
   });
   syncQueue();
+  syncInserts();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
     if (entry.disposed) return;
     entry.runtimeRequests = requests;
