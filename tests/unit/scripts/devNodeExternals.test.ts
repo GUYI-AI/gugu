@@ -68,7 +68,7 @@ function configuration(root: string, watch: boolean, loaded: string[] = []): Inl
       minify: false,
       outDir: 'out',
       lib: { entry: join(root, 'entry.ts'), formats: ['cjs'], fileName: () => 'bundle.cjs' },
-      rollupOptions: { external: [/^node:path$/] },
+      rolldownOptions: { external: [/^node:path$/] },
     },
   }
 }
@@ -88,9 +88,13 @@ describe('Electron development dependency externalization', () => {
     const watcher = await build(configuration(root, true, loaded))
     if (!('on' in watcher)) throw new Error('Expected a Rollup watcher')
     cleanup.push(() => watcher.close())
+    // A build's END counts only after its own START: rolldown's watcher also hands the END it is
+    // emitting right now to a listener added during that emit, which would pass for the next build.
     const completed = () => new Promise<void>((resolve, reject) => {
+      let started = false
       watcher.on('event', (event) => {
-        if (event.code === 'END') resolve()
+        if (event.code === 'START') started = true
+        if (event.code === 'END' && started) resolve()
         if (event.code === 'ERROR') reject(event.error)
       })
     })

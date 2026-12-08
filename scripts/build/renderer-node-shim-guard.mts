@@ -24,7 +24,8 @@ export function rendererNodeShimGuard(root = process.cwd()): Plugin {
   return {
     name: 'gugu-renderer-node-shim-guard',
     generateBundle(_options, bundle) {
-      const importersOf = (id: string) => (this.getModuleInfo(id)?.importers ?? []).map((importer) => importer.replace(root, '').replace(/^[\\/]/, ''))
+      // Rolldown lists a shim among its own importers; only the modules that pulled it in name the culprit.
+      const importersOf = (id: string) => (this.getModuleInfo(id)?.importers ?? []).filter((importer) => importer !== id).map((importer) => importer.replace(root, '').replace(/^[\\/]/, ''))
       const shims = Object.values(bundle).flatMap((chunk) => (chunk.type === 'chunk' ? nodeShimsIn(chunk.moduleIds, importersOf) : []))
       if (shims.length > 0) {
         const what = shims.map(({ module, importers }) => `${module} (imported by ${importers.join(', ') || 'unknown'})`).join('; ')

@@ -27,7 +27,7 @@ async function rendererBuild(name: string, source: string): Promise<string[]> {
       '@shared': join(repo, 'apps/desktop/src/session/shared'),
       '@renderer': join(repo, 'apps/desktop/src/session/renderer'),
     } },
-    build: { outDir: join(work, 'out', name), write: false, minify: true, rollupOptions: { input: entry, preserveEntrySignatures: 'strict' } },
+    build: { outDir: join(work, 'out', name), write: false, minify: true, rolldownOptions: { input: entry, preserveEntrySignatures: 'strict' } },
     plugins: [renderer(), rendererNodeShimGuard(repo)],
   }) as Rollup.RollupOutput
   return output.output.flatMap((chunk) => (chunk.type === 'chunk' ? chunk.moduleIds : []))
