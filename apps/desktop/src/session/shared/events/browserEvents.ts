@@ -42,7 +42,9 @@ export type BrowserPageEventType =
   | 'page-favicon-updated'
   | 'focus'
   | 'blur'
-  | 'input-idle';
+  | 'input-idle'
+  /** The page closed itself (window.close() in a page a site opened): its tab closes too. */
+  | 'closed';
 export type BrowserPageEvent = {
   browserId: string;
   type: BrowserPageEventType;

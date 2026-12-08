@@ -436,8 +436,12 @@ function wirePage(page: BrowserPage): void {
     page.fullscreen = false;
     applyLayout(page);
   });
+  // Still in `pages` when it goes = nobody here closed it: the page closed itself (window.close()).
   webContents.once('destroyed', () => {
     if (pages.get(page.browserId) === page) {
+      events.emit(browserPageEventChannel, {
+        browserId: page.browserId, type: 'closed', detail: {}, state: { url: '', title: '', canGoBack: false, canGoForward: false },
+      });
       notifyPresentation(page);
       page.presentationListeners.clear();
       pages.delete(page.browserId);

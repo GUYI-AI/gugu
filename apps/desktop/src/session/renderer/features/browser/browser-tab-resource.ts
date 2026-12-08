@@ -58,6 +58,7 @@ export class BrowserTabResource implements TabResource {
     // page itself, so switching back or the next restoration cannot reload an obsolete saved URL.
     this._unsubscribePageState = events.on(browserPageEventChannel, (event) => {
       if (event.browserId !== this.browserId) return;
+      if (event.type === 'closed') { void handle.close({ force: true }); return; }
       if (!['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-stop-loading'].includes(event.type)) return;
       browserSessionStore.updateSession(this.browserId, {
         currentUrl: event.state.url,
