@@ -167,8 +167,9 @@ export class World {
       case 'K': return this.live({ kind: 'tool_call', toolCallId: 't1', title: 'Read ci.log', toolKind: 'read', status: 'completed', parentToolCallId: null, locations: [], outputText: 'exit 1' });
       case 'W': case 'w': {
         this.words += 1;
-        // Codex: an answer cut by an insert never reaches the record (12-08 juma3 SX2).
-        return this.live({ kind: 'message', role: 'assistant', messageId: 'a1', contentMode: 'append', text: `word${this.words} ` }, !(this.cut && !this.variant.recordKeepsCutAnswer));
+        // Once an insert cut the answer, what the agent says next is a message of its own (the records: Claude ST2 and
+        // Codex SX2 write the words after a delivery as a new message); the cut one (a1) is what Codex never records.
+        return this.live({ kind: 'message', role: 'assistant', messageId: this.cut ? 'a2' : 'a1', contentMode: 'append', text: `word${this.words} ` });
       }
       case 'G': case 'g': this.deliveries.set(letter === 'G' ? 1 : 2, 'queued'); return;
       case 'A': case 'a': {
