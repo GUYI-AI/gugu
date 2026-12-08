@@ -13,7 +13,9 @@
  *   echoed-unknown — the record's copy, while the host's receipt for it is still unknown.
  *   failed         — it did not reach the agent (failed, or unknown with no copy in the record); resend in place.
  * The person sees three looks (#4915): sending → 发送中; taken, echoed → 已送达 (nothing drawn); failed, echoed-unknown →
- * 失败并就地重发. A held message draws no look (today's behaviour; whether 18 s in the queue should read 发送中 is asked).
+ * 失败并就地重发. A held message draws no look, as #4915 draws no status. A delivery waiting in the queue above the composer
+ * has no host row in the page's projection, so it reads accepted (pendingSessionDeliveries.ts `deliveryReceipt`) and is
+ * marked taken: nothing drawn, by design (#4855: taken in, it leaves the pending area).
  */
 import type { ChatMessage } from '@session-chat/model';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
