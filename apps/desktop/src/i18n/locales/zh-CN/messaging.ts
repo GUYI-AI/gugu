@@ -482,7 +482,7 @@ export default {
     "fileSendFailed": "{{file}} 发送失败：{{guidance}}",
     "filesSendFailed": "{{count}} 个文件发送失败：{{guidance}}",
     "failureReason": {
-      "tooLarge": "文件太大，请缩小后重新发送",
+      "tooLarge": "超过服务器允许的文件大小，请缩小后重新发送",
       "signIn": "登录已失效，请重新登录后发送",
       "denied": "没有发送权限，请确认对话权限后重新发送",
       "busy": "发送过于频繁，请稍后重新发送",
