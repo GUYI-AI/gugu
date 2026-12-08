@@ -6,7 +6,7 @@
  */
 import type { ChatAttachment, InputSendStatus, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
-import { deliverySourceIds as sourceMessageIds } from '@gugu/core/local/agent/deliveryIdentity';
+import { deliverySourceIds as sourceMessageIds, matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
 
 export type PendingPrompt = {
   id: string;
@@ -39,15 +39,17 @@ export type PendingPrompt = {
 
 type NativeDelivery = { item: TranscriptMessage; sourceIds: ReadonlySet<string> };
 export type PendingMessageProjectionCache = WeakMap<TranscriptTurn, { inputs: readonly (PendingPrompt | undefined)[]; turn: TranscriptTurn; native?: readonly NativeDelivery[] }>;
-function hasPromptId(item: TranscriptMessage, id: string): boolean {
-  return item._meta?.guguClientMessageId === id || item.id === id || (id.length >= 16 && item.id.includes(id));
+/** Whether `item` is the input by its ids: the one rule the timeline places a message by (session-record `echoOf`). */
+function isInput(item: TranscriptMessage, input: Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
+  // Only a delivery the host received names itself by the messages in its envelope.
+  return matchesDeliveryIdentity({ id: input.id, text: input.received ? input.text : '' },
+    { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null });
 }
 
 const normalizedPromptText = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** A new history seed or an unrelated active turn is not a receipt for this input. */
 function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): { turnId: string; itemId: string } | undefined {
-  const deliveryIds = prompt.received ? sourceMessageIds(prompt.text) : [];
   const promptText = normalizedPromptText(prompt.text);
   const baseline = new Set(prompt.baselineMessageIds?.map(nativeMessageKey));
   const before = turns.findIndex(turn => turn.id === prompt.afterTurnId);
@@ -56,11 +58,7 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
     turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id))));
   const matches = (item: TranscriptTurn['items'][number], index: number) => {
     if (item.kind !== 'message' || item.role !== 'user') return false;
-    if (hasPromptId(item, prompt.id)) return true;
-    if (deliveryIds.length) {
-      const nativeIds = new Set(sourceMessageIds(item.text));
-      if (deliveryIds.every(id => nativeIds.has(id))) return true;
-    }
+    if (isInput(item, prompt)) return true;
     if (baseline.has(nativeMessageKey(item.id)) || normalizedPromptText(item.text) !== promptText) return false;
     // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
     return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
@@ -162,11 +160,12 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   const bindings = new Map<string, PendingPrompt>();
   const waiting: PendingPrompt[] = [];
   for (const input of incoming) {
+    // `isInput`, with a committed message's envelope read once (`native`) instead of on every streamed token.
     const ids = input.received ? sourceMessageIds(input.text) : [];
     const locate = () => {
       for (let i = native.length - 1; i >= 0; i--) {
         const { turn, messages } = native[i];
-        const match = messages.findLast(({ item, sourceIds }) => hasPromptId(item, input.id) || (ids.length > 0 && ids.every(id => sourceIds.has(id))));
+        const match = messages.findLast(({ item, sourceIds }) => isInput(item, { id: input.id, text: '' }) || (ids.length > 0 && ids.every(id => sourceIds.has(id))));
         if (match) return { turnId: turn.id, itemId: match.item.id };
       }
     };
