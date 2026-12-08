@@ -98,17 +98,17 @@ describe('live conversation picture lifetime', () => {
     expect(picture.querySelector('img')!.src === last).toBe(false);
     expect(s.report).not.toHaveBeenCalled();
   });
-  it('leaving the small window for the source tab ends its watches until a tool row shows it again', async () => {
+  it('leaving the small window for the source tab does not close it: it comes back, small, once that tab is off screen', async () => {
     const s = setup();
     vi.mocked(s.transport.list).mockResolvedValue([source, { ...source, id: 'computer', type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1' }]);
     s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
+    s.current.model.dispatch({ type: 'enlarge' });
     s.current.model.dispatch({ type: 'show-tab' });
-    await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(2));
-    expect(s.current.model.getSnapshot()).toMatchObject({ visible: false, presentation: { mode: 'closed' } });
-    expect(s.current.model.getSnapshot().sources.map(item => item.id)).toEqual(['page', 'computer']);
-    s.current.model.dispatch({ type: 'show-from-tool', kind: 'browser' });
-    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(4));
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
+    s.current.model.dispatch({ type: 'close-small' });
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
+    expect(s.unwatch).not.toHaveBeenCalled();
     expect(s.report).not.toHaveBeenCalled();
   });
   it('reconciles a closed browser stream before the surrounding agent turn ends', async () => {

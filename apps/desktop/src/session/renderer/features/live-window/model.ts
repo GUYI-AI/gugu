@@ -99,10 +99,10 @@ export class LiveWindowModel {
       case 'enlarge': if (state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
       case 'minimize': if (state.mode !== 'closed') { state.mode = 'floating'; state.controlsRevealed = false; } break;
       case 'composer-focus': if (state.mode === 'enlarged') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      // On desktop the source's own tab (the real page, or the Computer App tab) is beside the conversation already;
-      // leaving the small window for it only hides the window. The adapter brings that tab forward.
+      // On desktop the adapter brings the source's own tab forward; the small window steps aside while that tab is on screen
+      // and comes back, small, when it leaves (one place at a time). ❌ closing it here: the page would then be nowhere.
       case 'show-tab': case 'close-small':
-        if (this.platform === 'desktop' && state.mode !== 'closed') { state.mode = 'closed'; state.controlsRevealed = false; }
+        if (state.mode === 'enlarged') { state.mode = 'floating'; state.controlsRevealed = false; }
         break;
       case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
       case 'show-from-tool': {
