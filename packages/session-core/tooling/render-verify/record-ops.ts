@@ -9,18 +9,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClaudeJsonlSource } from '../../src/session-record/sources/claude-jsonl';
 import { createCodexJsonlSource } from '../../src/session-record/sources/codex-jsonl';
-import type { RecordEntry, SessionRecordSource, SessionRecordSourceEvents } from '../../src/session-record/contract';
+import type { SessionRecordSource } from '../../src/session-record/contract';
+import { type Harness, type RecordOp } from './record-op';
 
 export const FIXTURES = fileURLToPath(new URL('../../src/session-record/__fixtures__/', import.meta.url));
 export const RECORDS = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/records/', import.meta.url));
 const SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
 const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
 
-export type Harness = 'claude' | 'codex';
-type ResetReason = Parameters<SessionRecordSourceEvents['onReset']>[0];
-/** One step of a decoded record: entries, or a reset (a rewind or rollback makes the reader read the record again). */
-export type RecordOp = RecordEntry | { reset: ResetReason };
-export const isReset = (op: RecordOp): op is { reset: ResetReason } => 'reset' in op;
+export { isReset, type Harness, type RecordOp } from './record-op';
 
 export type DecodedRecord = { name: string; harness: Harness; lines: string[]; ops: RecordOp[]; locator: SessionRecordSource['locator'];
   /** Reads that cannot stop here: a reset and the read of the record that follows it come in one go. */
@@ -61,29 +58,7 @@ export async function decodeRecord(harness: Harness, path: string, name = path):
   }
 }
 
-/** A record source fed by hand: `push(ops)` is one tail read that found these ops. */
-export function handFedSource(locator: SessionRecordSource['locator'], initial: readonly RecordOp[] = []) {
-  let events: SessionRecordSourceEvents | null = null;
-  const push = (ops: readonly RecordOp[]) => {
-    let run: RecordEntry[] = [];
-    const flush = () => { if (run.length) events!.onEntries(run); run = []; };
-    for (const op of ops) {
-      if (isReset(op)) { flush(); events!.onReset(op.reset); } else run.push(op);
-    }
-    flush();
-  };
-  const source: SessionRecordSource = {
-    locator,
-    async start(e) { events = e; push(initial); },
-    async catchUp() {},
-    stop() { events = null; },
-  };
-  return { source, push };
-}
-
-/** Timeline options pinned so two reads of one record give the same ids and epochs. */
-export const timelineOptions = (harness: Harness) =>
-  ({ sessionId: `rv-${harness}`, now: () => Date.parse('2026-12-05T00:00:00Z'), newEpoch: () => 'rv' });
+export { handFedSource, timelineOptions } from './hand-fed';
 
 /** fast-check run settings: RV_SEED / RV_PATH replay one failure, RV_RUNS raises the run count (nightly). */
 export function runSettings(defaultRuns: number) {
