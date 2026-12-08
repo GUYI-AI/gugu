@@ -25,7 +25,9 @@ import { subscribeStarChange } from '@/lib/messages/messageStar'
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
 
-type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean }
+type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean
+  /** The message calls the reader (an @, @all or a reply to them): the database's rule, the one the @me filter uses. */
+  mentions_reader: boolean }
 
 export type SearchHit =
   | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null }
@@ -118,7 +120,7 @@ export async function firstMessageOn(chatId: string, day: string): Promise<strin
 /** Milliseconds of a hit's time: cloud messages are ISO; local task turns are SQLite CURRENT_TIMESTAMP (UTC, no zone). */
 export const instant = (at: string) => Date.parse(/[TZ+]/.test(at.slice(10)) ? at : `${at.replace(' ', 'T')}Z`)
 
-/** Who is signed in, as the task workspace learns it (the same bridge its chats read): for the @me filter. */
+/** Who is signed in, as the task workspace learns it (the same bridge its chats read). */
 export function useSelfId(): string | null {
   const bridge = readSelfIdentityBridge()
   return useSyncExternalStore((listener) => bridge?.subscribe(listener) ?? (() => {}), () => bridge?.getSnapshot()?.userId ?? null)
@@ -234,7 +236,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const messageEntries = rows.filter(shownRow).map(row => {
       const hit = toMessageHit(row, query), at = instant(hit.at)
-      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: !!me && !!row.content?.includes(`user:${me}`), close: close(row.chat_id) }) }
+      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
     })
     const sessionEntries = turnHits.filter(shownTurn).map(turn => {
       const hit = toSessionHit(turn, me), at = instant(hit.at)
