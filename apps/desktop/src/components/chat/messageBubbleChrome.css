@@ -123,6 +123,14 @@
 }
 
 /* Ordinary bubbles and cards both place the bookmark after their timestamp. The slot stays when empty. */
+/* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
+.msg-card-with-star { position: relative; max-width: 100%; }
+.msg-card-with-star .msg-composer-card-time { padding-inline-end: var(--msg-star-space); }
+.msg-card-with-star > .msg-star-slot {
+  position: absolute;
+  inset-inline-end: calc(1px + 3 * var(--spacing));
+  top: calc(1px + 6 * var(--spacing));
+}
 .msg-card-time { display: inline-flex; align-items: center; gap: 4px; }
 .msg-star-slot { position: relative; flex: 0 0 calc(var(--msg-star-space) - 4px); width: calc(var(--msg-star-space) - 4px); }
 .msg-star-slot > button.gg-message-star {

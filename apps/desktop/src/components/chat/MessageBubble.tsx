@@ -39,15 +39,13 @@ import { DirectMessageQuote, MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { MessageActionRow } from './MessageActionBar'
-import { MessageStarButton } from './MessageStarButton'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { MsgMoreMenu } from './MsgMoreMenu'
 import { PhoneTextSelection } from './PhoneTextSelection'
 import { bubbleMenuGestures, usePhoneMessageMenu } from './phoneMessageMenuState'
 import { canSourceTopic } from './topicAnchorModels' // @@@5856 与顶栏那颗按钮共用同一个判据,❌ 不再写第二份
 import { SystemMessageNotice } from './SystemMessageNotice'
-import { BubbleSender, BubbleTime, ReadReceiptRing } from './MessageBubbleChrome'
-import { fmtMsgTime } from './messageRowTime'
+import { BubbleSender, BubbleTime, messageTimestamp, ReadReceiptRing } from './MessageBubbleChrome'
 import { ReactionBar } from './ReactionBar'
 import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
 import { replyFailureReason } from '@gugu/core/shared/replyFailure'
@@ -253,17 +251,8 @@ export const MessageBubble = memo(function MessageBubble({
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
   const showTime = !hideTime && !card
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
-  // Reserve this space before the star read resolves so adding or removing it cannot reflow a message.
-  const star = !streaming && !isRetracted && msg.seq > 0 ? (
-    <span className="msg-star-slot" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
-      <MessageStarButton message={msg} />
-    </span>
-  ) : null
-  const time = fmtMsgTime(msg.created_at)
-  const timeRoom = `"${time}"`
+  const timestamp = messageTimestamp(msg, streaming)
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
-  const cardStar = card && star
-  const cardTime = replyQuote || cardStar ? <span className="msg-card-time">{replyQuote}{time}{cardStar}</span> : time
   return (
     <ReplyFailureRecovery message={msg} name={avatarName}><div
       data-kbd-scope=""
@@ -369,7 +358,7 @@ export const MessageBubble = memo(function MessageBubble({
 
           <div
             ref={bubbleRef}
-            data-star-slot={star ? '' : undefined}
+            data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
             style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
@@ -379,13 +368,13 @@ export const MessageBubble = memo(function MessageBubble({
             {showSender && <BubbleSender member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
             {placeholder ? (
               // #1323 模块3 — 撤回文字 --faint-fg→--muted-fg(原偏淡)
-              <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>{placeholder}</span>
+              <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
             ) : (
-              <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>
-                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={cardTime} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}
+              <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
+                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}
               </div>
             )}
-            {!card && (showTime || star || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} star={star} />}
+            {!card && (showTime || timestamp.star || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
 
