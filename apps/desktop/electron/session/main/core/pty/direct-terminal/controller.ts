@@ -9,7 +9,7 @@
  */
 import type { DirectTerminalResolver } from '@shared/direct-terminal-link';
 
-export type { DirectTerminalResolver, DirectTerminalTarget, SshMuxForward } from '@shared/direct-terminal-link';
+export type { DirectTerminalResolver } from '@shared/direct-terminal-link';
 
 /** 端口转发那边也要问同一个宿主(port-forward.ts)。 */
 export function directSshResolver(): DirectTerminalResolver | null {

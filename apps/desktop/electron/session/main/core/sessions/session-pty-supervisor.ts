@@ -1,7 +1,6 @@
 import type { Pty } from '@main/core/pty/pty';
 
 type SessionSpawnToken = {
-  mode: SessionSpawnMode;
   /**
    * 这次启动的寿命(#6183)。启动路上没有墙钟 ⇒ 放弃等待只有 `cancelStart()` 这一个入口
    * (显式停止会话时调用):它 abort 这个信号,仍在跑的版本探针随之被收掉,启动以「被取消」结束。
@@ -11,11 +10,8 @@ type SessionSpawnToken = {
 
 type SpawnInFlight = SessionSpawnToken & { abort: AbortController };
 
-type SessionSpawnMode = 'fresh' | 'resume';
-
 type ActiveSessionPty = {
   pty: Pty;
-  mode: SessionSpawnMode;
 };
 
 type SessionRuntime = {
@@ -27,25 +23,18 @@ type SessionRuntime = {
 type ExitDecision =
   | { kind: 'stale' }
   | { kind: 'stopped' }
-  | { kind: 'failed' }
-  | { kind: 'respawnResume' };
+  | { kind: 'exited' };
 
 export class SessionPtySupervisor {
   private runtimesByPtySession = new Map<string, SessionRuntime>();
 
-  beginStart(
-    ptySessionId: string,
-    options: { requireDesired?: boolean; mode?: SessionSpawnMode } = {}
-  ): SessionSpawnToken | undefined {
+  beginStart(ptySessionId: string): SessionSpawnToken | undefined {
     const runtime = this.getOrCreateRuntime(ptySessionId);
     if (runtime.active || runtime.spawnInFlight) return undefined;
-    if (options.requireDesired === true && !runtime.desired) return undefined;
 
     runtime.desired = true;
-    const mode = options.mode ?? 'fresh';
     const abort = new AbortController();
     const token: SpawnInFlight = {
-      mode,
       signal: abort.signal,
       abort,
     };
@@ -60,10 +49,7 @@ export class SessionPtySupervisor {
     runtime.spawnInFlight = undefined;
     if (!runtime.desired) return false;
 
-    runtime.active = {
-      pty,
-      mode: token.mode,
-    };
+    runtime.active = { pty };
     return true;
   }
 
@@ -110,18 +96,11 @@ export class SessionPtySupervisor {
     const runtime = this.runtimesByPtySession.get(ptySessionId);
     if (!runtime || runtime.active?.pty !== pty) return { kind: 'stale' };
 
-    const exitedMode = runtime.active.mode;
     runtime.active = undefined;
     runtime.spawnInFlight = undefined;
-
     if (!runtime.desired) return { kind: 'stopped' };
-
-    if (exitedMode === 'resume') {
-      runtime.desired = false;
-      return { kind: 'failed' };
-    }
-
-    return { kind: 'respawnResume' };
+    runtime.desired = false;
+    return { kind: 'exited' };
   }
 
   forget(ptySessionId: string): void {

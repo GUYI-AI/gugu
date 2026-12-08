@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useLibraryHost, type LibraryRemoteDevice } from '@renderer/features/library/library-host';
 import { SUBSCRIPTIONS } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { refreshTag } from '@/lib/replica';
-import { useAgentAuthStatuses } from '@renderer/lib/stores/use-agent-auth-status';
+import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { harnessModelCredential, refreshAgentReadings } from '@renderer/lib/stores/agent-replicas';
 import { useSurfaceModal } from '@renderer/lib/modal/modal-surface';
 import { agentAccountForm, type AgentPayload } from '@shared/core/agents/agent-payload';
-import { accountRowOf, mergeAccountRows, resolveAccountTargets, type MergedAccountRow } from './agent-account';
+import { accountRowOf, resolveAccountTarget, type AccountRow } from './agent-account';
 
 /**
  * 「登录这个智能体」的那一个动作 —— 资源库详情的账号行与设置「订阅」页的「未登录」共用(#2507)。
@@ -26,21 +26,20 @@ export function useAgentSignIn(
      */
     remote?: Pick<LibraryRemoteDevice, 'deviceId' | 'deviceLabel'> | null;
   } = {}
-): { row: MergedAccountRow | null; openSignIn: () => void; refreshAuth: () => Promise<void> } {
-  const targets = resolveAccountTargets(agent);
+): { row: AccountRow | null; openSignIn: () => void; refreshAuth: () => Promise<void> } {
+  const target = resolveAccountTarget(agent);
   // #6264 资源库看的是别的机器:读数与登录都在**那台机器上**(同一组动词,rpc 送到那台机器),行还是这一行。
   const host = useLibraryHost();
   const remote = options.remote === undefined ? host.remote : options.remote;
   const machine = remote?.deviceId ?? null;
-  // 没有可登录的方法就一个都不问(空列表会被读成「问主程序」)。
-  const local = useAgentAuthStatuses(
-    targets.length > 0 ? agent.id : null,
-    targets.map((target) => target.program),
+  // 没有可登录的方法就不问。
+  const local = useAgentAuthStatus(
+    target ? agent.id : null,
     { machine, ...(options.probe === false ? { probe: false } : {}) }
   );
   const refreshAuth = local.refresh;
   const showSignIn = useSurfaceModal('agentSignInModal');
-  const row = mergeAccountRows(targets.map((target, index) => accountRowOf(target, local.auths[index])));
+  const row = target ? accountRowOf(target, local.auth) : null;
   /**
    * 有 API Key 连接、账号是它 CLI 自己那一份的家(#2507):这一趟登的、读的是「现有 CLI 配置」(`native`)。
    * 选着一把 key 时主读数是那把 key(恒「已登录」),拿它判会在登录还没走完时就关窗;登录进程的环境由主进程定成原生。
@@ -51,10 +50,9 @@ export function useAgentSignIn(
   /**
    * 装上 / 卸掉 / 换一份之后重探一次登录态。挂载时那一探若赶在装好之前,读到的是「没这个程序」
    * 那种判不出(`unknown`),而弹窗一直开着就一直停在那 —— 要关掉重开才会翻(#6335 首测实录)。
-   * 只在安装读数**变了**时探:首次挂载那一探由 `useAgentAuthStatuses` 自己发,❌ 不重复。
-   * 看的是每个程序各自那一份安装读数(只补装了终端那个程序时同样要翻)。
+   * 只在安装读数**变了**时探:首次挂载那一探由 `useAgentAuthStatus` 自己发,❌ 不重复。
    */
-  const installKey = targets.map((target) => target.installStatus ?? '').join('|');
+  const installKey = target?.installStatus ?? '';
   const lastInstall = useRef(installKey);
   useEffect(() => {
     if (lastInstall.current === installKey) return;
@@ -63,14 +61,13 @@ export function useAgentSignIn(
   }, [installKey, refreshAuth]);
 
   const openSignIn = useCallback(() => {
-    const steps = row?.steps ?? [];
-    const primary = steps.find((step) => step.program === undefined);
+    const method = row?.method;
     const refresh = () => {
       void refreshAuth();
       if (remote) void refreshAgentReadings(machine);
       refreshTag(SUBSCRIPTIONS, machine, agent.id);
-      // #5605 仅本机主程序登录后强制重探目录、凭据。目录 TTL 否则会继续显示「需要先登录」，让人再登一次。
-      if (remote || !primary) return;
+      // #5605 本机登录后强制重探目录、凭据。目录 TTL 否则会继续显示「需要先登录」，让人再登一次。
+      if (remote) return;
       void forceRefreshHarnessModelCatalog(agent.id);
       void harnessModelCredential.refresh(undefined, agent.id);
     };
@@ -82,11 +79,10 @@ export function useAgentSignIn(
       onClose: refresh,
     };
     if (remote) {
-      const method = (primary ?? steps[0])?.method;
       const cliLogin = method?.kind === 'cli-login' ? method : undefined;
       showSignIn({
         ...signIn,
-        steps: method ? [{ methodId: method.id }] : [],
+        step: method ? { methodId: method.id } : null,
         remote: {
           deviceId: remote.deviceId,
           deviceLabel: remote.deviceLabel,
@@ -99,13 +95,11 @@ export function useAgentSignIn(
     }
     showSignIn({
       ...signIn,
-      steps: steps.map((step) => ({
-        methodId: step.method.id,
-        ...(step.program === undefined ? {} : { program: step.program }),
-        transport: step.method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal',
-      })),
+      step: method
+        ? { methodId: method.id, transport: method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal' }
+        : null,
     });
-  }, [agent.id, agent.name, agent.command, refreshAuth, row?.steps, showSignIn, remote, machine, loginConnectionId]);
+  }, [agent.id, agent.name, agent.command, refreshAuth, row?.method, showSignIn, remote, machine, loginConnectionId]);
 
   return { row, openSignIn, refreshAuth };
 }

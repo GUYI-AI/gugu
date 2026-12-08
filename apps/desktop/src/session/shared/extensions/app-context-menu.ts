@@ -29,7 +29,11 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
   if (typeof args.x !== 'number' || !Number.isFinite(args.x) || typeof args.y !== 'number' || !Number.isFinite(args.y) || !Array.isArray(args.items)) {
     throw new Error('showContextMenu needs finite x/y and an items array');
   }
-  const { placed, picked } = fileSelectionOf(args);
+  if (args.file === undefined && (args.selection !== undefined || args.place !== undefined)) throw new Error('showContextMenu takes a selection or a place only with its file');
+  const placed = args.place === undefined ? null : place.safeParse(args.place);
+  if (placed && !placed.success) throw new Error('showContextMenu place is { at } (where the pointer is in the file)');
+  const picked = args.selection === undefined ? null : pick.safeParse(args.selection);
+  if (picked && !picked.success) throw new Error('showContextMenu selection is { places?: [{ at, label? }] (1–8), text?, code? }, with places or text');
   const ids = new Set<string>();
   const itemsOf = (list: unknown[]): ContentMenuItem[] => list.map((raw: unknown): ContentMenuItem => {
     if (!raw || typeof raw !== 'object') throw new Error('Invalid context menu item');
@@ -60,15 +64,6 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
     pick: picked?.data ? { ...picked.data, places: picked.data.places ?? [] } : null,
     place: placed?.data ?? null,
   } };
-}
-
-function fileSelectionOf(args: Record<string, unknown>) {
-  if (args.file === undefined && (args.selection !== undefined || args.place !== undefined)) throw new Error('showContextMenu takes a selection or a place only with its file');
-  const placed = args.place === undefined ? null : place.safeParse(args.place);
-  if (placed && !placed.success) throw new Error('showContextMenu place is { at } (where the pointer is in the file)');
-  const picked = args.selection === undefined ? null : pick.safeParse(args.selection);
-  if (picked && !picked.success) throw new Error('showContextMenu selection is { places?: [{ at, label? }] (1–8), text?, code? }, with places or text');
-  return { placed, picked };
 }
 
 /** An App's rows in a host menu: ids kept apart from the host's own rows (`app:`); a pick answers the App its own id. */

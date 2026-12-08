@@ -112,8 +112,27 @@ const READ_ONLY_PERMISSION_MODE_PATTERN = /read[-_]?only/i;
  * 用于反查 agent 当前档属于三档里的哪一档。
  */
 export type ProviderPermissionModeMap = {
-  [K in GuguPermissionMode]?: { id: string; aliases?: readonly string[]; legs?: readonly ('acp' | 'tui')[]; reviewRequirements?: ReviewModeRequirements; billingRoutes?: readonly ('own' | 'platform')[] };
+  [K in GuguPermissionMode]?: {
+    id: string; aliases?: readonly string[]; legs?: readonly ('acp' | 'tui')[]; reviewRequirements?: ReviewModeRequirements; billingRoutes?: readonly ('own' | 'platform')[];
+    /**
+     * The tier is the agent process's launch argument, not a mode it reports (Antigravity: `agy acp
+     * --dangerously-skip-permissions`). `id` is Gugu's name for it. A session offers it as a row; entering or leaving
+     * it restarts the session in the new tier; the agent grants everything itself, so Gugu answers no request in it.
+     */
+    atLaunch?: true;
+  };
 };
+
+/** The tier a provider sets at launch (`atLaunch`), with its id. */
+export function launchPermissionTier(
+  map: ProviderPermissionModeMap | undefined,
+): { mode: GuguPermissionMode; id: string } | undefined {
+  for (const mode of GUGU_PERMISSION_MODES) {
+    const entry = map?.[mode];
+    if (entry?.atLaunch) return { mode, id: entry.id };
+  }
+  return undefined;
+}
 
 /** A restricted tier needs a confirmed billing route; unknown is never an own-account login. */
 export function permissionModeSupportsBillingRoute(

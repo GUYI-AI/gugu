@@ -1,5 +1,6 @@
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
+import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -10,12 +11,13 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { QueuedPrompt } from '../acp/models/prompt';
 import { toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
+import { messageReferenceId } from '../acp/models/turns/message-reference';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS, recentActionName } from '../acp/recent-actions';
 import { AcpTranscriptParser } from '../acp/reducer';
 import { upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import type { ParserState } from '../acp/reducer/reducer';
-import type { TurnStart,
+import type {
   PendingRequest,
   RecordBoundary,
   RecordCursor,
@@ -35,9 +37,11 @@ import type { TurnStart,
   TimelineRuntime,
   RuntimeReading,
   TimelineFailure,
+  TimelineSegment,
+  TimelineTurnStore,
   TurnPatch
 } from './contract';
-import { TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
+import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
 
 type PublishedSubagent = {
   source: readonly ToolNode[];
@@ -49,7 +53,6 @@ type PublishedSubagent = {
 };
 const NO_STEPS: readonly ToolNode[] = [];
 import { questionAnswered, readQuestion } from './sources/question-tools';
-import { SESSION_PLAN_ID } from '../acp/models/plan';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
 
 /**
@@ -64,7 +67,9 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  * 接错了拼出来的是一份缺了中间的时间线，而那种缺失不报错、和"读得慢"在界面上分不出来。
  */
 // 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
-export const TIMELINE_ARCHIVE_VERSION = 10;
+// 11: settled turns live in the turn store (`stored`); `parser` holds the resident ones only.
+// 12: Gugu's tools are read under `mcp__gugu__<tool>` as they enter (`guguToolEvent`), whatever the harness spelled.
+export const TIMELINE_ARCHIVE_VERSION = 12;
 
 export type TimelineArchive = {
   readonly version: number;
@@ -76,8 +81,9 @@ export type TimelineArchive = {
   readonly seq: number;
   readonly lastAt: number | null;
   readonly lastBoundaryMessageId: string | null;
-  /** reducer 的整份内部状态。 */
+  /** reducer 的内部状态:已经进了转录存储的轮不在里面,只在 `stored`。 */
   readonly parser: ParserState;
+  readonly stored: StoredTurns;
   readonly seenKeys: readonly string[];
   readonly settlements: readonly Settlement[];
   readonly settlementSeq: readonly (readonly [string, number])[];
@@ -94,6 +100,14 @@ export type TimelineArchive = {
   readonly images: readonly (readonly [string, readonly RecordImageRef[]])[];
 };
 
+/** The record's turns that left memory for the turn store (`TimelineTurnStore`), a whole number of segments. */
+type StoredTurns = {
+  readonly generation: string;
+  readonly count: number;
+  /** Each one's start (null: none), in record order: where the journal's turns go among them (`withJournalTurns`). */
+  readonly startedAt: readonly (number | null)[];
+};
+
 export type TurnPublishArchive = {
   readonly turnId: string;
   readonly metaSeq: number;
@@ -103,6 +117,7 @@ export type TurnPublishArchive = {
 };
 
 export type SessionTimelineDeps = {
+  readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   /** 进 reducer 的 turn id 前缀。同一份记录用同一个值，turn id 才在重开之间稳定。 */
   sessionId: string;
@@ -134,14 +149,11 @@ export type SessionTimelineDeps = {
    * else why it kept the record's own, and that turn's rows are drawn again. The host counts each and logs the misses.
    */
   onTurnHandedOver?: (outcome: TurnHandover) => void;
-  /** Called after every applied batch, including the initial read (before `createSessionTimeline` returns). A fill drains here. */
-  onApplied?: (timeline: SessionTimeline) => void;
-  /** Where the source starts when no archive is restored (a fill from the tail, `SessionRecordSource.startingAt`). */
-  resume?: SessionRecordResume | null;
-  /** With `resume`: the index of the turn it starts at among the whole record's, so turn ids are the whole read's. */
-  turnIndexBase?: number;
-  /** With `resume`: the timeline state a whole read had where it starts (`TurnStart.timeline`). */
-  carried?: unknown;
+  /**
+   * Where settled turns go once more than `RESIDENT_TURNS` are held (@@@resident-turns); without one every turn stays
+   * in memory. The fold thread and the session's timeline share it: one writes what the other reads.
+   */
+  turnStore?: TimelineTurnStore;
 };
 
 /**
@@ -217,9 +229,6 @@ type PublishedTurn = {
 type RecentActionEntry = { id: string; name: string; at: number };
 type QueuedPromptText = Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>;
 
-/** What a fill's turn start carries of the timeline (`TurnStart.timeline`): all but the turns, as before that turn. */
-type CarriedState = { parser: ParserState; lastBoundaryMessageId: string | null; lastAt: number | null };
-
 class RecordTimeline implements SessionTimeline {
   private readonly now: () => number;
   private readonly newEpoch: () => string;
@@ -280,6 +289,8 @@ class RecordTimeline implements SessionTimeline {
    */
   private adoptedIds = new Map<string, Map<string, string>>();
   private adoptedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  /** A drawn runtime turn as shown against one reading of the record (`withRecordedPictures`). */
+  private picturedTurns = new WeakMap<TranscriptTurn, { recorded: readonly TranscriptTurn[]; value: TranscriptTurn }>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
   private journalTurns = new Map<string, { turn: TranscriptTurn; recorded: boolean }>();
   private liveReplyDirty = false;
@@ -315,14 +326,26 @@ class RecordTimeline implements SessionTimeline {
   private hostEnds: readonly HostTurnEnd[] = [];
   private hostEnded = new WeakMap<TranscriptTurn, TranscriptTurn>();
   private readonly sent: HostPrompts;
+  /**
+   * `recordedTurns` as last read, with what it was read from. The live state (queue, live reply, terminals, the
+   * runtime's turn) changes many times a turn and the record does not: each change used to fold every recorded turn.
+   * The parser's history and turns are replaced, never changed in place; the journal and host ends are dropped here.
+   */
+  private recorded: { history: readonly TranscriptTurn[]; active: TranscriptTurn | null; sent: number; hostEnds: readonly HostTurnEnd[];
+    edge: readonly TranscriptTurn[]; journal: unknown; value: TranscriptTurn[] } | null = null;
   private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
-  /** Turns handed out by `drainSettled`, and the ids of what they own. */
-  private retainedFrom = 0;
-  /** Record position of each held turn's first entry (committed, then active), for a fill's cursor. */
-  private turnStarts: Array<TurnStart | null> = [];
-  private prunedOwners = new Set<string>();
-  private prunedDrops = 0;
-  private resets = 0;
+  /** The record's turns in the turn store (@@@resident-turns); the parser holds the ones after them. */
+  private stored: StoredTurns = { generation: defaultNewEpoch(), count: 0, startedAt: [] };
+  /** The last stored turns, read with the resident ones: a turn joined across the cut, a journal end beside it. */
+  private edge: TranscriptTurn[] = [];
+  /** Segments of this generation not written yet: read from here until they are. */
+  private writing = new Map<number, TimelineSegment>();
+  private writes: Promise<void> = Promise.resolve();
+  /** The segments read last, for paging back one segment at a time. */
+  private segmentCache = new Map<number, TimelineSegment>();
+  /** Where turns no longer resident were seen (drained, paged): `getOlder` finds its turn by id without a scan. */
+  private knownSeq = new Map<string, number>();
+  private journalPlacing: { key: readonly unknown[]; lines: { turn: TranscriptTurn; recorded: boolean }[]; places: number[] } | null = null;
 
   constructor(
     private readonly source: SessionRecordSource,
@@ -342,17 +365,7 @@ class RecordTimeline implements SessionTimeline {
     // 而那几十步没有任何订阅者看得到 —— 首轮统一算一次。
     this.suspended = true;
     const archive = this.deps.archive;
-    const restored = archive != null && this.restoreArchive(archive);
-    if (!restored && this.deps.resume && this.deps.turnIndexBase) {
-      this.retainedFrom = this.deps.turnIndexBase;
-      this.parser.setTurnIndexBase(this.retainedFrom);
-    }
-    if (!restored && this.deps.resume && this.deps.carried) {
-      const carried = this.deps.carried as CarriedState;
-      this.parser.restoreState(carried.parser);
-      this.lastBoundaryMessageId = carried.lastBoundaryMessageId;
-      this.lastAt = carried.lastAt;
-    }
+    const restored = archive != null && await this.restoreArchive(archive);
     try {
       await this.source.start(
         {
@@ -360,16 +373,20 @@ class RecordTimeline implements SessionTimeline {
           onReset: (reason) => this.reset(reason),
           onError: (error) => this.deps.onError?.(error),
         },
-        restored ? archive.resume : this.deps.resume ?? undefined
+        restored ? archive.resume : undefined
       );
       await this.deps.journal?.start({
         onEntries: (entries) => {
+          // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
+          this.journalTurns = new Map(this.journalTurns);
           for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, { turn: entry.committed, recorded: entry.recorded === true });
+          this.recorded = null;
           this.needsPublish = true;
           this.publish();
         },
         onReset: () => {
           this.journalTurns = new Map();
+          this.recorded = null;
           this.needsPublish = true;
           this.publish();
         }
@@ -381,9 +398,11 @@ class RecordTimeline implements SessionTimeline {
     const hostEnds = this.deps.hostTurnEnds;
     this.hostEnds = hostEnds?.read() ?? [];
     this.hostEnded = new WeakMap();
+    this.recorded = null;
     this.stopHostTurnEnds = hostEnds?.subscribe(() => {
       this.hostEnds = hostEnds.read();
       this.hostEnded = new WeakMap();
+      this.recorded = null;
       this.publish();
     });
     this.publish();
@@ -396,9 +415,24 @@ class RecordTimeline implements SessionTimeline {
    * 核不过它会自己整份重读，而那时我们手里这份装回来的状态就是错的 ——
    * 所以源一旦报 `onReset`，`reset()` 会把这里装的东西整份清掉，这条链是闭合的。
    */
-  private restoreArchive(archive: TimelineArchive): boolean {
+  private async restoreArchive(archive: TimelineArchive): Promise<boolean> {
     if (archive.version !== TIMELINE_ARCHIVE_VERSION) return false;
+    const { stored } = archive;
+    let edge: TranscriptTurn[] = [];
+    if (stored.count > 0) {
+      // Its turns are in a store this timeline cannot read, or are gone from it: read the record from the start.
+      if (!this.deps.turnStore) return false;
+      try {
+        edge = (await this.deps.turnStore.read(stored.generation, stored.count / TIMELINE_SEGMENT_TURNS - 1)).turns.slice(-EDGE_TURNS);
+      } catch (error) {
+        this.deps.onError?.(error);
+        return false;
+      }
+    }
+    this.stored = stored;
+    this.edge = edge;
     this.parser.restoreState(archive.parser);
+    this.parser.setTurnIndexBase(stored.count);
     // Keep this publisher's fresh epoch: an archive can predate frames already seen by a client.
     this.seq = archive.seq;
     this.lastAt = archive.lastAt;
@@ -444,11 +478,18 @@ class RecordTimeline implements SessionTimeline {
    */
   async archive(): Promise<TimelineArchive | null> {
     if (this.disposed) return null;
-    // Each source debits the record bytes it has read, so the archive says how much record it covers.
+    // Each source debits the record bytes it has read, so the archive says how much record it covers. Asked first:
+    // the host may stop the sources right after this call.
     const budget = { remainingBytes: Number.MAX_SAFE_INTEGER };
-    const resume = await this.source.resumePoint?.(budget);
-    if (!resume) return null;
+    const reading = this.source.resumePoint?.(budget);
+    // The head names the stored segments: each must be on disk first. One that failed was reported (`onError`).
+    await this.writes;
+    const resume = await reading;
+    if (!resume || this.writing.size > 0) return null;
     const { parser, images } = this.parserForArchive();
+    // Recent actions are pruned to what a snapshot shows when one is taken; a fold takes none, so they are pruned here,
+    // or the archive carries every action ever timed.
+    this.recentActionsSnapshot();
     const published = Array.from(this.published, ([turnId, { metaSeq, orderSeq, touchedSeq, items }]) => ({
       turnId, metaSeq, orderSeq, touchedSeq,
       items: Array.from(items, ([id, { seq }]) => [id, seq] as const),
@@ -462,6 +503,7 @@ class RecordTimeline implements SessionTimeline {
       lastAt: this.lastAt,
       lastBoundaryMessageId: this.lastBoundaryMessageId,
       parser,
+      stored: this.stored,
       seenKeys: [...this.seenKeys],
       settlements: [...this.settlements.values()],
       settlementSeq: [...this.settlementSeq],
@@ -480,61 +522,101 @@ class RecordTimeline implements SessionTimeline {
    */
   private parserForArchive(): { parser: ParserState; images: Array<[string, RecordImageRef[]]> } {
     const state = this.parser.snapshotState();
-    const images: Array<[string, RecordImageRef[]]> = [];
-    const visit = (items: readonly TranscriptItem[], strip: boolean): TranscriptItem[] | null => {
-      let changed = false;
-      const next: TranscriptItem[] = [];
-      for (const item of items) {
-        const node = item as unknown as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
-        let out = item;
-        const shown = node.images;
-        if (shown?.length) {
-          // 装回来时还是活轮里的原图,位置随上一代存档带着(`archivedImages`),核对过正文才认。
-          const refs = shown.map((image, index) => [this.imageOrigins.get(image.data), this.archivedImages.get(node.id)?.[index]]
-            .find((ref) => ref !== undefined && sameImage(ref, image.data)));
-          if (refs.every((ref): ref is RecordImageRef => ref !== undefined)) {
-            images.push([node.id, refs]);
-            if (strip) {
-              const { images: _images, ...rest } = node;
-              out = { ...rest, imageRefs: shown.map(({ mimeType, data }) => ({ mimeType, chars: data.length })) } as unknown as TranscriptItem;
-            }
-          }
-        } else if (node.imageRefs?.length) {
-          const refs = this.archivedImages.get(node.id);
-          if (refs) images.push([node.id, [...refs]]);
-        }
-        const children = node.children ? visit(node.children, strip) : null;
-        if (children) out = { ...out, children } as TranscriptItem;
-        if (out !== item) changed = true;
-        next.push(out);
-      }
-      return changed ? next : null;
-    };
-    const committed = state.transcript.committed.map((turn) => {
-      const items = visit(turn.items, true);
-      return items ? { ...turn, items } : turn;
-    });
-    if (state.transcript.active) visit(state.transcript.active.items, false);
+    const { turns: committed, images } = this.leaveImages(state.transcript.committed);
+    if (state.transcript.active) this.visitImages(state.transcript.active.items, false, images);
     return { parser: { ...state, transcript: { ...state.transcript, committed } }, images };
+  }
+
+  /** Settled turns with their pictures left in the record where each one's place is known, and those places. */
+  private leaveImages(turns: readonly TranscriptTurn[]): { turns: TranscriptTurn[]; images: Array<[string, RecordImageRef[]]> } {
+    const images: Array<[string, RecordImageRef[]]> = [];
+    return { turns: turns.map((turn) => {
+      const items = this.visitImages(turn.items, true, images);
+      return items ? { ...turn, items } : turn;
+    }), images };
+  }
+
+  private visitImages(items: readonly TranscriptItem[], strip: boolean, images: Array<[string, RecordImageRef[]]>): TranscriptItem[] | null {
+    let changed = false;
+    const next: TranscriptItem[] = [];
+    for (const item of items) {
+      const node = item as unknown as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
+      let out = item;
+      const shown = node.images;
+      if (shown?.length) {
+        // 装回来时还是活轮里的原图,位置随上一代存档带着(`archivedImages`),核对过正文才认。
+        const refs = shown.map((image, index) => [this.imageOrigins.get(image.data), this.archivedImages.get(node.id)?.[index]]
+          .find((ref) => ref !== undefined && sameImage(ref, image.data)));
+        if (refs.every((ref): ref is RecordImageRef => ref !== undefined)) {
+          images.push([node.id, refs]);
+          if (strip) {
+            const { images: _images, ...rest } = node;
+            out = { ...rest, imageRefs: shown.map(({ mimeType, data }) => ({ mimeType, chars: data.length })) } as unknown as TranscriptItem;
+          }
+        }
+      } else if (node.imageRefs?.length) {
+        const refs = this.archivedImages.get(node.id);
+        if (refs) images.push([node.id, [...refs]]);
+      }
+      const children = node.children ? this.visitImages(node.children, strip, images) : null;
+      if (children) out = { ...out, children } as TranscriptItem;
+      if (out !== item) changed = true;
+      next.push(out);
+    }
+    return changed ? next : null;
   }
 
   get epoch(): string {
     return this.epochValue;
   }
 
+  async readToolImage(itemId: string, index: number): Promise<ToolImage | null> {
+    if (typeof itemId !== 'string' || !Number.isSafeInteger(index) || index < 0) return null;
+    for (const turn of this.currentTurns()) {
+      const item = findItem(turn.items, itemId);
+      if (item && 'toolCallId' in item) return await this.pictureOf(item, index, this.archivedImages.get(itemId)?.[index]) ?? this.recordedPicture(item, index);
+    }
+    // A turn no longer resident: its segment keeps where its pictures are.
+    for (let segment = this.stored.count / TIMELINE_SEGMENT_TURNS - 1; segment >= 0; segment -= 1) {
+      const { turns, images } = await this.segment(segment);
+      const item = turns.map((turn) => findItem(turn.items, itemId)).find((one) => one !== undefined);
+      if (item && 'toolCallId' in item) return this.pictureOf(item, index, images.find(([id]) => id === itemId)?.[1][index]);
+    }
+    return null;
+  }
+
+  /**
+   * The runtime's turn in progress carries its pictures as refs only (`trimItemsForTransport`); the record's copy of the
+   * same tool call has them once it is written. Its item ids are the record's own, so the tool call names it.
+   */
+  private recordedPicture(item: TranscriptItem, index: number): Promise<ToolImage | null> | null {
+    const copy = recordedCopy(item, this.recordedTurns());
+    return copy ? this.pictureOf(copy, index, this.archivedImages.get(copy.id)?.[index]) : null;
+  }
+
+  private async pictureOf(item: TranscriptItem, index: number, place: RecordImageRef | undefined): Promise<ToolImage | null> {
+    const inline = 'images' in item ? item.images?.[index] : undefined;
+    if (inline) return inline.data.length <= 8 * 1024 * 1024 ? inline : null;
+    const image = 'imageRefs' in item ? item.imageRefs?.[index] : undefined;
+    if (!image) return null;
+    if (!place) return null;
+    const data = await this.deps.readRecordImage?.(place);
+    return data == null ? null : { mimeType: image.mimeType, data };
+  }
+
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
 
   getRecordLineage() { return this.source.getLineage?.() ?? null; }
 
-  getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot {
+  getSnapshot(options?: { limit?: number }): TimelineSnapshot {
     const limit = options?.limit ?? this.defaultLimit;
-    const all = options?.committedOnly ? this.recordTurns([...this.parser.history]) : this.currentTurns();
+    const all = this.currentTurns();
     const turns = limit >= all.length ? all : all.slice(all.length - limit);
     return {
       cursor: { epoch: this.epochValue, seq: this.seq },
       turns,
       settlements: [...this.settlements.values()],
-      hasOlder: turns.length < all.length,
+      hasOlder: turns.length < all.length || this.stored.count > 0,
       ...this.recentActionsSnapshot(),
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
@@ -562,21 +644,58 @@ class RecordTimeline implements SessionTimeline {
 
   /**
    * 往前翻。基准是**轮 id** 而不是下标：两次请求之间轮可能被分叉掉，下标会指到另一轮上去，
-   * 那样翻出来的是错位的一段而不是更早的一段。
+   * 那样翻出来的是错位的一段而不是更早的一段。Turns no longer resident are read back from the store, a segment at a time.
    */
-  getOlder(input: { beforeTurnId: string; limit?: number }): TimelineOlderResult {
-    const limit = input.limit ?? this.defaultLimit;
-    const all = this.currentTurns();
-    const index = all.findIndex((turn) => turn.id === input.beforeTurnId);
+  async getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult> {
+    const { until } = input;
+    // Back to a turn: as far as it lies, up to `READ_TO_TURNS`.
+    const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
+    const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
+    const epoch = this.epochValue;
+    const resident = this.currentTurns();
+    const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
+    const before = at >= 0 ? resident[at]!.seq : this.knownSeq.get(input.beforeTurnId) ?? await this.storedSeqOf(input.beforeTurnId);
     // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，
     // ❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
-    if (index <= 0) return { epoch: this.epochValue, turns: [], hasOlder: false };
-    const start = Math.max(0, index - limit);
-    return {
-      epoch: this.epochValue,
-      turns: all.slice(start, index),
-      hasOlder: start > 0
-    };
+    if (before === undefined || (at === 0 && this.stored.count === 0)) return { epoch, turns: [], hasOlder: false };
+    let turns = resident.filter((turn) => turn.seq < before);
+    let rows = Math.min(this.stored.count, this.rowsBefore(before));
+    let found = until === undefined ? -1 : turns.findLastIndex(reached);
+    while (found < 0 && turns.length < limit && rows > 0) {
+      const from = Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS;
+      const read = (await this.storedTurns(from, rows)).filter((turn) => turn.seq < before);
+      if (until !== undefined) found = read.findLastIndex(reached);
+      turns = [...read, ...turns];
+      rows = from;
+    }
+    if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+    const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
+    for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
+    return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
+  }
+
+  /** Every turn, oldest first: the stored ones a segment at a time, then the resident ones. */
+  async *pages(): AsyncIterable<TranscriptTurn[]> {
+    const epoch = this.epochValue;
+    let rows = 0;
+    while (rows < this.stored.count) {
+      const to = rows + TIMELINE_SEGMENT_TURNS;
+      const turns = await this.storedTurns(rows, to);
+      if (this.epochValue !== epoch) throw new Error('The session record was replaced while its turns were read');
+      yield turns;
+      rows = to;
+    }
+    const from = this.seqStart(rows);
+    yield this.currentTurns().filter((turn) => turn.seq >= from);
+  }
+
+  /** The seq of a stored turn found by id, the newest segment first; undefined when no turn has that id. */
+  private async storedSeqOf(turnId: string): Promise<number | undefined> {
+    for (let rows = this.stored.count; rows > 0; rows -= TIMELINE_SEGMENT_TURNS) {
+      const turn = (await this.storedTurns(rows - TIMELINE_SEGMENT_TURNS, rows)).find((one) => one.id === turnId);
+      if (turn) return turn.seq;
+    }
+    return undefined;
   }
 
   getAfter(cursor: RecordCursor, options: { terminalPatch?: boolean } = {}): TimelineAfterResult {
@@ -703,7 +822,7 @@ class RecordTimeline implements SessionTimeline {
     const moved = turn?.id !== prior?.id;
     if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, existed: this.heldBeforeRuntime, readToNow: false });
     if (turn && moved) {
-      const { turns } = this.recordedTurns();
+      const turns = this.recordedTurns();
       this.endedBeforeRuntime = endedTurnIds(turns);
       this.heldBeforeRuntime = turnIds(turns);
     }
@@ -820,24 +939,18 @@ class RecordTimeline implements SessionTimeline {
         // 没有活着的一轮时 reducer 自己 no-op，所以重复的边界是安全的。
         this.parser.settleTurn(outcomeOf(entry.boundary), at);
       } else if (entry.event) {
-        // An event for a drained turn would otherwise land in the newest turn: drop it, as a settled stored row is never revised.
-        if (this.prunedOwners.size && eventOwnerIds(entry.event).some((id) => this.prunedOwners.has(id))) {
-          this.prunedDrops += 1;
-          continue;
-        }
-        this.keepImageOrigins(entry.imageOrigins, entry.event);
-        const before = this.parser.snapshotState();
-        const boundaryBefore = this.lastBoundaryMessageId;
+        const event = guguToolEvent(entry.event, this.source.locator.toolNames);
+        this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
-        this.holdTurnStarts(entry, before, boundaryBefore, at);
+        this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
-        this.trackSettlement(entry.event, at);
+        this.trackSettlement(event, at);
       }
       changed = true;
     }
-    if (changed) this.publish();
-    this.deps.onApplied?.(this);
+    if (!changed) return;
+    this.drain();
+    this.publish();
   }
 
   private keepImageOrigins(origins: RecordEntry['imageOrigins'], event: NormalizedEvent): void {
@@ -848,44 +961,84 @@ class RecordTimeline implements SessionTimeline {
     });
   }
 
-  private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
-    const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
-    if (held <= 0) {
-      this.turnStarts.length += held;
-      return;
+  /**
+   * @@@resident-turns - a session's memory does not grow with its length: once more than `RESIDENT_TURNS` record
+   * turns are held, the oldest whole segments go to the turn store and leave memory, the last few kept as the edge
+   * (`edge`). A settled turn is not changed by a later line: a subagent's lines go to its registry entry
+   * (`subagent_update`, `subagent_stream`), and a completion for a call no longer held is dropped by the reducer, not
+   * put elsewhere. So a turn with a call still running stays, until `HOLD_TURNS` newer turns are held.
+   */
+  private drain(): void {
+    const store = this.deps.turnStore;
+    const committed = this.parser.history;
+    if (!store || committed.length < RESIDENT_TURNS + TIMELINE_SEGMENT_TURNS) return;
+    let keep = committed.length - RESIDENT_TURNS;
+    const running = committed.findIndex((turn) => hasRunningItem(turn.items));
+    if (running >= 0 && committed.length - running <= HOLD_TURNS) keep = Math.min(keep, running);
+    const cut = keep - (keep % TIMELINE_SEGMENT_TURNS);
+    if (cut === 0) return;
+    const leaving = committed.slice(0, cut);
+    const from = this.stored.count;
+    const generation = this.stored.generation;
+    for (let at = 0; at < cut; at += TIMELINE_SEGMENT_TURNS) {
+      const segment = this.leaveImages(leaving.slice(at, at + TIMELINE_SEGMENT_TURNS));
+      const index = (from + at) / TIMELINE_SEGMENT_TURNS;
+      this.writing.set(index, segment);
+      this.writes = this.writes.then(() => store.write(generation, index, segment)).then(
+        () => { if (this.stored.generation === generation) this.writing.delete(index); },
+        (error: unknown) => this.deps.onError?.(error));
+      for (const [id] of segment.images) this.archivedImages.delete(id);
     }
-    // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-    const start: TurnStart | null = entry.position === undefined ? null
-      : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
-        timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
-    for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
+    forEachImage(leaving, (data) => this.imageOrigins.delete(data));
+    this.stored = { generation, count: from + cut, startedAt: [...this.stored.startedAt, ...leaving.map((turn) => turn.startedAt ?? null)] };
+    this.edge = [...this.edge, ...leaving].slice(-EDGE_TURNS);
+    const state = this.parser.snapshotState();
+    this.parser.restoreState({ ...state, transcript: { ...state.transcript, committed: committed.slice(cut) } });
+    this.parser.setTurnIndexBase(this.stored.count);
+    // The turns that left were published as they were: a client holding them keeps them, and they are not removed.
+    const resident = this.residentFrom();
+    for (const [id, entry] of this.published) {
+      if (entry.turn.seq >= resident) continue;
+      this.published.delete(id);
+      this.knownSeq.set(id, entry.turn.seq);
+    }
   }
 
-  heldStarts(): ReadonlyArray<TurnStart | null> {
-    return this.turnStarts;
+  /** A stored segment: still being written, read lately, or read from the store. */
+  private async segment(index: number): Promise<TimelineSegment> {
+    const held = this.writing.get(index) ?? this.segmentCache.get(index);
+    if (held) return held;
+    const generation = this.stored.generation;
+    const read = await this.deps.turnStore!.read(generation, index);
+    if (this.stored.generation === generation) {
+      this.segmentCache.set(index, read);
+      if (this.segmentCache.size > 3) this.segmentCache.delete(this.segmentCache.keys().next().value!);
+    }
+    return read;
   }
 
   /**
-   * Hand out committed turns and forget them (resume-mem). The last committed turn stays: it can still be reopened,
-   * tailed or superseded. So does every turn from the first one with a running tool or subagent, whose card a later
-   * line (a background subagent's own file) still completes, unless that holds back more than `DRAIN_HOLD_TURNS`.
-   * Events that reach a turn already handed out are dropped by id (`prunedOwners`), as a settled stored row is never revised.
+   * The turns of record turns `from`…`to` (stored ones) as the timeline shows them: with what the host knows of them,
+   * the journal's turns among them. Read with a few turns either side, so a turn joined across the cut and a journal end
+   * beside it come out the same as in any other read; a shown turn belongs to the read its `seq` falls in.
    */
-  drainSettled(): { turns: TranscriptTurn[]; starts: Array<TurnStart | null>; prunedDrops: number; resets: number } {
-    const state = this.parser.snapshotState();
-    const { committed } = state.transcript;
-    const last = committed.length - 1;
-    const open = committed.findIndex((turn, index) => index < last && hasRunningItem(turn.items));
-    const cut = open >= 0 && last - open <= DRAIN_HOLD_TURNS ? open : Math.max(0, last);
-    const turns = committed.slice(0, cut);
-    if (turns.length) {
-      for (const turn of turns) collectOwnerIds(turn.items, this.prunedOwners, (image) => this.imageOrigins.delete(image));
-      this.retainedFrom += turns.length;
-      this.parser.restoreState({ ...state, transcript: { ...state.transcript, committed: committed.slice(cut) } });
-      this.parser.setTurnIndexBase(this.retainedFrom);
-      for (const turn of turns) this.published.delete(turn.id);
+  private async storedTurns(from: number, to: number): Promise<TranscriptTurn[]> {
+    const lo = Math.max(0, from - EDGE_TURNS);
+    const resident = this.residentRows();
+    const hi = Math.min(this.stored.count + resident.length, to + EDGE_TURNS);
+    const rows: TranscriptTurn[] = [];
+    for (let segment = Math.floor(lo / TIMELINE_SEGMENT_TURNS); segment * TIMELINE_SEGMENT_TURNS < Math.min(hi, this.stored.count); segment += 1) {
+      const base = segment * TIMELINE_SEGMENT_TURNS;
+      rows.push(...(await this.segment(segment)).turns.slice(Math.max(0, lo - base), hi - base));
     }
-    return { turns, starts: this.turnStarts.splice(0, turns.length), prunedDrops: this.prunedDrops, resets: this.resets };
+    rows.push(...resident.slice(0, Math.max(0, hi - this.stored.count)));
+    return this.assemble(rows, lo, this.seqStart(from), this.seqStart(to));
+  }
+
+  /** The record turns the parser holds, committed then active. */
+  private residentRows(): TranscriptTurn[] {
+    const active = this.parser.activeTurn;
+    return active ? [...this.parser.history, active] : [...this.parser.history];
   }
 
   /**
@@ -991,10 +1144,11 @@ class RecordTimeline implements SessionTimeline {
     this.recentActionSeen = new Set();
     this.imageOrigins = new Map();
     this.archivedImages = new Map();
-    this.retainedFrom = 0;
-    this.turnStarts = [];
-    this.prunedOwners = new Set();
-    this.resets += 1;
+    this.stored = { generation: defaultNewEpoch(), count: 0, startedAt: [] };
+    this.edge = [];
+    this.writing = new Map();
+    this.segmentCache = new Map();
+    this.knownSeq = new Map();
     this.needsPublish = true;
     // 不当场发：源紧接着就会把重读的内容送进来，那时快照才是完整的。
     // 但也不能只等它 —— 一份被删掉的记录不会再有任何 onEntries，所以补一个兜底节拍。
@@ -1019,7 +1173,7 @@ class RecordTimeline implements SessionTimeline {
   }
 
   private currentTurns(): TranscriptTurn[] {
-    const { turns: recorded, base } = this.recordedTurns();
+    const recorded = this.recordedTurns();
     const runtime = this.runtimeTurn;
     if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => {
       if (held.turn.id === runtime?.id || !recordHolds(recorded, held, held.readToNow)) return held.turn.id !== runtime?.id;
@@ -1027,7 +1181,14 @@ class RecordTimeline implements SessionTimeline {
       return false;
     });
     const turns = this.adoptedIds.size === 0 ? recorded : recorded.map((turn) => this.withAdoptedIds(turn));
-    return this.inPlace(withDrawnTurns(turns, [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])]), base);
+    const drawn = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])]
+      .map((one) => ({ ...one, turn: this.withRecordedPictures(one.turn, recorded) }));
+    const shown = withDrawnTurns(turns, drawn);
+    // The runtime's turns come numbered by the runtime: each takes the place after the turn before it.
+    for (let index = shown.length - drawn.length; index < shown.length; index += 1) {
+      shown[index] = this.withSeq(shown[index]!, (shown[index - 1]?.seq ?? this.residentFrom() - 1) + 1);
+    }
+    return shown;
   }
 
   /** A held runtime turn gives way to the record's copy of it (`recordHolds`): the copy keeps its rows' ids. */
@@ -1058,31 +1219,129 @@ class RecordTimeline implements SessionTimeline {
     return next;
   }
 
-  /** The record's turns with the journal's, before the runtime's turn in progress takes its place; `base`: the first record seq. */
-  private recordedTurns(): { turns: TranscriptTurn[]; base: number } {
+  /**
+   * @@@runtime-pictures-follow-record - a runtime turn carries its tools' pictures as refs only, and only the record's
+   * copy of the same tool call can be read (`recordedPicture`). A ref is shown once that copy holds its picture, so a
+   * tile reads when its item gains the ref, and a picture the record has not written yet is still on its way.
+   */
+  private withRecordedPictures(turn: TranscriptTurn, recorded: readonly TranscriptTurn[]): TranscriptTurn {
+    const kept = this.picturedTurns.get(turn);
+    if (kept?.recorded === recorded) return kept.value;
+    const items = this.withReadableRefs(turn.items, recorded);
+    const value = items ? { ...turn, items } : turn;
+    this.picturedTurns.set(turn, { recorded, value });
+    return value;
+  }
+
+  private withReadableRefs(items: readonly TranscriptItem[], recorded: readonly TranscriptTurn[]): TranscriptItem[] | null {
+    let changed = false;
+    const next = items.map((item) => {
+      let out = item;
+      if (item.kind === 'tool-group') {
+        const children = this.withReadableRefs(item.children, recorded);
+        if (children) out = { ...item, children } as TranscriptItem;
+      } else if ('imageRefs' in item && item.imageRefs?.length && !item.images?.length && !this.recordHoldsPictures(item, recorded)) {
+        const { imageRefs: _refs, ...rest } = item;
+        out = rest as TranscriptItem;
+      }
+      if (out !== item) changed = true;
+      return out;
+    });
+    return changed ? next : null;
+  }
+
+  private recordHoldsPictures(item: TranscriptItem, recorded: readonly TranscriptTurn[]): boolean {
+    const copy = recordedCopy(item, recorded);
+    if (!copy) return false;
+    if ('images' in copy && copy.images?.length) return true;
+    return 'imageRefs' in copy && !!copy.imageRefs?.length && this.archivedImages.has(copy.id);
+  }
+
+  /** The resident record turns with the journal's, before the runtime's turn in progress takes its place. */
+  private recordedTurns(): TranscriptTurn[] {
+    const history = this.parser.history;
     const active = this.parser.activeTurn;
-    const folded = this.recordTurns(active ? [...this.parser.history, active] : [...this.parser.history]);
-    const journal = [...this.journalTurns.values()];
-    return { turns: withJournalTurns(folded,
-      journal.filter((line) => !line.recorded).map((line) => line.turn),
-      journal.filter((line) => line.recorded).map((line) => line.turn)), base: folded[0]?.seq ?? 0 };
+    const kept = this.recorded;
+    if (kept && kept.history === history && kept.active === active && kept.sent === this.sent.revision && kept.hostEnds === this.hostEnds
+      && kept.edge === this.edge && kept.journal === this.journalTurns) return kept.value;
+    const value = this.assemble([...this.edge, ...this.residentRows()], this.stored.count - this.edge.length, this.residentFrom(), Infinity);
+    this.recorded = { history, active, sent: this.sent.revision, hostEnds: this.hostEnds, edge: this.edge, journal: this.journalTurns, value };
+    return value;
   }
 
   /**
-   * A turn's `seq` is its place in this timeline: readers order, page and find turns by it. Journal and runtime turns
-   * come numbered by their own source (a notification is always 0), so each turn takes its position here; a turn that
-   * kept its place keeps its object.
+   * Record turns `lo`… as shown, those with a `seq` in `from`…`to`. A turn's `seq` is its place among the record's
+   * turns and the journal's (`withJournalTurns`): the same wherever it is read, whichever of its turns are resident. A
+   * matched journal end and a turn joined into the one before (`HostPrompts.restore`) leave their place unused.
    */
-  private inPlace(turns: TranscriptTurn[], base: number): TranscriptTurn[] {
-    return turns.map((turn, index) => {
-      const seq = base + index;
-      if (turn.seq === seq) return turn;
-      const cached = this.placed.get(turn);
-      if (cached?.seq === seq) return cached;
-      const placed = { ...turn, seq };
-      this.placed.set(turn, placed);
-      return placed;
+  private assemble(rows: readonly TranscriptTurn[], lo: number, from: number, to: number): TranscriptTurn[] {
+    const { lines, places } = this.journalPlaces();
+    const hi = lo + rows.length;
+    const folded = this.recordTurns(rows.map((turn, index) => this.withSeq(turn, this.rowSeq(lo + index))));
+    const journal: TranscriptTurn[] = [];
+    const recorded: TranscriptTurn[] = [];
+    lines.forEach((line, index) => {
+      if (places[index]! < lo || places[index]! > hi) return;
+      (line.recorded ? recorded : journal).push(this.withSeq(line.turn, places[index]! + index));
     });
+    return withJournalTurns(folded, journal, recorded).filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
+  }
+
+  /** Where each journal turn goes among the record's turns, by start (`withJournalTurns`): before the turn at its place. */
+  private journalPlaces(): { lines: { turn: TranscriptTurn; recorded: boolean }[]; places: number[] } {
+    const history = this.parser.history;
+    const active = this.parser.activeTurn;
+    const key = [this.journalTurns, this.stored, history, active];
+    const kept = this.journalPlacing;
+    if (kept && kept.key.every((part, index) => part === key[index])) return kept;
+    const lines = [...this.journalTurns.values()].sort((a, b) => (a.turn.startedAt ?? -Infinity) - (b.turn.startedAt ?? -Infinity));
+    const places: number[] = [];
+    const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];
+    for (let row = 0; row < starts.length && places.length < lines.length; row += 1) {
+      const start = starts[row];
+      if (start === null || start === undefined) continue;
+      while (places.length < lines.length && (lines[places.length]!.turn.startedAt ?? -Infinity) < start) places.push(row);
+    }
+    while (places.length < lines.length) places.push(starts.length);
+    this.journalPlacing = { key, lines, places };
+    return this.journalPlacing;
+  }
+
+  /** The seq of record turn `row`: its place, after the journal's turns that go before it. */
+  private rowSeq(row: number): number {
+    return row + countBelow(this.journalPlaces().places, row + 1);
+  }
+
+  /** The first seq record turn `row` and the journal's turns before it can have. */
+  private seqStart(row: number): number {
+    return row + countBelow(this.journalPlaces().places, row);
+  }
+
+  /** The seq the resident turns start at. */
+  private residentFrom(): number {
+    return this.seqStart(this.stored.count);
+  }
+
+  /** How many record turns have a seq below `seq`. */
+  private rowsBefore(seq: number): number {
+    const { places } = this.journalPlaces();
+    let low = 0;
+    let high = this.stored.count + this.residentRows().length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (middle + countBelow(places, middle + 1) < seq) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  private withSeq(turn: TranscriptTurn, seq: number): TranscriptTurn {
+    if (turn.seq === seq) return turn;
+    const cached = this.placed.get(turn);
+    if (cached?.seq === seq) return cached;
+    const placed = { ...turn, seq };
+    this.placed.set(turn, placed);
+    return placed;
   }
 
   /** The record's turns with what only the host knows of them: how a turn ended, and what its person sent. */
@@ -1417,31 +1676,58 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
 }
 
-/** The ids an event folds into: the same fields `findEntityOwner` and the tool lookups read. */
-function eventOwnerIds(event: NormalizedEvent): string[] {
-  const ids: string[] = [];
-  const one = event as { kind: string; messageId?: string | null; toolCallId?: string; parentToolCallId?: string | null; planId?: string };
-  if ((one.kind === 'message' || one.kind === 'thinking') && one.messageId) ids.push(`message:${one.messageId}`);
-  if (one.toolCallId) ids.push(`tool:${one.toolCallId}`);
-  if (one.parentToolCallId) ids.push(`tool:${one.parentToolCallId}`);
-  if (one.kind === 'plan' || one.kind === 'plan_remove') ids.push(`plan:${one.planId ?? SESSION_PLAN_ID}`);
-  return ids;
+/** Record turns held in memory before the oldest segments go to the turn store (@@@resident-turns). */
+const RESIDENT_TURNS = 64;
+/** How many newer turns a turn with a running call holds in memory before it goes to the store anyway. */
+const HOLD_TURNS = 256;
+/** Stored turns read beside the ones asked for (`storedTurns`): a joined turn or a journal end across the cut. */
+const EDGE_TURNS = 8;
+/** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
+const READ_TO_TURNS = 1024;
+
+/** How many of `sorted` (ascending) are below `value`. */
+function countBelow(sorted: readonly number[], value: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle]! < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
-function collectOwnerIds(items: readonly TranscriptItem[], into: Set<string>, onImage: (data: string) => void): void {
+/** The record's item for `item`'s tool call, newest turn first: a runtime turn's item ids are not the record's. */
+function recordedCopy(item: TranscriptItem, recorded: readonly TranscriptTurn[]): TranscriptItem | undefined {
+  const callId = 'toolCallId' in item ? item.toolCallId : undefined;
+  if (typeof callId !== 'string') return undefined;
+  for (let index = recorded.length - 1; index >= 0; index -= 1) {
+    const copy = findItem(recorded[index]!.items, (one) => one !== item && 'toolCallId' in one && one.toolCallId === callId);
+    if (copy) return copy;
+  }
+  return undefined;
+}
+
+function findItem(items: readonly TranscriptItem[], match: string | ((item: TranscriptItem) => boolean)): TranscriptItem | undefined {
   for (const item of items) {
-    const node = item as unknown as { kind: string; id: string; toolCallId?: string; planId?: string; images?: ToolImage[]; children?: TranscriptItem[] };
-    const own = /:(?:message|thinking):(.+)$/.exec(node.id)?.[1];
-    if ((node.kind === 'message' || node.kind === 'thinking') && own) into.add(`message:${own}`);
-    if (node.toolCallId) into.add(`tool:${node.toolCallId}`);
-    if (node.kind === 'create-plan-tool-call' && node.planId) into.add(`plan:${node.planId}`);
-    for (const image of node.images ?? []) onImage(image.data);
-    if (node.children) collectOwnerIds(node.children, into, onImage);
+    if (typeof match === 'string' ? item.id === match : match(item)) return item;
+    if (item.kind === 'tool-group') {
+      const child = findItem(item.children, match);
+      if (child) return child;
+    }
   }
 }
 
-/** A running card can still be completed by a later line; how many turns it may hold back before ingestion drains anyway. */
-const DRAIN_HOLD_TURNS = 64;
+function forEachImage(turns: readonly TranscriptTurn[], visit: (data: string) => void): void {
+  const walk = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      const node = item as unknown as { images?: ToolImage[]; children?: TranscriptItem[] };
+      for (const image of node.images ?? []) visit(image.data);
+      if (node.children) walk(node.children);
+    }
+  };
+  for (const turn of turns) walk(turn.items);
+}
 
 function hasRunningItem(items: readonly TranscriptItem[]): boolean {
   return items.some((item) => {

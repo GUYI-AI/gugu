@@ -103,11 +103,11 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     // 阳控:从运行时读出来的动词不能是空的。
     expect(verbs).toEqual(expect.arrayContaining(['open', 'list', 'create', 'rename', 'remove', 'onChanged']))
     // `gugu.messages.*` and `gugu.chats.*` are the host's own rows (host-calls.ts), as the page reaches them.
-    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('projects.') || key.startsWith('sessions.'))
+    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('sessions.'))
     // `gugu.cloud.*`: subscribe / unsubscribe are `cloud.on`'s host half, and a program's write is `cloud.write` (create-gugu.ts).
     const cloudVerbs = ['cloud.read', 'cloud.write', 'cloud.on']
     const modalVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('modal.') && key !== 'modal.key')
-    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'projects.list', 'sessions.index', 'sessions.read'])
+    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'sessions.index', 'sessions.read'])
     const all = ALL_DOCS.map(({ text }) => text).join('\n')
     const missing = [...verbs.map((verb) => `gugu.files.${verb}(`), ...messageVerbs.map((key) => `gugu.${key}(`), ...cloudVerbs.map((key) => `gugu.${key}(`), ...modalVerbs.map((key) => `gugu.${key}(`), 'gugu.bind.codemirror(', 'gugu.codemirror(', 'gugu.clipboard.writeText(', 'gugu.navigation.go(']
       .filter((call) => !all.includes(call))
@@ -119,8 +119,9 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     process.stdout.write(`[guide-topic-bytes] ${JSON.stringify(sizes)}\n`)
     expect(oversized(APP_GUIDE_TOPICS)).toEqual([])
     expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(expect.arrayContaining(APP_GUIDE_TOPICS.map(({ topic }) => topic)))
-    // The six served guides and nothing else (MCP surface review 11-16): visuals and widgets went into the prompt and widget_send.
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork'])
+    // The six App guides and the expert manager's, nothing else (MCP surface review 11-16): visuals and widgets went into
+    // the prompt and widget_send.
+    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', 'expert-manager'])
     expect(oversized(GUIDE_TOPICS)).toEqual([])
     // 阳控:一篇超上限的必须被点名。
     expect(oversized([{ topic: 'fat', text: 'x'.repeat(GUIDE_TOPIC_BYTE_BUDGET + 1) }]))

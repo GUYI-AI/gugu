@@ -2,6 +2,8 @@
 
 declare const __GUGU_BUILD_TAG__: string
 declare const __GUGU_TEST_NOTES__: string
+/** vite.config.mts GUGU_TARGET: 'electron' for the desktop renderer, 'web' for the browser and phone builds. */
+declare const __GUGU_TARGET__: 'electron' | 'web'
 declare const __GUGU_CLOUD_COMPUTER_URL__: string
 
 interface Window {
@@ -26,6 +28,7 @@ interface Window {
     collectFeedback: (context: unknown) => Promise<unknown>
     getAgentCreationTools: () => Promise<unknown>
     writeClipboardText: (value: string) => Promise<boolean>
+    writeClipboardImage: (png: Uint8Array) => Promise<boolean>
     // 内联 import(...) 而不是顶部 import:这是全局声明文件,顶部 import 会把它变成模块,
     // `interface Window` 就不再是全局增补。写成字面量联合会跟 RendererCommandDomain 悄悄漂。
     rendererCmdResult: (

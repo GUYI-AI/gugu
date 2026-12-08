@@ -114,7 +114,7 @@ export interface ChatContextValue {
   draftAttachments: Record<string, DraftAttachment[]>
   draftQuotes: Record<string, DraftQuote>
   setDraftQuote: (chatId: string, quote: SetStateAction<DraftQuote | null | undefined>) => void
-  // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Exit whisper.
+  // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Send publicly.
   draftWhispers: Record<string, string>
   setDraftWhisper: (chatId: string, userId: string | null) => void
   // @@@threads (#957) — 当前会话的话题摘要（rootId → 回复数/最后回复），驱动主线 tanchor + subtab 列表。
@@ -139,7 +139,7 @@ export interface ChatContextValue {
   // @@@threads (#1531) — isThreadRoot：新建话题首条 INSERT 即标 root，触发器据此把 agent 回复路由进本条 thread。
   sendMessage: (content: string, opts?: SendMessageOptions) => Promise<string | undefined>
   /** `toUserIds`: who the copy addresses in its new chat (a forward's @), as a sent message's `to_user_ids`. */
-  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }) => Promise<void>
+  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }) => Promise<void>
   createTopic: (input: CreateTopicInput) => Promise<CreatedTopic | null>
   /** Resolves with the last file's message once the files are on screen; their bytes upload afterwards, failing on their own rows. */
   sendAttachmentsToChat: (chatId: string, files: File[], opts?: SendAttachmentOptions) => Promise<string | undefined>
@@ -157,7 +157,8 @@ export interface ChatContextValue {
   // pinned to the tail so the realtime path knows when it may trim the window back down (忘记位置).
   loadOlderMessages: () => Promise<void>
   setFollowingTail: (following: boolean | undefined) => void
-  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null) => Promise<string>
+  /** chatId: the id to give the group (its face is drawn from it before it exists); omitted → a new one. */
+  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) => Promise<string>
   removeMessage: (messageId: string) => void
   deleteMessage: (messageId: string) => Promise<void>
   appendMessage: (msg: MessageItem) => void

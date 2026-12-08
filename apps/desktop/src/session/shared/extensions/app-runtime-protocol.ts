@@ -168,16 +168,15 @@ export type SyncToMain =
 
 /**
  * Where a file lives (真源原则 13): the folder of a conversation (`{ chat }`: a group, a topic, a private chat), or a
- * working copy (`{ workspace }`: a session's, or a project's root folder — `ctx.workspace.id`, `gugu.projects.list()`'s
- * `workspace`). Every `gugu.files` call names it — the page's own place is a fact of `getContext()`, never read behind
+ * working copy (`{ workspace }`: a session's, or a folder mounted on a group — `ctx.workspace.id`, `ctx.chat.folders[].workspace`).
+ * Every `gugu.files` call names it — the page's own place is a fact of `getContext()`, never read behind
  * the call's back.
  */
 export type AppPlace = { chat: string } | WorkspacePlace;
 
 /**
- * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or `project:<id>`
- * (a project's root folder on this computer; `<id>` is the project's id everywhere, its project group's chat id — the one
- * agents say). Its files are named by their path there.
+ * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or
+ * `folder:<device>/<path>` (a folder mounted on a group, on that device). Its files are named by their path there.
  */
 export type WorkspacePlace = { workspace: string };
 
@@ -202,8 +201,8 @@ export interface AppWhere {
   widget?: AppWidget;
 }
 
-/** What a workspace id names: a session's working copy, or a project's root folder. */
-export type WorkspaceTarget = { session: string } | { project: string } | { folder: { deviceId: string; workspaceId: string } };
+/** What a workspace id names: a session's working copy, or a group's folder on one device. */
+type WorkspaceTarget = { session: string } | { folder: { deviceId: string; path: string } };
 
 /**
  * A file, named so that where it lives is said: a working-copy file by its workspace and its path there (`id`, or `name`
@@ -228,9 +227,9 @@ export function placeKey(place: AppPlace): string {
   return 'chat' in place ? `chat:${place.chat}` : place.workspace;
 }
 
-const WORKSPACE_ID = /^(session|project|folder):(.+)$/;
+const WORKSPACE_ID = /^(session|folder):(.+)$/;
 
-/** A session's working copy's workspace id; a project's root folder's. */
+/** A session's working copy's workspace id. */
 export const sessionWorkspace = (sessionId: string): string => `session:${sessionId}`;
 
 /**
@@ -238,17 +237,15 @@ export const sessionWorkspace = (sessionId: string): string => `session:${sessio
  * the chat's own folder, not something one installs or removes, so the App lists leave it out (owner 10-10).
  */
 export const WORKSPACE_APP_ID = 'workspace';
-/** A project's root folder on this computer, by the project's id (its project group's chat id, project-public-id.ts). */
-export const projectWorkspace = (projectId: string): string => `project:${projectId}`;
-/** One folder of a project, on the machine that has it (`ctx.chat.folders`): a project may hold several, on several machines. */
-export const folderWorkspace = (deviceId: string, workspaceId: string): string => `folder:${deviceId}/${workspaceId}`;
+/** A folder mounted on a group, on the device that has it (`ctx.chat.folders`): a group may hold several, on several devices. */
+export const folderWorkspace = (deviceId: string, path: string): string => `folder:${deviceId}/${path}`;
 
-/** The project folder a workspace id names, and its machine; null for a session's or a project's. */
-export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; workspaceId: string } | null {
+/** The group folder a workspace id names: its device and its path there (after the first `/`); null for a session's. */
+export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; path: string } | null {
   const match = place?.workspace ? WORKSPACE_ID.exec(place.workspace) : null;
   if (match?.[1] !== 'folder') return null;
   const at = match[2]!.indexOf('/');
-  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), workspaceId: match[2]!.slice(at + 1) } : null;
+  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), path: match[2]!.slice(at + 1) } : null;
 }
 
 /** What a workspace id names. What is not one throws `invalid`. */
@@ -257,10 +254,10 @@ export function workspaceTarget(place: WorkspacePlace): WorkspaceTarget {
   if (!match) throw invalidPlace(`workspace is a working copy's id, as ctx.workspace.id gives it — ${JSON.stringify(place.workspace)} is not one`);
   if (match[1] === 'folder') {
     const folder = workspaceFolder(place);
-    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a project folder's id`);
+    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a group folder's id`);
     return { folder };
   }
-  return match[1] === 'session' ? { session: match[2]! } : { project: match[2]! };
+  return { session: match[2]! };
 }
 
 /** The session whose working copy a workspace id names, or null (a project's folder, no workspace). */
@@ -306,7 +303,7 @@ export function placeOf(value: unknown): AppPlace {
   const named = (['chat', 'workspace'] as const).filter((key) => typeof place[key] === 'string' && place[key]);
   if (named.length !== 1) {
     throw invalidPlace("Say where: { chat: id } for a conversation's folder, { workspace: id } for a working copy — as getContext() gives them " +
-      "(ctx.chat.id, ctx.workspace.id), or a project's workspace from gugu.projects.list()");
+      "(ctx.chat.id, ctx.workspace.id), or a group folder's workspace from ctx.chat.folders");
   }
   if (named[0] === 'chat') return { chat: chatIdOf(place.chat as string) };
   const workspace = { workspace: place.workspace as string };
@@ -479,6 +476,19 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   };
 }
 
+/**
+ * A chat folder's rules (`files.rules`): their text ('' when the chat has none), the revision `files.setRules` names,
+ * when they last changed, and whether whoever asked may change them. `chat` is the chat whose folder it is (a topic's
+ * source chat).
+ */
+export interface AppFolderRules {
+  chat: string;
+  rules: string;
+  revision: number;
+  updatedAt: string | null;
+  canEdit: boolean;
+}
+
 /** A file as the page sees it (`GuguFileEntry`) — itself a ref: `{ chat, id }` or `{ session, id }`. */
 export interface AppFileEntry {
   /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. */
@@ -501,8 +511,7 @@ export interface AppFileEntry {
   /** A working copy's: its absolute path on the machine it is on. */
   absolutePath?: string;
   /**
-   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App and not
-   * a project's id (that is `project:<chat id>`, `gugu.projects.list()`).
+   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App.
    */
   projectId?: string;
   workspaceId?: string;
@@ -523,7 +532,7 @@ export interface AppFileEntry {
   claimedBy: AppFileClaimant | null;
   /**
    * The file is its claiming App's own state here: that App's tab names it as its `chatFile` (App 模型 v2: derived from the
-   * declaration, nothing stored on the file). The folder hides it until 「显示 App 数据」.
+   * declaration, nothing stored on the file). The folder hides it until 「显示隐藏文件」.
    */
   appState: boolean;
   size: number | null;
@@ -706,6 +715,13 @@ export type PeekTarget =
   | { kind: 'chat'; detail: AppOpenWithDetail }
   | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
   | { kind: 'session'; sessionId: string; projectId: string; deviceId?: string };
+
+/**
+ * A file of a group folder on another of the person's machines, as main can name it: the folder's path there and the
+ * file's path in it. The window makes it a `folder` peek by opening that folder on that machine (the engine's workspace
+ * for that path there, as agent creation opens a folder), then draws it like any folder file.
+ */
+export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; ask: boolean };
 
 export const GROUP_FILE_NOT_OPENED = 'Not opened: the person at this computer is not in the chat this file belongs to';
 
@@ -957,7 +973,7 @@ class Writer {
 }
 
 /** What main needs to know about one frame. `null` for bytes that are not a keyed frame. */
-export interface FrameHead {
+interface FrameHead {
   key: string;
   type: number;
   /** Sync frames only: the Yjs handshake step or update kind. */

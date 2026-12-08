@@ -1,8 +1,8 @@
 /**
  * 一轮工作的过程折叠:哪些条目折进时间头、头上写什么(#4874 → #4981)。
  *
- * 桌面会话页(`flatten.ts` / `turn-process.def.tsx`)与手机会话页(`thread-messages.ts`)读的都是
- * 这一份 —— 两端对「一轮怎么折、头写什么」给出同一个答案。纯函数,不碰 Solid / React。
+ * 会话页(`flatten.ts` / `turn-process.def.tsx`)读的是这一份 ——「一轮怎么折、头写什么」只在这里回答。
+ * 纯函数,不碰 Solid / React。
  */
 import type { TranscriptCompaction, TranscriptContextReset, TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
@@ -12,7 +12,7 @@ import { canBeReply, isHookNoticeItem } from '@gugu/session-core/session-record/
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import type { ChatItem, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatItem, StartPhase, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 export { isEmptyAgentTurn } from './turn-visibility';
 
 /** Returns true when the item is a user-role message (boundary seam sentinel). */
@@ -579,16 +579,40 @@ export function pendingTurnHeader(
  * (owner 2026-09-06:「结束后用用时来表达吧」);回放来的一轮两头没有时刻就只写「过程」——
  * 一个会少报的计时器比没有计时器更糟。
  */
+/** The one wording of a start phase: 「启动中 · 启动引擎」, or the phase alone when no step is known. */
+export function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: Record<string, string>) => string): string {
+  const [phase, word] = starting.split(':');
+  return word ? translate('transcript.startingStep', { phase: translate(`transcript.${phase}`), step: translate(`transcript.startWord.${word}`) })
+    : translate(`transcript.${phase}`);
+}
+
+type ProcessHead = { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number };
+
+/**
+ * The words of a live head that is not working yet, the same in every layout: its session still starting, or a
+ * placeholder (no process to fold yet — the input may not even have reached its machine).
+ */
+export function liveHeadWithoutWork(process: ProcessHead, translate: (key: string, vars?: Record<string, string>) => string): string | null {
+  if (!process.live) return null;
+  // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
+  if (process.starting) return startPhaseLabel(process.starting, translate);
+  return process.placeholder ? translate('transcript.turnPlaceholder') : null;
+}
+
+/** A placeholder has nothing to time: seconds appear with the work (owner 2026-10-23), whatever the layout. */
+export function untimedHead(process: ProcessHead): boolean {
+  return !!process.live && !!process.placeholder && !process.starting;
+}
+
 export function turnProcessLabel(
-  process: { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number },
+  process: ProcessHead,
   now: number,
   translate: (key: string, vars?: Record<string, string>) => string
 ): string {
   const { live, startedAt, endedAt } = process;
   if (live) {
-    // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
-    if (process.starting) return translate(`transcript.${process.starting}`);
-    if (process.placeholder) return translate('transcript.turnPlaceholder');
+    const waiting = liveHeadWithoutWork(process, translate);
+    if (waiting) return waiting;
     if (startedAt === undefined) return translate('transcript.working');
     return translate('transcript.turnElapsed', { elapsed: formatElapsed(Math.max(0, now - startedAt)) });
   }

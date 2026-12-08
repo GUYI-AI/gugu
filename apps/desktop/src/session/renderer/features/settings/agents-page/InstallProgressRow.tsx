@@ -33,12 +33,7 @@ export function InstallProgressRow({
   const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
   const heading =
     progress?.phase === 'downloading'
-      ? [
-          progress.part && `${progress.part.name} ${progress.part.index}/${progress.part.count}`,
-          translate('agentsPage.phaseDownloadingPackage')
-        ]
-          .filter(Boolean)
-          .join(metadataSeparator())
+      ? translate('agentsPage.phaseDownloadingPackage')
       : (line?.heading ?? translate('agentsPage.phaseStarting'))
 
   return (

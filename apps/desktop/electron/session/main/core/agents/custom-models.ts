@@ -151,30 +151,10 @@ async function unstoredCandidates(rows: StoredRow[], secretOf: (id: string) => P
   return candidates.filter(candidate => !taken.has(candidate.identity) && !candidate.endpoints.some(({ baseUrl }) => unreadableAt.has(baseUrl)));
 }
 
-const discoveredProbes = new Map<string, Promise<CustomModelMeta['endpoints']>>();
-const PROBE_WAIT_MS = 2_000;
-
-/**
- * A config file names one protocol for an address that often answers several, so a discovered custom address is probed
- * the same way a typed one is: once per run, waited for briefly; a slower answer is used from the next read on.
- */
-async function withProbedEndpoints(candidate: DiscoveredConnection): Promise<CustomModelMeta['endpoints']> {
-  const key = discoveredSecret(candidate);
-  const baseUrl = candidate.endpoints[0]?.baseUrl;
-  if (candidate.preset || !key || !baseUrl) return candidate.endpoints;
-  let probe = discoveredProbes.get(candidate.identity);
-  if (!probe) {
-    probe = detectCustomModelProtocols({ baseUrl, apiKey: key, modelId: candidate.models[0]?.id }).then(({ endpoints }) => endpoints, () => []);
-    discoveredProbes.set(candidate.identity, probe);
-  }
-  const endpoints = await Promise.race([probe, new Promise<[]>((resolve) => setTimeout(() => resolve([]), PROBE_WAIT_MS))]);
-  return endpoints.length ? endpoints : candidate.endpoints;
-}
-
 function candidateView(candidate: DiscoveredConnection): CustomModelConnection {
   return {
-    id: candidate.id, name: candidate.name, credentialRef: '', keySaved: true, preset: candidate.preset,
-    endpoints: candidate.endpoints, models: candidate.models, discovered: { source: candidate.source, keyLast4: candidate.keyLast4 },
+    id: candidate.id, name: candidate.name, credentialRef: '', keySaved: false, pendingImport: true, preset: candidate.preset,
+    endpoints: candidate.endpoints, models: candidate.models, discovered: { source: candidate.source, keyLast4: candidate.keyLast4, keyAvailable: Boolean(discoveredSecret(candidate)) },
   };
 }
 
@@ -213,78 +193,15 @@ async function readConnectionSecret(id: string): Promise<string | null> {
   return null;
 }
 
-function combineModels(existing: CustomModelMeta['models'], added: CustomModelMeta['models']): CustomModelMeta['models'] {
-  const models = new Map(existing.map(model => [model.id, model]));
-  for (const model of added) if (!models.has(model.id)) models.set(model.id, model);
-  return [...models.values()];
-}
-
-/**
- * First use of a discovered connection: store it under the id it was listed with. Nothing happens for an id that is
- * already stored (including a removed one), and an id whose source changed since it was listed is left unstored, so
- * it can never be pointed at another key. Concurrent first uses share one write.
- */
-async function ensureStored(id: string, options: { keepKey: boolean } = { keepKey: true }): Promise<void> {
-  if (await registry.getAccount(namespace, id)) return;
-  const rows = await registry.listAccounts(namespace);
-  const pending = await unstoredCandidates(rows, secretReader());
-  const candidate = pending.find(entry => entry.id === id);
-  if (!candidate) return;
-  await storeDiscovered(candidate, options.keepKey);
-}
-
-async function storeDiscovered(candidate: DiscoveredConnection, keepKey: boolean): Promise<void> {
-  const apiUrl = customModelApiUrl(candidate);
-  const endpoints = await withProbedEndpoints(candidate);
-  const key = discoveredSecret(candidate);
-  if (!key) throw new Error('The discovered API key is unavailable');
-  await registry.upsertAccount({
-    providerId: namespace, accountId: candidate.id, ...(keepKey ? { secret: key } : { electDefault: false }),
-    meta: { displayName: candidate.name, customModel: {
-      apiUrl, preset: candidate.preset, endpoints, models: candidate.models,
-      discovery: { source: candidate.source, identity: candidate.identity, keyLast4: candidate.keyLast4, ...(candidate.aliases.length ? { aliases: candidate.aliases } : {}) },
-    } },
-  });
-}
-
-async function importHarnessConnections(candidates: DiscoveredConnection[]): Promise<void> {
-  const rows = await registry.listAccounts(namespace);
-  const secretOf = secretReader();
-  const pending = await unstoredCandidates(rows, secretOf, candidates);
-  const active = rows.filter(isActive);
-  for (const candidate of candidates) {
-    const url = customModelApiUrl(candidate);
-    const atUrl = active.filter(row => customModelApiUrl(row.meta!.customModel!) === url);
-    const row = atUrl.find(entry => entry.accountId === candidate.id) ??
-      (await Promise.all(atUrl.map(async entry => (await secretOf(entry.accountId)) === discoveredSecret(candidate) ? entry : null))).find(Boolean);
-    if (row && (await secretOf(row.accountId)) === discoveredSecret(candidate)) {
-      const meta = row.meta!.customModel!;
-      // A previously learned model is recorded even when the user later removes it from the enabled list.
-      const learned = meta.discovery?.identity === candidate.identity;
-      if (learned) continue;
-      const disabled = new Set(meta.disabledModels?.map(model => model.id));
-      const models = combineModels(meta.models, candidate.models.filter(model => !disabled.has(model.id)));
-      const endpoints = [...meta.endpoints, ...candidate.endpoints.filter(endpoint => !meta.endpoints.some(current => current.protocol === endpoint.protocol))];
-      await registry.upsertAccount({ providerId: namespace, accountId: row.accountId, meta: { ...row.meta,
-        customModel: { ...meta, preset: meta.preset ?? candidate.preset, apiUrl: url, endpoints, models, discovery: {
-          identity: candidate.identity, source: candidate.source, keyLast4: candidate.keyLast4, aliases: candidate.aliases,
-        } },
-      } });
-    } else if (pending.includes(candidate)) {
-      await storeDiscovered(candidate, true);
-    }
-  }
+/** Re-read an unconfirmed source only when a person saves, tests or ignores it. Never materialize it on a launch path. */
+async function pendingCandidate(id: string): Promise<DiscoveredConnection | undefined> {
+  return (await unstoredCandidates(await registry.listAccounts(namespace), secretReader())).find(candidate => candidate.id === id);
 }
 
 export async function listCustomModels(): Promise<CustomModelConnection[]> {
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
-    // Storing what this machine already has configured is a side effect of listing: when it cannot write (a refused
-    // keychain), the list still shows what is stored, and the next listing tries again.
-    await importHarnessConnections(candidates).catch((error: unknown) => {
-      log.warn('[custom-models] the existing connections on this machine could not be saved', { error: error instanceof Error ? error.name : 'unknown' });
-    });
     const rows = await registry.listAccounts(namespace);
     const secretOf = secretReader();
     const nativeHarnesses = await Promise.all((['claude', 'codex'] as const).map(async harness => {
@@ -295,7 +212,7 @@ export async function listCustomModels(): Promise<CustomModelConnection[]> {
     const pending = (await unstoredCandidates(rows, secretOf, candidates)).map(candidateView);
     return Promise.all([...stored, ...pending].map(async connection => {
       const url = customModelApiUrl(connection);
-      const managedNativeHarnesses = nativeHarnesses.filter((harness): harness is "claude" | "codex" => harness !== null && candidates.some(candidate =>
+      const managedNativeHarnesses = connection.pendingImport ? [] : nativeHarnesses.filter((harness): harness is "claude" | "codex" => harness !== null && candidates.some(candidate =>
         candidate.nativeHarnesses?.includes(harness) && customModelApiUrl(candidate) === url));
       return { ...connection, models: await enrichModelEntries(connection.models), ...(managedNativeHarnesses.length ? { managedNativeHarnesses } : {}) };
     }));
@@ -310,22 +227,33 @@ export function saveCustomModel(input: SaveCustomModel): Promise<CustomModelConn
   return serializeCustomModelWrite(async () => {
     migrateCustomModelConnections();
     const apiUrl = customModelApiUrl(input);
-    const existing = input.id ? await readCustomModelForSave(input.id, apiUrl) : null;
-    const id = existing?.accountId ?? randomUUID();
+    const saved = input.id ? await registry.getAccount(namespace, input.id) : null;
+    const existing = saved ? await readCustomModelForSave(saved.accountId, apiUrl) : null;
+    const candidate = input.id && !existing ? await pendingCandidate(input.id) : undefined;
+    if (input.id && !existing && !candidate) throw new Error('The custom model no longer exists');
+    const id = existing?.accountId ?? candidate?.id ?? randomUUID();
     const prior = existing?.meta?.customModel;
-    if (!input.apiKey && !(existing && await registry.resolveSecret(namespace, id))) throw new Error('An API key is required on this device');
+    const apiKey = input.apiKey || (candidate ? discoveredSecret(candidate) : undefined);
+    if (!apiKey && !(existing && await registry.resolveSecret(namespace, id))) throw new Error('An API key is required on this device');
     const meta = customModelMetadataForSave(input, apiUrl, prior);
-    const discovery = prior?.discovery;
-    await registry.upsertAccount({ providerId: namespace, accountId: id, ...(input.apiKey ? { secret: input.apiKey } : {}), meta: {
+    await registry.upsertAccount({ providerId: namespace, accountId: id, ...(apiKey ? { secret: apiKey } : {}), meta: {
       displayName: input.name,
-      customModel: { ...prior, ...meta, ...(discovery && input.apiKey ? { discovery: { ...discovery, keyLast4: keyLast4(input.apiKey) } } : {}) },
+      customModel: { ...prior, ...meta, ...confirmedImportMetadata(prior, candidate, apiKey) },
     } });
     return view(id);
   });
 }
 
+/** Confirmation keeps old discovery identity and records a typed key's identity without storing source candidates. */
+function confirmedImportMetadata(prior: NonNullable<StoredRow['meta']>['customModel'], candidate: DiscoveredConnection | undefined, apiKey: string | undefined) {
+  const discovery = prior?.discovery ?? (candidate ? { source: candidate.source, identity: candidate.identity,
+    keyLast4: candidate.keyLast4, ...(candidate.aliases.length ? { aliases: candidate.aliases } : {}) } : undefined);
+  return { confirmedAt: prior?.confirmedAt ?? Date.now(),
+    ...(candidate && !discoveredSecret(candidate) && apiKey ? { suppresses: [discoveryIdentity(customModelApiUrl(candidate), apiKey)] } : {}),
+    ...(discovery ? { discovery: { ...discovery, ...(apiKey ? { keyLast4: keyLast4(apiKey) } : {}) } } : {}) };
+}
+
 async function readCustomModelForSave(id: string, apiUrl: string): Promise<StoredRow> {
-  await ensureStored(id);
   const existing = await registry.getAccount(namespace, id);
   if (!existing || !isActive(existing)) throw new Error('The custom model no longer exists');
   // Rows merged by builds before 11-27 still point here and resolve their sessions through this address.
@@ -346,6 +274,9 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
+    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
+      ? prior.catalogModels ?? input.catalogModels
+      : input.catalogModels,
   });
 }
 
@@ -355,8 +286,17 @@ export function removeCustomModel(connectionId: string): Promise<void> {
 }
 
 async function removeSavedCustomModel(connectionId: string): Promise<void> {
-  // A connection nobody has used is removed without ever keeping its key; only the removal is recorded.
-  await ensureStored(connectionId, { keepKey: false });
+  // Ignoring a preview records only its identity; its key is never copied into encrypted storage.
+  if (!await registry.getAccount(namespace, connectionId)) {
+    const candidate = await pendingCandidate(connectionId);
+    if (!candidate) throw new Error('The custom model no longer exists');
+    await registry.upsertAccount({ providerId: namespace, accountId: candidate.id, electDefault: false, meta: {
+      displayName: candidate.name, customModel: { apiUrl: customModelApiUrl(candidate), preset: candidate.preset,
+        endpoints: candidate.endpoints, models: candidate.models, removed: true,
+        discovery: { source: candidate.source, identity: candidate.identity, keyLast4: candidate.keyLast4 } },
+    } });
+    return;
+  }
   const row = await registry.getAccount(namespace, connectionId);
   if (!row?.meta?.customModel || !isActive(row)) throw new Error('The custom model no longer exists');
   const meta = row.meta.customModel;
@@ -419,6 +359,10 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   if (!endpoint) throw new Error('An API address is required');
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
+  if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
+      meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
+  }
   return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
     ? verifyEndpointModel(target, input.modelId)
     : result;
@@ -428,11 +372,27 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
 export async function detectCustomModelProtocols(input: DetectCustomModelProtocols): Promise<CustomModelProtocolProbe> {
   const apiKey = input.apiKey ?? (input.connectionId ? (await heldConnection(input.connectionId)).key : undefined);
   if (!apiKey) throw new Error('The model’s API key is unavailable on this device');
+  const baseUrl = normalizeModelBaseUrl(input.baseUrl);
   const probe = await probeEndpointProtocols({
-    baseUrl: normalizeModelBaseUrl(input.baseUrl), apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
+    baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
+  if (probe.models.length && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
+  }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
+}
+
+async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
+  // A request that finished after removal or a credential/address change cannot update the saved catalog.
+  await serializeCustomModelWrite(async () => {
+    const row = await registry.getAccount(namespace, connectionId);
+    const meta = row?.meta?.customModel;
+    if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
+    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
+    if (await registry.resolveSecret(namespace, connectionId) !== key) return;
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
+  }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
 export type ResolvedCustomModel = {
@@ -582,10 +542,10 @@ function selectedModelEntry(meta: CustomModelMeta, modelId: string | undefined, 
 }
 
 async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, selection: 'new' | 'bound') {
-  await serializeCustomModelWrite(() => ensureStored(ref.connectionId));
   const row = await registry.getAccount(namespace, ref.connectionId);
   const meta = row?.meta?.customModel;
-  if (!meta || (selection === 'new' && (meta.removed || meta.mergedInto))) throw new Error('The custom model no longer exists');
+  if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
+  if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
   const model = selectedModelEntry(meta, ref.modelId, selection);
   const apiKey = await readConnectionSecret(ref.connectionId);
   const { matched, nativeProtocol } = matchForHarness(providerId, { ...meta, keySaved: Boolean(apiKey) }, ref.modelId);

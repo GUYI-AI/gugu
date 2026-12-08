@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { confirmDanger } from '../../lib/confirmDanger'
+import { confirmDanger, removeOwnAgentPrompt } from '../../lib/confirmDanger'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, GroupChatSettings, GroupCollabSnapshot, GroupMemberRole, ListenMode } from '@gugu/core/shared/types/chat'
 import { MoreHorizontal } from '@/lib/icons'
@@ -18,6 +18,8 @@ import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { closeInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { settingsErrorStyle } from './groupSettingsStyles'
+import { agentHomeGroup } from '../../session/renderer/features/sidebar/inner-sidebar-scope'
+import { readChatSummaries } from '@/lib/chatSummariesBridge'
 
 // @@@6418 群成员面板里「和人有关的操作」:邀请、点开资料卡(角色 / 收听模式 / 移出 / 发消息 / 悄悄话)、
 // 行尾 ⋯ 快捷管理。原来这些只在设置抽屉的头像网格里有,面板只能看;现在面板是成员的唯一入口。
@@ -91,6 +93,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const isSelfLeaving = useCallback((profile: MemberProfileCardModel) => (
     chatKind === 'topic' && profile.id === currentUserId
   ), [chatKind, currentUserId])
+  const canRemove = useCallback((profile: MemberProfileCardModel) => canManage(profile) || ownsAgent(profile) || isSelfLeaving(profile), [canManage, ownsAgent, isSelfLeaving])
   const topicRemovalLabel = useCallback((profile: MemberProfileCardModel) => isSelfLeaving(profile)
     ? t('topic.leave') : t('createGroup.removeMember', { ns: 'contacts', name: profile.displayName }), [isSelfLeaving, t])
   // Leaving a topic only stops its notifications; the source conversation can still read it. Say so where the action is.
@@ -102,7 +105,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const setListenMode = useCallback((profile: MemberProfileCardModel, mode: ListenMode) => (
     runMutation(() => chatService.setAgentListenMode(chatId, profile.id, mode))
   ), [chatId, runMutation])
-  // Only the owner sees it, only for another human (the database also requires both). Project groups say why it is closed.
+  // Only the owner sees it, only for another human (the database also requires both).
   const canTransferOwner = useCallback((profile: MemberProfileCardModel) => (
     isGroup && settings?.my_role === 'owner' && profile.type === 'human' && profile.id !== currentUserId
   ), [currentUserId, isGroup, settings?.my_role])
@@ -120,18 +123,19 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [ask, chatId, runMutation, t])
   // Removing someone from a group or topic (or leaving it) asks first, from the member menu and the profile card alike.
   const remove = useCallback(async (profile: MemberProfileCardModel) => {
-    const title = !isGroup ? topicRemovalLabel(profile) : ownsAgent(profile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')
+    const title = !isGroup ? topicRemovalLabel(profile) : t('group.settings.removeMemberTitle')
     const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: profile.displayName })
-    if (!(await ask({ title, description, confirmLabel: title }))) return
+    // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
+    const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
+    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName, home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
     await runMutation(() => chatService.removeGroupMember(chatId, profile.id))
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {
-    const manageable = canManage(profile)
-    const canRemove = manageable || ownsAgent(profile) || isSelfLeaving(profile)
+    const removable = canRemove(profile)
     const canChangeListenMode = canEditListenMode(profile)
-    if (!canRemove && !canChangeListenMode) return undefined
-    const canChangeRole = isGroup && manageable
+    if (!removable && !canChangeListenMode) return undefined
+    const canChangeRole = isGroup && canManage(profile)
     return {
       canChangeRole,
       onChangeRole: canChangeRole ? (role) => { void setRole(profile, role) } : undefined,
@@ -139,14 +143,14 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       transferOwner: canTransferOwner(profile)
         ? { onTransfer: () => { void transferOwner(profile) } }
         : undefined,
-      canRemove,
+      canRemove: removable,
       removeLabel: !isGroup ? topicRemovalLabel(profile) : undefined,
       removeHint: !isGroup ? topicRemovalHint(profile) : undefined,
       onRemove: () => remove(profile),
       busy,
       editError: error,
     }
-  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
+  }, [busy, canEditListenMode, canManage, canRemove, canTransferOwner, error, isGroup, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
 
   const profileTrigger = useCallback((memberId: string): { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null => {
     const profile = profileOf(memberId)
@@ -154,29 +158,26 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [profileCard, profileOf])
 
 
-  // 项目群不拉人类进来:「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
+  // 没有邀请权限时「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
   const { showInvite } = groupInviteAccess(chatKind, settings)
   const mobile = useMobileShell()
 
 
   const rowActions = useCallback((memberId: string): ReactNode => {
     const profile = profileOf(memberId)
-    if (!profile || (!canManage(profile) && !ownsAgent(profile) && !isSelfLeaving(profile) && !canEditListenMode(profile))) return null
+    if (!profile || (!canRemove(profile) && !canEditListenMode(profile))) return null
     return (
       // 有 hover 的设备:行悬停/聚焦时才显形,隐藏时连点击一起关掉(看不见的钮不许点得到)。
       // 没有 hover 的触屏:一直显示 —— 否则管理者在手机上永远找不到它。
       <span
-        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        data-kbd-scope=""
+        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
       >
         <DropdownMenu.Trigger handle={manageMenu} payload={memberId} onClick={(event) => event.stopPropagation()}
           render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: profile.displayName })}><MoreHorizontal /></IconButton>} />
       </span>
     )
-  }, [canEditListenMode, canManage, isSelfLeaving, manageMenu, ownsAgent, profileOf, t])
-
-  const errorLine: ReactNode = error && !profileOpen
-    ? <div role="alert" style={errorStyle}>{error}</div>
-    : null
+  }, [canEditListenMode, canRemove, manageMenu, profileOf, t])
 
   const overlays: ReactNode = (
     <>
@@ -198,9 +199,9 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
                   {menuProfile.role === 'admin' ? t('group.memberList.revokeAdmin') : t('group.memberList.makeAdmin')}
                 </MenuItem>
               ) : null}
-              {canManage(menuProfile) || ownsAgent(menuProfile) || isSelfLeaving(menuProfile) ? (
+              {canRemove(menuProfile) ? (
                 <MenuItem danger onClick={() => { void remove(menuProfile) }}>
-                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--faint-fg)]">{topicRemovalHint(menuProfile)}</small></span>
+                  {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{topicRemovalHint(menuProfile)}</small></span>
                     : ownsAgent(menuProfile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')}
                 </MenuItem>
               ) : null}
@@ -235,5 +236,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     </>
   )
 
-  return { showInvite, rowActions, profileTrigger, overlays, errorLine }
+  return { showInvite, rowActions, profileTrigger, overlays,
+    errorLine: error && !profileOpen ? <div role="alert" style={errorStyle}>{error}</div> : null,
+  }
 }

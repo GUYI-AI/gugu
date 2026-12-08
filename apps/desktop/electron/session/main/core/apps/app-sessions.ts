@@ -24,18 +24,8 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
   const groupPaths = (args.groupPaths as string[] | undefined) ?? [];
   let cwd: string | undefined;
   if (args.project !== undefined) {
-    if (typeof args.project !== 'string' || !args.project) return invalid('project is a project id or an absolute directory');
-    if (isAbsolute(args.project)) cwd = canonicalPath(args.project);
-    else {
-      // Resolve the project's group chat id to its local row before reading the root.
-      const [machineLocalProjectOf, projectRootFolder] = await Promise.all([sessionServices.machineLocalProject(), sessionServices.projectRootFolder()]);
-      const local = await machineLocalProjectOf(args.project).catch((error: unknown) => {
-        throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: 'not-found' });
-      });
-      const root = await projectRootFolder(local);
-      if (!root) throw Object.assign(new Error('Project has no root folder on this machine'), { code: 'not-found' });
-      cwd = root.path;
-    }
+    if (typeof args.project !== 'string' || !isAbsolute(args.project)) return invalid('project is an absolute directory');
+    cwd = canonicalPath(args.project);
   }
   const [page, [sessionProjects, registeredRemotes], [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
     sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit })),

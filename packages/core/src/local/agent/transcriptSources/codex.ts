@@ -47,6 +47,7 @@ export type CodexRecordItem =
   | { kind: 'file_change'; id: string; failed: boolean; changes: Array<{ path: string; kind: { type: 'add' | 'delete' } | { type: 'update'; move_path: string | null }; diff: string }> }
   | { kind: 'subagent'; id: string; threadId: string; name: string; activity: string }
   | { kind: 'mcp_call'; id: string; call: Record<string, unknown>; failed: boolean }
+  | { kind: 'image_generation'; id: string; status: 'in_progress' | 'completed' | 'failed'; result?: unknown; savedPath?: unknown }
   /** A context compaction Codex completed (`item_completed` `ContextCompaction`): `/compact` and automatic alike. */
   | { kind: 'compaction'; id: string }
 
@@ -138,7 +139,8 @@ function readToolCallItem(payload: Record<string, unknown>): CodexRecordItem | n
   const bare = nonEmptyString(payload.name)
   // An MCP tool is recorded as `namespace: "mcp__<server>"` + its bare name; `mcp__<server>__<tool>` is the title shape the reducer reads as MCP.
   const namespace = nonEmptyString(payload.namespace)
-  const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}` : bare
+  const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}`
+    : bare === 'imagegen' && namespace === 'image_gen' ? 'image_gen.imagegen' : bare
   return id && name ? { kind: 'tool_call', id, name, input: payload.arguments ?? payload.input, ...(namespace === 'collaboration' ? { namespace } : {}) } : null
 }
 
@@ -210,10 +212,32 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
   if (typeof failure === 'string' && failure.trim()) record.failure = failure
   if (event === 'item_completed') readCompletedItem(record, payload)
+  if (event === 'image_generation_begin' || event === 'image_generation_end') {
+    record.item = readImageGeneration(payload, event === 'image_generation_begin')
+  }
   if (entry.type === 'session_meta' && payload) {
     record.meta = { providerSessionId: nonEmptyString(payload.id), cwd: nonEmptyString(payload.cwd), sidechain: isCodexSubagent(payload) }
   }
   return record
+}
+
+function readImageGeneration(payload: Record<string, unknown> | null, starting: boolean): CodexRecordItem | null {
+  const id = nonEmptyString(payload?.call_id)
+  const status = starting ? 'in_progress' : payload?.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: payload?.result, savedPath: payload?.saved_path }
+}
+
+/**
+ * Codex 0.174 records a picture its `exec` code made (`tools.image_gen__imagegen`) as one completed `Extension` item,
+ * not as image_generation_begin/_end: the same result and saved file, keyed by the generation's own id
+ * (`generated_images/<thread>/<id>.png`), with no image tool call of its own before it.
+ */
+function readExtensionImage(item: Record<string, unknown>): CodexRecordItem | null {
+  const id = nonEmptyString(item.id)
+  const status = item.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: item.result, savedPath: item.savedPath }
 }
 
 /** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */
@@ -223,6 +247,7 @@ function readCompletedItem(record: CodexRecord, payload: Record<string, unknown>
   const { id, type } = item
   if (type === 'FileChange') record.item = readFileChange(item)
   else if (type === 'McpToolCall') record.item = readMcpCall(item)
+  else if (type === 'Extension' && item.kind === 'image_gen.generation') record.item = readExtensionImage(item)
   else if (type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string') {
     record.item = { kind: 'subagent', id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
   } else if (!id) return

@@ -8,13 +8,10 @@ import { runAgentScheduleAction } from './agent-schedules';
 import { agentScheduleChangeText, tellAgentScheduleChanged } from './agent-schedule-notice';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
 import { archiveSession } from '@main/core/sessions/archiveSession';
-import { sessionEvents } from '@main/core/sessions/session-events';
-import { projectEvents } from '@main/core/projects/project-events';
 import { AutomationsService } from './automations-service';
 import { closeSpentOneTimeAutomation, getAutomation, insertRun, startCreatingSession } from './repo';
 import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
-import { acceptPendingSessionDirectMessage, listPendingSessionDirectMessages, sendMessage } from '@main/core/sessions/sendMessage';
-import { setSessionMessageRouter } from '@main/core/sessions/session-message-router';
+import { SessionDirectDeliveryError } from '@main/core/sessions/sendMessage';
 
 // #7221 agent 给自己排的已安排:建、看、取消、到点送回、建它的会话不在了。读写的是真库(迁移跑到最新),
 // 投递的那一头(会话编排的 messageSessionFrom)换成记录器 —— 它本身由 session_message 那套测试守。
@@ -333,20 +330,17 @@ describe('到点送回建它的会话', () => {
 
   // YG2224: a terminal session that is woken but never admitted answered every tick with SESSION_DIRECT_NOT_LIVE, and
   // the run went back to queued without spending a startup reservation, so the scheduler restarted it every minute.
-  it('spends the startup budget when the woken session is not admitted, then fails; the kept message still goes out', async () => {
+  it('spends the startup budget when the woken session is not admitted, then fails', async () => {
     const { id, run } = await dueOneTimeRun();
     const automation = (await getAutomation(id))!;
-    fixture.sqlite.prepare(`UPDATE sessions SET provider = 'claude' WHERE id = ?`).run(AGENT.sessionId);
-    setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'the session was reopened but was not admitted' }));
     let current = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
       agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
       status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
-    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (sessionId, envelope, text, _scope, receipt) => {
-      await sendMessage({ projectId: AGENT.projectId, sessionId, clientMessageId: receipt.id, text: envelope(receipt.id, text), kind: 'session-direct' });
-      return { id: receipt.id, status: 'delivered' };
+    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (sessionId) => {
+      throw new SessionDirectDeliveryError(sessionId, 'the session was reopened but was not admitted');
     });
     const deps = { sessionPresent: async () => true, deliver };
-    try {
+    {
       for (let i = 0; i < MAX_SCHEDULE_DELIVERY_RECOVERIES; i++) {
         expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(false);
         current = (await startCreatingSession(current.id))!;
@@ -359,14 +353,6 @@ describe('到点送回建它的会话', () => {
       expect(JSON.parse(failed.error)).toMatchObject({ code: 'delivery_recovery_exhausted', deliveryRecoveryAttempts: MAX_SCHEDULE_DELIVERY_RECOVERIES });
       expect(JSON.parse(failed.error).message).toContain('automatic startup recovery stopped');
       expect(await startCreatingSession(current.id)).toBeNull();
-      // The first refusal kept the message for the inbox reader; failing the run leaves it there, and on recovery
-      // the reader accepts it like any kept session-direct message.
-      expect(listPendingSessionDirectMessages(AGENT.sessionId).map((message) => message.id)).toEqual([current.id]);
-      acceptPendingSessionDirectMessage(AGENT.sessionId, current.id);
-      expect(listPendingSessionDirectMessages(AGENT.sessionId)).toEqual([]);
-      expect(fixture.sqlite.prepare("SELECT json_extract(metadata, '$.state') FROM messages WHERE id = ?").pluck().get(current.id)).toBe('accepted');
-    } finally {
-      setSessionMessageRouter(null);
     }
   });
 
@@ -588,20 +574,7 @@ describe('人动了它排的那条,告诉它(owner 10-19 B)', () => {
   });
 });
 
-describe('orphaned agent schedules (#933)', () => {
-  it('cleans a truly missing agent on list load through ordinary run cleanup and is idempotent', async () => {
-    const orphan = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'orphan', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const retained = scheduleIdOf(await runAgentScheduleAction(OTHER, { action: 'schedule_create', prompt: 'keep', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // A completed one-time schedule without an agent target is not an orphan, even without a project.
-    fixture.sqlite.prepare('UPDATE automations SET agent_session_id = NULL, project_id = NULL, enabled = 0 WHERE id = ?').run(retained);
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect(await getAutomation(orphan)).toBeNull();
-    expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(orphan)).toEqual([]);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect((await getAutomation(retained))?.enabled).toBe(false);
-  });
-
+describe('archived agent schedules (#933)', () => {
   it('retains archived schedules and history unchanged and shows them again after Restore', async () => {
     const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'restore', cron: '0 8 * * *', tz: 'Asia/Shanghai' }, service));
     const before = fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id);
@@ -614,38 +587,5 @@ describe('orphaned agent schedules (#933)', () => {
     fixture.sqlite.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(AGENT.sessionId);
     expect((await service.listAutomations()).map(row => row.id)).toEqual([id]);
     expect(fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id)).toEqual(before);
-  });
-
-  it('keeps an orphan with an active run and reports the existing deletion refusal', async () => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'active', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const run = (await service.getNextScheduledRun(id))!;
-    await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
-      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt, status: 'creating_session',
-      triggerKind: 'cron', startedAt: NOW });
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    await expect(service.listAutomations()).rejects.toThrow('automation_runs_active');
-    expect(await getAutomation(id)).not.toBeNull();
-    expect(fixture.sqlite.prepare('SELECT deleted_at FROM automations WHERE id = ?').get(id)).toEqual({ deleted_at: null });
-  });
-
-  it.each(['session', 'project'] as const)('cleans after a real %s deletion event even without opening the list', async (kind) => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'cascade', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // Exercise the real lifecycle emitter while keeping this database test out of the scheduler's timer loop.
-    const start = vi.spyOn(AutomationScheduler.prototype, 'start').mockImplementation(() => {});
-    try {
-      service.start();
-      if (kind === 'session') {
-        fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-        sessionEvents._emit('session:deleted', AGENT.sessionId);
-      } else {
-        fixture.sqlite.prepare('DELETE FROM projects WHERE id = ?').run('project-1');
-        projectEvents._emit('project:deleted', 'project-1');
-      }
-      await vi.waitFor(async () => expect(await getAutomation(id)).toBeNull());
-      expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(id)).toEqual([]);
-    } finally {
-      service.stop();
-      start.mockRestore();
-    }
   });
 });

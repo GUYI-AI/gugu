@@ -140,7 +140,7 @@ export function appMonogram(name: string): string {
   return [...trimmed][0]!.toUpperCase();
 }
 
-export type ShelfRelation =
+type ShelfRelation =
   | 'not-installed'
   /** The shelf carries exactly the installed version. */
   | 'installed-same'
@@ -207,6 +207,18 @@ export function localizedPromptText(
 ): { title: string; prompt: string } {
   const text = localizedEntry(manifest, locale)?.prompts?.[prompt.name];
   return { title: text?.title ?? prompt.title, prompt: text?.prompt ?? prompt.prompt };
+}
+
+/**
+ * 「这版改了什么」给 `locale` 的读者看哪一份:市场那一版有各语言的(索引仓 `store/whats-new.<tag>.md`,键同 `about`)
+ * 就挑这种语言的(先完整标签,再语言前缀),没有就是 `releaseNotes`(defaultLocale 那份;早于各语言那一键发布的版本只有它)。
+ */
+export function localizedReleaseNotes<Notes extends { releaseNotes?: string; releaseNotesLocalized?: Record<string, string> }>(
+  notes: Notes,
+  locale: string
+): Notes['releaseNotes'] | string {
+  const table = notes.releaseNotesLocalized ?? {};
+  return table[locale] ?? Object.entries(table).find(([tag]) => sameLanguage(tag, locale))?.[1] ?? notes.releaseNotes;
 }
 
 /**

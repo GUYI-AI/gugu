@@ -55,7 +55,6 @@ export const activityQuerySchema = z.object({
   since: z.string().datetime({ offset: true }),
   until: z.string().datetime({ offset: true }),
   session_id: id.optional(),
-  project_id: id.optional(),
   limit: z.number().int().min(1).max(200).default(50),
   cursor: z.string().max(4096).optional(),
 }).strict().refine(q => Date.parse(q.since) < Date.parse(q.until), 'until must be later than since');

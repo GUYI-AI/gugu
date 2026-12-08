@@ -5,6 +5,7 @@ import { QUICK_REACTIONS, REACTIONS, reactionLabel } from '@gugu/core/shared/ui/
 import { Plus } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
+import { menuSurfaceClassName } from '../ui/Menu'
 
 const FREQUENCY_KEY = 'gugu.reaction-frequency'
 
@@ -53,13 +54,13 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   const body = disabled ? children : expanded ? (
     <>
       <section aria-label={t('emoji.workStatus')} className="pb-2">
-        <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('emoji.workStatus')}</div>
+        <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('emoji.workStatus')}</div>
         <div className="grid grid-cols-3">
           {REACTIONS.filter(({ kind }) => kind === 'status').map(({ emoji }) => <Button key={emoji} variant="ghost" className="px-1" onClick={() => pick(emoji)}><span className="text-[length:var(--font-size-xl)]">{emoji}</span>{reactionLabel(emoji, i18n.language)}</Button>)}
         </div>
       </section>
       <section aria-label={t('emoji.reactions')}>
-        <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('emoji.reactions')}</div>
+        <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('emoji.reactions')}</div>
         <div className="grid grid-cols-6 justify-items-center">
           {REACTIONS.filter(({ kind }) => kind === 'mood').map(({ emoji }) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}>{emoji}</QuickReactionButton>)}
         </div>
@@ -77,7 +78,7 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   return popover ? (
     <Popover.Portal>
       <Popover.Positioner positionMethod="fixed" side="bottom" align="start" sideOffset={6} collisionPadding={8} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}>
-        <Popover.Popup className="box-border w-[min(366px,calc(100vw-16px))] overflow-hidden rounded-[var(--radius-surface)] bg-[var(--menu-bg)] p-2 text-[var(--menu-fg)] shadow-[var(--shadow-menu)]">{body}</Popover.Popup>
+        <Popover.Popup className={`${menuSurfaceClassName} w-[min(366px,calc(100vw-16px))] p-2`}>{body}</Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
   ) : body
@@ -86,7 +87,8 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
 function QuickReactionButton({ menu, label, title, onClick, children }: {
   menu: boolean; label: string; title?: string; onClick: () => void; children: ReactNode
 }) {
-  const props = { 'aria-label': label, title, onClick, className: 'text-[length:var(--font-size-xl)] data-[highlighted]:bg-[var(--menu-item-hover)]' }
+  // A cell shows keyboard focus as a menu row does, with the highlight: ❌ the global focus ring around one emoji.
+  const props = { 'aria-label': label, title, onClick, className: 'text-[length:var(--font-size-xl)] outline-none data-[highlighted]:bg-[var(--menu-item-hover)] focus-visible:bg-[var(--menu-item-hover)]' }
   return menu
     ? <MenuPrimitive.Item {...props} nativeButton closeOnClick={false} render={<Button variant="ghost" size="icon">{children}</Button>}>{children}</MenuPrimitive.Item>
     : <Button {...props} variant="ghost" size="icon">{children}</Button>

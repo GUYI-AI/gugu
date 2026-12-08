@@ -35,7 +35,7 @@ describe('a capability is one sentence wherever the App works', () => {
   });
 
   it('the sentences say the whole reach: every chat you are in, this computer\'s sessions; the narrow agents words, its own', () => {
-    expect(zhCNMessages['apps.permissionsFilesRead']).toBe('读取你所在的所有对话中的文件，以及{computer}上各个 Agent 的文件');
+    expect(zhCNMessages['apps.permissionsFilesRead']).toBe('读取你所在的所有对话中的文件，以及{computer}上各个智能体的文件');
     expect(enUSMessages['apps.permissionsChatRelay']).toContain('any chat you are in');
     expect(zhCNMessages['apps.permissionsAgentsRead']).toContain('此应用启动的');
   });

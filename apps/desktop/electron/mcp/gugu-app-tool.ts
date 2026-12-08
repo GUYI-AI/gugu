@@ -37,7 +37,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
       '  // f.onChange(renderShared): render($("#shared"), html`…`) — inputs of file values too, rows by data-key; drafts, bind.text boxes: #controls',
       '  // wake only the agent it concerns: gugu.dispatch("your move", { to: { chat, member: member.id }, refs: [{ file: f.entry }] }) — state stays in the file; manifest.permissions.capabilities ["chat:relay"]',
       '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps-programs',
-      'Then app_install with chat_id, data (in the chat already: {item_id}, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]. Text file: gugu.bind.text(textarea, f).',
+      'Then app_install with chat_id, data (in the chat already: {file}, its link, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]. Text file: gugu.bind.text(textarea, f).',
     ].join('\n'),
     // 这一份就是主进程校验的那一份(app-tool-args.ts)。
     schema: z.object(APP_CREATE_ARGS).strict().refine((args) => args.fork_of !== undefined || (args.id !== undefined && args.name !== undefined), { message: 'app_create: give fork_of to fork an installed App, or id and name for a new App' }),
@@ -52,16 +52,16 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
     name: 'app_install',
     // 集体记忆对账第 7 条:D-17 重装没新增声明不弹框(extension-agent-actions.ts installPlan 的 asks),说明里补这半句。
-    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (source_message_id), or market; app (installed here) only shares it to a chat. For a chat App give chat_id and data: one call creates its data file, checks the App on it, posts its card and returns the file link. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
-    schema: z.object(APP_INSTALL_ARGS).strict().refine((args) => [args.source_dir, args.source_message_id, args.market, args.app].filter((given) => given !== undefined).length === 1, {
-      message: 'app_install takes exactly one of source_dir, source_message_id, market or app',
+    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (file, its link), or market; app (installed here) only shares it to a chat. For a chat App give chat_id and data: one call creates its data file, checks the App on it, posts its card and returns the file link. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
+    schema: z.object(APP_INSTALL_ARGS).strict().refine((args) => [args.source_dir, args.file, args.market, args.app].filter((given) => given !== undefined).length === 1, {
+      message: 'app_install takes exactly one of source_dir, file, market or app',
     }).refine((args) => args.app === undefined || (args.chat_id !== undefined && args.device === undefined), {
       message: 'app_install: app is installed here already — give chat_id, the chat it goes into',
-    }).refine((args) => args.variant === undefined || (args.market !== undefined && args.chat_id === undefined && args.device === undefined), { message: 'variant switches an installed App: use market and variant only' }).refine((args) => args.chat_id === undefined || args.source_message_id === undefined, {
+    }).refine((args) => args.variant === undefined || (args.market !== undefined && args.chat_id === undefined && args.device === undefined), { message: 'variant switches an installed App: use market and variant only' }).refine((args) => args.chat_id === undefined || args.file === undefined, {
       message: 'app_install: chat_id goes with source_dir or market — an App installed from a card is already in that chat',
     }).refine((args) => args.device === undefined || args.market === undefined, {
       // Another machine is asked through the package it is sent (install_attachment's two-step consent); the market has no such step.
-      message: 'app_install: device takes source_dir or source_message_id — an App from the market installs on the computer you run on',
+      message: 'app_install: device takes source_dir or file — an App from the market installs on the computer you run on',
     }).refine((args) => args.data === undefined || args.chat_id !== undefined, {
       message: 'app_install: data is the data file of a chat — it goes with chat_id',
     }).refine((args) => args.device === undefined || args.chat_id === undefined, {
@@ -73,7 +73,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     name: 'app_check',
     // Owner 10-13: the page is kept to go on with (page), it runs where it opens. Owner 10-14: you work it — the one
     // sentence says so, and nothing else warns.
-    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: item_id opens a chat file, chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: the App reference docs, apps-widgets.md.',
+    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: file opens a chat file (its link), chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: the App reference docs, apps-widgets.md.',
     schema: z.object(APP_CHECK_ARGS).strict().superRefine((args, ctx) => {
       const message = appCheckTargetError(args)
       if (message) ctx.addIssue({ code: 'custom', message })

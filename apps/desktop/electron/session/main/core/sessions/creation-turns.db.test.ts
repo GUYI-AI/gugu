@@ -88,14 +88,4 @@ describe('creation turns: one row per creation entry, however often it is reache
     expect(rows('empty')).toEqual({ pending: [], messages: [] });
     expect(mocks.started).toEqual(['empty']);
   });
-  it('a first turn with files placed before creation is queued with them at creation, as sent', async () => {
-    const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)' }];
-    insertSession('files', { initialQueue: [{ text: FIRST, origin: 'manual', files }] });
-    mocks.create.mockResolvedValueOnce({ success: true, data: {} });
-    const { createAndProvision } = await import('./create-controller');
-    await createAndProvision({ projectId: 'p', sessionConfig: { initialSession: { id: 'files' } } } as never);
-    expect(rows('files')).toEqual({ pending: [{ id: 'files:creation:0' }], messages: [{ id: 'files:creation:0', content: FIRST }] });
-    const message = fixture.sqlite.prepare("SELECT metadata FROM messages WHERE session_id = 'files'").get() as { metadata: string };
-    expect(JSON.parse(message.metadata).delivery.files).toEqual(files);
-  });
 });

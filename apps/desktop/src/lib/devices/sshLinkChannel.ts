@@ -451,10 +451,6 @@ export function applyUpgradeEvent(event: SshUpgradeEvent | null): void {
   }
   if (event.phase === 'failed' && event.reinstall) reinstallCommands.set(deviceId, event.reinstall)
   else reinstallCommands.delete(deviceId)
-  applyUpgradePhase(event, deviceId)
-}
-
-function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
   const { phase } = event
   if (phase === 'updating') {
     patch(upgrades, deviceId, typeof event.percent === 'number' ? event.percent : null)
@@ -464,7 +460,7 @@ function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
   patch(upgrades, deviceId, undefined)
   // desktopTooOld/unconfirmed belong to the protocol notice, not the connection state.
   if (phase === 'waitingIdle' || phase === 'confirmationRequired') setLinkProblem(deviceId, phase)
-  else setLinkProblem(deviceId, phase === 'done' || phase === 'desktopTooOld' || phase === 'unconfirmed' ? undefined : 'updateFailed')
+  else setLinkProblem(deviceId, ['done', 'desktopTooOld', 'unconfirmed'].includes(phase) ? undefined : 'updateFailed')
   if (phase === 'done') for (const listener of [...signedInListeners]) listener(deviceId)
 }
 
@@ -520,18 +516,4 @@ export function subscribeSshSignInPrompts(listener: (event: SshLinkPromptEvent) 
     const event = data as SshLinkPromptEvent | null
     if (event && typeof event.deviceId === 'string') listener(event)
   })
-}
-
-/**
- * 建 agent 之前的在线判定,在添加这台机器的电脑上:远程 SSH 的机器只看设备连接(与侧栏、顶上卡片同一个说法),
- * 已知要先登录 / 那台机器上没登 → 当场抛。返回 true = 它是这台电脑用远程 SSH 添加的(调用方跳过心跳判定)。
- */
-export async function ensureSshMachineUsable(deviceId: string): Promise<boolean> {
-  await sshMachinesReady()
-  if (!isSshMachine(deviceId)) return false
-  const problem = linkProblems.get().get(deviceId) ?? null
-  if (problem === 'disconnected' || problem === 'signInRequired' || problem === 'hostKeyChanged' || problem === 'notSignedIn') {
-    throw new SshLinkError(problem, deviceId)
-  }
-  return true
 }

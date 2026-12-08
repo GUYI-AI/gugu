@@ -15,7 +15,6 @@ import { Dialog } from '../../../../apps/desktop/src/components/ui/Dialog'
 import { Sheet } from '../../../../apps/desktop/src/components/ui/Sheet'
 import type { ToastContextValue } from '../../../../apps/desktop/src/components/toastContext'
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
-import { readFileZoom } from '../../../../apps/desktop/src/components/preview/file-content-zoom'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
 import * as fileHost from '../../../../apps/desktop/src/lib/fileHost'
 import {
@@ -147,7 +146,6 @@ describe('ImagePreviewProvider', () => {
     })
     expect(slide.zoomLevels.initial).toBe(1)
     expect(slide.currZoomLevel).toBe(slide.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     // Cmd+ from the focused viewer: one 1.2x step from what is shown; the stored ratio is neither read nor written.
     // jsdom has no checkVisibility; the viewer is shown.
     pswp.element!.checkVisibility = () => true
@@ -158,6 +156,35 @@ describe('ImagePreviewProvider', () => {
     await act(async () => pswp.destroy())
     thumb.remove()
     localStorage.removeItem('gugu.file-content-zoom.image')
+  })
+
+  it('uses the centre of the image area for toolbar and keyboard zoom, and reports the clamped ratio', async () => {
+    const { pswp, thumb } = await openAt(false)
+    const slide = pswp.currSlide!
+    const zoom = vi.spyOn(slide, 'zoomTo')
+    const center = { x: slide.panAreaSize.x / 2, y: 41 + slide.panAreaSize.y / 2 }
+    const button = pswp.element!.querySelector<HTMLButtonElement>('button[aria-label="放大"]')!
+    await clickElement(button)
+    expect(zoom.mock.lastCall?.[1]).toEqual(center)
+    pswp.element!.checkVisibility = () => true
+    pswp.element!.focus()
+    await act(async () => { Function('document', 'CustomEvent', `return ${fileZoomScript('zoomOut')}`)(document, CustomEvent) })
+    expect(zoom.mock.lastCall?.[1]).toEqual(center)
+    for (const requested of [0.001, 100]) {
+      await act(async () => slide.zoomTo(requested, center, 0))
+      const limit = requested < 1 ? slide.zoomLevels.min : slide.zoomLevels.max
+      expect(slide.currZoomLevel).toBe(limit)
+      expect(document.querySelector('[role="status"][data-shown="true"]')?.textContent).toBe(`${Math.round(limit / slide.zoomLevels.initial * 100)}%`)
+    }
+    thumb.remove()
+  })
+
+  it.each(['desktop', 'capacitor'] as const)('keeps the platform minimum for %s pinch and wheel gestures', async (kind) => {
+    platformMock.platform.kind = kind
+    const { pswp, thumb } = await openAt(false)
+    const { min, fit } = pswp.currSlide!.zoomLevels
+    expect(min).toBe(kind === 'desktop' ? fit / 2 : fit)
+    thumb.remove()
   })
 
   it('waits for the opening zoom before fetching the original, which lands in the box its recorded size already set', async () => {
@@ -214,6 +241,7 @@ describe('ImagePreviewProvider', () => {
   })
 
   it('without a recorded size, a thumbnail sets no box: the original\'s own pixels do, and it opens whole', async () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(window.innerWidth)
     let finish!: (url: string) => void
     const instances = await capturePhotoSwipe()
     const thumb = document.body.appendChild(document.createElement('img'))
@@ -272,7 +300,7 @@ describe('ImagePreviewProvider', () => {
     expect(instances[0].options.bgOpacity).toBe(1)
   })
 
-  it('a mouse double click goes from a zoomed image to the whole image and on to the second level; a touch one is left to PhotoSwipe', async () => {
+  it('toggles fit and the enlarged size on mouse double click and leaves touch double taps to PhotoSwipe', async () => {
     const { pswp, thumb } = await openAt(false)
     const slide = pswp.currSlide!
     await act(async () => slide.zoomTo(1.4, undefined, 0))
@@ -297,7 +325,6 @@ describe('ImagePreviewProvider', () => {
     await act(async () => pswp.next())
     expect(pswp.currIndex).toBe(1)
     expect(pswp.currSlide!.currZoomLevel).toBe(pswp.currSlide!.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     thumb.remove()
   })
 
@@ -398,13 +425,30 @@ describe('ImagePreviewProvider', () => {
     expect(overlay.getAttribute('role')).toBe('dialog')
     expect(overlay.getAttribute('aria-modal')).toBe('true')
     expect(overlay.textContent).toContain('1 / 2')
-    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).toBeNull()
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev) as HTMLButtonElement).disabled).toBe(true)
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     })
     await waitForCondition(() => overlay.textContent?.includes('2 / 2') ?? false, 'ArrowRight did not advance')
-    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewNext)).toBeNull()
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewNext) as HTMLButtonElement).disabled).toBe(true)
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).not.toBeNull()
+  })
+
+  it('selects the last image from the thumbnail strip and updates both navigation controls', async () => {
+    const thumb = document.createElement('img')
+    thumb.src = 'https://example.test/tiny-one.png'
+    await openViewer({ images: [{ ...IMAGES[0], thumb }, IMAGES[1]] })
+    const toggle = document.querySelector<HTMLButtonElement>('.gg-image-viewer__bar button[aria-expanded]')!
+    await clickElement(toggle)
+    const thumbnails = document.querySelectorAll<HTMLButtonElement>('.gg-image-viewer__gallery button')
+    expect(thumbnails).toHaveLength(2)
+    expect(thumbnails[0].querySelector('img')?.src).toBe(thumb.src)
+    expect(thumbnails[0].getAttribute('aria-current')).toBe('true')
+    await clickElement(thumbnails[1])
+    await waitForCondition(() => thumbnails[1].getAttribute('aria-current') === 'true', 'selected thumbnail did not change')
+    expect(thumbnails[0].hasAttribute('aria-current')).toBe(false)
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev) as HTMLButtonElement).disabled).toBe(false)
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewNext) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('手机形态:左上是返回(先于占位),操作钮都是触控尺寸,没有左右箭头', async () => {
@@ -474,16 +518,57 @@ describe('ImagePreviewProvider', () => {
     frame.remove()
   })
 
-  it('replaces a picture in the same window without closing the new handle', async () => {
+  it('gives the thumbnail strip room in its own window and restores the previous width on close', async () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const view = frame.contentWindow as Window & typeof globalThis
+    Object.assign(view, { matchMedia: window.matchMedia, outerWidth: 1143, outerHeight: 896 })
+    Object.defineProperty(view.screen, 'availWidth', { configurable: true, value: 1300 })
+    const resize = vi.spyOn(view, 'resizeTo').mockImplementation((width) => { Object.assign(view, { outerWidth: width }) })
+    const bounds = view.HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(view.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.gg-image-viewer__gallery') ? new DOMRect(0, 0, 216, 855) : bounds.call(this)
+    })
+    vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow: async () => ({ win: view, drawn() {}, close: async () => {} }) })
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      await act(async () => openImageViewer(IMAGES, 0))
+      const toggle = () => view.document.querySelector<HTMLButtonElement>('.gg-image-viewer__bar button[aria-expanded]')
+      await waitForCondition(() => toggle() !== null, 'thumbnail control did not open in the image window')
+      await clickElement(toggle()!)
+      expect(resize).toHaveBeenLastCalledWith(1300, 896)
+      await clickElement(toggle()!)
+      expect(resize).toHaveBeenLastCalledWith(1143, 896)
+      await clickElement(toggle()!)
+      await clickElement(view.document.querySelector<HTMLElement>('[data-testid="image-preview-edit"]')!)
+      await waitForCondition(() => view.outerWidth === 1143, 'entering the editor kept the expanded window')
+      expect(view.document.querySelector('[data-gallery]')).toBeNull()
+    } finally {
+      frame.remove()
+    }
+  })
+
+  it('replaces an expanded gallery with the next request’s window bounds and keeps its handle open', async () => {
     const frame = document.createElement('iframe')
     document.body.append(frame)
     const imageWindow = frame.contentWindow!
     Object.assign(imageWindow, { matchMedia: window.matchMedia })
     const closeFirst = vi.fn(async () => {})
     const closeSecond = vi.fn(async () => {})
+    Object.assign(imageWindow, { outerWidth: 1100, outerHeight: 850 })
+    Object.defineProperty(imageWindow.screen, 'availWidth', { configurable: true, value: 1600 })
+    const prototype = (imageWindow as Window & typeof globalThis).HTMLElement.prototype
+    const bounds = prototype.getBoundingClientRect
+    vi.spyOn(prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.gg-image-viewer__gallery') ? new DOMRect(0, 0, 216, 809) : bounds.call(this)
+    })
+    vi.spyOn(imageWindow, 'resizeTo').mockImplementation((width) => { Object.assign(imageWindow, { outerWidth: width }) })
     const openImageWindow = vi.fn()
       .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeFirst })
-      .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeSecond })
+      .mockImplementationOnce(async () => {
+        imageWindow.resizeTo(825, 850)
+        return { win: imageWindow, drawn: vi.fn(), close: closeSecond }
+      })
     vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow })
     const { default: PhotoSwipeCtor } = await import('photoswipe')
     const init = PhotoSwipeCtor.prototype.init
@@ -495,14 +580,23 @@ describe('ImagePreviewProvider', () => {
     try {
       await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
       const inWindow = () => imageWindow.document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.imagePreviewClose}"]`)
-      await act(async () => openImageViewer([IMAGES[0]], 0))
+      await act(async () => openImageViewer(IMAGES, 0))
       await waitForCondition(() => inWindow() !== null && instances[0]?.opener.isOpen, 'first window did not open')
+      const zoom = vi.spyOn(instances[0].currSlide!, 'zoomTo')
+      const reset = new (imageWindow as Window & typeof globalThis).KeyboardEvent('keydown', { key: '0', ctrlKey: true, bubbles: true, cancelable: true })
+      inWindow()!.dispatchEvent(reset)
+      expect(reset.defaultPrevented).toBe(true)
+      expect(zoom).toHaveBeenCalled()
       expect(openImageWindow).toHaveBeenCalledOnce()
       expect(instances[0].currSlide?.data.src).toBe(IMAGES[0].url)
+      await clickElement(imageWindow.document.querySelector<HTMLButtonElement>('.gg-image-viewer__bar button[aria-expanded]')!)
+      expect(imageWindow.outerWidth).toBe(1316)
       await act(async () => openImageViewer([IMAGES[1]], 0))
       await waitForCondition(() => inWindow() !== null && instances[1]?.opener.isOpen, 'second picture did not replace the first')
       expect(openImageWindow).toHaveBeenCalledTimes(2)
       expect(instances[1].currSlide?.data.src).toBe(IMAGES[1].url)
+      expect(imageWindow.outerWidth).toBe(825)
+      expect(imageWindow.document.querySelector('[data-gallery]')).toBeNull()
       expect(imageWindow.document.querySelectorAll('.pswp')).toHaveLength(1)
       expect(closeFirst).not.toHaveBeenCalled()
       await clickElement(inWindow()!)

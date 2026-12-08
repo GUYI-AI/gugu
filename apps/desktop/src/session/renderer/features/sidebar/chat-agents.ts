@@ -5,7 +5,7 @@ import { buildSessionTree, type SessionTreeNode } from '@renderer/features/sessi
 import { needsYouCount, sidebarStateGroup } from './session-groups';
 import { summarizeSessionBranches, type SessionBranchSummary } from './sidebar-session-branch';
 
-// #2548 内层侧栏的「智能体」(群里也这么写,owner 11-12):**住在**这个群或项目里的我的会话(这台电脑与连着的机器上的,即侧栏里那些),
+// #2548 内层侧栏的「智能体」(群里也这么写,owner 11-12):**住在**这个群里的我的会话(这台电脑与连着的机器上的,即侧栏里那些),
 // 别人的智能体 ❌ 列在这里(它们在聊天和成员面板里)。
 // #2599 住在哪按「在哪建的」定,❌ 按它此刻是哪些群的成员:成员关系一对多、随时在变,只在那个群里多一个成员。
 
@@ -29,26 +29,17 @@ export type ChatAgentEntry = {
 };
 
 /**
- * 一个对话里哪些会话算「我的智能体」(#2599 住在这里的),按顶层会话定:
- *  · 在群或话题里创建的会话住在创建它的群。
- *  · 其余会话按本地项目所属的群归类。
- * 只是这个群成员的 ❌ 算(它住在别处,在这里只是成员)。子会话跟着父会话走(#2548「forks stay under their parent」),
- * ❌ 按它自己的项目或来源另算一处。
+ * 一个对话里哪些会话算「我的智能体」(#2599 住在这里的),按顶层会话定:在这个群或它的话题里创建的会话住在这个群。
+ * 只是这个群成员的 ❌ 算(它住在别处,在这里只是成员)。子会话跟着父会话走(#2548「forks stay under their parent」)。
  */
 export type ChatAgentScope = {
-  kind: 'group' | 'project';
-  /** 项目:它在各台机器上的本地项目;群:[]。 */
-  projectIds: readonly string[];
   /** 这个对话或它的一个话题(建在这里的 agent 住这里)。 */
   bornHere: (chatId: string) => boolean;
-  /** 房间出生优先于工作目录。私聊派发的旧会话仍按项目归类。 */
-  isRoom: (chatId: string) => boolean;
 };
 
-function livesIn(entry: ChatAgentEntry, scope: ChatAgentScope, projects: ReadonlySet<string>): boolean {
+function livesIn(entry: ChatAgentEntry, scope: ChatAgentScope): boolean {
   const birth = entry.bornInChatId;
-  if (birth && scope.bornHere(birth)) return true;
-  return !(birth && scope.isRoom(birth)) && projects.has(entry.projectId);
+  return !!birth && scope.bornHere(birth);
 }
 
 /**
@@ -61,7 +52,6 @@ export function compareAgentEntries(a: Pick<ChatAgentEntry, 'id' | 'time' | 'cre
 }
 
 export function myAgentsInChat<T extends ChatAgentEntry>(entries: readonly T[], scope: ChatAgentScope): T[] {
-  const projects = new Set(scope.projectIds);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const decided = new Map<string, boolean>();
   // 按根定:父会话不在这一份里(另一台没连上的机器上)时,它自己就是根。
@@ -70,11 +60,23 @@ export function myAgentsInChat<T extends ChatAgentEntry>(entries: readonly T[], 
     if (known !== undefined) return known;
     decided.set(entry.id, false); // 父子成环(坏数据)时停下,❌ 无限递归
     const parent = entry.parentSessionId ? byId.get(entry.parentSessionId) : undefined;
-    const answer = parent ? lives(parent) : livesIn(entry, scope, projects);
+    const answer = parent ? lives(parent) : livesIn(entry, scope);
     decided.set(entry.id, answer);
     return answer;
   };
   return entries.filter(lives);
+}
+
+/**
+ * 「其他群加入」(owner 12-05):我在别处建好、又拉进这个群的智能体 —— 它的 agent 是这个群的成员,但它不住这里(#2599 住在哪按在哪建的定)。
+ * 只列它本身(顶层会话),❌ 带上它的子会话(owner 12-06):拉进来的是这一个 agent,子会话的 agent 不是这个群的成员,它们住在建它的地方。
+ * 只从我的会话里挑,别人的智能体进不来。
+ */
+export function myAgentsJoinedChat<T extends ChatAgentEntry>(entries: readonly T[], scope: ChatAgentScope, memberUserIds: ReadonlySet<string>): T[] {
+  const ids = new Set(entries.map((entry) => entry.id));
+  // 父会话不在这一份里(另一台没连上的机器上)时,它自己就是顶层。
+  const topLevel = (entry: T) => !entry.parentSessionId || !ids.has(entry.parentSessionId);
+  return entries.filter((entry) => topLevel(entry) && !livesIn(entry, scope) && !!entry.agentUserId && memberUserIds.has(entry.agentUserId));
 }
 
 /**
@@ -140,8 +142,6 @@ type ChatAgentRow = {
   sessionId: string;
   depth: number;
   hasChildren: boolean;
-  /** 挂在父会话下的行:父会话的项目(行组件据此决定要不要标项目名)。 */
-  parentProjectId?: string;
   /** 分支计数那枚药丸(子会话数、其中在跑的)。 */
   summary: SessionBranchSummary;
 };
@@ -182,7 +182,7 @@ export function chatAgentSection(entries: readonly ChatAgentEntry[], disclosure:
   const summaries = summarizeSessionBranches(forest);
   const roots = [...forest].sort((a, b) => compareAgentEntries(a.item, b.item));
   const rows: ChatAgentRow[] = [];
-  const visit = (node: SessionTreeNode<ChatAgentEntry>, depth: number, parentProjectId?: string) => {
+  const visit = (node: SessionTreeNode<ChatAgentEntry>, depth: number) => {
     const summary = summaries.get(node.item.id);
     if (!summary) throw new Error(`Session branch summary missing for ${node.item.id}`);
     rows.push({
@@ -190,11 +190,10 @@ export function chatAgentSection(entries: readonly ChatAgentEntry[], disclosure:
       sessionId: node.item.id,
       depth,
       hasChildren: node.children.length > 0,
-      parentProjectId,
       summary,
     });
     if (!disclosure.expanded.has(node.item.id)) return;
-    for (const child of node.children) visit(child, depth + 1, node.item.projectId);
+    for (const child of node.children) visit(child, depth + 1);
   };
   const holds = (node: SessionTreeNode<ChatAgentEntry>): boolean => node.item.id === disclosure.open || node.children.some(holds);
   const stays = (root: SessionTreeNode<ChatAgentEntry>) => sidebarStateGroup(root.item.presentation ?? null) === 'needs-you' || holds(root);

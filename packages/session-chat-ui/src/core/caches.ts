@@ -40,6 +40,7 @@ import {
 } from './highlight/highlighter';
 import type { CommandProvider } from './markdown/command-provider';
 import type { Block } from './markdown/document';
+import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
 import { parseMarkdownToBlocks } from './markdown/parse';
 
@@ -238,6 +239,8 @@ const HIGHLIGHT_CACHE_MAX = 200;
 const DIFF_CACHE_MAX = 100;
 const MERMAID_CACHE_MAX = 100;
 const HTML_RENDER_HEIGHTS_MAX = 200;
+// Messages whose parsed blocks are kept: far more than a screen shows, far fewer than a long chat holds.
+const BLOCK_CACHE_MAX = 500;
 
 // ── createSharedCaches ────────────────────────────────────────────────────────
 //
@@ -351,13 +354,26 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 // Keeping Block object identities stable across streaming updates is what lets
 // WeakMap measurement caches hit without full re-measurement.
 
+/** What the host read of the files a parse's pills link (`HtmlBlock.fileLinks`), as one key. */
+function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefined): string {
+  const links = blocks.flatMap((block) => block.kind === 'html' ? block.fileLinks ?? [] : []);
+  if (!files || !links.length) return '';
+  return [files.unreadable, ...links.map((href) => {
+    const read = files.readings.get(href);
+    return read ? `${read.name ?? ''}\u0000${read.reason ?? ''}` : '';
+  })].join('\u0001');
+}
+
 export function createParseCaches(
   mentionProvider?: MentionProvider,
   commandProvider?: CommandProvider,
-  uri?: string
+  uri?: string,
+  /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
+  fileLinks?: () => FileLinkReadings
 ): ParseCaches {
-  // Block parse cache — keyed by messageId.
-  const blockCache = new Map<string, { text: string; blocks: Block[] }>();
+  // Block parse cache — keyed by messageId and the readings of the files its text links, the most recently read last;
+  // the oldest go past BLOCK_CACHE_MAX.
+  const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
 
   // Streaming parse records — keyed by messageId. Cleared when the non-streaming
   // parseBlocks path is taken (i.e. on turn freeze).
@@ -369,10 +385,16 @@ export function createParseCaches(
     parseBlocks(id, markdown) {
       // Clear any streaming record — this path is taken after turn freeze.
       streamCache.delete(id);
+      // A text linking chat files is built with what the host read of them: a new reading of one of them builds it again.
+      const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
       const hit = blockCache.get(id);
-      if (hit && hit.text === markdown) return hit.blocks;
-      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri);
-      blockCache.set(id, { text: markdown, blocks });
+      blockCache.delete(id);
+      if (hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files)) {
+        blockCache.set(id, hit);
+        return hit.blocks;
+      }
+      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri, files);
+      lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
 

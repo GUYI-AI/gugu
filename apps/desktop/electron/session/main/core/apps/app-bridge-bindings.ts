@@ -1,4 +1,5 @@
-import type { BridgeCaller, SurfaceBinding } from './app-bridge-types';
+import type { SurfaceBinding } from '../app-pages/bindings';
+import type { BridgeCaller } from './app-bridge-types';
 
 type BindingDispatchPorts = {
   thePage(caller: BridgeCaller): SurfaceBinding;

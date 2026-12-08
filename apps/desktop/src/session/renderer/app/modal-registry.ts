@@ -1,4 +1,3 @@
-import { ReimportDialog } from '@renderer/features/settings/subscriptions/ReimportDialog'
 import { CommandPaletteModal } from '@renderer/features/command-palette/command-palette-modal'
 import { GlobalSearchModal } from '@renderer/features/global-search/global-search-modal'
 import { KeyboardShortcutsCheatSheet } from '@renderer/features/settings/components/keyboard-shortcuts-cheat-sheet'
@@ -7,8 +6,6 @@ import { PromptModal } from '@renderer/features/library/prompts/prompt-modal'
 import { ThemeImportModal } from '@renderer/features/library/themes/theme-import-modal'
 import { McpServerModal } from '@renderer/features/mcp/components/mcp-server-modal'
 import { RenameSessionModal } from '@renderer/features/sessions/rename-session-modal'
-import { CreateProjectNameModal } from '@renderer/features/projects/components/create-project-name-modal'
-import { LocalFolderProjectModal } from '@renderer/features/projects/components/local-folder-project-modal'
 import { AgentSignInModal } from '@renderer/features/settings/agents-page/AgentSignInModal'
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal'
 import { AddRemoteModal } from '@renderer/features/sessions/add-remote-modal'
@@ -21,14 +18,12 @@ import { AppCredentialDialog } from '@renderer/features/apps/panel/app-credentia
 import { GithubDeviceFlowModal } from '@renderer/lib/components/github-device-flow-modal'
 import { UnsavedChangesDialog } from '@renderer/lib/components/unsaved-changes-dialog'
 import { createModal, type ModalRegistryEntry } from '@/components/ui/modal-registry'
-export type { ModalSize, ModalPosition, ModalRegistryEntry } from '@/components/ui/modal-registry'
+export type { ModalRegistryEntry } from '@/components/ui/modal-registry'
 
 export const modalRegistry = {
-  agentHomeReimportModal: createModal(ReimportDialog, { size: 'lg' }),
-  commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg' }),
-  globalSearchModal: createModal(GlobalSearchModal, { size: 'lg' }),
-  localFolderProjectModal: createModal(LocalFolderProjectModal, { size: 'sm' }),
-  createProjectNameModal: createModal(CreateProjectNameModal, { size: 'sm' }),
+  // The two finders grow and shrink as results come and go: their top edge stays put, only the bottom moves.
+  commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg', position: 'top' }),
+  globalSearchModal: createModal(GlobalSearchModal, { size: 'lg', position: 'top' }),
   githubDeviceFlowModal: createModal(GithubDeviceFlowModal, { size: 'md' }),
   confirmActionModal: createModal(ConfirmActionDialog, { size: 'xs' }),
   openWithChooserModal: createModal(OpenWithChooser, { size: 'sm' }),

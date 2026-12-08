@@ -13,11 +13,11 @@ import { coreLogger } from '@gugu/core/log'
 import { deviceUploads } from '@gugu/core/shared/fileStorage'
 import { readServerConnectVia } from '@gugu/core/cloud/serverConnectVia'
 import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
-import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, heldFileRoot, localProjectFileProvider } from './projectFileHost'
+import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBytes, heldFileRoot, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './heldFileRecords'
 import { createProjectFilePublisher } from './projectFilePublication'
-import { copySnapshot } from './projectFileImport'
+import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 
 /** One composition root for native IPC, Apps, MCP and inbox. Identity lookup here never registers or refreshes. */
 type RpcReply = { data: unknown; error: { message: string; code: string; details: string; hint: string } | null }
@@ -81,14 +81,14 @@ function createLocalFileCopies(
   store: Parameters<typeof createProjectFileReader>[0]['store'],
 ) {
   /** The bytes of a file this device holds, found by its sha: read where they are, checked against it. */
-  const held = async (sha256: string): Promise<Blob | null> => {
+  const held = async (sha256: string): Promise<{ path: string; blob: Blob } | null> => {
     const { accountId, deviceId } = await identity()
     const revision = await heldRevisionBySha(sha256, accountId, deviceId, deps.env)
     // Not readable here now (no root known, the file moved or changed): this machine has no bytes of it.
-    return revision ? heldFileRoot(revision, store).then(root => heldFileBlob(revision, root)).catch(() => null) : null
+    return revision ? heldFileRoot(revision, store).then(root => heldFileBytes(revision, root)).catch(() => null) : null
   }
-  const blobBytes = (blob: Blob): FileBytes => ({
-    size: blob.size, dispose: async () => {},
+  const blobBytes = ({ path, blob }: { path: string; blob: Blob }): FileBytes & { path: string } => ({
+    path, size: blob.size, dispose: async () => {},
     read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
   })
   /**
@@ -108,24 +108,6 @@ function createLocalFileCopies(
     await bytes.dispose(); return revision
   }
   return { held, here, knownFile }
-}
-
-/**
- * The window's cloud reads (`nativeFileHost` op `cloud`…): this machine's copy when it has one, else read and kept. A
- * preview is a video's signed address, which Chromium's media loader reads itself, or an image's small copy as bytes; an
- * image without one is shown from the file, read like any file.
- */
-function createWindowFileReads(providers: FileProviders, here: ReturnType<typeof createLocalFileCopies>['here']) {
-  return {
-    async read(revision: FileRevision, context: FileContext) {
-      return (revision.sha256 ? await here(revision.sha256) : null) ?? await providers.managed(revision, context)
-    },
-    async preview(revision: FileRevision, context: FileContext) {
-      const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
-      return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
-    },
-    expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
-  }
 }
 
 function createDesktopFileDownload(
@@ -184,24 +166,6 @@ type DesktopFileAccessDependencies = {
   settings(accessToken: string): SettingsTableClient
 }
 
-function createDesktopFileSources(deps: DesktopFileAccessDependencies) {
-  const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
-  const identity = async () => {
-    const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
-    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
-  }
-  const endpoint = async (context?: FileContext) => {
-    const auth = await deps.auth()
-    if (!auth || context && auth.userId !== context.actor.accountId) throw new Error('File reader account changed')
-    return accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken }, deps.fetch)
-  }
-  const later: ProjectFileLookup = async ref => {
-    const row = await attachmentRequest(await endpoint(), 'file-resolve', { ref, as: (await identity()).accountId }) as FileRevision & { status?: string }
-    return row?.status === 'ready' ? row : null
-  }
-  return { store, identity, endpoint, later }
-}
-
 function createCachedSshFileReader(
   ssh: FileProviders['ssh'],
   cache: ReturnType<typeof createFileCache>,
@@ -228,7 +192,7 @@ function createCachedSshFileReader(
  * A reader's ask for a file this device keeps, as the server sends it on this device's own channel (`files.upload`):
  * which file, its bytes, and where this device keeps it (its project's root, or the device store).
  */
-export type HeldFileUploadRequest = { item_id: string; chat_id: string; sha256: string; size_bytes: number; host_project_id: string; host_root: string | null; relative_path: string }
+type HeldFileUploadRequest = { item_id: string; chat_id: string; sha256: string; size_bytes: number; host_project_id: string; host_root: string | null; relative_path: string }
 
 function heldFileUploadRequest(value: unknown): HeldFileUploadRequest {
   const request = (value ?? {}) as Partial<HeldFileUploadRequest>
@@ -257,7 +221,7 @@ function createHeldFileUploader(deps: {
       size_bytes: request.size_bytes, sha256: request.sha256, host_account_id: accountId, host_device_id: deviceId,
       host_project_id: request.host_project_id, host_root: request.host_root, relative_path: request.relative_path }
     requireFileRevision(revision)
-    const bytes = await heldFileBlob(revision, await heldFileRoot(revision, deps.store))
+    const { blob: bytes } = await heldFileBytes(revision, await heldFileRoot(revision, deps.store))
     const endpoint = await deps.endpoint()
     await withUploadedAttachment(endpoint, { bytes, name, contentType: revision.content_type, sha256: request.sha256 },
       { chat_id: request.chat_id, as: accountId },
@@ -276,7 +240,20 @@ function createHeldFileUploader(deps: {
 }
 
 export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
-  const { store, identity, endpoint, later } = createDesktopFileSources(deps)
+  const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
+  const identity = async () => {
+    const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
+    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
+  }
+  const endpoint = async (context?: FileContext) => {
+    const auth = await deps.auth()
+    if (!auth || context && auth.userId !== context.actor.accountId) throw new Error('File reader account changed')
+    return accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken }, deps.fetch)
+  }
+  const later: ProjectFileLookup = async ref => {
+    const row = await attachmentRequest(await endpoint(), 'file-resolve', { ref, as: (await identity()).accountId }) as FileRevision & { status?: string }
+    return row?.status === 'ready' ? row : null
+  }
   const read = createProjectFileReader({ identity, store, env: deps.env, later })
   /** The same held files as `read`, as one stream on a device link (`file.stream`). */
   const stream = createProjectFileStreamer({ identity, store, env: deps.env, later })
@@ -290,17 +267,31 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const cloud = cloudFileProviders({ endpoint, metadata, cache: createFileChunkCache(deps.tempRoot), sink })
   const local = localProjectFileProvider({ identity, read, store, env: deps.env })
   const ssh = async (revision: FileRevision, context: FileContext) => { const links = deps.links(); return links ? ownSshFileProvider(links)(revision, context) : null }
-  // Saving reads into its own file, never through this machine's copies (which a read into the file cache is filling).
-  const saveTo = createFileSaver({ ...cloud, local, ssh })
   const { record, keepAcknowledged } = createFileCopyRecorder(deps.home, cache, log)
   const { held, here, knownFile } = createLocalFileCopies(deps, cache, identity, store)
+  // Saving clones this machine's own copy when it has one (`here`), else reads into its own file.
+  const saveTo = createFileSaver({ ...cloud, local, ssh, here: sha256 => here(sha256) })
   const providers: FileProviders = { ...cloud, local,
     managed: async (revision, context) => keepAcknowledged(revision, context, await cloud.managed(revision, context)),
     here: sha256 => here(sha256),
     ssh: createCachedSshFileReader(ssh, cache, record, log),
   }
   const resolve = createFileResolver({ ...providers, saveTo })
-  const windowReads = createWindowFileReads(providers, here)
+  /**
+   * The window's cloud reads (`nativeFileHost` op `cloud`…): this machine's copy when it has one, else read and kept. A
+   * preview is a video's signed address, which Chromium's media loader reads itself, or an image's small copy as bytes; an
+   * image without one is shown from the file, read like any file.
+   */
+  const windowReads = {
+    async read(revision: FileRevision, context: FileContext) {
+      return (revision.sha256 ? await here(revision.sha256) : null) ?? await providers.managed(revision, context)
+    },
+    async preview(revision: FileRevision, context: FileContext) {
+      const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
+      return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
+    },
+    expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
+  }
   const download = createDesktopFileDownload(cache, here, resolve, saveTo)
   const uploadHeld = createHeldFileUploader({ identity, store, endpoint })
   const resolveAccount: AccountFileResolver = async (ref, actor, options) => {
@@ -314,6 +305,8 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     const reader = { accountId, actorId: actor ?? accountId }
     return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}) })
   }
+  /** A file kept on a device, to be copied (FilesPlatform `uploadKept`): its device uploads it, as for this account's reader. */
+  const uploadKept = async (itemId: string, actorId: string) => resolve.uploadKept({ item_id: itemId }, { accountId: (await identity()).accountId, actorId })
   /** A file this account sent (`sent`): it opens offline from the bytes this machine sent it from. */
   const recordSent = async (revision: FileRevision, actor: FileActor) => { requireFileRevision(revision); await record(revision, actor) }
   /**
@@ -334,7 +327,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
       return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
     },
   })
-  return { providers, resolve, resolveAccount, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

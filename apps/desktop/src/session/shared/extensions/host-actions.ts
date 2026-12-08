@@ -1,7 +1,7 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, PeekTarget, ViewBox } from './app-runtime-protocol';
+import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
 import type { AppOrigin } from './upgrade';
@@ -40,6 +40,14 @@ export interface AppHostActionOrigin {
   chatId: string | null;
 }
 
+/** Where a link was clicked: the message it is in, or the agent session page it is on. */
+export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace };
+/**
+ * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
+ * page itself is the place — whether a private chat with the agent exists has no say in it.
+ */
+export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
@@ -63,16 +71,19 @@ export type AppHostAction =
   | { kind: 'openWith'; detail: AppOpenWithDetail }
   /** A session's working-copy file (`files.openWith`): opened in that session's pane as a click there opens it. */
   | { kind: 'openSessionFolder'; folder: string }
-  /** `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page. */
-  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
+  /**
+   * `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page.
+   * `person`: the person pressed it in the Folder App's list above the working copy (`@@@above-the-copy`): opened as their click.
+   */
+  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
   /** `files.forward`: the window's forward page for chat files (ChatFileForwardHost). */
   | { kind: 'forwardFiles'; detail: AppForwardFilesDetail }
   /** G1 Beside the page that asked, in its own slot (the origin's): the page stays as it is. */
-  | { kind: 'peek'; target: PeekTarget }
+  | { kind: 'peek'; target: PeekTarget | MountedFilePeek }
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
-  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: { message?: MessageItem } }
+  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: LinkClickSource }
   /** An install could not give the chat it was asked for (main's own, no page asks it): the window says so, with the App's page. */
   | { kind: 'notGivenAt'; extensionId: string; chat: { id: string; name: string } }
   /** A banner's click naming a chat's file: opened in its chat, as a link to it is. */
@@ -143,7 +154,7 @@ export type AppInstallConsentOutcome =
  * - `here`: this computer's agents, every one (`here:all`; an App nobody chose for reaches them, 125 10-06), kept with the
  *   install;
  * - `agent`: one of the person's agents — what the database keeps is the private chat with it (`id`);
- * - `group`: one of the person's groups, a project's marked (`project`).
+ * - `group`: one of the person's groups.
  */
 export interface EnablePlace {
   id: string;
@@ -151,7 +162,6 @@ export interface EnablePlace {
   name?: string;
   /** An agent's: who it is (its face's seed when it has no picture of its own). */
   agentId?: string;
-  project?: boolean;
   enabled: boolean;
   /** Drawn as the chat list draws it: an agent's face, a group's picture or the default group face. */
   avatar?: string | null;
@@ -193,7 +203,7 @@ export interface AppInstallConsentRequest {
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;
   /** From the market (installExtensionFromMarket): where this version's code is, as the market recorded it, and what it changed. */
-  market?: { source: MarketCodeSource; releaseNotes?: string };
+  market?: { source: MarketCodeSource; releaseNotes?: string; releaseNotesLocalized?: Record<string, string> };
   /** Who gets its tools on the computer it installs on (architecture §4: an install writes this computer's half only). */
   given?: InstallGrant;
   /** D-31 The one ask, wherever it is drawn: its approval in the agent's session and this window's sheet share it. */

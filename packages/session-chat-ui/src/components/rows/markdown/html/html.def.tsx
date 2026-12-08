@@ -113,7 +113,7 @@ function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
   for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
     const lang = /language-(\S+)/.exec(code.className)?.[1];
     if (!lang) continue;
-    void caches.highlightWhenReady(code.textContent ?? '', lang).then((result) => {
+    void caches.highlightWhenReady(code.textContent, lang).then((result) => {
       if (result && code.isConnected) paintHighlight(code, result);
     });
   }
@@ -141,6 +141,10 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         const id = untrack(() => props.node.layout.id);
         root.innerHTML = html;
         onCleanup(hydrateMentionIcons(root));
+        // The chat files its pills link: the host reads them, and the block is built again with what it read.
+        const files = untrack(() => props.node.layout.raw.fileLinks);
+        const shown = files && commands().onFileLinksShown?.(files);
+        if (shown) onCleanup(shown);
         highlightNestedCode(root, caches);
         // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
         if (stream?.streaming()) {
@@ -163,11 +167,17 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       if (mention.dataset.mentionKind === 'file' && commands().onOpenLink?.(mention.dataset.mentionId ?? '')) return;
       commands().onClickMention?.({
         id: mention.dataset.mentionId ?? '',
-        label: mention.dataset.mentionLabel ?? mention.textContent ?? '',
+        label: mention.dataset.mentionLabel ?? mention.textContent,
         kind: mention.dataset.mentionKind as MentionKind,
         itemId: props.node.layout.id,
         source: 'prose-mention',
       });
+      return;
+    }
+    // A markdown link the sanitizer kept without its address still looks like a link: its click is said, not dropped.
+    if (target.closest('a[data-pane-opener]:not([href])')) {
+      event.preventDefault();
+      commands().onUnopenableLink?.();
       return;
     }
     const link = target.closest<HTMLAnchorElement>('a[href]');

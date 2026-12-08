@@ -18,11 +18,6 @@ export const liveSettingResultSchema = z.discriminatedUnion('status', [
     channel: liveSettingChannelSchema,
   }),
   z.object({
-    status: z.literal('pending_next_turn'),
-    requestedValue: z.string(),
-    channel: liveSettingChannelSchema,
-  }),
-  z.object({
     status: z.literal('restart_required'),
     requestedValue: z.string(),
     channel: liveSettingChannelSchema,

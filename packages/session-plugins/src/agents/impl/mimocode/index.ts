@@ -35,7 +35,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 
 const sessionBundle = mimocodeSessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mimocode',
     name: 'MiMo Code',
@@ -92,18 +92,18 @@ export const plugin = definePlugin(
       // both during startup, so omitting this declaration makes every configured session fail
       // before its first request with LiveSettingUndeclared. Effort remains a process-config
       // model variant, not an ACP setting.
+      // Mid-turn (#4846 matrix, MiMo 0.1.18, by effect): model and mode are read back at once, but the running turn
+      // keeps the old ones (a write still ran after a switch to plan); the next turn takes them; sent at once.
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -111,7 +111,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },

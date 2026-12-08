@@ -2,7 +2,8 @@ import { activityPreviewLabel, activityPreviewSources } from '@gugu/session-chat
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import { isAppRoute, readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
 import { timelineRailAdmits, timelineRailMessages, timelineRailPreviewText, type TimelineRailOptions } from '@gugu/core/shared/timelineRail';
-import { shownSender, type SelfIdentity, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { shownSender } from '@gugu/session-chat-ui/headless';
+import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
@@ -145,8 +146,8 @@ export function timelineTurnsFromOutline(
  * 画在轨道上的一格。轮数超过轨道站得下的格数时一格代表多轮(见 `turnsPerTick`),
  * 于是「一格 = 一轮」不再恒成立,`from`/`to` 说清它到底代表哪几轮(1 基,闭区间)。
  */
-export interface TimelineTick {
-  /** 代表这一格的那一轮:格子里有投递就取第一条投递,否则取头一轮。 */
+interface TimelineTick {
+  /** 代表这一格的那一轮:正在读的那一轮在这一格里就是它;否则格子里有投递就取第一条投递,再否则取头一轮。 */
   turn: TimelineTurn;
   from: number;
   to: number;
@@ -158,21 +159,28 @@ export interface TimelineTick {
   delivered: boolean;
 }
 
-/** 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。 */
+/**
+ * 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。
+ * `currentIndex`(0 基)是正在读的那一轮:它那一格的预览与跳转说的是它 —— 一格 51 轮时,格子里第一条投递
+ * 是视口之前 50 条的那条(owner 2026-12-05:视口停在最新一条,「你在这」那格的卡片却是三天前的)。
+ */
 export function ticksFromTurns(
   turns: readonly TimelineTurn[],
-  turnsPerTick: number
+  turnsPerTick: number,
+  currentIndex = -1
 ): TimelineTick[] {
   const stride = Math.max(1, Math.floor(turnsPerTick));
   const ticks: TimelineTick[] = [];
   for (let start = 0; start < turns.length; start += stride) {
     const group = turns.slice(start, start + stride);
+    const reading = currentIndex >= start && currentIndex < start + group.length ? turns[currentIndex] : undefined;
     const delivered = group.find((turn) => turn.sender !== undefined);
     ticks.push({
-      turn: delivered ?? group[0],
+      turn: reading ?? delivered ?? group[0],
       from: start + 1,
       to: start + group.length,
-      delivered: delivered !== undefined,
+      // 正在读的那一格拿蓝(不看 delivered),卡片上的投递圆点与跳转说法跟着它代表的那一轮。
+      delivered: reading ? reading.sender !== undefined : delivered !== undefined,
     });
   }
   return ticks;

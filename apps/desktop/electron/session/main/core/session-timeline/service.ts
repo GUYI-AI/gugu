@@ -1,7 +1,7 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
+import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
@@ -9,11 +9,11 @@ import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answ
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
-import { indexSessionRecord } from '../session-index/session-index';
+import { indexFoldedRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import type { OpenedOutput } from '@gugu/session-core/acp/client';
+import type { OpenedOutput, TranscriptTurn } from '@gugu/session-core/acp/client';
 import {
   type RecordCursor,
   type SessionTimeline,
@@ -67,6 +67,7 @@ import {
 } from '@gugu/core/shared/agentStatus';
 import {
   sessionChangedChannel,
+  sessionAgentBoundChannel,
   sessionCreatedChannel,
   type AgentStatusChange,
 } from '@shared/core/sessions/sessionEvents';
@@ -91,9 +92,10 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { timelineFactory } from './record-timeline';
-import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
+import { foldedIndexSources, timelineFactory } from './record-timeline';
+import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
+import { stopAllRecordWaits } from './record-arrival';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
 /**
@@ -107,7 +109,6 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
-export { syncAsked } from './asked-sync';
 export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
@@ -262,7 +263,8 @@ export function snapshot(input: {
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, (timeline) =>
-    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
+    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
+    { reader: true },
   );
 }
 
@@ -276,7 +278,7 @@ export function after(input: {
     await timeline.catchUp();
     const options = { terminalPatch: input.terminalPatch === true };
     return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
-  });
+  }, { reader: true });
 }
 
 /**
@@ -417,14 +419,15 @@ function optionsFailure(error: unknown): SessionTimelineResult<never> {
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older({ conversationId, beforeTurnId, limit }: {
+export function older({ conversationId, beforeTurnId, limit, until }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
+  until?: string;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
   return withTimeline(conversationId, (timeline) =>
-    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
+    timeline.getOlder({ beforeTurnId, ...(limit === undefined ? {} : { limit }), ...(until === undefined ? {} : { until }) })
   );
 }
 
@@ -450,11 +453,10 @@ export async function recordHistoryPage(input: {
     const timeline = acquired.value.timeline;
     // Read the moment a turn ended (radar's 「做完了」): the record as written by now, not as far as the tail got.
     await timeline.catchUp();
-    const before = input.beforeSeq === undefined ? undefined
-      : timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find((turn) => turn.seq === input.beforeSeq);
+    const before = input.beforeSeq === undefined ? undefined : await findTurn(timeline, (turn) => turn.seq === input.beforeSeq);
     if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
     const { turns, hasOlder } = before
-      ? timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
+      ? await timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
       : timeline.getSnapshot({ limit: input.limit });
     return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
@@ -474,8 +476,7 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
   try {
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    const turn = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns
-      .find((one) => one.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+    const turn = await findTurn(timeline, (one) => one.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
     return turn?.startedAt ?? null;
   } finally {
     release(acquired.value);
@@ -483,39 +484,45 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 }
 
 /**
- * Every turn of the session's record as written by now; 'no-record' when there is no record to read (a stand-in, a
- * harness without a reader).
+ * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@resident-turns): only the
+ * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
+ * (a stand-in, a harness without a reader); without it a stand-in's turns are read too.
  */
-export async function recordTurns(conversationId: string): Promise<TimelineSnapshot['turns'] | 'no-record'> {
+export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
+  options: { record?: boolean } = {}): Promise<'no-record' | undefined> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
-    if (acquired.value.standIn) return 'no-record';
+    if (options.record && acquired.value.standIn) return 'no-record';
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
+    for await (const turns of timeline.pages()) if (visit(turns) === false) break;
+    return undefined;
   } finally {
     release(acquired.value);
   }
 }
 
-/** The session's history as the person sees it now: every turn of its timeline, a stand-in's included. */
-export async function historyTurns(conversationId: string): Promise<TimelineSnapshot['turns']> {
-  const acquired = await acquire(conversationId);
-  if (!acquired.ok) throw new Error(acquired.error.message);
-  try {
-    const timeline = acquired.value.timeline;
-    await timeline.catchUp();
-    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
-  } finally {
-    release(acquired.value);
+/** The first turn of the session's timeline that `test` picks, the resident ones read first. */
+async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) => boolean): Promise<TranscriptTurn | undefined> {
+  const resident = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find(test);
+  if (resident) return resident;
+  for await (const turns of timeline.pages()) {
+    const found = turns.find(test);
+    if (found) return found;
   }
+  return undefined;
 }
 
 export async function backfillSessionIndex(conversationId: string, respectRetry = true) {
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
-  return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
+  const location = locateRow(row, true);
+  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry });
+  if (result === 'missing' && location.supported) {
+    log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
+  }
+  return result;
 }
 
 /** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
@@ -570,6 +577,12 @@ export async function readOpenedFile(
     if (error instanceof OpenedFileError) return fail(error.code, error.message);
     return fail('read_failed', caughtMessage(error));
   }
+}
+
+/** Look up the requested image in this session before touching its record. */
+export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
+  // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
 }
 
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
@@ -647,6 +660,8 @@ function changesSessionList(channel: string, data: unknown): boolean {
   }
   // 行上那枚定时标记:排上、取消、到点、没送到都经这两条(automations-service)。
   if (channel === automationChangedChannel.name || channel === automationRunChangedChannel.name) return true;
+  // 行上的 `agent` 读的是名录,不是会话表:名录记上绑定时只有这一声(gugu-dev#2322)。
+  if (channel === sessionAgentBoundChannel.name) return true;
   if (channel !== sessionChangedChannel.name) return false;
   const changes = (data as { changes?: Record<string, unknown> } | null)?.changes ?? {};
   return LISTED_FIELDS.some((field) => field in changes);
@@ -764,17 +779,16 @@ export async function send(input: InputAdmissionPayload, admissionFence?: () => 
 
 type InputRequestError = { code: string; message: string };
 
-function invalidSendInput({ clientMessageId, text, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
+function invalidSendInput({ clientMessageId, text, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
   if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
-  if ((files !== undefined && !turnFileSchema.array().safeParse(files).success)
-    || (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success)) {
+  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) {
     return { code: 'invalid_request', message: '附件引用无效' };
   }
   if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return { code: 'invalid_request', message: '评论无效' };
   if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) {
     return { code: 'invalid_request', message: '消息标识无效' };
   }
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) {
+  if (!text.trim() && !attachments?.length && !annotations?.length) {
     return { code: 'empty_text', message: '消息是空的' };
   }
 }
@@ -793,14 +807,14 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
 }
 
 function sendToRuntimeFork(
-  { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  { conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
 ): InputAdmissionResult {
   try {
     admissionFence?.();
     sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
-      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-        ...(annotations?.length ? { annotations } : {}) } });
+      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
+        ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) } });
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
@@ -868,7 +882,7 @@ export async function updateSession(
       await renameSession(row.id, input.title);
     }
     if (typeof input.pinned === 'boolean') {
-      const { setSessionPinned } = await import('@main/core/sessions/setSessionPinned');
+      const { setSessionPinned } = await import('@main/core/sessions/session-pin-write');
       await setSessionPinned(row.id, input.pinned);
     }
     if (input.archived === true) {
@@ -1035,6 +1049,7 @@ export function resetSessionTimelineService(): void {
   resetAsks();
   beginEntriesReset();
   unsubscribeAll();
+  stopAllRecordWaits();
   disposeAllEntries();
 }
 

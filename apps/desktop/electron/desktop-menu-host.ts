@@ -7,7 +7,7 @@ import { hostCopy } from './host-locale-store'
 import type { createMenuCloseRouting } from './menu-close-routing'
 
 interface DesktopMenuHostDeps {
-  readonly mainWindow: BrowserWindow | null
+  state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
   menuCloseRouting: ReturnType<typeof createMenuCloseRouting>
 }
@@ -25,13 +25,13 @@ export function createDesktopMenuHost(deps: DesktopMenuHostDeps) {
       // 设置是会话页那边的弹窗(product spec):主窗收在托盘里也先拉出来,再叫它打开。
       // ⌘W / 菜单「关闭」:主窗交给渲染层的快捷键登记(有页签关页签,没有才关窗);别的窗口照旧直接关。
       closeFromMenu: (window, tabFirst) => {
-        const main = deps.mainWindow && !deps.mainWindow.isDestroyed() ? deps.mainWindow : null
+        const main = deps.state.mainWindow && !deps.state.mainWindow.isDestroyed() ? deps.state.mainWindow : null
         menuCloseRouting.route(window, main, () => main?.webContents.send(menuCloseChannel.name, tabFirst), () => window?.close())
       },
       openSettings: () => {
-        if (!deps.mainWindow || deps.mainWindow.isDestroyed()) return
+        if (!deps.state.mainWindow || deps.state.mainWindow.isDestroyed()) return
         focusMainWindow()
-        deps.mainWindow.webContents.send(menuOpenSettingsChannel.name)
+        deps.state.mainWindow.webContents.send(menuOpenSettingsChannel.name)
       },
     })
   }

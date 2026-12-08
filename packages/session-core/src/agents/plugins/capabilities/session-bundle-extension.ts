@@ -47,8 +47,7 @@ export interface ExtensionSkill {
 export function mountsExtensionSkillsNatively(extension: ExtensionDelivery | undefined): boolean {
   return (
     extension?.kind === 'declarative-bundle' &&
-    (extension.activation === 'session-dir' || extension.activation === 'skill-roots') &&
-    extension.carries.skills === 'manifest'
+    (extension.activation === 'session-dir' || extension.activation === 'skill-roots')
   );
 }
 

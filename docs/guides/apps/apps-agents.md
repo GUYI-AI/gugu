@@ -2,13 +2,14 @@
 
 These `window.gugu` verbs reach agents by consented scope, independent of page location: plain words reach agents you
 started, `:all` everyone here, `:all-machines` other computers too. readAgentHistory stays local; sessions.index/read
-can name a device. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page.
+can name a device. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page, or in your
+program (API 75: it has `listAgents` too, by the same words) — a headless server runs a background page only when it has Chrome.
 
 Free — what the app is showing:
 
 - `getAppState()` → what the APP is showing, as opposed to where you sit:
-  `{ windowFocused, activeSessionId, activeProjectId, panes: [{ paneId, focused, activeTab: { tabId, kind, agentId?, filePath? } | null }] }`.
-  `activeProjectId` is ungated. Walk `panes`: the workspace splits, so never assume `panes[0]` is focused.
+  `{ windowFocused, activeSessionId, panes: [{ paneId, focused, activeTab: { tabId, kind, agentId?, filePath? } | null }] }`.
+  Walk `panes`: the workspace splits, so never assume `panes[0]` is focused.
   `focused` holds the keyboard; `kind` is open-ended (Apps register kinds), so ignore unknown ones.
   `agentId` needs `agents:read`, `filePath` needs `files:read`; absent means "not granted", not "not that sort of tab".
   `panes` says what is OPEN, not painted: a zero-width pane or a collapsed panel still lists its tab. For whether YOUR OWN
@@ -21,10 +22,13 @@ Free — what the app is showing:
 
 Needs `agents:read` (or `agents:read:all` / `agents:read:all-machines`, which cover it):
 
-- `listAgents()` → every agent you may see, as `{ agentId (user:<uuid>), sessionId, deviceId, deviceLabel, projectId, title,
+- `listAgents()` → every agent you may see, as `{ agentId (user:<uuid>), sessionId, deviceId, deviceLabel, chatId (the chat it was created in; null: none), title,
   providerId, model, modelLabel (its name in the model menu; null: show model), transport, parentAgentId, spawnedByThisExtension, status, detail, isGenerating,
   lastStopReason, failure, lastActionAt, pendingPermissionCount, queuedPromptCount, contextTokens, rateLimit,
-  updatedAt }`.
+  updatedAt, presentation }`.
+  `presentation` (API 75): `{ tone, label }`, the status as gugu draws it everywhere — `tone` `running` | `parked` |
+  `needs_user` | `error` | `done` (a finished turn its owner has not seen) | `idle` | `none`…, `label` the key of its words
+  (`agentStatus.<label>`). Show and count by it; never derive your own from `status` / `detail`.
   `detail` refines `status`: `running` | `parked` (only background work); `approval` | `question` |
   `plan` | `dialog`; `done` (turn finished) | `plain` (stopped, exited); `null` for `error` or no status.
   `failure`: why a panel agent's engine went away by itself, `{ kind: 'adapter-exit' | 'start-failed', message,
@@ -81,7 +85,9 @@ can tell any of the person's agents. A sheet pick needs no capability.
 
 - Starting and telling an agent is `dispatch` (`to: { new: true }`, `{ agent }`): what `spawn` leaves out is what the
   person's new-session box would pick; to start one like an agent you see, pass its row's `providerId` (as
-  `harness`), `model`, `transport`, `projectId` (as `project`). It stays in your scope (`spawnedByThisExtension`).
+  `harness`), `model`, `transport`. API 73: `chat` is required, the group it joins (`chatId`, or `getContext().chat.id`),
+  or `'not_in_any_chat'`; in a group, `cwd` is one of that group's folders on that computer (omitted: its only one),
+  anything else is refused naming them. It stays in your scope (`spawnedByThisExtension`).
   `:all-machines` reaches your other computers too.
   API 17: `spawn.device:'device:<id>'` explicitly starts there, requiring `agents:control:all-machines`.
   The target computer chooses its defaults and records the agent as started by this App.

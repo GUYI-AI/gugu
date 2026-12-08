@@ -3,8 +3,9 @@ import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/co
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes';
-import { MessageQuotePreview } from '@/components/chat/ChatComposerContextBands';
+import { ComposerContextRow, MessageQuotePreview } from '@/components/chat/ChatComposerContextBands';
 
 import { sessionPromptBody } from './session-message-quote';
 import { useSelect } from '@/lib/selectStore';
@@ -12,8 +13,8 @@ import { quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, sessionQuotes
 
 // A chat's card: a quoted file shows as its picture and its name, as a reply to a file does in a group.
 const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quote
-  ? <MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
-    ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={onClear} /> : null;
+  ? <ComposerContextRow><MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
+    ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={onClear} /></ComposerContextRow> : null;
 
 /**
  * The task composer's words and its quote. A quote is the chat's card above the input, never text in it: a prompt that
@@ -43,10 +44,18 @@ export function useSessionPromptEditor<Edit extends { text: string }>(store: {
 }
 
 /**
- * A queued prompt as the composer showed it: mentions by name (`renderMentionTokens`), and each picture placed in the
- * words as its chip with the picture, not its `gugu-file` link. Display only; editing it still edits the words as they will be sent.
+ * A queued prompt as the composer showed it: mentions by name (`renderMentionTokens`), each picture placed in the
+ * words as its chip with the picture, and the files linked after the words (`readFileLinkLines`) by their names, never
+ * their `gugu-file` links. Display only; editing it still edits the words as they will be sent.
  */
-export function queuedPromptView(text: string, uri: string): ReactNode {
+export function queuedPromptView(prompt: string, uri: string): ReactNode {
+  const { text, files } = readFileLinkLines(prompt);
+  const names = files.map(file => file.name).join(', ');
+  if (!names) return wordsView(text, uri);
+  return <>{wordsView(text, uri)}{text.trim() ? ' · ' : ''}{names}</>;
+}
+
+function wordsView(text: string, uri: string): ReactNode {
   const nodes: ReactNode[] = [];
   let at = 0;
   for (const link of fileImageLinks(text)) {

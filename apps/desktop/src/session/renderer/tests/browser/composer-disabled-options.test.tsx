@@ -238,14 +238,13 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
       '置灰了却不说为什么 —— 用户看见一块灰的、无处可问(owner 2026-08-21)'
     ).toContain('重载')
 
-    // ③ 看得出选不了。判的是**比能选的那条暗**(相对),❌ 不钉 0.5:
-    //    哪天整族一起换透明度,钉死的数字会红,而那种红传递不出任何信息。
-    const dim = Number(getComputedStyle(locked!).opacity)
-    const normal = Number(getComputedStyle(open!).opacity)
+    // ③ 看得出选不了:字色退到菜单的次要色(所有菜单同一条,menu.css 的 menuRow),与能选的那条不同。判相对,❌ 钉色值。
+    const dim = getComputedStyle(locked!).color
+    const normal = getComputedStyle(open!).color
     expect(
       dim,
       `置灰的行与能选的行一样显眼(${dim} vs ${normal})—— 那就成了"看着能点、点了没反应"`
-    ).toBeLessThan(normal)
+    ).not.toBe(normal)
 
     // ② 真的点不动。⚠️ 判的是**回调没被调用**,不是"有 disabled 属性":
     //    属性在而事件仍然发得出去,是这类 bug 最常见的样子。
@@ -352,7 +351,7 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     expect(disabled.disabled).toBe(true)
     expect(disabled.getAttribute('title')).toBe(EFFORT_LOCK_REASON)
     expect(document.getElementById(disabled.getAttribute('aria-describedby')!)?.textContent).toBe(EFFORT_LOCK_REASON)
-    const opacity = Number(getComputedStyle(disabled).opacity)
+    const dimColor = getComputedStyle(disabled).color
     await clickAndSettle(disabled)
     expect(onEffortChange).not.toHaveBeenCalled()
 
@@ -362,7 +361,7 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     renderComposer(EFFORTS)
     const enabled = await openThinking()
     expect(enabled.disabled).toBe(false)
-    expect(opacity).toBeLessThan(Number(getComputedStyle(enabled).opacity))
+    expect(dimColor).not.toBe(getComputedStyle(enabled).color)
     await clickAndSettle(enabled)
     expect(onEffortChange).toHaveBeenCalledExactlyOnceWith('high')
   })

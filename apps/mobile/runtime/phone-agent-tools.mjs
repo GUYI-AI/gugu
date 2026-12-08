@@ -1,6 +1,8 @@
 import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
+import { phoneFileSender } from './phone-agent-files.mjs'
+import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -16,7 +18,24 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     if (value.startsWith('session:') || /^gugu:\d+$/.test(value)) return chatAccess.userId(value)
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
+  const sendFile = phoneFileSender({ access: chatAccess, agent, job, cloud, store, authorize, emit })
+  // Several files at once are one send, as the composer's are: each placed and sent by the same sender, under one group,
+  // the text on the last. The group is named from the send's own message id, as the desktop's is (`sendFileGroup`), so a
+  // retried call joins the same send.
+  const sendFiles = async (callId, args) => {
+    const files = Array.isArray(args.files) ? args.files : []
+    if (args.file_path !== undefined) throw new Error('message_send: give files, or file_path for one file; not both')
+    if (files.length < 2 || files.length > SEND_GROUP_MAX_FILES) throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file_path`)
+    const group = { id: stableId(stableId('phone-message', agent.agentUserId, job.id, callId), 'group'), size: files.length }
+    const { files: _files, ...shared } = args
+    // One send: every file placed, then their messages written together (the chat receives the send at once).
+    const sent = await sendFile.group(files.map((file, index) => ({ ...shared, ...file, text: index === files.length - 1 ? args.text : undefined, sendGroup: group })))
+    const { message_id, chat_id } = sent.at(-1)
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, message_id, chat_id, files: sent.map(({ message_id, file_name, file }) => ({ message_id, file_name, file })) }) }], details: { message_id, chat_id } }
+  }
   const messageSend = async (callId, args) => {
+    if (args.files !== undefined) return sendFiles(callId, args)
+    if (args.file_path !== undefined) return sendFile(args)
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
@@ -41,8 +60,15 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   }
   return [
     {
-      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id.',
-      parameters: { type: 'object', required: ['chat_id', 'text'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' } } },
+      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
+      parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
+        file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
+        file_name: { type: 'string', description: 'Default: the file\'s own name.' },
+        mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },
+        folder: { type: 'string', description: 'Where the file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: 附件, the attachments folder.' },
+        read_only: { type: 'boolean', description: 'A new file nobody can ever change.' },
+        files: { type: 'array', minItems: 2, maxItems: SEND_GROUP_MAX_FILES, description: `2 to ${SEND_GROUP_MAX_FILES} files sent at once, as one send; folder and read_only apply to all; the text is the caption.`,
+          items: { type: 'object', required: ['file_path'], properties: { file_path: { type: 'string' }, file_name: { type: 'string' }, mime_type: { type: 'string' } } } } } },
       execute: messageSend,
     },
     {

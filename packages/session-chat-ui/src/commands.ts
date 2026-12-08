@@ -57,10 +57,16 @@ export type ChatCommands = {
   onRechargeCredits?: () => void;
   /** Retry the same durable input identity, in place. */
   onRetrySend?: (itemId: string) => void;
+  /**
+   * The chat files a painted block's pills link (`gugu-file://…`): the host follows each and hands its name, or why it
+   * cannot be read, to `ChatState.session.setFileReading` whenever that changes; the pills are built with it. The
+   * returned cleanup runs when the block is no longer painted.
+   */
+  onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
   onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
-  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; unknown?: boolean; retryable: boolean; discardable?: boolean }) => void | (() => void);
+  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
@@ -126,16 +132,28 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
+
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
    * messages whose transcript stores attachment metadata but not bytes.
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
+
+  /** A picture this device holds itself (one it sent), drawn in the first frame with no read; null: resolve it. */
+  heldAttachment?: (attachment: { id: string; name: string }) => string | null;
+
+  /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
 
   /**
    * Called when the user clicks the stop button on the current user message
@@ -250,11 +268,20 @@ export type ChatCommands = {
   /** A web link's click, after product links and workspace files have had their own openers. */
   onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
 
+  /** A markdown link clicked whose address the sanitizer removed (a scheme Gugu does not open): the host says it cannot open it. */
+  onUnopenableLink?: () => void;
+
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——
    * 桌面与对话顶部「输出」里点那一条同一个动作。不接 = 卡片只看不点。
    */
   onOpenOutput?: (arg: { output: OpenedOutput; itemId: string }) => void;
+
+  /**
+   * An opened image's bytes for its card's thumbnail, read where the file is. null or a failed read: no thumbnail, the
+   * card keeps its icon. Not given: every card keeps its icon.
+   */
+  readOutputImage?: (output: OpenedOutput) => Promise<Blob | null>;
 
   /**
    * 这一份在这一端打不开时,卡上说为什么(手机上那台电脑的 localhost 网页:手机够不着)。

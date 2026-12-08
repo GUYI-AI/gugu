@@ -3,8 +3,7 @@
 // S2b(pull/收件箱):本模块只剩「字节怎么进一个活着的 harness 会话」——conversation 键控的唯一
 // 注入权威、per-harness 两档注入时机、窄注入契约。耐久队列/结算/清扫那半(mapped-but-not-live 记债、
 // settlements、sweep、revoke/tombstone、重复投递仪表)已随 push 模型整体退役:聊天消息的耐久层在云端
-// (消息本体+游标);普通 session-direct 由 host 直接注入，spawn 启动委托/遗留 pending 行才走本地
-// outbox projection，再由同一个 reader/merge/inject 链消费。
+// (消息本体+游标);本机发给会话的消息排在 session-life 的队列里,由它经这里注入。
 import { randomUUID } from 'node:crypto'
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins'
 import {
@@ -123,7 +122,7 @@ export interface SessionpageTurnReceipt {
   queued?: boolean
 }
 
-export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
+type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
 
 interface SessionpageInjectionCapability {
   readonly providerId: string
@@ -189,7 +188,7 @@ export class SessionpageLocalDeliveryRouter {
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
       /**
        * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
-       * a group-rules or rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * a rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
        * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
        * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
        */
@@ -385,8 +384,8 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /**
-   * 普通消息(session-message 的 outbox)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
-   * 消息留在 outbox,会话 live 那一刻抽干。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
+   * 本机排队消息(session-life 的队列)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
+   * 消息留在队列里,通道起来后由 session-life 再投。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
    */
   async tryInjectOrWake(
     sessionId: string,
@@ -539,8 +538,6 @@ type SessionpageDeliveryBridgeOptions = {
   ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
   agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-  /** GUYI-AI/gugu-dev#1992 Keep a message on the session for its next turn without starting one (`deferToSession`). */
-  deferToSession?: (input: { sessionId: string; id: string; text: string; key: string }) => void
   /** The session queue's frozen inbox sources (session-life's session_pending_source). */
   claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
   /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -621,22 +618,9 @@ export function createSessionpageDeliveryBridge(
 
 function sessionpageDeliverySourceFields(
   localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'deferToSession' | 'claimedSessionSources'>,
-): Pick<AgentRuntimeBridge, 'deferToAgentSession' | 'claimedInboxSources'> {
+  options: Pick<SessionpageDeliveryBridgeOptions, 'claimedSessionSources'>,
+): Pick<AgentRuntimeBridge, 'claimedInboxSources'> {
   return {
-    // GUYI-AI/gugu-dev#1992 a group-rules notice goes on the agent's bound session, running or not; none bound ⇒ false.
-    ...(options.deferToSession
-      ? {
-          deferToAgentSession: async (agentUserId: string, item: { id: string; key: string; text: string }): Promise<boolean> => {
-            await localDelivery.waitUntilReady()
-            const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return false
-            // A fresh local id: a notice pulled again after a failed read receipt must not collide with its own first copy.
-            options.deferToSession!({ sessionId, id: randomUUID(), text: item.text, key: item.key })
-            return true
-          },
-        }
-      : {}),
     // 读者的注入口:等 persisted owner 恢复完成再解析映射,启动窗口不会把「还没重注册」误判成 not-live
     // 后又立即唤醒一个其实活着的会话。
     ...(options.claimedSessionSources ? {

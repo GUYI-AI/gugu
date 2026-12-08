@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
+import { awaitPending } from '../../../support/awaitFact'
 
 /** The headless modules use TS contracts plus a Capacitor transport alias, exactly as the APK
  * bundle does. Run their Node unit tests after that same compilation, without a live service. */
@@ -24,11 +25,13 @@ it('preserves phone runtime identity, delivery, permissions, confirmation and re
     await cp(join(source, 'fixtures'), join(out, 'fixtures'), { recursive: true })
     // One process for all files, run one after another, and exit when the last test ends: of ~17 s, the tests took 3 s
     // and the rest went to a process per file and to waiting for timers the tests left behind.
-    const { stdout } = await promisify(execFile)(process.execPath, ['--test', '--test-isolation=none', '--test-force-exit', ...tests.map((name) => join(out, name))], { cwd: root, timeout: 90_000, maxBuffer: 2 * 1024 * 1024 }).catch((cause: unknown) => {
+    // No wall-clock cap (vitest.config.ts @@@no-case-budget): under load the same run takes many times longer and is
+    // still right; a hang is bounded by the CI job, and the heartbeat says this step is the one still running.
+    const { stdout } = await awaitPending('phone runtime contract tests', promisify(execFile)(process.execPath, ['--test', '--test-isolation=none', '--test-force-exit', ...tests.map((name) => join(out, name))], { cwd: root, maxBuffer: 2 * 1024 * 1024 })).catch((cause: unknown) => {
       const failure = cause as { stdout?: string; stderr?: string }
       throw new Error(`Phone runtime contract tests failed:\n${failure.stdout ?? ''}\n${failure.stderr ?? ''}`, { cause })
     })
     expect(stdout).toMatch(/(?:# fail 0|ℹ fail 0)/)
     expect(stdout).toMatch(/(?:# tests [1-9]\d*|ℹ tests [1-9]\d*)/)
   } finally { await rm(out, { recursive: true, force: true }) }
-}, 120_000)
+})

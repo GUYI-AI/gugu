@@ -5,12 +5,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { APP_REFERENCE_DOCS_URL, APP_GUIDE_TOPICS } from '../../src/session/shared/extensions/authoring-guide'
 import type { AppPicture } from '../../src/session/shared/extensions/extension-check'
+import { EXPERT_GUIDE } from './expert-guide'
 import { assertMcpToolDescriptionWithinBudget, TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 
 /** 每篇指南的字节上限 = 一次工具输出的预算(为什么是 8 000 见 @@@tool-output-budget)。 */
 export const GUIDE_TOPIC_BYTE_BUDGET = TOOL_OUTPUT_BYTE_BUDGET
 
-export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = APP_GUIDE_TOPICS
+export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_TOPICS, EXPERT_GUIDE]
 
 /** Topics that left guide_read (MCP surface review 11-16), so an agent remembering one learns where it went. */
 const MOVED_TO_DOCS = ['apps-agents', 'apps-settings', 'apps-projection', 'apps-task-messages', 'apps-page-presentation', 'apps-page-files',

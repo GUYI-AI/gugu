@@ -23,7 +23,9 @@ vi.mock('./agent-payload-builder', () => ({
   toAgentInstallationStatus: vi.fn(),
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-vi.mock('@main/core/sessions/impl/resolve-agent-executable', () => ({ clearResolvedPathCache: vi.fn() }));
+vi.mock('@main/core/sessions/impl/resolve-agent-executable', () => ({
+  clearResolvedPathCache: vi.fn(), HarnessNotInstalledError: class HarnessNotInstalledError extends Error {},
+}));
 vi.mock('./session-runtime-compatibility', () => ({ clearRuntimeVersionProbeCache: vi.fn() }));
 vi.mock('../dependencies/host-dependency-store', () => ({ hostDependencyStore: { setSelection: vi.fn() } }));
 vi.mock('../settings/provider-settings-service', () => ({ providerOverrideSettings: {} }));
@@ -46,10 +48,15 @@ describe('single registered harness queries', () => {
     const catalog = { kind: 'ready', selected: 'other-native-model', models: [], efforts: [], selectedEffort: null };
     mocks.targetCatalog.mockResolvedValue(catalog);
     await expect(agentsController.targetModelCatalog('codex', 'acp', 'other-native-model')).resolves.toBe(catalog);
-    expect(mocks.targetCatalog).toHaveBeenCalledExactlyOnceWith('codex', 'acp', 'other-native-model');
+    expect(mocks.targetCatalog).toHaveBeenCalledExactlyOnceWith('codex', 'acp', 'other-native-model', undefined, undefined);
     expect(mocks.defaultCatalog).not.toHaveBeenCalled();
     expect(mocks.wireCatalog).toHaveBeenCalledOnce();
     expect(mocks.ensureProbed).toHaveBeenCalledWith(mocks.manager);
+  });
+  it('probes the exact Codex subscription connection encoded in a model choice', async () => {
+    await agentsController.targetModelCatalog('codex', 'acp', 'subscription:work:gpt-6-luna');
+    expect(mocks.targetCatalog).toHaveBeenCalledExactlyOnceWith('codex', 'acp', 'gpt-6-luna', undefined, 'work');
+    expect(mocks.defaultCatalog).not.toHaveBeenCalled();
   });
   it('rejects an empty target instead of probing the default model', async () => {
     await expect(agentsController.targetModelCatalog('codex', 'acp', '')).rejects.toThrow('A target model is required');

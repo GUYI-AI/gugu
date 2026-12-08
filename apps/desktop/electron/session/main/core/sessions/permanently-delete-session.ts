@@ -10,6 +10,8 @@ import { log } from '@main/lib/logger';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { ArchivedSessionRef, PermanentDeleteFailure, PermanentDeleteOutcome } from '@shared/core/sessions/sessions';
 import { managedAgentHome } from '../agents/agent-homes';
+import { automationsService } from '../automations/automations-service';
+import { listAgentSchedules } from '../automations/repo';
 import { publishProjectVisibility } from '../projects/operations/project-visibility';
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { viewStateService } from '../view-state/view-state-service';
@@ -39,7 +41,7 @@ type Problem = { ref: ArchivedSessionRef; reason: PermanentDeleteFailure; error?
  * - 云端:还没移出身份的先移出(`archive_user(true)`,与归档同一条路);再把这条会话名下每一个被移除过的身份的
  *   私聊历史删掉(≤50 个一次)。身份行留作墓碑,群里的消息保留、发送者显示「已移除」。云端没回执 = 这一条本机什么都不动。
  * - 本机:会话行(外键带走终端、输入、待发、搜索索引)、活动、模型来源、归档区间与拒投记录、模型选择、产出、页签状态、
- *   咕咕日志、时间线缓存、咕咕托管配置根里的引擎记录(用户自己的 ~/.claude ~/.codex ❌ 碰)、它给自己排的定时、
+ *   咕咕日志、时间线缓存、咕咕托管配置根里的引擎记录(用户自己的 ~/.claude ~/.codex ❌ 碰)、它给自己排的定时(删行之前)、
  *   只剩它在用的工作区行(目录 ❌ 删)。用量时长保留(那天跑过的时长仍是事实,见 schema)。
  * - 一条没删成写进 `failed`(闭集原因),不拦别的;异常原文连同会话和机器只进这台机器的日志。输入不对才抛。
  */
@@ -106,7 +108,11 @@ export async function permanentlyDeleteSessions(
   for (const ref of order) {
     try {
       const identities = await serializeSessionArchival(ref.sessionId, async () => {
-        if (!sessionArchivalState(ref.sessionId)?.removedIdentity) await archiveOneLocked(ref.projectId, ref.sessionId, false, true);
+        // Archiving with the identity removed releases its roster row. An earlier archive can stop between recording the
+        // removal and that release, so an already-removed identity is released again (idempotent) before the row goes.
+        const removed = sessionArchivalState(ref.sessionId)?.removedIdentity;
+        if (removed) await host.release(removed);
+        else await archiveOneLocked(ref.projectId, ref.sessionId, false, true);
         const current = sessionArchivalState(ref.sessionId)?.removedIdentity ?? null;
         if (host.historyIdentities) return host.historyIdentities(ref.sessionId, current);
         if (current) throw new Error('This host cannot delete the task\'s cloud history');
@@ -174,11 +180,16 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   const row = db.select().from(sessions).where(and(eq(sessions.id, ref.sessionId), eq(sessions.projectId, ref.projectId))).get();
   if (!row) return sessionWasPermanentlyDeleted(ref.sessionId) ? 'gone' : 'restored';
   if (!row.archivedAt) return 'restored';
+  // The schedules it set itself go first, through the 已安排 list's own deletion: it refuses while a run is in flight,
+  // and then this row stays (failed) for a retry rather than leaving schedules pointing at nothing.
+  for (const schedule of await listAgentSchedules(row.id)) {
+    await automationsService.deleteAutomation(schedule.id);
+  }
   // Before the row goes: a leftover record (the user's own CLI file, a file rm could not remove) must not come back as an
   // "external fork" — not even after a restart.
   tombstoneDeletedSession([row.id, row.providerSessionId]);
   deleteLocalSessionRows(row.id);
-  // Lifecycle listeners: the agent's own schedules pointing at it (automations), the search index.
+  // Lifecycle listener: the search index.
   sessionEvents._emit('session:deleted', row.id);
   await Promise.all([
     forgetSessionPlatformModel(row.id), forgetSessionOutputs(row.id),
@@ -242,7 +253,9 @@ async function dropManagedNativeRecords(provider: string | null, providerSession
     }
     for (const entry of entries) {
       const relative = path.posix.join(top, entry.split(path.sep).join('/'));
-      if (home.historySession(relative)?.id === wanted) matched.push(relative);
+      const session = home.historySession(relative);
+      // Matched by the id Gugu records, as the carry matches it (`providerSessionId` when it is not `id`).
+      if (session && (session.providerSessionId ?? session.id) === wanted) matched.push(relative);
     }
   }
   const removed: string[] = [];

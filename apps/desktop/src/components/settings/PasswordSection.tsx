@@ -26,7 +26,7 @@ declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
  * Settings → 密码. Four screens, laid out after the reference the owner chose (Muse 「安全存储」):
  * list → add/edit → detail (login info, Agent access, delete) → authorized Agents.
  * A credential is key-value: website, account, password, plus any named fields.
- * Access is per credential: listed Agents/projects may read or write; everyone else must ask each time.
+ * Access is per credential: listed Agents may read or write; everyone else must ask each time.
  */
 type View = { kind: 'list' } | { kind: 'form'; id?: string } | { kind: 'request'; requestId: string } | { kind: 'detail'; id: string } | { kind: 'grants'; id: string }
 
@@ -45,11 +45,12 @@ function matches(item: PasswordItem, query: string): boolean {
   return text.includes(query.trim().toLowerCase())
 }
 const LEVEL = { read: 'passwords.levelRead', write: 'passwords.levelWrite' } as const
-/** A row is the field: the value is typed straight into it, and what you can do to it shows when you point at or edit it. */
+/** A row is the field: the value is typed straight into it, and what you can do to it shows when you point at it, edit its
+ * field, or the keyboard is on it (❌ after a click on one of its buttons: that focus outlived the pointer). */
 const ROW = 'group/row'
-const actions = (...nodes: ReactNode[]) => <span className="flex shrink-0 items-center opacity-0 transition-opacity duration-[var(--dur-fast)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">{nodes}</span>
+const actions = (...nodes: ReactNode[]) => <span className="flex shrink-0 items-center opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 peer-focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">{nodes}</span>
 const INLINE = 'rounded-[var(--radius-control)] !px-2 !py-1 hover:bg-[var(--hover)] focus:bg-[var(--hover)]'
-const control = (input: ReactNode, ...end: ReactNode[]) => <div className="flex w-[400px] items-center gap-1"><div className="min-w-0 flex-1">{input}</div>{actions(...end)}</div>
+const control = (input: ReactNode, ...end: ReactNode[]) => <div className="flex w-[400px] items-center gap-1"><div className="peer min-w-0 flex-1">{input}</div>{actions(...end)}</div>
 /** Locked: an Agent sees the name only and 咕咕 fills the value. Unlocked: Agents with access may read it. */
 const secretMark = (t: TFunction<'settings'>, label: string, secret: boolean, change: (value: boolean) => void) =>
   <IconButton key="secret" size="sm" aria-label={t(secret ? 'passwords.secretOn' : 'passwords.secretOff', { label })} aria-pressed={secret} onClick={() => change(!secret)}
@@ -251,7 +252,7 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
   // Once revealed, keep the eye visible so the person can hide the value again.
   const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
-    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
+    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
     <span className="select-text">{text ?? hidden}</span></div>
   const named = (name: string, secret: boolean) => secret
     ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name
@@ -307,7 +308,6 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
   const granted = item.grants.filter(grant => (label(grant.subject)?.name ?? '').toLowerCase().includes(needle))
   const available = useMemo(() => candidates.filter(value => !item.grants.some(grant => grant.subject === value.subject) && value.name.toLowerCase().includes(needle)),
     [candidates, item.grants, needle])
-  const describe = (value: (typeof candidates)[number] | undefined) => value?.kind === 'project' ? t('passwords.allProjectTasks') : value?.project
   const levels = (subject: string, current?: 'read' | 'write') => <div className="flex items-center gap-1" role="radiogroup" aria-label={t('passwords.permission')}>
     {(['read', 'write'] as const).map(level => <Button key={level} variant="option" size="sm" role="radio" aria-checked={current === level} disabled={busy}
       onClick={() => set(subject, level)}>{t(LEVEL[level])}</Button>)}
@@ -316,12 +316,12 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
   return <SettingsPage data-testid="password-grants">
     <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
     <SettingsGroup note={t('passwords.grantsNote')}>
-      {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} description={describe(label(grant.subject))} control={levels(grant.subject, grant.level)} />)}
+      {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} control={levels(grant.subject, grant.level)} />)}
       {!item.grants.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noGrants')}</span>} />}
       <SettingsRow title={<Button variant="ghost" size="sm" onClick={() => setAdding(value => !value)}><Plus size={14} aria-hidden="true" />{t('passwords.grantAgent')}</Button>} />
     </SettingsGroup>
     {adding && <SettingsGroup title={t('passwords.chooseSubject')}>
-      {available.map(value => <SettingsRow key={value.subject} title={value.name} description={describe(value)} control={levels(value.subject)} />)}
+      {available.map(value => <SettingsRow key={value.subject} title={value.name} control={levels(value.subject)} />)}
       {!available.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noCandidates')}</span>} />}
     </SettingsGroup>}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}

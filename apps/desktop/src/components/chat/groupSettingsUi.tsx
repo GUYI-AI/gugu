@@ -17,7 +17,7 @@ import {
 
 const headStyle: CSSProperties = {
   height: 'var(--pane-header-h)', padding: '0 16px', fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600,
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--text-primary)',
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--fg)',
 }
 const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' }
 // Mobile keeps its natural height and 44px back target; desktop uses the shared pane-header height.
@@ -45,7 +45,7 @@ const navValueStyle: CSSProperties = {
   fontSize: 'var(--font-body)', color: 'var(--muted-fg)', whiteSpace: 'nowrap',
 }
 const navValueTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-const chevronStyle: CSSProperties = { color: 'var(--text-tertiary)', flexShrink: 0 }
+const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0 }
 const switchStyle: CSSProperties = { marginTop: 2 }
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
 // 二级页从 x:16 滑入,这段位移要裁在栈里:外层抽屉是滚动容器(overflowY:auto ⇒ x 也是 auto),不裁则每进一次

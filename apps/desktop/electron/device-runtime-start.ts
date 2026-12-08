@@ -36,7 +36,7 @@ type HostLoopOptions = Parameters<typeof createDeviceRuntimeHostLoop>[0]
 type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubscription>[0]
 
 /** What the body reads and writes in main.ts. The lets it reads stay declared there, so every reader sees them as before. */
-export interface DeviceRuntimeStartDeps {
+interface DeviceRuntimeStartDeps {
   /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
@@ -80,7 +80,7 @@ export interface DeviceRuntimeStartDeps {
   serverDeviceRemovedHandler: (auth: ServerAuthProvider) => (message: string) => void
 }
 
-export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
+function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,

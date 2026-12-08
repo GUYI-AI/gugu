@@ -27,9 +27,9 @@ export function locateFindRange(row: HTMLElement, query: string, expected: numbe
     if (best === -1 || Math.abs(i - expected) < Math.abs(best - expected)) best = i;
     if (i > expected) break;
   }
+  if (best === -1) return null;
   const first = at[best];
   const last = at[best + needle.length - 1];
-  if (best === -1 || !first || !last) return null;
   const range = row.ownerDocument.createRange();
   range.setStart(first.node, first.offset);
   range.setEnd(last.node, last.offset + String.fromCodePoint(last.node.data.codePointAt(last.offset) ?? 0).length);

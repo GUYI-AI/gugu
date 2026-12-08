@@ -96,7 +96,7 @@ it('renames the standalone chat title on double-click only, and cancels with Esc
   const { mode, inside } = await mountWorkspace(rename);
   await mode('empty');
   const title = page.getByText('聊天标题');
-  const input = page.getByRole('textbox', { name: 'Agent 名称' });
+  const input = page.getByRole('textbox', { name: '智能体名称' });
   await userEvent.click(title);
   expect(inside('input')).toBeNull();
   await userEvent.dblClick(title);
@@ -608,6 +608,20 @@ it('restores the conversation width after dragging it into a tab and closing eve
   await untilStable('the remaining conversation settles', () => width(chat()));
   expect(chat(), 'the conversation is retained through the role change').toBe(conversation);
   expect(width(chat()), 'the sole conversation fills its block').toBe(800);
+});
+
+it('a narrow split keeps its one panel toggle at the end of the shared strip, and a wide split has exactly one too', async () => {
+  const { inside, workspace, mode } = await mountWorkspace(undefined, true);
+  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
+  await mode('split');
+  const toggles = () => [...document.querySelectorAll('[data-chat-workspace-header] button[aria-pressed], [data-chat-tool-strip] button[aria-pressed], [data-chat-capsule-actions] button[aria-pressed]')]
+    .filter((button, index, all) => all.indexOf(button) === index);
+  await until('wide: one toggle', () => toggles().length, count => count === 1);
+  await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
+  await until('narrow: the one strip', () => workspace.narrow, narrow => narrow);
+  await until('narrow: still one toggle', () => toggles().length, count => count === 1);
+  await userEvent.click(toggles()[0] as HTMLElement);
+  await mode('hidden');
 });
 
 it('puts the view toggle on the header in the frame the tools are hidden, while they are still going off', async () => {

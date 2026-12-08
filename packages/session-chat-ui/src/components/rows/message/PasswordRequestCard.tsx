@@ -402,7 +402,7 @@ export function PasswordRequestCard(props: { request: PasswordRequestView }) {
         person may add items of their own, on the right. */}
     <div style={{ display: 'flex', 'align-items': 'center', height: `${CHECK}px`, 'flex-shrink': 0 }}>
     <label style={{ position: 'relative', display: 'flex', 'align-items': 'center', gap: '8px', height: `${CHECK}px`, 'font-size': '12px', 'line-height': '16px', color: choosable() ? vars.fg : vars.fgMuted, cursor: choosable() ? 'pointer' : 'default', 'flex-shrink': 0 }}>
-      <input type="checkbox" checked={storing ? !!use?.remember && remember() : true} disabled={!choosable()} onChange={event => setRemember(event.currentTarget.checked)} style={{ margin: 0, width: '14px', height: '14px', 'accent-color': vars.fg }} />
+      <input type="checkbox" checked={storing ? !!use?.remember && remember() : true} disabled={!choosable()} onChange={event => setRemember(event.currentTarget.checked)} />
       {t('transcript.password.keepInGugu')}
       <span role="img" tabindex="0" aria-label={tip()} data-tip={tip()} class={passwordTip}>i</span>
     </label>

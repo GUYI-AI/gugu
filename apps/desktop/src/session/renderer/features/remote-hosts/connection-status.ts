@@ -260,12 +260,9 @@ export function machineNoticeLabel(
   // only while the live connection still reports a version mismatch.
   if (options.protocolOnly && options.connection !== 'outdated') return null;
   if (notices?.some(notice => notice.kind === 'desktop-too-old')) return translate('remoteHost.notice.desktopTooOld', { device });
+  // Downloading, switching and failed are connection states of their own (machineConnectionState).
   const update = options.serverUpdate;
-  if (update) {
-    if (update.state === 'ready') return translate('remoteHost.notice.updateReady', { device, version: update.version });
-    if (update.state === 'downloading') return translate('remoteHost.status.updating', { device });
-    if (update.state === 'failed') return translate('remoteHost.status.updateFailed', { device });
-  }
+  if (update?.state === 'ready') return translate('remoteHost.notice.updateReady', { device, version: update.version });
   for (const notice of notices ?? []) {
     if (options.protocolOnly && (notice.kind === 'disk-low' || notice.kind === 'rolled-back')) continue;
     switch (notice.kind) {

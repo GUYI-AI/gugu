@@ -1,5 +1,5 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
@@ -35,7 +35,6 @@ import type {
 import type { SessionViewSnapshot } from '@shared/view-state';
 import { SessionCreationFailedError, type SessionFailure } from './session-failure';
 
-export { SessionCreationFailedError };
 import {
   createUnprovisionedSession,
   createUnregisteredSession,
@@ -115,6 +114,17 @@ function formatErrorMessage(error: unknown): string {
  * 一个项目里的会话在会话页的那一份(按会话 id 记)。会话出现、消失跟着会话自己的事件走:
  * session:created(新建、派生、分叉、从历史恢复)放进来,归档拿出去。
  */
+/**
+ * A session this page created, now that the host has its row: registered, its workspace being prepared. The one step
+ * from creating, whichever comes first (the host's session:created or the creation call's answer). Conversation and
+ * terminal registries were already acquired in the optimistic phase.
+ */
+function registerCreated(store: SessionPageStore): void {
+  const workspaceId = store.data.workspaceId;
+  store.transitionToUnprovisioned('provision');
+  if (workspaceId) store.workspaceId = workspaceId;
+}
+
 export class ProjectSessionsStore {
   private readonly projectId: string;
   private readonly _repository: GitRepositoryStore;
@@ -240,7 +250,16 @@ export class ProjectSessionsStore {
   }
 
   acceptCreatedSession(session: Session): void {
-    if (session.projectId !== this.projectId || this.sessions.has(session.id)) return;
+    if (session.projectId !== this.projectId) return;
+    const held = this.sessions.get(session.id);
+    // This page's own optimistic session: the host has its row now, so creating is over (every create failure returns
+    // before the row is written; only preparing its workspace is left, which the creation call goes on to do). It is drawn
+    // as a session from here, ❌ held as "creating" until that whole call returns.
+    if (held && isUnregistered(held) && held.phase === 'creating') {
+      runInAction(() => registerCreated(held));
+      return;
+    }
+    if (held) return;
     runInAction(() => {
       this.sessions.set(session.id, createUnprovisionedSession(session));
       // Acquire conversation/terminal managers inside the same action so the
@@ -343,6 +362,7 @@ export class ProjectSessionsStore {
     const initialHooksKind = await agentHooksKind(ic.provider);
     const workspace = params.workspaceConfig.workspace;
     const firstUtterance = firstUtteranceOf(ic);
+    const now = new Date().toISOString();
     const optimistic: Session = {
       id,
       projectId: this.projectId,
@@ -352,9 +372,11 @@ export class ProjectSessionsStore {
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
       title: ic.title ?? '',
-      lastInteractedAt: new Date().toISOString(),
+      // Born now: its row says it is being named (agentNamingUntil) until the host's name arrives.
+      createdAt: now,
+      lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
-      model: runtimeModelId(ic.model),
+      model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,
       effort: ic.effort,
       initialQueue: ic.initialQueue,
@@ -378,6 +400,10 @@ export class ProjectSessionsStore {
       agentStatus: initialAgentStatus(ic, { runtime: ic.type ?? 'pty', hooksKind: initialHooksKind }),
       agentStatusSeen: true,
     };
+    // The session is created on its project's machine: it is that machine's from now on. Its page opens before the machine
+    // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
+    const machine = machineRegistry.machineOf(this.projectId);
+    if (machine) machineRegistry.propose(machine, [id]);
     runInAction(() => {
       this.sessions.set(id, createUnregisteredSession(optimistic));
       sessionRegistry.acquire(id, this.projectId, [optimistic]);
@@ -403,6 +429,12 @@ export class ProjectSessionsStore {
         const message = e instanceof Error ? e.message : String(e);
         runInAction(() => {
           const current = this.sessions.get(id);
+          // The host had already made its row (session:created): the session exists, only preparing it failed.
+          if (current && isUnprovisioned(current) && current.phase === 'provision') {
+            current.phase = 'provision-error';
+            current.failure = { kind: 'raw', detail: message };
+            return;
+          }
           if (current && isUnregistered(current)) {
             current.phase = 'create-error';
             current.failure = { kind: 'raw', detail: message };
@@ -440,11 +472,8 @@ export class ProjectSessionsStore {
 
     runInAction(() => {
       const current = this.sessions.get(id);
-      if (current && isUnregistered(current)) {
-        current.transitionToUnprovisioned('provision');
-        if (optimistic.workspaceId) current.workspaceId = optimistic.workspaceId;
-        // Conversation and terminal registries already acquired in the optimistic phase.
-      }
+      // Already registered when the host's session:created came first (acceptCreatedSession).
+      if (current && isUnregistered(current)) registerCreated(current);
     });
 
     this._settingsStore.pageData.invalidate();

@@ -1,8 +1,10 @@
-import { createHash } from 'node:crypto';
-import { open, type FileHandle } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { createZstdDecompress } from 'node:zlib';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import type { RecordEntry } from '../contract';
+import type { RecordEntry, RecordImageRef } from '../contract';
+import { openWindowByteSource } from '../window-cache/file-source';
+import type { WindowByteSource } from '../window-cache/types';
 
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
@@ -20,19 +22,28 @@ function detached(text: string): string {
  * 存原图 —— 只是省不下,不会错。
  */
 export function locateImages(entries: RecordEntry[], line: string, lineStart: number, path: string): void {
+  // The images of a line come in the order written: each search starts where the last image ended, and bytes are
+  // counted from the last image's start, so a line's text is measured once however many images it holds, and a line
+  // with one image measures only what comes before it.
   let from = 0;
+  let base = { chars: 0, bytes: 0 };
   for (const entry of entries) {
     const event = entry.event;
     if (event?.kind !== 'tool_update' || !event.images?.length) continue;
     (entry as Extract<RecordEntry, { event: NormalizedEvent }>).imageOrigins = event.images.map(({ data }) => {
       if (data.length < PROBE_CHARS * 2) return null; // 小图随存档存着就是了,不值一次读盘
       let at = line.indexOf(data, from);
-      if (at < 0) at = line.indexOf(data);
-      if (at < 0) return null;
+      if (at < 0) {
+        at = line.indexOf(data);
+        if (at < 0) return null;
+        base = { chars: 0, bytes: 0 };
+      }
+      const bytes = base.bytes + Buffer.byteLength(line.slice(base.chars, at), 'utf8');
+      base = { chars: at, bytes };
       from = at + data.length;
       return {
         path,
-        start: lineStart + Buffer.byteLength(line.slice(0, at), 'utf8'),
+        start: lineStart + bytes,
         chars: data.length,
         head: detached(data.slice(0, PROBE_CHARS)),
         tail: detached(data.slice(-PROBE_CHARS)),
@@ -41,22 +52,53 @@ export function locateImages(entries: RecordEntry[], line: string, lineStart: nu
   }
 }
 
-/** `SessionRecordSource.checkAt` for a plain JSONL record: its inode and the hash of the 4 KiB before `position`. */
-export async function jsonlCheckAt(path: string, position: number): Promise<string | null> {
-  if (path.endsWith('.zst') || !Number.isSafeInteger(position) || position < 0) return null;
-  let handle: FileHandle | null = null;
-  try {
-    handle = await open(path, 'r');
-    const info = await handle.stat();
-    if (info.size < position) return null;
-    const from = Math.max(0, position - CHECK_BYTES);
-    const buffer = Buffer.alloc(position - from);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-    return `${info.ino}:${createHash('sha256').update(buffer.subarray(0, bytesRead)).digest('hex')}`;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => {});
+async function* compressedChunks(source: WindowByteSource, limit: number) {
+  for (let offset = 0; offset < limit;) {
+    const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, limit - offset));
+    const count = await source.read(chunk, 0, chunk.length, offset);
+    if (!count) break;
+    offset += count;
+    yield chunk.subarray(0, count);
   }
 }
-const CHECK_BYTES = 4096;
+
+/** These offsets come from the timeline's own record, never a renderer request. */
+export async function readRecordImage(ref: RecordImageRef): Promise<string | null> {
+  if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
+  const buffer = Buffer.alloc(ref.chars);
+  let read = 0;
+  const source = await openWindowByteSource(ref.path);
+  try {
+    const original = await source.snapshot();
+    if (ref.path.endsWith('.zst')) {
+      // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
+      if (ref.start > 128 * 1024 * 1024) return null;
+      const input = Readable.from(compressedChunks(source, Math.min(original.size, 32 * 1024 * 1024)));
+      const stream = createZstdDecompress();
+      input.on('error', error => stream.destroy(error));
+      try {
+        let offset = 0;
+        for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
+          const from = Math.max(0, ref.start - offset);
+          if (from < chunk.length) read += chunk.copy(buffer, read, from);
+          if (read === buffer.length) break;
+          offset += chunk.length;
+        }
+      } finally {
+        input.destroy();
+        stream.destroy();
+      }
+    } else {
+      while (read < buffer.length) {
+        const count = await source.read(buffer, read, buffer.length - read, ref.start + read);
+        if (!count) break;
+        read += count;
+      }
+    }
+    if ((await source.snapshot()).sourceInstance !== original.sourceInstance) return null;
+  } finally {
+    await source.close();
+  }
+  const data = buffer.toString('ascii');
+  return read === buffer.length && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;
+}

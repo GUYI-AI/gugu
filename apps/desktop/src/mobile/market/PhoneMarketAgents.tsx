@@ -111,7 +111,7 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
     <RefreshFailed reading={agents} />
     {rows.map(({ agent, present, description }) =>
       <PhoneMarketRow key={agent.id} testId={`phone-market-agent-${agent.id}`} name={agent.name} description={description}
-        icon={<AppIcon id={agent.id} asset={agent.icon} size={42} />} onOpen={() => onOpen(agent)}
+        icon={<AppIcon id={agent.id} size={42} />} onOpen={() => onOpen(agent)}
         action={present ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
           : <PhoneMarketAction label={t('phoneMarket.install')} name={agent.name} onClick={() => onOpen(agent)} />} />)}
     {!rows.length && <SettingsNote role="status">{t(installed ? 'phoneMarket.noInstalled' : 'phoneMarket.noResults')}</SettingsNote>}
@@ -136,7 +136,7 @@ function PhoneMarketAgentDetail({ agent, targets, onClose }: { agent: AgentPaylo
   return <Sheet fullScreenMobile onClose={onClose} ariaLabel={agent.name} testId="phone-market-agent-detail">
     <AgentPane name={agent.name} onClose={onClose}>
       <PhoneMarketRow name={agent.name} description={agent.publisher && vendorName(agent.publisher)}
-        icon={<AppIcon id={agent.id} asset={agent.icon} size={42} />} testId="phone-market-agent-detail-title" />
+        icon={<AppIcon id={agent.id} size={42} />} testId="phone-market-agent-detail-title" />
       <p className="phone-market-agent-description">{marketAgentDescription(agent, locale)}</p>
       <Button variant="primary" className="phone-market-install-submit" data-testid="phone-market-agent-install"
         onClick={() => setChoosing(true)}>{t('phoneMarket.install')}</Button>
@@ -164,9 +164,9 @@ function AgentDetail({ id }: { id: string }) {
   const agent = loaded
   return <>
     <PhoneMarketRow name={agent.name} description={marketAgentDescription(agent, locale)}
-      icon={<AppIcon id={id} asset={agent.icon} size={42} />} testId="phone-market-agent-detail-title" />
+      icon={<AppIcon id={id} size={42} />} testId="phone-market-agent-detail-title" />
     <fieldset className="contents" disabled={host.remote?.online === false}>
-      <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} installDocs={agent.installDocs} />
+      <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} />
     </fieldset>
   </>
 }

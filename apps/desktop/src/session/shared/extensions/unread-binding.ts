@@ -19,7 +19,7 @@ export const BINDING_ACTION_CAPABILITY = {
   schedules: 'chat:schedules', 'schedules:control': 'chat:schedules:control',
 } as const;
 /** The first App API that lets a binding declare more than `unread`. */
-export const BINDING_ACTIONS_API_VERSION = 40;
+const BINDING_ACTIONS_API_VERSION = 40;
 /** The first App API of each action beyond `unread` (40 files and draft, 41 surface, 43 schedules). */
 export const BINDING_ACTION_API_VERSION = {
   files: BINDING_ACTIONS_API_VERSION, draft: BINDING_ACTIONS_API_VERSION,

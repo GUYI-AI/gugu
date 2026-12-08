@@ -125,6 +125,7 @@ export interface MarketPrepared {
   sourceDir: string;
   source: MarketCodeSource;
   releaseNotes: string;
+  releaseNotesLocalized?: Record<string, string>;
   sha256: string;
   bytes: number;
   /** #1931 Its signed release, verified before it was unpacked and against what it unpacked; only for an App the trust table names. */
@@ -410,7 +411,7 @@ export class CloudAppMarket {
         const problems = releaseFileProblems(target, signed.release);
         if (problems.length) throw new Error(`Extension ${appId}@${version} unpacked to files its signed release does not list (${firstProblem(problems)}). Nothing was installed.`);
       }
-      return { sourceDir: target, source: row.source, releaseNotes: row.releaseNotes, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
+      return { sourceDir: target, source: row.source, releaseNotes: row.releaseNotes, releaseNotesLocalized: row.releaseNotesLocalized, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
     } catch (error) {
       this.unpacking.delete(target);
       fs.rmSync(target, { recursive: true, force: true });
@@ -448,7 +449,7 @@ export class CloudAppMarket {
     // are still the signed ones; otherwise the caller fetches and checks it again.
     const signed = this.heldReleases.get(row.sha256);
     if (releaseRequired(this.trust, appId) && (!signed || releaseFileProblems(sourceDir, signed.release).length > 0)) return null;
-    return { sourceDir, source: row.source, releaseNotes: row.releaseNotes, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
+    return { sourceDir, source: row.source, releaseNotes: row.releaseNotes, releaseNotesLocalized: row.releaseNotesLocalized, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
   }
 
   /** 用完的一份(装好了、没装上、人说了不装):不管它在 staging 还是留着的地方,都删掉。 */

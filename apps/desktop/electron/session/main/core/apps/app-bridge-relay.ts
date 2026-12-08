@@ -164,7 +164,7 @@ async function deliver(
   return (result as { opened?: AppHostActionResult }).opened;
 }
 
-export const appBridgeRelayHost: AppBridgeHost = {
+const appBridgeRelayHost: AppBridgeHost = {
   deliver,
   presentation: () => ({
     locale: requireHostWindow().hostLocale(),
@@ -193,7 +193,7 @@ export function closeAppInstallConsent(requestId: string): Promise<void> {
  * 登记 tab 只发生在会话页挂载 / 从设置里装 / open_in_tab 撞到未知 tab 这三处 —— agent 自己装完
  * 一处都不经过,所以必须在这里补一声,否则新 tab 要整页刷新才出现(owner 实测 #4135)。
  */
-export function notifyInstalledAppsChanged(): Promise<void> {
+function notifyInstalledAppsChanged(): Promise<void> {
   return Promise.resolve().then(() => requireHostWindow().notifyInstalledExtensionsChanged());
 }
 
@@ -241,7 +241,7 @@ export function announceInstalledChanged(
     () => 'failed' as const,
   );
   const waited = new Promise<'pending'>((resolve) => {
-    setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref?.();
+    setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref();
   });
   return Promise.race([told, waited]);
 }

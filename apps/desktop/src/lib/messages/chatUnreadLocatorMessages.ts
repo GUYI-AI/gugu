@@ -6,10 +6,9 @@ import { chatDb } from '../supabase'
 import { UNREAD_LOCATOR_ANCHOR_PAGE, UNREAD_LOCATOR_FORWARD_PAGE } from '../chatUnreadLocatorWindow'
 import { heldMessageEv, ingestMessagePage } from '../messageIngest'
 
-type OpenableLocator = UnreadLocator
-
 type UnreadLocatorWindowPages = {
-  /** `seq <= 锚点` 的最近一页，正序，必定含锚点本身。 */
+  anchorHidden?: true
+  /** `seq <= 锚点` 的最近一页，正序；已在本机隐藏的锚点会被滤掉。 */
   anchorRows: MessageItem[]
   /** `seq > 锚点` 的最早一页，正序。 */
   forwardRows: MessageItem[]
@@ -20,7 +19,7 @@ type UnreadLocatorWindowPages = {
 }
 
 // 三个查询（锚点页 / forward 页 / 尾部）逐字共用这条边界：尾部若按另一套算，会把看不见的消息标成已读。
-function streamVisibilityFilter(chatId: string, locator: OpenableLocator, userId: string, select: string) {
+function streamVisibilityFilter(chatId: string, userId: string, select: string) {
   const query = chatDb.from('messages_view').select(select)
     .eq('chat_id', chatId).is('deleted_at', null)
     .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
@@ -31,12 +30,12 @@ function streamVisibilityFilter(chatId: string, locator: OpenableLocator, userId
 // 「取没取满」会把满页误读成短页（#4258 review）。
 async function readLocatorStreamPage(
   chatId: string,
-  locator: OpenableLocator,
+  locator: UnreadLocator,
   userId: string,
   page: { direction: 'anchor' | 'forward'; limit: number },
 ): Promise<{ items: MessageItem[]; rowCount: number }> {
   const ascending = page.direction === 'forward'
-  const scoped = streamVisibilityFilter(chatId, locator, userId, MESSAGES_VIEW_SELECT)
+  const scoped = streamVisibilityFilter(chatId, userId, MESSAGES_VIEW_SELECT)
   const query = ascending ? scoped.gt('seq', locator.message_seq) : scoped.lte('seq', locator.message_seq)
   const ev = await heldMessageEv(userId, chatId)
   const { data, error } = await query.order('seq', { ascending }).limit(page.limit)
@@ -45,6 +44,10 @@ async function readLocatorStreamPage(
   const items = rows
     .map((row) => messageItemFromRow(row, userId))
     .filter((message): message is MessageItem => message !== null)
+  // Membership and legacy visibility are server facts. The device may subsequently hide the anchor from this page.
+  if (!ascending && !items.some(row => row.id === locator.message_id && row.seq === locator.message_seq)) {
+    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
+  }
   const ordered = ascending ? items : items.reverse()
   const stored = await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
@@ -54,8 +57,8 @@ async function readLocatorStreamPage(
 
 // @@@6089 read cursor 的上界（一次 1 行查询，理由见 chatUnreadLocatorWindow.ts 文件头）。
 // ❌ 不拿 `chats.next_message_seq-1` 顶替：它还计入本人看不见的消息（whisper / 已删 / 导入历史 root）。
-async function readStreamTailSeq(chatId: string, locator: OpenableLocator, userId: string): Promise<number> {
-  const { data, error } = await streamVisibilityFilter(chatId, locator, userId, 'seq').order('seq', { ascending: false }).limit(1)
+async function readStreamTailSeq(chatId: string, userId: string): Promise<number> {
+  const { data, error } = await streamVisibilityFilter(chatId, userId, 'seq').order('seq', { ascending: false }).limit(1)
   if (error) throw new Error(error.message)
   // web 目标下 `select('seq')` 推不出 `{ seq: number }` ⇒ 先过 unknown 再当场验；❌ 别退回 0（水位会悄悄回退）。
   const seq = Number(((data ?? []) as unknown as Array<{ seq?: unknown }>)[0]?.seq)
@@ -70,7 +73,7 @@ async function readStreamTailSeq(chatId: string, locator: OpenableLocator, userI
  */
 export async function getUnreadLocatorWindow(
   chatId: string,
-  locator: OpenableLocator,
+  locator: UnreadLocator,
   userId: string,
   pages: { anchor?: number; forward?: number } = {},
 ): Promise<UnreadLocatorWindowPages> {
@@ -83,13 +86,11 @@ export async function getUnreadLocatorWindow(
   const [anchorPage, forwardPage, tailSeq] = await Promise.all([
     readLocatorStreamPage(chatId, locator, userId, { direction: 'anchor', limit: pages.anchor ?? UNREAD_LOCATOR_ANCHOR_PAGE }),
     readLocatorStreamPage(chatId, locator, userId, { direction: 'forward', limit: forwardLimit }),
-    readStreamTailSeq(chatId, locator, userId),
+    readStreamTailSeq(chatId, userId),
   ])
-  if (!anchorPage.items.some((message) => message.id === locator.message_id && message.seq === locator.message_seq)) {
-    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
-  }
   const overlaid = await applyMessageOverlays([...anchorPage.items, ...forwardPage.items], userId)
   return {
+    ...(!anchorPage.items.some(row => row.id === locator.message_id) && { anchorHidden: true as const }),
     anchorRows: overlaid.slice(0, anchorPage.items.length),
     forwardRows: overlaid.slice(anchorPage.items.length),
     // limit 与「取没取满」的判定在同一处，两者不会各自漂移成两个独立默认值。

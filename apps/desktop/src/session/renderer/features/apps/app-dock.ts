@@ -9,7 +9,7 @@ import { openInWindow, returnToScreen, revealAppBlock, takeAppOffScreen } from '
 import { appPlacementStore } from './app-placement-store';
 
 /** The rail's dock: pinning, taking off and reordering are one write of the whole list. */
-export async function setDock(ids: readonly string[]): Promise<void> {
+async function setDock(ids: readonly string[]): Promise<void> {
   await writeInstalled(LOCAL_HOST, (list) => ({ ...list, dock: [...ids] }), async () => {
     const result = await rpc.extensions.setDock({ ids: [...ids] });
     if (!result.success || !result.data) throw new Error(result.error ?? 'the dock was not changed');

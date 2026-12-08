@@ -39,7 +39,7 @@ import { SessionCell } from './session/cell';
 import type { AcpRuntimeDeps, AcpStartInput } from './runtime/types';
 
 /** The agent-side methods the runtime calls through the connection. */
-export type FakeAcpAgentMethod =
+type FakeAcpAgentMethod =
   | 'initialize'
   | 'newSession'
   | 'loadSession'
@@ -96,31 +96,18 @@ export class FakeAcpAgent implements AcpAgentApi {
     connect: (_io, toClient) => {
       if (this.nativeState) {
         const observed = this.observed();
-        // As connectStdioAcpV2: a native receipt that misses its admission deadline is cancelled and rejected.
         const api = new Proxy(observed, { get: (target, property) => property === 'steer'
           // As connectStdioAcpV2: native steering is the negotiated `_session/steering` request.
           ? async (params: PromptRequest) => (await target.extMethod!('_session/steering', { ...params,
             _meta: { steering: { idleBehavior: 'promptRequired', delivery: 'next' } } })).outcome as 'injected' | 'promptRequired'
-          : property !== 'prompt' ? Reflect.get(target, property)
-          : (params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]) => {
-            const receipt = target.prompt(params, dispatch);
-            const timeoutMs = dispatch?.admissionTimeoutMs;
-            if (timeoutMs === undefined) return receipt;
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            return Promise.race([receipt, new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => {
-                void target.cancel({ sessionId: params.sessionId });
-                reject(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-              }, timeoutMs);
-            })]).finally(() => clearTimeout(timer));
-          } });
+          : Reflect.get(target, property) });
         this.capturedClient = toClient(api);
         return api;
       }
       const boundary = createRequestActivity(this.observed() as never, params => client.sessionEvent(params));
       const client: AcpClient = toClient(boundary.agent);
       // Provider events reach the client through the v1 ingress, as connectStdioAcp delivers them.
-      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId, params.event); client.sessionEvent(params); } };
+      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId); client.sessionEvent(params); } };
       return boundary.agent;
     },
   };
@@ -227,7 +214,7 @@ export class FakeAcpTerminalProcess extends EventEmitter implements AcpTerminalP
   }
 }
 
-export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
+class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
   readonly stdin = new PassThrough();
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -235,6 +222,8 @@ export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHand
   /** 假 handle 背后没有真进程 ⇒ 明确 null,❌ 不编一个假 pid。 */
   readonly pid: number | null = null;
   readonly kill = vi.fn<(signal?: NodeJS.Signals) => void>((signal = 'SIGTERM') => this.emitExit(null, signal));
+  /** Stops the way `kill` does: the fake exits on the signal. A test makes it refuse with `mockRejectedValueOnce`. */
+  readonly stop = vi.fn<() => Promise<void>>(async () => { this.kill('SIGTERM'); });
   /**
    * @@@5405 假 handle 背后没有真树 ⇒ 默认报 0,但它是**可观察**的:退出边必须先收树再把
    * 「进程没了」报出去,而那条顺序只有在能看见这次调用发生在哪一步之前时才判得出来。
@@ -265,9 +254,8 @@ export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHand
 }
 
 // Alias for backward compat.
-export { FakeAcpProcessHandle as FakeChildProcess };
 
-export const fakeAcpFs: AcpFs = {
+const fakeAcpFs: AcpFs = {
   readFile: vi.fn().mockResolvedValue(''),
   writeFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -339,7 +327,7 @@ export class FakeAcpProcessHost implements AcpProcessHost {
   }
 }
 
-export class FakePtyProcess implements PtyProcess {
+class FakePtyProcess implements PtyProcess {
   readonly write = vi.fn<(data: string) => void>();
   readonly resize = vi.fn<(cols: number, rows: number) => void>();
   readonly kill = vi.fn<() => void>();
@@ -363,7 +351,7 @@ export class FakePtyProcess implements PtyProcess {
   }
 }
 
-export class FakePtySpawner implements PtySpawner {
+class FakePtySpawner implements PtySpawner {
   readonly specs: PtySpawnSpec[] = [];
   readonly processes: FakePtyProcess[] = [];
 
@@ -396,21 +384,18 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
@@ -685,11 +670,10 @@ export function makeStartInput(
 export function requestActivityCell(
   agent: FakeAcpAgent,
   deps: Omit<ConstructorParameters<typeof SessionCell>[0], 'agent'>,
-  options: { interruptAtToolBoundary?: boolean } = {},
 ): SessionCell {
-  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event), options);
+  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({ ...deps, agent: boundary.agent });
   const push = cell.push.bind(cell);
-  cell.push = (event, submitted) => { boundary.observe(deps.acpSessionId, event); push(event, submitted); };
+  cell.push = (event, submitted) => { boundary.observe(deps.acpSessionId); push(event, submitted); };
   return cell;
 }

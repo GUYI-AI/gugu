@@ -53,7 +53,6 @@ import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { createReactHarness } from '../../../support/testHarness'
 import zhSettings from '../../../../apps/desktop/src/i18n/locales/zh-CN/settings'
 import enSettings from '../../../../apps/desktop/src/i18n/locales/en-US/settings'
-import { zhCNSessionWorkflowMessages } from '../../../../apps/desktop/src/session/renderer/localization/messages-session-workflows'
 
 const STEPS = ['connect', 'detect', 'download', 'service', 'login'] as const
 
@@ -82,7 +81,7 @@ function installApi(options: { hosts?: unknown[] } = {}) {
     if (channel === SERVER_SSH_INSTALL_CHANNELS.listHosts) return options.hosts ?? [{ alias: 'gpu', hostname: '10.0.0.9', user: 'alice' }]
     // No machine added over SSH from this desktop.
     if (channel === SERVER_SSH_MACHINES_CHANNELS.describe) return []
-    if (channel === SERVER_SSH_INSTALL_CHANNELS.info) {
+    if (channel === 'server-ssh-install:info') {
       return { installCommand: 'curl -fsSL https://d/install.sh | sh', installCommandWget: 'wget -qO- https://d/install.sh | sh' }
     }
     if (channel === SERVER_SSH_INSTALL_CHANNELS.start) {
@@ -740,11 +739,6 @@ describe('DevicesSection · 添加一台机器', () => {
     expect(inSettings('devices.addServer.switchToTunnel')).toContain('远程隧道')
     expect(inSettings('devices.via.cloud')).toBeUndefined()
     expect(inSettings('devices.via.sshElsewhere')).toBe('远程 SSH')
-    // 没有终端直连的机器既可能是远程隧道的,也可能是别的电脑用远程 SSH 加的:说法两种都成立,❌ 只说「远程隧道」。
-    for (const key of ['session.deviceHintGeneralOnly'] as const) {
-      expect(zhCNSessionWorkflowMessages[key]).not.toContain('远程隧道')
-      expect(zhCNSessionWorkflowMessages[key]).toContain('远程 SSH')
-    }
     expect(enSettings.devices.addServer.method.ssh).toBe('Remote SSH')
     expect(enSettings.devices.addServer.method.tunnel).toBe('Remote tunnel')
   })

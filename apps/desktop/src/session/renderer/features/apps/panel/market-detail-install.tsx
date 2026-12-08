@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ConsentBody } from '@/components/appBundle/ConsentDetails';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { localizedReleaseNotes } from '@shared/extensions/catalog';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { type InstallConsentAsk, installConsentPrompt } from '../install-consent';
@@ -20,7 +21,7 @@ export function useConfirmMarketInstall(offeredVersion: string): ConfirmMarketIn
     const downgrade = ask.installed && compareExtensionVersions(ask.manifest.version, ask.installed.version) < 0;
     if (!asks && !pins && !downgrade) return Promise.resolve(true);
     const prompt = ask.installed
-      ? consentPrompt(ask.installed, ask.revokedPermissions, ask.manifest, translate, locale, ask.market?.releaseNotes, target?.machine)
+      ? consentPrompt(ask.installed, ask.revokedPermissions, ask.manifest, translate, locale, ask.market && localizedReleaseNotes(ask.market, locale), target?.machine)
       : installConsentPrompt(target ? { ...ask, machine: target.machine } : ask, ask.manifest);
     return confirm({
       ...prompt,

@@ -40,9 +40,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { get navigation() { return state.live.navigation; } },
   sidebarStore: {
     placement: { nodeById: new Map() },
-    sidebarProjects: [],
-    projectMembersOf: (row: string) => [row],
-    rowProjectIdOf: (id: string) => id,
     remoteSession: () => null,
     expandedSessionIds: new Set<string>(),
     idleExpandedProjectIds: new Set<string>(),
@@ -65,12 +62,8 @@ vi.mock('@renderer/app/screen-layout', async (original) => ({
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: vi.fn() }));
 // The chat column's own wiring (inner-sidebar.test.tsx covers it).
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => undefined } }));
-vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
-  accountProjectsStore: { projects: [], projectOfLocal: () => undefined, membersOf: () => [], representativeOf: () => undefined },
-}));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: vi.fn() }));
 vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({ openInfoTab: vi.fn() }));
-vi.mock('@renderer/features/projects/project-session-entry', () => ({ prepareProjectSession: vi.fn() }));
 vi.mock('./sidebar-session-title', () => ({ SidebarSessionTitle: ({ title }: { title: string }) => <span data-row-title="">{title}</span> }));
 // The sample block around the pane, without its tab strip, transcript and file preview (unchanged, drawn elsewhere).
 vi.mock('@renderer/features/tabs/tab-bar', () => ({ TabStripShell: () => null }));
@@ -98,7 +91,7 @@ state.live = observable(
   { deep: true }
 );
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
-const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { innerSidebarChat } = await import('./inner-sidebar');
 const { ScreenHomeColumn, screenColumnRestoreLane } = await import('./home-column');
 const { sidebarFolds } = await import('./sidebar-folds');
 const { SampleProjectBlock } = await import('@renderer/features/sample-project/sample-project-block');
@@ -250,7 +243,6 @@ describe('the inner column for the sample project', () => {
     expect([...fold.parentElement!.children].at(-1)).toBe(fold);
     await act(async () => fold.click());
     expect(screenColumnRestoreLane('sample-block')).toBe(true);
-    expect(innerSidebarShownFor.get()).toBeNull();
     const expand = host.querySelector<HTMLElement>('[data-shell-restore-lane] button[aria-label="sidebar.expandInner"]')!;
     await act(async () => expand.click());
     expect(screenColumnRestoreLane('sample-block')).toBe(false);

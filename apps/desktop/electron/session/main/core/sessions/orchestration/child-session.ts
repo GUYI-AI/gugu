@@ -1,5 +1,5 @@
+import { sessionLife } from '../session-life';
 import { sessionNameFor } from '../session-name';
-import { machineLocalProjectOf } from '../../projects/project-public-id';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { resolveSession, resolveWorkspace } from '@main/core/projects/utils';
@@ -23,14 +23,14 @@ import { recordDeliveredSessionDirectMessage, sendMessage } from '../sendMessage
 import { storedParent } from '../utils';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from '../unattended-session-autonomy';
 import type { DeliveryEnvelope, SessionRow } from './types';
-import { setSpawnStartupState, stopSessionTransport } from '../session-transport-stop';
+import { stopSessionTransport } from '../session-transport-stop';
 import { rememberActivitySource, withActivitySource } from './activity-link';
 
 // Spawn returns after the local row and first turn are durable. Runtime startup has its own budget.
 export const SPAWN_ACTION_BUDGET_MS = 3_000;
 const SPAWN_STARTUP_BUDGET_MS = 30_000;
 
-async function startSpawnedSession(projectId: string, session: Session, transport: SessionRuntime, initialPrompt?: string): Promise<void> {
+async function startSpawnedSession(projectId: string, session: Session, transport: SessionRuntime): Promise<void> {
   // Session life owns ACP startup and keeps failed sessions available for retry.
   if (transport === 'acp') {
     await admitCreationTurns(session);
@@ -50,12 +50,10 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
     ledger.mark('session-mounted');
     const mounted = resolveSession(projectId, sessionId);
     if (!mounted) throw new Error('spawned session workspace is not mounted');
-    await mounted.sessions.startSession(session, undefined, false, initialPrompt, undefined);
+    // Life starts a session it owns; its first prompt is on the row (config.initialPrompt).
+    await sessionLife().startAndAwait(sessionId);
     transportStarted = true;
     ledger.mark('transport-started');
-    await setSpawnStartupState(sessionId, 'ready');
-    ledger.mark('startup-state-ready');
-    // Each transport signals its own readiness to the outbox.
     ledger.settle({ outcome: 'started' });
   } catch (error) {
     ledger.settle({ outcome: 'failed' });
@@ -100,20 +98,14 @@ export async function spawnedBy(
   };
 }
 
-/** Resolve a named project's group to this machine's project id. */
-export async function namedPlacement(action: { project_id?: string; project_path?: string }) {
-  if (action.project_id) return { project_id: await machineLocalProjectOf(action.project_id) };
-  return action.project_path ? { project_path: action.project_path } : null;
-}
-
-/** Use the creation picker's project root, defaulting to this machine's home project. */
-export async function projectRootPlacement(
-  project: { project_id?: string; project_path?: string },
-  what: string,
-): Promise<{ projectId: string; workspaceId: string }> {
+/**
+ * 目录 → 它的根工作区,child 就落在那里:与会话页「新建会话」、远端建会话同一步(resolveProjectWorkspace:还没登记的目录
+ * 当场登记,不存在就说出来)。不给 = 这台机器的隐式主目录。
+ */
+export async function directoryPlacement(cwd: string | undefined): Promise<{ projectId: string; workspaceId: string }> {
   const { resolveProjectWorkspace } = await import('../../session-timeline/create-session');
-  const resolved = await resolveProjectWorkspace({ projectId: project.project_id, projectPath: project.project_path ?? '' });
-  if (!resolved.ok) throw new Error(`${what} is not available: ${resolved.error.message}`);
+  const resolved = await resolveProjectWorkspace({ projectPath: cwd ?? '' });
+  if (!resolved.ok) throw new Error(`${cwd ? `cwd ${cwd}` : 'the task workspace'} on this machine is not available: ${resolved.error.message}`);
   return { projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
 }
 
@@ -136,7 +128,7 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
   const { provider, transport } = input;
   const sessionId = randomUUID();
   const messageId = randomUUID();
-  // PTY uses the provider's startup slot when available, otherwise its durable outbox.
+  // PTY uses the provider's startup slot when available, otherwise its first turn queues in session-life.
   const initialPrompt = transport === 'pty' && providerConsumesStartupPrompt(getPlugin(provider).capabilities.prompt, transport)
     ? input.envelope(messageId, prompt)
     : undefined;
@@ -215,8 +207,6 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   try {
     signal?.throwIfAborted();
     if (input.sourceLink) await rememberActivitySource(sessionId, input.sourceLink);
-    // ACP startup state comes from session life.
-    if (transport !== 'acp') await setSpawnStartupState(sessionId, 'starting');
   } catch (error) {
     await archiveSession(projectId, sessionId, { skipTransportStop: true, removeSocialIdentity: false });
     ledger.settle({ outcome: 'failed' });
@@ -233,8 +223,6 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
         clientMessageId: messageId,
         text: input.envelope(messageId, prompt),
         kind: 'session-direct',
-        // The child is still offline. Its first turn is allowed in the startup outbox.
-        queuedStartupDelegation: true,
       });
     } catch (error) {
       await archiveSession(projectId, sessionId, { skipTransportStop: true, removeSocialIdentity: false });
@@ -249,7 +237,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   }
   if (!resolveSession(projectId, sessionId)) throw new Error('spawned session is not mounted');
   // The child and its delegation are already durable. MCP can return the id while the runtime starts.
-  const started = startSpawnedSession(projectId, session, transport, initialPrompt);
+  const started = startSpawnedSession(projectId, session, transport);
   if (input.awaitStart) await started;
   ledger.settle({ sessionId });
   return row;

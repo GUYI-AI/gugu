@@ -1,8 +1,8 @@
-import { BrowserWindow, WebContentsView, type WebContents } from 'electron';
+import { BrowserWindow, WebContentsView, session, type BrowserWindowConstructorOptions, type Size, type WebContents } from 'electron';
 import { getMainWindow } from '@main/app/window';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
+import { AGENT_BADGE_WINDOW_NAME_PREFIX, AUX_WINDOW_NAME_PREFIX, agentBadgeOfFrame } from '@shared/aux-window';
 import { BROWSER_TAB_URL_OPTIONS, normalizeBrowserUrl, normalizeBrowserZoomFactor } from '@shared/browser';
 import { BROWSER_PAGE_MEASURE_SCRIPT, parseBrowserPageLayout, type BrowserPageLayout } from '@shared/browser-page-layout';
 import {
@@ -14,7 +14,14 @@ import {
 import { BROWSER_PINCH_MAX_LEVEL } from '@shared/preview/pinch-zoom';
 import { hardenWebPreferences } from '../../../../foundation/devtools-lock';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
-import { raiseWindowLayers } from '../../../../foundation/window-layers';
+import {
+  openWindowLayer,
+  raiseWindowLayers,
+  serveWindowLayers,
+  WINDOW_LAYER_RANK,
+  windowLayerOptions,
+  type WindowLayerContent,
+} from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
@@ -39,8 +46,8 @@ import type { SessionAppPagePresentation } from '@shared/extensions/session-app-
  * - **网页画在界面之上**:页签那一块在界面里只是一个空的占位(browser-page-surface.tsx),它量好自己在窗口里的
  *   位置报过来,这里把 view 摆上去。咕咕自己的浮层(菜单、弹窗、起始页…)压到网页上时,页签报 `occluded`:
  *   view 收起、占位换成一张网页截图,浮层照常盖在上面。
- * - **agent 的鼠标与快捷消息按钮**是窗口里的两层(window-layers.ts);鼠标只在动作期间露出,消息按钮跟随页签。
- *   运行控制属于 Agent 会话。落在鼠标层上的真实鼠标输入原样交给网页,不暂停 agent。
+ * - **Agent 操作网页的小条**(谁在操作、请它暂停 / 继续)是窗口里的一层(window-layers.ts),只有小条那么大,
+ *   摆在网页底部正中;页签在 Agent 借着这张网页时才开它。运行控制属于 Agent 会话。
  * - **后台页仍归原宿主**:view 隐藏,不迁移到额外窗口。视口初始化与截图所需的出帧由
  *   browser-page-runtime.ts 管理;显示位置、会话控制权和渲染需求分别维护。
  * - **导航不抢焦点**:`focusOnNavigation: false`,网页换页时不把焦点拉过去(electron#42578 / #49425)。
@@ -49,6 +56,9 @@ import type { SessionAppPagePresentation } from '@shared/extensions/session-app-
  */
 
 type Rect = { x: number; y: number; width: number; height: number };
+
+/** The bar layer at the bottom of a page, recorded with the window it was opened in. */
+type AgentBadge = { view: WebContentsView; contents: WebContents; host: BrowserWindow; size: Size | null };
 
 type BrowserPage = {
   browserId: string;
@@ -66,6 +76,8 @@ type BrowserPage = {
   releaseTimer: ReturnType<typeof setTimeout> | null;
   releaseExpired: boolean;
   dialogs: PageDialogs | null;
+  /** The Agent bar layers over this page (at most one per window). */
+  badges: AgentBadge[];
   /** An App's host-authorized presentation lease, independent of the browser tab's box. */
   presentation?: { host: BrowserWindow; rect: Rect | null };
   presentationListeners: Set<() => void>;
@@ -76,6 +88,34 @@ const RELEASE_GRACE_MS = 5_000;
 
 const pages = new Map<string, BrowserPage>();
 const hostsWired = new WeakSet<BrowserWindow>();
+
+/**
+ * @@@opened-page-tab - pages a browser tab opened (window.open, target=_blank), waiting for their new tab to mount
+ * them. The view wraps the WebContents Chromium created in the opener's browsing context, so the opener link survives.
+ * One the renderer never mounts (its tab could not open) is closed after the grace period.
+ */
+type OpenedPage = { view: WebContentsView; domReady: boolean; timer: ReturnType<typeof setTimeout> };
+const openedPages = new Map<string, OpenedPage>();
+const OPENED_PAGE_GRACE_MS = 10_000;
+
+browserWebContentsRegistry.setOpenedPageKeeper((browserId, options: BrowserWindowConstructorOptions) => {
+  // Electron hands the new WebContents in `options` (createWindow must use them): adopt it, never build another.
+  const view = new WebContentsView(options as ConstructorParameters<typeof WebContentsView>[0]);
+  view.setBackgroundColor('#ffffff');
+  const opened: OpenedPage = {
+    view,
+    domReady: false,
+    timer: setTimeout(() => {
+      if (openedPages.get(browserId) !== opened) return;
+      openedPages.delete(browserId);
+      log.warn('an opened page was never mounted in a tab; closing it', { browserId });
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }, OPENED_PAGE_GRACE_MS),
+  };
+  view.webContents.once('dom-ready', () => { opened.domReady = true; });
+  openedPages.set(browserId, opened);
+  return view.webContents;
+});
 
 function emitPageEvent(page: BrowserPage, type: BrowserPageEventType, detail: Record<string, unknown> = {}): void {
   if (page.webContents.isDestroyed() || page.runtime.initializing) return;
@@ -159,6 +199,7 @@ function applyLayout(page: BrowserPage): void {
   if (page.webContents.isDestroyed()) shown = false;
   // 先定大小再挂上去:挂上的那一帧就在新位置。
   page.runtime.layout(page.fullscreen ? contentRect(host) : sized ? page.rect : null, shown);
+  placeAgentBadges(page);
   page.dialogs?.pageShown();
   notifyPresentation(page);
 }
@@ -204,14 +245,44 @@ export function mountBrowserPage(args: {
     return { success: true, reused: true, ready: page.ready, state: pageState(page.webContents) };
   }
 
+  const opened = openedPages.get(args.browserId);
+  if (opened) {
+    openedPages.delete(args.browserId);
+    clearTimeout(opened.timer);
+    const contents = opened.view.webContents;
+    if (contents.isDestroyed()) return { success: false, error: 'the opened page was closed' };
+    // The page lives in its opener's partition; the tab must have registered that same one.
+    if (contents.session !== session.fromPartition(args.partition)) {
+      contents.close();
+      return { success: false, error: 'opened-page-partition-mismatch' };
+    }
+    page = createBrowserPage(args, opened.view);
+    installBrowserPage(page);
+    adoptOpenedPage(page, validation.url, opened);
+    return { success: true, reused: false, ready: false, state: pageState(page.webContents) };
+  }
+
   page = createBrowserPage(args);
   installBrowserPage(page);
   navigatePage(page, validation.url);
   return { success: true, reused: false, ready: false, state: pageState(page.webContents) };
 }
 
-function createBrowserPage(args: { browserId: string; partition: string; windowName: string }): BrowserPage {
-  const view = new WebContentsView({
+/** An opened page is already loading its own address: bring its runtime up without loading it again. */
+function adoptOpenedPage(page: BrowserPage, url: string, opened: OpenedPage): void {
+  page.runtime.adopt(url).then(() => {
+    if (pages.get(page.browserId) !== page || page.webContents.isDestroyed()) return;
+    // dom-ready may have come while the runtime was still starting (those events are not reported): report it now.
+    if ((opened.domReady || !page.webContents.isLoading()) && !page.ready) {
+      page.ready = true;
+      emitPageEvent(page, 'dom-ready');
+    }
+    if (!page.webContents.isLoading()) emitPageEvent(page, 'did-stop-loading');
+  }, (error: unknown) => navigationFailed(page, url, error));
+}
+
+function createBrowserPage(args: { browserId: string; partition: string; windowName: string }, adopted?: WebContentsView): BrowserPage {
+  const view = adopted ?? new WebContentsView({
     // 锁定态(生产包)下 DevTools 一并关掉,同咕咕别的窗口(devtools-lock.ts)。
     webPreferences: hardenWebPreferences({
       partition: args.partition,
@@ -248,6 +319,7 @@ function createBrowserPage(args: { browserId: string; partition: string; windowN
     releaseTimer: null,
     releaseExpired: false,
     presentationListeners: new Set(),
+    badges: [],
     dialogs: null,
   };
   return page;
@@ -364,12 +436,17 @@ function wirePage(page: BrowserPage): void {
     page.fullscreen = false;
     applyLayout(page);
   });
+  // Still in `pages` when it goes = nobody here closed it: the page closed itself (window.close()).
   webContents.once('destroyed', () => {
     if (pages.get(page.browserId) === page) {
+      events.emit(browserPageEventChannel, {
+        browserId: page.browserId, type: 'closed', detail: {}, state: { url: '', title: '', canGoBack: false, canGoForward: false },
+      });
       notifyPresentation(page);
       page.presentationListeners.clear();
       pages.delete(page.browserId);
       if (page.releaseTimer) clearTimeout(page.releaseTimer);
+      closeAgentBadges(page);
     }
   });
 }
@@ -452,6 +529,7 @@ export function destroyBrowserPage(browserId: string): void {
   pages.delete(browserId);
   notifyPresentation(page); page.presentationListeners.clear();
   if (page.releaseTimer) clearTimeout(page.releaseTimer);
+  closeAgentBadges(page);
   page.runtime.close();
 }
 
@@ -596,4 +674,89 @@ export function focusBrowserHost(windowName: string): boolean {
   if (!host || host.isDestroyed()) return false;
   host.webContents.focus();
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Agent bar: a layer of the window over the page (window-layers.ts), opened by the page's tab with window.open and
+// drawn by the window's UI in the same renderer. Here main only places and shows it.
+
+/** Gap between the bar and the page's bottom edge (the bar's layer keeps a transparent margin for its shadow). */
+const BADGE_BOTTOM_GAP = 4;
+
+/** Open bar layers by their window.open name (unique per open): the tab closes the one it no longer wants by name. */
+const agentBadgesByName = new Map<string, WebContentsView>();
+
+serveWindowLayers(AGENT_BADGE_WINDOW_NAME_PREFIX, {
+  accepts: (frameName) => agentBadgeOfFrame(frameName) !== null,
+  options: () => windowLayerOptions({ enablePreferredSizeMode: true }),
+  open: openAgentBadge,
+});
+
+function openAgentBadge(host: BrowserWindow, frameName: string, content: WindowLayerContent): void {
+  const { webContents } = content;
+  const target = agentBadgeOfFrame(frameName);
+  const page = target ? livePage(target.browserId) : null;
+  const view = openWindowLayer(host, content, WINDOW_LAYER_RANK.agentBadge);
+  agentBadgesByName.set(frameName, view);
+  webContents.once('destroyed', () => {
+    if (agentBadgesByName.get(frameName) === view) agentBadgesByName.delete(frameName);
+  });
+  // No such page: close it (the tab opens the bar only once its page exists).
+  if (!page) {
+    setImmediate(() => { if (!webContents.isDestroyed()) webContents.close(); });
+    return;
+  }
+  const badge: AgentBadge = { view, contents: webContents, host, size: null };
+  // One bar per window: a reopened bar replaces the previous one (the tab's request to close it may arrive later).
+  for (const previous of page.badges.filter((entry) => entry.host === host)) {
+    removeAgentBadge(page, previous);
+    if (!previous.contents.isDestroyed()) previous.contents.close();
+  }
+  page.badges.push(badge);
+  webContents.on('preferred-size-changed', (_event, preferred) => {
+    const sized = Number.isFinite(preferred.width) && Number.isFinite(preferred.height) && preferred.width > 0 && preferred.height > 0;
+    badge.size = sized ? { width: Math.ceil(preferred.width), height: Math.ceil(preferred.height) } : null;
+    placeAgentBadges(page);
+  });
+  webContents.once('destroyed', () => removeAgentBadge(page, badge));
+  placeAgentBadges(page);
+}
+
+function removeAgentBadge(page: BrowserPage, badge: AgentBadge): void {
+  const at = page.badges.indexOf(badge);
+  if (at !== -1) page.badges.splice(at, 1);
+}
+
+/** The bar shows only while the page shows in the window that opened it (on its tab, not full screen), bottom centre. */
+function placeAgentBadges(page: BrowserPage): void {
+  const rect = page.rect;
+  const shown = !page.presentation && page.runtime.host !== null && page.mode === 'shown' && !page.fullscreen && !!rect && rect.width > 0 && rect.height > 0;
+  for (const badge of page.badges) {
+    if (badge.contents.isDestroyed()) continue;
+    const here = shown && badge.host === page.runtime.host;
+    const size = badge.size;
+    if (here && rect && size) {
+      badge.view.setBounds({
+        x: rect.x + Math.round((rect.width - size.width) / 2),
+        y: rect.y + rect.height - size.height - BADGE_BOTTOM_GAP,
+        ...size,
+      });
+    }
+    badge.view.setVisible(here && !!size);
+  }
+}
+
+function closeAgentBadges(page: BrowserPage): void {
+  for (const badge of page.badges.splice(0)) if (!badge.contents.isDestroyed()) badge.contents.close();
+}
+
+/**
+ * The tab no longer wants these bar layers (the Agent let the page go, the tab left the screen or moved): close them by
+ * name. The UI never calls window.close on a layer: that closes the whole Gugu window (window-layers.ts).
+ */
+export function closeAgentBadgeLayers(frameNames: readonly string[]): void {
+  for (const frameName of frameNames) {
+    const view = agentBadgesByName.get(frameName);
+    if (view && !view.webContents.isDestroyed()) view.webContents.close();
+  }
 }

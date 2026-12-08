@@ -20,25 +20,23 @@ export function createDesktopLocalDeliveryHost(deps: DesktopLocalDeliveryDeps): 
   const { sessionpageAgentRehydration, sessionpageArchival, isQuitting, loadEmdashBridge, kickInboxForAgent } = deps
   let sessionpageLocalDelivery: SessionpageLocalDeliveryRouter | null = null
 
-  return () => {
-    // spec session-injection「认领者是注册表」:targets 来自注册表(内核角色由 owner-registry 登记,
-    // 各家原生认领者在自己的模块里自注册)—— 这里不再手拼每家一行。
-    return (sessionpageLocalDelivery ??= new SessionpageLocalDeliveryRouter(sessionpageDeliveryTargets(), {
-      waitUntilReady: sessionpageAgentRehydration,
-      archivalState: (sessionId) => loadEmdashBridge()?.emdashSessionArchivalState(sessionId) ?? null,
-      confirmedRevision: (agentId, state) => sessionpageArchival()?.sync.confirmedRevision(agentId, state) ?? -1,
-      messageRefused: (sessionId, messageId, createdAt, revision) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt, revision) ?? false,
-      wakeSession: async (sessionId) => {
-        if (isQuitting()) throw new Error('session-page host is shutting down; cannot wake a session')
-        const emdash = loadEmdashBridge()
-        if (!emdash) throw new Error('session-page session lifecycle is unavailable')
-        await emdash.ensureEmdashSession(sessionId)
-      },
-      // 引擎进程还在跑 = 唤醒什么也起不了(唯一事实在会话页 bundle 的 session-process)。桥没加载 = 没有进程。
-      processRunning: (sessionId) => loadEmdashBridge()?.sessionProcess(sessionId) != null,
-      runtimeUpgradeRequired: (sessionId) => loadEmdashBridge()?.getRuntimeUpgradeRequirement(sessionId) != null,
-      onWakeComplete: (agentUserId) => kickInboxForAgent(agentUserId, 'wake-complete'),
-      withDeferredMessages: withDeferredMessagesBeforeTerminalInput,
-    }))
-  }
+  // spec session-injection「认领者是注册表」:targets 来自注册表(内核角色由 owner-registry 登记,
+  // 各家原生认领者在自己的模块里自注册)—— 这里不再手拼每家一行。
+  return () => (sessionpageLocalDelivery ??= new SessionpageLocalDeliveryRouter(sessionpageDeliveryTargets(), {
+    waitUntilReady: sessionpageAgentRehydration,
+    archivalState: (sessionId) => loadEmdashBridge()?.emdashSessionArchivalState(sessionId) ?? null,
+    confirmedRevision: (agentId, state) => sessionpageArchival()?.sync.confirmedRevision(agentId, state) ?? -1,
+    messageRefused: (sessionId, messageId, createdAt, revision) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt, revision) ?? false,
+    wakeSession: async (sessionId) => {
+      if (isQuitting()) throw new Error('session-page host is shutting down; cannot wake a session')
+      const emdash = loadEmdashBridge()
+      if (!emdash) throw new Error('session-page session lifecycle is unavailable')
+      await emdash.ensureEmdashSession(sessionId)
+    },
+    // 引擎进程还在跑 = 唤醒什么也起不了(唯一事实在会话页 bundle 的 session-process)。桥没加载 = 没有进程。
+    processRunning: (sessionId) => loadEmdashBridge()?.sessionProcess(sessionId) != null,
+    runtimeUpgradeRequired: (sessionId) => loadEmdashBridge()?.getRuntimeUpgradeRequirement(sessionId) != null,
+    onWakeComplete: (agentUserId) => kickInboxForAgent(agentUserId, 'wake-complete'),
+    withDeferredMessages: withDeferredMessagesBeforeTerminalInput,
+  }))
 }

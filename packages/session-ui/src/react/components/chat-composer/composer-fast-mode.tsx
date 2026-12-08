@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { FastZap } from '../../../icons';
 import { useMessages } from '../../localization/message-provider';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { sideAwayFromPicker } from './detail-card-side';
 
 /** Hosts supply their existing tooltip without making session-ui depend on the app. */
@@ -62,8 +63,8 @@ export function ComposerFastMode({
   if (!detailRow) return renderHint ? renderHint(button, { side: 'top', sideOffset: 8 }) : button;
   // In the model details the hint belongs to the whole row, not only its switch.
   const row = (
-    <div ref={rowRef} className={styles.contextThresholdTrigger} data-slot="composer-model-fast" onPointerEnter={placeRowHint} onFocus={placeRowHint}>
-      <span>{label}</span>
+    <div ref={rowRef} className={styles.plainMenuRow} data-slot="composer-model-fast" onPointerEnter={placeRowHint} onFocus={placeRowHint}>
+      <span className={menu.menuRowLabel}>{label}</span>
       {button}
     </div>
   );

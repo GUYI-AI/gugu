@@ -68,10 +68,9 @@ export function canBeContinued(turn: TranscriptTurn): boolean {
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
 function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
-  const first = turn.items[0];
   const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
-  if (first !== undefined) resumedAfterIdle.set(first.id, idle);
+  resumedAfterIdle.set(turn.items[0].id, idle);
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
   const { endedAt: _endedAt, outcome: _outcome, ...rest } = previous;
   return {
@@ -241,6 +240,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
     open().live = true;
+  } else if (active && blocks.at(-1)?.kind === 'segment' && boundary?.includes(':sent:')) {
+    // A send closed the last segment and the next step has not arrived yet: the run is still on that line.
+    (blocks.at(-1) as ConversationSegment).live = true;
   }
   if (active && !blocks.length) open().live = true;
   return blocks;

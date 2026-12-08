@@ -1,4 +1,4 @@
-import { uuidPrefixRange } from '../idPrefix'
+import { uuidPrefixRange } from '../idPrefix.ts'
 export { guguLinkScheme, tierSuffix } from './linkScheme.mjs'
 
 export type LinkPlace = { chat: string } | { session: string }
@@ -112,12 +112,16 @@ const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
 // 于是 Windows 上最常见的绝对路径形态被分类成 external,默认导航又被 Electron 拦下,链接静默死掉。
 const WINDOWS_DRIVE_PATH = /^[a-z]:[\\/]/i
 
-// `/C:/x/a.svg` —— 盘符路径的 **URL 拼法**(`file:///C:/…` 去掉 scheme 后剩下的那截)。agent 写
+// `/C:/x/a.svg` —— 盘符路径的 **URL 拼法**(`file:///C:/…` 去掉 `file://` 后剩下的那截,`classifyFileLink` 先去掉它)。agent 写
 // Windows 路径时常这么写,因为 CommonMark 的 `<…>` 目的地里它比反斜杠省事。前导斜杠不是路径的
 // 一部分:带着它去问文件系统,Windows 上没有任何一层能把它解释回 `C:\…`,于是链接点了没反应
 // (#5902 实测:点一次只发出 statExternalFile,面板什么都不开、也不报错)。
 // ⇒ 在这里还原成盘符路径 —— 这是 href 变成「一条本机路径」的**唯一**出口,下游全都按盘符路径工作。
 const URL_STYLE_DRIVE_PATH = /^\/[a-z]:[\\/]/i
+
+// A `file:` URL on this computer (`file:///…`, `file://localhost/…`, `file:/…`) names the same path as a link written
+// without a scheme, and opens the same way. One naming another computer (`file://host/…`) is not a path here.
+const LOCAL_FILE_URL = /^file:(?:\/\/(?:localhost)?(?=\/)|(?=\/[^/]))/i
 
 // A working-copy link's `#…` is a place when it reads as one — `k=v&k=v` (what an App's reference writes, as a group
 // file's link carries it) or a line, `L10` / `L10-L20` — and only then: a name with a `#` of its own (`issue#12.md`,
@@ -141,12 +145,16 @@ export function classifyFileLink(href: string): FileLinkClassification {
   const groupFile = parseGroupFileLink(candidate)
   if (groupFile) return { kind: 'group-file', ...groupFile }
 
-  const { path: raw, at } = workspacePlace(candidate)
+  const fileUrl = LOCAL_FILE_URL.test(candidate)
+  // A file URL's query is not part of the path it names.
+  const local = fileUrl ? candidate.replace(LOCAL_FILE_URL, '').replace(/\?[^#]*/, '') : candidate
+  const { path: raw, at } = workspacePlace(local)
   const placed = at && Object.keys(at).length > 0 ? { at } : {}
   let path = raw
   try {
-    // 先还原原文里的 %23，再解码一次，保留 %25 解码后产生的字面 %23。
-    path = decodeURI(raw.replace(/%23/gi, '#'))
+    // A file URL is a URL: every escape in a name is decoded (`c%3A`, `a%2Cb.md`, as editors and `as_uri()` write them).
+    // A bare path only has what markdown escaped: 先还原原文里的 %23，再解码一次，保留 %25 解码后产生的字面 %23。
+    path = fileUrl ? raw.split('/').map(decodeURIComponent).join('/') : decodeURI(raw.replace(/%23/gi, '#'))
   } catch {
     // A literal '%' is valid in a filesystem name; preserve malformed URI text as a path.
   }
@@ -158,7 +166,7 @@ export function classifyFileLink(href: string): FileLinkClassification {
   if (WINDOWS_DRIVE_PATH.test(path)) {
     return { kind: 'workspace-file', path, ...placed }
   }
-  if (EXPLICIT_URL_SCHEME.test(candidate)) {
+  if (EXPLICIT_URL_SCHEME.test(local)) {
     return { kind: 'external' }
   }
   return { kind: 'workspace-file', path, ...placed }
@@ -303,7 +311,6 @@ export type GuguLinkTarget =
    * session the task list does not draw is opened through its machine); `beside` keeps the screen view's layout.
    */
   | { kind: 'session'; sessionId: string; projectId?: string; deviceId?: string; beside?: true }
-  | { kind: 'project'; projectId: string }
   | { kind: 'server-login'; code: string }
 
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
@@ -382,7 +389,8 @@ function readResourceLink(url: URL, host: string): GuguLinkTarget | null {
   if (!id || id.includes('/') || url.search || url.hash) return null
   try {
     if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
-    if (host === 'project') return { kind: 'project', projectId: decodeURIComponent(id) }
+    // A project's outward id is its group's chat id: an old project link opens that group.
+    if (host === 'project') return { kind: 'chat', chatId: decodeURIComponent(id) }
   } catch { return null }
   return null
 }
@@ -455,9 +463,8 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
     case 'app-detail': return serializeAppDetail(target, scheme)
     case 'agent-app-detail': return serializeAgentAppDetail(target, scheme)
     case 'session':
-    case 'project':
       if (!scheme) throw new Error('An external resource link needs the build scheme')
-      return `${scheme}://${target.kind}/${encodeURIComponent(target.kind === 'session' ? target.sessionId : target.projectId).replace(/[()]/g, escaped)}`
+      return `${scheme}://session/${encodeURIComponent(target.sessionId).replace(/[()]/g, escaped)}`
   }
 }
 
@@ -506,7 +513,8 @@ export function linkTargetOf(args: Record<string, unknown>, own: LinkTargetOwner
     case 'chat': return { kind: 'chat', chatId: linkArgumentText(args.chat, 'chat'), ...(args.message ? { messageId: linkArgumentText(args.message, 'message') } : {}) }
     case 'file': return fileLinkTarget(args)
     case 'session': return { kind: 'session', sessionId: linkArgumentText(args.session, 'session') }
-    case 'project': return { kind: 'project', projectId: linkArgumentText(args.project, 'project') }
+    // A project is its group: `{ kind: 'project', project }` names the group's chat id.
+    case 'project': return { kind: 'chat', chatId: linkArgumentText(args.project, 'project') }
     case 'app': return appTabLinkTarget(args, own)
     default: throw new Error(`Unknown link target: ${String(args.kind)}`)
   }

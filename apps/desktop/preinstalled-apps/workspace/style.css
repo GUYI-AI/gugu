@@ -9,7 +9,7 @@ body:not(.show-doc):not(.no-list) .doc { display: none; }
    560px wide, Size and Modified as columns under a head (owner 11-21). The phone keeps its taller two-line rows (below). */
 .files { display: flex; flex-direction: column; min-height: 0; }
 .select-files { display: none; }
-.file-list { margin: 0; padding: 0 var(--em-spacing-sm) var(--em-spacing-sm); gap: 0; overflow: auto; flex: 1; min-height: 0; }
+.file-list { margin: 0; padding: 0 var(--em-spacing-sm) calc(var(--em-spacing-sm) + var(--notice-room, 0px)); gap: 0; overflow: auto; flex: 1; min-height: 0; }
 .file { position: relative; min-height: 30px; padding: 0 var(--em-spacing-sm); border-radius: 6px; }
 .file[data-opening] { cursor: progress; }
 .file-cell[data-opening] { font-size: 0; }
@@ -216,7 +216,9 @@ img.details-picture { object-fit: contain; }
 .crumbs-note { margin-inline-start: auto; padding-inline-start: var(--em-spacing-md); }
 @container (max-width: 600px) { .crumbs-note:not(.crumbs-read-only) { display: none; } }
 .folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
-.back { display: inline-flex; align-items: center; gap: 2px; min-height: 22px; padding-inline: 2px var(--em-spacing-xs); border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }
+/* A 24×24 icon, 8px before the path's first folder (design review 12-06). */
+.back { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }
+.back + .crumb { padding-left: 0; }
 .back:disabled { color: var(--em-foreground-passive, var(--em-foreground-muted)); cursor: default; }
 .file[data-dotfile] .file-open { opacity: 0.6; }
 .file-link { color: var(--em-foreground-muted); }
@@ -244,6 +246,18 @@ img.details-picture { object-fit: contain; }
 .conflict { display: flex; flex-direction: column; gap: var(--em-spacing-sm); padding-block: var(--em-spacing-sm); border-bottom: 1px solid var(--em-border); }
 .conflict:last-child { border-bottom: 0; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--em-spacing-sm); }
+/* 「文件夹规则」: the rules as text, in an editor with line numbers; a long line wraps, as the hint and a refusal do. */
+.rules-box { width: min(640px, calc(100vw - 32px)); }
+/* Not `.status`: that class is the open file's line, which the list page does not draw. */
+.rules-hint { margin: 0; font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
+.rules-hint, .rules-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules-text { height: min(320px, 50vh); min-height: 160px; resize: vertical; overflow: hidden; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); font-size: var(--em-font-caption); }
+.rules-text .cm-editor { height: 100%; }
+/* Rules are typed character by character: `!=` and `==` stay two characters, not the code face's ligatures. */
+.rules-text .cm-content { font-variant-ligatures: none; }
+.rules-text[data-read-only] .cm-content { color: var(--em-foreground-muted); }
+/* The statement that refused what was just tried: marked as a found line is, not as a mistake. */
+.cm-rule-refused { background: color-mix(in srgb, var(--em-accent-11) 16%, transparent); box-shadow: inset 2px 0 var(--em-accent-11); }
 
 /* The host names a handed file; a standalone page keeps its own heading. */
 .doc { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -276,6 +290,15 @@ body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none;
 .banner { flex: none; margin: 0; border-radius: 0; }
 .banner[data-tone='error'] { color: var(--em-foreground-destructive); }
 .banner[data-tone='info'] { color: var(--em-foreground-muted); }
+/* Something that just happened is said in a card floating over the bottom of the page, with the host's mark for its
+   kind before its words: it does not push the list down, a person closes it, and what it offers to do about what it
+   says (a refusal's rules) is a link in its line. The list keeps the card's height free below its last row. Its ground
+   is the host's surface for cards and popovers, a step off the page in dark, so the card reads as over the page. */
+.banner[data-kind='notice'] { position: fixed; z-index: 18; inset: auto 0 var(--em-spacing-lg) 0; width: fit-content; max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; margin-inline: auto; padding: var(--em-spacing-sm) 36px var(--em-spacing-sm) 36px; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background-1); box-shadow: var(--em-shadow-lift); color: var(--em-foreground); overflow-wrap: anywhere; }
+.banner-mark { position: absolute; top: calc(var(--em-spacing-sm) + 2px); inset-inline-start: 12px; width: 16px; height: 16px; color: var(--em-foreground-muted); }
+.banner[data-tone='error'] > .banner-mark { color: var(--em-foreground-destructive); }
+.banner-action { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.banner-close { position: absolute; top: 4px; inset-inline-end: 4px; width: 24px; height: 24px; min-height: 0; padding: 0; color: var(--em-foreground-muted); }
 .doc-info { flex: none; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--em-spacing-xs) var(--em-spacing-md); padding: var(--em-spacing-xs) var(--em-spacing-md); font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .doc-info > .file-activity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
@@ -456,7 +479,7 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .doc-head { container: doc-head / inline-size; height: 41px; box-sizing: border-box; flex-wrap: nowrap; padding: 2px 8px; gap: 6px; }
 .doc-actions { flex: 0 1 auto; min-width: auto; flex-wrap: nowrap; gap: 4px; }
 .doc-actions > :not(.doc-info, .status, .peers) { flex: none; }
-.doc-title { font-size: var(--em-font-caption); font-weight: 400; flex: 1 1 0; min-width: 6em; }
+.doc-title { font-size: var(--em-font-caption); font-weight: 400; flex: 1 1 0; min-width: 3em; }
 /* The same order and giving way as the host's file toolbar (viewer-unify): back, forward, name, mode, ⋯; narrowing, the
    mode's words give way to their icons, then forward goes; the name is cut last, and 只读 and the save controls stay. */
 /* The host's file toolbar look (owner 11-06): back and forward are bare arrows, the mode toggle is an outlined icon button. */
@@ -472,6 +495,11 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .page-navigation button { min-height: 28px; padding: 2px 4px; }
 .page-navigation gugu-icon { width: 14px; height: 14px; }
 .doc-actions .status { font-size: var(--em-font-caption); max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+/* 实时同步 / 未应用 is read whole: the name is cut before it, down to 3em (design review 12-05). */
+.doc-actions > .status.sync { flex: none; max-width: none; margin-left: 0; }
+.doc-actions > .status.sync:empty { display: none; }
+/* 未应用 stands as far from Discard as Discard from Apply. */
+body.json-dirty .doc-actions > .status.sync { margin-inline-end: calc(var(--em-spacing-sm) - 4px); }
 .doc-actions .peers { max-width: 64px; padding: 0; }
 .doc-actions .doc-info, body[data-mode='preview'] .doc-actions .doc-info { flex: 0 1 auto; width: auto; max-width: 24em; margin: 0; padding: 0; overflow: hidden; }
 .doc-info > .sources { flex: none; flex-wrap: nowrap; }
@@ -508,4 +536,10 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 .doc-path[hidden] { display: none; }
 .doc-path > * { flex: none; }
 .doc-path button { border: 0; background: none; padding: 0 2px; color: inherit; font: inherit; min-height: 0; cursor: pointer; }
+.doc-path-sep { padding-inline: var(--em-spacing-xs); opacity: .6; }
+.doc-path-more { display: inline-flex; }
+/* After a top written as its separator (`/`), 「…」 is spaced as a folder would be: `/ … /`. */
+.doc-path > button:first-child + .doc-path-more { padding-inline-start: var(--em-spacing-xs); }
+/* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
+.doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }

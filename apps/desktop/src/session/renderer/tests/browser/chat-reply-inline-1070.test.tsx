@@ -109,7 +109,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     harness = createReactHarness()
     harness.container.className = 'gugu-skin emlight'
     const width = mobile ? 390 : 447
-    harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
+    harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px;container:gg-chat-list / inline-size` // as MessageList's scroller, which sizes the message actions slot
     const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030' } as MemberProfileCardModel
     const msg = message({ id: 'agent-reply', chat_id: 'group', sender_user_id: 'peer', content: 'Agent reply has enough text to fill the available message column.', is_mine: false, reply_to_message_id: quoted ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
     await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
@@ -124,8 +124,9 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     expect(text.getBoundingClientRect().left, 'name starts inside its clipping box').toBeGreaterThanOrEqual(name.getBoundingClientRect().left - 0.5)
     expect(text.getBoundingClientRect().right, 'the whole short agent name is visible before shortening its owner label').toBeLessThanOrEqual(name.getBoundingClientRect().right + 0.5)
     expect(tag.textContent).toBe("lane-readable1036-c38f-1030's agent")
-    expect(tag.scrollWidth, 'owner label yields space first').toBeGreaterThan(tag.clientWidth)
-    expect(getComputedStyle(tag).textOverflow).toBe('ellipsis')
+    const cut = tag.querySelector<HTMLElement>('.truncate')! // Chip cuts its text in its own span
+    expect(cut.scrollWidth, 'owner label yields space first').toBeGreaterThan(cut.clientWidth)
+    expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
     const mark = row.querySelector<HTMLElement>('.gg-chat-reply-jump')
     expect(!!mark).toBe(quoted)
     if (mark) {

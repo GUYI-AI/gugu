@@ -11,6 +11,7 @@ import { attachAuxWindows } from './aux-window'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { attachTabHistorySwipe } from './tab-history-swipe'
 import { watchNavigations } from './sessionpage/fatal-boot'
+import { reportShellCspViolations } from './shell-csp-report'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
 import type { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
@@ -18,7 +19,7 @@ import type { createMenuCloseRouting } from './menu-close-routing'
 import type { configureAutoUpdater, createUpdateHost } from './update-host'
 
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
-export interface MainWindowDeps {
+interface MainWindowDeps {
   /** main.ts `let mainWindow`: read back after it is stored, and again inside every listener. */
   mainWindow: () => BrowserWindow | null
   /** Stores the new window in main.ts `let mainWindow` the moment it is built, as the assignment did. */
@@ -52,7 +53,7 @@ export interface MainWindowDeps {
 
 const hasSavedPosition = ({ x, y }: { x?: number; y?: number }) => x != null && y != null
 
-export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
+function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   const {
     mainWindow, assignMainWindow, windowBackground, IS_TEST_MODE, isQuitting, tray, updateQuit,
     updaterLogger, maybeShowCloseToTrayHint, mainRendererDocument, setMainRendererDocument, menuCloseRouting,
@@ -130,19 +131,25 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   mainWindow()!.webContents.on('did-finish-load', () => mainWindow()?.webContents.setZoomFactor(1))
   // 页面正被导航换掉时报上来的「会话页资源没载入」不是资源坏了(sessionpage/fatal-boot.ts)。
   watchNavigations(mainWindow()!.webContents)
+  reportShellCspViolations(mainWindow()!.webContents)
   const contents = mainWindow()!.webContents
   const id = contents.id
   // A new document, a crashed renderer or a destroyed page has not claimed ⌘W.
   contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
     if (details.isMainFrame === false || details.isSameDocument === true) return
+    mainRendererResponsiveness.stop()
     setMainRendererDocument(mainRendererDocument() + 1)
     menuCloseRouting.release(id)
   })
   contents.on('render-process-gone', (_event, details) => {
+    mainRendererResponsiveness.onProcessGone()
     menuCloseRouting.release(id)
     void handleMainRendererGone(details.reason, details.exitCode)
   })
-  contents.once('destroyed', () => menuCloseRouting.release(id))
+  contents.once('destroyed', () => {
+    mainRendererResponsiveness.stop()
+    menuCloseRouting.release(id)
+  })
   contents.on('unresponsive', mainRendererResponsiveness.onUnresponsive)
   contents.on('responsive', mainRendererResponsiveness.onResponsive)
 

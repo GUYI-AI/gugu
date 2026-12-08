@@ -47,6 +47,7 @@ import * as attachmentEndpoint from '../../../apps/desktop/src/lib/attachmentsEn
 import * as sessionPublication from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
+const UPLOADED = '83f78a54-dd2e-464e-a3f2-63830653f64c'
 let harness: ReturnType<typeof createReactHarness>
 let core: ReturnType<typeof installOutboxCore> | undefined
 const oldScroll = Element.prototype.scrollTo
@@ -127,50 +128,10 @@ it('keeps later edits in the composer when the earlier submission commits', asyn
   await waitForCondition(() => !!field(), 'task composer ready')
   await act(async () => writeComposer(field(), 'first input'))
   await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
-  expect(onSend).toHaveBeenCalledExactlyOnceWith('first input', [], undefined)
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('first input', undefined)
   await act(async () => writeComposer(field(), 'next input'))
   await act(async () => { commit.resolve() })
   expect(readComposer(field())).toBe('next input')
-})
-
-it('rechecks the current send guard for the same task after its attachment finishes', async () => {
-  Object.assign(state(), { accountId: 'owner', valid: () => true })
-  vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
-  vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  const upload = Promise.withResolvers<void>()
-  const place = vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => {
-    await upload.promise
-    return { itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
-  })
-  const onSend = vi.fn(async () => {}), before = vi.fn()
-  const props = {
-    timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'later-send-guard', agentName: 'Test agent', agentUserId: 'agent', sessionRuntime: 'acp' as const,
-    respondingItemId: null, onRespond: vi.fn(), onSend, onBeforeSend: before, pendingSends: [], sending: false, agentWorking: false,
-    onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
-  }
-  await renderWithAppProviders(harness, createNode(SessionConversation, props))
-  const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
-  await waitForCondition(() => !!field(), 'task composer ready')
-  try {
-    await act(async () => writeComposer(field(), 'keep this draft'))
-    const picker = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
-    Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['attachment'], 'waiting.txt', { type: 'text/plain' })] })
-    await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
-    await waitForCondition(() => place.mock.calls.length === 1, 'fixture upload started')
-    await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
-    expect(before).toHaveBeenCalledOnce()
-    expect(onSend).not.toHaveBeenCalled()
-
-    const replacement = vi.fn(() => { throw new Error('submission unavailable') })
-    await renderWithAppProviders(harness, createNode(SessionConversation, { ...props, onBeforeSend: replacement }))
-    await act(async () => { upload.resolve() })
-    expect(replacement).toHaveBeenCalledOnce()
-    expect(before).toHaveBeenCalledOnce()
-    expect(onSend).not.toHaveBeenCalled()
-    expect(readComposer(field())).toBe('keep this draft')
-  } finally {
-    upload.resolve()
-  }
 })
 
 
@@ -200,9 +161,13 @@ it('does not republish transcript commands while typing or clearing a phone draf
   expect(replacementStop).toHaveBeenCalledTimes(1)
 })
 
-it('shows an online host refusal through the existing input queue failure status and retry action', async () => {
+it.each([
+  ['still retried: one sending ring, its reason in the tooltip', undefined],
+  ['refused by its host: failed with its resend in place', 'rejected'],
+] as const)('a queued input whose send failed is %s', async (_, admission) => {
   const failure = { code: 'send-failed' as const, message: 'Provider login expired' }
-  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure }
+  const input = { id: 'failed-local', accountId: 'owner', deviceId: 'desktop', sessionId: 'failure-1451', text: 'queued intent', createdAt: 1, queued: true, failure,
+    ...(admission ? { admission } : {}) }
   core = installOutboxCore({ accountId: 'owner' })
   const retryInput = vi.spyOn(core.outbox, 'retry').mockResolvedValue(undefined)
   Object.assign(state(), { accountId: 'owner', rows: [input], valid: () => true })
@@ -214,10 +179,17 @@ it('shows an online host refusal through the existing input queue failure status
     footerNotice: createNode(SessionInputQueue, { sessionId: 'failure-1451', waitingForConnection: false }),
   }))
   await waitForCondition(() => !!harness.container.querySelector('[data-testid="prompt-editor"]'), 'phone composer ready')
-  const status = harness.container.querySelector('[data-native-input-id="failed-local"] [data-send-state="failed"]')
-  expect(status?.textContent).toContain(failure.message)
   expect(harness.container.querySelector('[data-queued-prompt-id="failed-local"]')).toBeNull()
   expect(state().rows).toEqual([input])
+  const row = harness.container.querySelector('[data-native-input-id="failed-local"]')!
+  if (!admission) {
+    expect(row.querySelector('[data-send-state="sending"] title')?.textContent).toContain(translateSessionMessage('transcript.waitingSendInterrupted'))
+    expect(row.querySelector('[role="alert"], button')).toBeNull()
+    return
+  }
+  const status = row.querySelector('[data-send-state="failed"]')
+  expect(status?.textContent).toContain(failure.message)
+  expect(row.querySelector('[data-send-state="sending"]')).toBeNull()
   const retry = [...status!.querySelectorAll('button')].find(button => button.textContent === translateSessionMessage('transcript.retrySend'))!
   await act(async () => retry.click())
   expect(retryInput).toHaveBeenCalledExactlyOnceWith(input.id)
@@ -271,8 +243,8 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => ({ itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }))
-  const onSend = vi.fn<(text: string, files?: import('@gugu/session-core/session-record/contract').TurnFile[]) => Promise<void>>()
+  vi.spyOn(attachmentEndpoint, 'placeFolderFile').mockImplementation(async file => ({ itemId: UPLOADED, name: file.name }))
+  const onSend = vi.fn<(text: string) => Promise<void>>()
     .mockRejectedValueOnce(new Error('first refused')).mockResolvedValue(undefined)
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'attachment-intent', agentUserId: 'agent', agentName: 'Test agent', sessionRuntime: 'acp',
@@ -288,7 +260,7 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['new attachment'], 'new.txt', { type: 'text/plain' })] })
   await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
   await send()
-  expect(onSend.mock.calls[1][1]).toEqual([expect.objectContaining({ name: 'new.txt' })])
+  expect(onSend.mock.calls[1][0]).toBe(`unchanged words\n\n[new.txt](gugu-file://${UPLOADED})`)
   expect(sendNotices.size).toBe(1)
 })
 

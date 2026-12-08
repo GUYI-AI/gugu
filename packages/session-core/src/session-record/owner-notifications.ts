@@ -19,10 +19,17 @@ export function projectOwnerNotifications(turns: readonly TranscriptTurn[], acti
     const extra = additions.get(turn.id);
     if (!extra?.length) return turn;
     const existing = new Set(turn.items.flatMap(item => item.kind === 'message' && item.ownerNotification ? [item.ownerNotification.requestId] : []));
-    const items = [...turn.items, ...extra.filter(item => !existing.has(item.ownerNotification!.requestId))];
-    // Item clocks order only the presentation inside an explicitly identified turn, never its ownership.
-    const at = (item: TranscriptTurn['items'][number]) => 'at' in item && typeof item.at === 'number' ? item.at : 'startedAt' in item && typeof item.startedAt === 'number' ? item.startedAt : turn.startedAt ?? 0;
-    items.sort((a, b) => at(a) - at(b));
+    // Item clocks order only the presentation inside an explicitly identified turn, never its ownership. Each
+    // notification goes before the first item that started after it; the turn's own items keep their order, since
+    // not every harness stamps every item (a tool call without a clock is not older than the prompt that asked for it).
+    const at = (item: TranscriptTurn['items'][number]) => 'at' in item && typeof item.at === 'number' ? item.at : 'startedAt' in item && typeof item.startedAt === 'number' ? item.startedAt : undefined;
+    const items = [...turn.items];
+    for (const item of extra) {
+      if (existing.has(item.ownerNotification!.requestId)) continue;
+      const when = at(item) ?? Infinity;
+      const index = items.findIndex(other => (at(other) ?? -Infinity) > when);
+      items.splice(index < 0 ? items.length : index, 0, item);
+    }
     return { ...turn, items: items.map((item, seq) => ({ ...item, seq })) };
   };
   return { turns: turns.filter(turn => !detached.has(turn.id)).map(attach), activeTurn: activeTurn ? attach(activeTurn) : null };

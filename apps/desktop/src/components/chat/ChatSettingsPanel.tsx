@@ -1,3 +1,4 @@
+import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useChatStore } from '@/store/chatContext'
@@ -19,6 +20,9 @@ import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
+import { AgentDmWebhookPages } from './AgentDmWebhookPages'
+import { DmWebhookEntry } from './DmWebhookEntry'
+import { ownAgentPeer } from './dmWebhookPeer'
 import { DetailsGroupTitle, DetailsPage } from '../details/DetailsParts'
 import { TopicDetailsMain } from './TopicDetailsMain'
 import { COLOR_MUTED } from './chatPresentation'
@@ -27,11 +31,21 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 从 ChatAreaPanel 拆出来的(那份文件行数冻结,#7199 给它加「吃一个会话 id」时腾的位置)。
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
-type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean }
+type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean }
 
-export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanelProps) {
+export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose } = body
+  useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
+  // A private chat with one's own agent takes webhooks as a group does; its list opens in place of these details.
+  const [webhooksFor, setWebhooksFor] = useState<string | null>(null)
+  const ownAgent = ownAgentPeer(activeChat, body.memberProfiles, body.currentUserId)
+  if (ownAgent && webhooksFor === activeChat.id) return (
+    <DetailsPage testId="chat-settings-panel">
+      <AgentDmWebhookPages key={activeChat.id} chatId={activeChat.id} agentName={ownAgent.displayName} onBack={() => setWebhooksFor(null)} />
+    </DetailsPage>
+  )
+  const webhookEntry = ownAgent && <DmWebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} />
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
@@ -46,12 +60,14 @@ export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanel
     <DetailsPage testId="chat-settings-panel">
       <ChatDetailsQuickActions chatId={activeChat.id} isGroup={false} />
       <ChatRightPanelBody {...body} details />
+      {webhookEntry}
     </DetailsPage>
   )
   return (
     <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {activeChat.kind === 'group' || !mobile ? null : <SettingsPageHead title={t('chatArea.settings.conversation')} onClose={onClose} mobile />}
       <ChatRightPanelBody {...body} />
+      {webhookEntry}
     </div>
   )
 }
@@ -158,7 +174,7 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
                     width: '36px',
                     height: '36px',
                     borderRadius: 'var(--radius-document)',
-                    background: 'var(--bg-elevated)',
+                    background: 'var(--card)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

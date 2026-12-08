@@ -1,5 +1,5 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
-import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
+import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
 // 会话页会话。单 server 下「域」是架构一等公民(#4191):本文件只有这个域的定义,注册机制在
@@ -28,8 +28,6 @@ import {
 } from '@gugu/core/shared/listWindow.mjs'
 
 export type { SessionDispatcher } from './sessionpage-tool-registrar'
-
-export type SessionTransport = 'acp' | 'pty'
 
 // 参数从哪来只在一处写(上下文工程第一批 P5):session_id 在 session_get 上,device 在 session_spawn 上。
 const SESSION_ID_DESCRIPTION = 'session:<id>.'
@@ -97,7 +95,7 @@ function withoutActivityVersions(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'activityVersion').map(([key, entry]) => [key, withoutActivityVersions(entry)]))
 }
 
-export function presentSession(row: unknown): unknown {
+function presentSession(row: unknown): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
   const shown: Record<string, unknown> = { ...rest }
@@ -117,7 +115,7 @@ const presentSessionList = (result: unknown): unknown => {
 }
 
 /** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
-export const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
+const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
   + 'For another machine, use SSH, or file_put the file into a group you are both in and send its gugu-file:// link in text (no group message needed).'
 
 export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
@@ -158,7 +156,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_list_models',
-    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it.',
+    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. Video and image generation models are not listed here: use media_models.',
     schema: z.object({
       harness: z.string().describe('Canonical harness id from session_list_harnesses. Omit it (or pass an empty string) to inspect the harness running this session.').optional(),
       transport: z.enum(['acp', 'pty']).describe('The shape the child would run as, because the Gugu-provided group is decided per harness AND per shape. Omit it to ask about this session\'s own shape — the same default session_spawn uses, so an omitted transport here matches an omitted transport there.').optional(),
@@ -177,14 +175,13 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      // #7331 先复用:描述只说「新目录当场登记」时,agent 把每个自己切的 worktree 都传进来,对方机器上一个 worktree 一个项目。
-      project: z.string().min(1).describe('Existing project:<id> or folder there. New projects only on request; worktrees/subfolders go in prompt. Omit: your project. Remote: that device\'s copy (missing: named fails, else task workspace; result says).').optional(),
+      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list); omit: yours when it is one, else its only one. Worktrees/subfolders go in prompt.').optional(),
       parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe('A group your owner is in, for the child to join.').optional(),
+      chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group: its cwd becomes its private chat's folder when that chat opens.`),
     }).strict(),
     action: 'spawn',
   },
@@ -215,6 +212,12 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     dispatchArgs: { metadata_only: true },
     list: SESSION_ROWS,
     present: presentSessionList,
+  },
+  {
+    name: 'session_search',
+    description: 'Search what was said in your owner\'s sessions on this machine, as their task search finds it; newest first, each hit with session_id, title and the matched excerpt. Chats: message_search.',
+    schema: z.object({ query: z.string().trim().min(1), limit: z.number().int().min(1).max(100).optional() }).strict(),
+    action: 'session_search',
   },
   {
     name: 'session_message',
@@ -305,7 +308,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: project_id, transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,
@@ -318,7 +321,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_archive',
-    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity and only joins its project group. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
+    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
     schema: z.object({
       session_id: sessionIdSchema,
       remove_social_identity: z.boolean().describe('Default true: remove from all groups and contacts; restoring uses a new identity. False keeps the existing identity and seats, including when offline.').optional(),

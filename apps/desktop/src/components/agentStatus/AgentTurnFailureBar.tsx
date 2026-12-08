@@ -1,6 +1,6 @@
 // #2115 普通 ACP 回合失败条：composer 上方浮动条同槽位（RunningTokenBar 的失败态邻居；ChatBottomDock
 // 浮在消息列表上，所以卡片用浮层的实底，见 turn-failure-card.css）。「{name} 回复失败：{人话}」+ 重试 + 关闭——重试 = CAS error→pending
-// 重排原 deliver 命令（真重投递，❌ 假按钮）。失败来自失败命令行，原因是宿主落的码，原始错误只在宿主日志。
+// 重排原 deliver 命令（真重投递，❌ 假按钮）。失败来自失败命令行，原因是宿主落的码；没分类的显示命令行里的原始错误。
 // 与聊天流共用 TurnFailureCard。
 
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -126,7 +126,7 @@ function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenMod
       {/* 与 InlineAction 同一做法：ghost Button 去掉控件高与底色，读起来就是运行条里的一个 token。 */}
       <Button
         variant="ghost"
-        className="aqs-tok h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 gap-[7px] font-[inherit] text-[length:inherit] leading-[inherit] text-[var(--faint-fg)] [&:hover:not([data-disabled])]:bg-transparent"
+        className="aqs-tok h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 gap-[7px] font-[inherit] text-[length:inherit] leading-[inherit] text-[var(--muted-fg)] [&:hover:not([data-disabled])]:bg-transparent"
         disabled={!onOpenModel}
         onClick={onOpenModel}
         aria-label={t('agent.turnFailure.stateAction', { name: displayName, state })}
@@ -143,11 +143,11 @@ function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenMod
 // 几何与运行条 `.rtb-bar/.rtb-tok` 一致（同一排、同一刻度）；状态词用 --warn，不流光。
 // #907 窄窗里长名字只让 `.aqs-nm` 省略收缩，状态词与关闭钮的既有宽度不动。
 const QUOTA_STYLE = `
-.aqs-bar{display:flex;align-items:center;gap:16px;padding:4px 14px 2px 24px;font-size:var(--font-caption);color:var(--faint-fg);white-space:nowrap;flex-shrink:0}
+.aqs-bar{display:flex;align-items:center;gap:16px;padding:4px 14px 2px 24px;font-size:var(--font-caption);color:var(--muted-fg);white-space:nowrap;flex-shrink:0}
 .aqs-tok{min-width:0}
 .aqs-tok:not([data-disabled]):hover .aqs-state{text-decoration:underline;text-underline-offset:2px}
 .aqs-tok[data-disabled]{opacity:1;cursor:default}
-.aqs-nm{color:var(--faint-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.aqs-nm{color:var(--muted-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .aqs-state{color:var(--warn-fg);font-weight:500;flex-shrink:0}
 `
 
@@ -204,7 +204,7 @@ export function AgentTurnFailureBar({
 
   return (
     <div data-testid="agent-turn-failure" data-chat-composer-notice="" style={{ flexShrink: 0 }}>
-      <TurnFailureCard reason={failure.reason} placement="composer"
+      <TurnFailureCard reason={failure.reason} detail={failure.detail} placement="composer"
         agentId={failure.agentUserId} displayName={displayName} avatar={avatar}
         createdAt={new Date(failure.at).toISOString()} onDismiss={onDismiss} onOpenSettings={onOpenModel}
         onRetry={() => void handleRetry()} retrying={retrying} />

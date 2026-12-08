@@ -1,0 +1,42 @@
+import { useCallback, useRef, type ComponentProps } from 'react'
+import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { useVoiceInput } from '@/lib/voice/use-voice-input'
+import type { VoiceAccess } from '@/lib/voice/voice-access'
+import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
+
+/** All three hosts retain their existing drafts, send handlers and model controls. */
+export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, ...props }: ComponentProps<typeof ChatComposer> & {
+  createVoiceAccess?: () => VoiceAccess
+  voiceEnabled?: boolean
+}) {
+  const latest = useRef(props)
+  latest.current = props
+  const { editorApiRef } = props
+  const editor = useRef<PromptEditorRef | null>(null)
+  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled)
+  const receive = useCallback((handle: PromptEditorRef | null) => {
+    editor.current = handle
+    if (typeof editorApiRef === 'function') editorApiRef(handle)
+    else if (editorApiRef) editorApiRef.current = handle
+  }, [editorApiRef])
+  const submitting = useRef(false)
+  const send = async (text: string, working = false) => {
+    if (submitting.current) return
+    submitting.current = true
+    try {
+      const dictating = active()
+      if (dictating && !await finish()) return
+      const value = dictating ? editor.current?.getText() ?? text : text
+      const host = latest.current
+      if (host.disabled || host.canSubmit === false) return
+      const submit = (dictating ? host.isWorking : working) ? host.onSubmitWhileWorking : host.onSubmit
+      if (!submit) return
+      await submit(value)
+      if (dictating && host.editorOptions?.clearOnSubmit !== false && editor.current?.getText() === value) editor.current.clear()
+    } finally { submitting.current = false }
+  }
+  return <ChatComposer {...props} editorApiRef={receive}
+    editorOptions={{ ...props.editorOptions, ...(voice.recording || voice.busy ? { clearOnSubmit: false } : {}) }}
+    onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? text => send(text, true) : undefined}
+    voice={{ ...voice, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
+}

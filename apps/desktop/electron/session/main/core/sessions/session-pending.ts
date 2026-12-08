@@ -4,8 +4,9 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 interface PendingMetadata {
   kind: string;
@@ -35,12 +36,14 @@ function metadata(raw: string | null): PendingMetadata {
 
 function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message: typeof messages.$inferSelect }): PendingRow {
   const meta = metadata(row.message.metadata);
+  // A row stored before files were linked in the words keeps them in its delivery: read as one written today.
+  const { text, ...delivery } = upgradeStoredTurnFiles({ ...meta.delivery, text: row.message.content });
   return { seq: row.pending.seq as Seq, sessionId: row.pending.sessionId, sentAt: Date.parse(row.pending.enqueuedAt.includes('T') ? row.pending.enqueuedAt : `${row.pending.enqueuedAt.replace(' ', 'T')}Z`), // SQLite's default is UTC without a zone (rows the migration moved)
       kind: row.pending.kind, state: row.pending.state,
     failure: row.pending.failure ? JSON.parse(row.pending.failure) as SerializedError : null,
-    message: { id: row.message.id, text: row.message.content,
+    message: { id: row.message.id, text,
       ...(row.pending.kind === 'session-direct' ? { kind: 'session-direct' as const } : {}),
-      ...(meta.delivery ? { delivery: meta.delivery } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
+      ...(meta.delivery ? { delivery: delivery as NonNullable<PendingMetadata['delivery']> } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
 }
 
 function readPending(sessionId: string, seq: Seq): PendingRow {
@@ -103,7 +106,8 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
     const pending = tx.insert(sessionPending).values({ sessionId: input.sessionId, messageId, kind: input.kind,
       ...outcome, enqueuedAt: new Date().toISOString() }).returning().get();
     for (const source of input.sources ?? []) tx.insert(sessionPendingSource).values({ seq: pending.seq, sessionId: input.sessionId, sourceMessageId: source.row.id }).run();
-    if (input.personalPublication && (input.kind === 'ordinary' || input.kind === 'session-direct' && input.delivery?.origin === 'manual') && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
+    // The caller already judged the input personal (nativePersonalInputContext, creation turns): its context is the one judgement.
+    if (input.personalPublication && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
     return { inserted: true, seq: pending.seq as Seq, state: pending.state };
   }, { behavior: 'immediate' });
 }
@@ -119,9 +123,8 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/** Legs move into Life one by one (②: ACP). Other runtimes keep their own queue until their PR. */
 export function lifeSessions(): readonly string[] {
-  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.runtime, 'acp')).all().map(row => row.id);
+  return db.select({ id: sessions.id }).from(sessions).all().map(row => row.id);
 }
 
 /** Queued and dispatching seqs of Life sessions that hold any (of one session when given), in one read: idle sessions cost nothing (#3340). */
@@ -129,7 +132,7 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   const pending = new Map<string, { queued: Seq[]; dispatching: Seq[] }>();
   for (const row of db.select({ sessionId: sessionPending.sessionId, seq: sessionPending.seq, state: sessionPending.state }).from(sessionPending)
     .innerJoin(sessions, eq(sessions.id, sessionPending.sessionId))
-    .where(and(sessionId === undefined ? eq(sessions.runtime, 'acp') : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+    .where(and(sessionId === undefined ? undefined : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
     .orderBy(asc(sessionPending.seq)).all()) {
     const entry = pending.get(row.sessionId) ?? pending.set(row.sessionId, { queued: [], dispatching: [] }).get(row.sessionId)!;
     (row.state === 'queued' ? entry.queued : entry.dispatching).push(row.seq as Seq);
@@ -137,18 +140,28 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
+export function sessionRuntimeOf(sessionId: string): string | null {
+  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (!row) throw new Error(`Session ${sessionId} not found`);
+  return row.runtime;
+}
+
+/** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
-  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime === 'acp';
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
 export const lifeStore: LifeStore = {
   read(sessionId) {
-    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold, providerSessionId: sessions.providerSessionId, config: sessions.config })
+      .from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!row) throw new Error(`Session ${sessionId} not found`);
-    return { archived: row.archivedAt !== null, hold: row.hold };
+    return { archived: row.archivedAt !== null, hold: row.hold, resumes: !!(row.providerSessionId || (row.config?.type === 'acp' && row.config.forkFromProviderSessionId)) };
   },
   pending(sessionId) {
-    return lifePending(sessionId).get(sessionId) ?? { queued: [], dispatching: [] };
+    return pendingView(db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+      .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+      .orderBy(asc(sessionPending.seq)).all().map(pendingRow));
   },
   row: readPending,
   enqueue: enqueuePending,
@@ -156,6 +169,27 @@ export const lifeStore: LifeStore = {
     return db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
       .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching', 'failed', 'unknown'])))
       .orderBy(asc(sessionPending.seq)).all().map(pendingRow);
+  },
+  reviseQueued(sessionId, revision) {
+    return db.transaction(tx => {
+      const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+      const rows = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+        .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.state, 'queued'), inArray(sessionPending.messageId, [...ids])))
+        .orderBy(asc(sessionPending.seq)).all();
+      if (rows.length !== ids.length) return false;
+      if (revision.kind === 'order') {
+        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        const slots = rows.map(row => row.pending.seq);
+        tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
+        revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
+        return true;
+      }
+      const meta = metadata(rows[0]!.message.metadata);
+      tx.update(messages).set({ ...(revision.kind === 'text' ? { content: revision.text } : {}),
+        metadata: JSON.stringify({ ...meta, delivery: revisedDelivery(meta.delivery, revision) }) })
+        .where(eq(messages.id, rows[0]!.message.id)).run();
+      return true;
+    });
   },
   commit(sessionId, effects) {
     db.transaction(tx => {

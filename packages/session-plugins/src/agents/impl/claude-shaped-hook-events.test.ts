@@ -67,6 +67,14 @@ describe('claude StopFailure sign-in flag', () => {
   });
 });
 
+it('keeps the Claude subscription-window refusal alongside the generic HTTP diagnostic', () => {
+  expect(parse.claude('error', {
+    error: 'rate_limit',
+    error_details: 'HTTP 429 Too Many Requests',
+    last_assistant_message: "You've hit your 5-hour limit",
+  })).toMatchObject({ message: "rate_limit: HTTP 429 Too Many Requests\nYou've hit your 5-hour limit" });
+});
+
 describe.each([
   ['codebuddy', 'CodeBuddy'],
   ['qoder', 'Qoder CLI'],

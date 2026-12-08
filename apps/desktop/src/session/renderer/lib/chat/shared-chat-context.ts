@@ -1,4 +1,6 @@
-import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
+import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
 import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
@@ -59,6 +61,7 @@ export function initSharedChatContext(): ChatContext {
 export function createSessionChatContext(): ChatContext {
   return createChatContext({
     actor: chatActor,
+    folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
     config: sessionChatConfig(),
@@ -87,7 +90,7 @@ export function createSessionChatContext(): ChatContext {
       const stopLocale = subscribeLocale(listener);
       return () => { stopList(); stopLocale(); };
     },
-    // 群里来的投递写群名(项目群就是项目名,见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
+    // 群里来的投递写群名(见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
     chatName: chatDisplayName,
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,

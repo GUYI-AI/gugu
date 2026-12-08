@@ -20,7 +20,7 @@ export async function fileReferenceOf(ref: AppFileRef, here: {
     const chat = ref.chat ?? here.chat;
     if (!chat) return null;
     const { chatSelectionPillsForApp } = await import('./app-account');
-    const [pill] = await chatSelectionPillsForApp(chat, [{ file: ref }]);
+    const pill = (await chatSelectionPillsForApp(chat, [{ file: ref }])).at(0);
     return pill ? { name: pill.label, target: pill.target } : null;
   }
   const name = ref.id.replace(/\\/g, '/').split('/').pop() || ref.id;

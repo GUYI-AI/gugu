@@ -1,5 +1,5 @@
 import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type IpcMain, type WebContents } from 'electron'
-import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
+import { AUX_WINDOW_FOCUS, AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
@@ -8,6 +8,7 @@ import { openHostLayer } from './host-layer'
 import { serveWindowLayers, windowLayerOptions, windowLayerResponse } from './window-layers'
 import { attachTabHistorySwipe } from './tab-history-swipe'
 import { createLogger } from './lib/logger'
+import { reportShellCspViolations } from './shell-csp-report'
 
 /**
  * A link that leaves the app from any of these windows (a new window asked for, or a page change) goes to the system
@@ -72,17 +73,55 @@ const plainChildren = new WeakMap<WebContents, Map<string, BrowserWindow>>()
  * 主窗界面请主进程露出它开的一扇子窗(界面画好了)。只认这扇主窗自己开的、还藏着的那扇;别的名字、别的主窗一律不动。
  */
 export function registerAuxWindowShow(ipc: IpcMain): void {
+  ipc.handle(AUX_WINDOW_FOCUS, async (event, frameName: unknown) => {
+    if (typeof frameName !== 'string') throw new Error('aux-window:focus takes the window name')
+    const children = plainChildren.get(event.sender)
+    if (!children) return
+    const target = frameName ? children.get(frameName) : BrowserWindow.fromWebContents(event.sender)
+    if (!target || target.isDestroyed()) return
+    if (target.isMinimized()) target.restore()
+    // A pop-out not on screen yet comes up like one shown when drawn; the asking window itself (no name) just shows.
+    if (frameName && !target.isVisible()) await reveal(target)
+    else target.show()
+    if (!target.isDestroyed()) target.focus()
+  })
   ipc.handle(AUX_WINDOW_SHOW, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:show takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (!child || child.isDestroyed() || child.isVisible()) return
-    child.show()
+    return reveal(child)
   })
   ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (child) vanish(child)
   })
+}
+
+/** Longest a pop-out stays transparent waiting for its first frames on screen; past it, it shows as it is, with a warning. */
+const REVEAL_FRAME_BOUND_MS = 500
+const THREE_FRAMES = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))'
+
+/**
+ * @@@reveal-presented — a pop-out comes on screen with a frame drawn while it is visible, never with what it held hidden.
+ * What the page draws while its window is hidden does not reach the window's surface (Windows, measured: the viewer's
+ * picture and bar were final ~40 ms before show, and the window still came up white for 1-3 frames, then without its bar).
+ * So the window shows transparent and turns opaque once three frames have begun in it: the first is the first frame of the
+ * visible window, and it is on screen by the time the third begins (two frames left a white frame in 1 of 18 opens on a
+ * Windows VM, three in 0 of 27). Only Windows was seen to lose hidden frames: macOS and Linux show the window as before.
+ */
+async function reveal(child: BrowserWindow): Promise<void> {
+  if (process.platform !== 'win32') return void child.show()
+  child.setOpacity(0)
+  child.show()
+  let bound: ReturnType<typeof setTimeout> | undefined
+  const drawn = await Promise.race([
+    child.webContents.executeJavaScript(THREE_FRAMES).then(() => true, () => false),
+    new Promise<false>((resolve) => { bound = setTimeout(() => resolve(false), REVEAL_FRAME_BOUND_MS) }),
+  ])
+  clearTimeout(bound)
+  if (!drawn) createLogger('aux-window').warn({ boundMs: REVEAL_FRAME_BOUND_MS }, 'Pop-out shown before it drew a frame on screen')
+  if (!child.isDestroyed()) child.setOpacity(1)
 }
 
 /**
@@ -143,6 +182,8 @@ export function attachAuxWindows(main: BrowserWindow, backgroundColor: () => str
   })
   main.webContents.on('did-create-window', (child, { frameName }) => {
     if (!frameName || !isAuxWindowRequest('about:blank', frameName)) return
+    // The child inherits the shell's policy, and frames drawn into it (an html-render in a popped-out session) log here.
+    reportShellCspViolations(child.webContents)
     children.add(child)
     child.on('closed', () => children.delete(child))
     const own = ownWindows.find((entry) => entry.name === frameName)

@@ -31,10 +31,8 @@ vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSamp
 const modules = vi.hoisted(() => ({ open: null as string | null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');
-  const { observable } = await import('mobx');
   const { InnerModuleStack } = await import('@renderer/features/sidebar/inner-sidebar-parts');
   return {
-    innerSidebarShownFor: observable.box<string | null>(null),
     HomeColumnBody: () => createElement('div', { 'data-region': 'inner-sidebar', className: 'relative flex h-full w-full flex-col' },
       createElement('div', { 'data-test-head': '', style: { height: 79 } }),
       createElement(InnerModuleStack, { open: modules.open, modules: [

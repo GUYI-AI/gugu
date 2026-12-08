@@ -5,6 +5,7 @@ import { deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@renderer/features/r
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineAcceptsWork, orderMachines } from '@renderer/features/remote-hosts/machine-choice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
@@ -36,7 +37,7 @@ function DeviceAutomationProviders({ device, children }: { device: RemoteHostDev
 export const AutomationsView = observer(function AutomationsView() {
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const { setParams } = useParams('automations');
   const [search, setSearch] = useState('');
   const [creation, setCreation] = useState<{ deviceId: string; template?: BuiltinAutomationTemplate } | null>(null);
@@ -55,7 +56,7 @@ export const AutomationsView = observer(function AutomationsView() {
       device,
       connection: remoteHostsStore.connectionState(device.id),
     }))
-  ));
+  ), locale);
   const target = machines.find((machine) => machine.id === creation?.deviceId);
   const targetDevice = target && !target.isLocal ? remoteHostsStore.device(target.id) : null;
 
@@ -98,7 +99,7 @@ export const AutomationsView = observer(function AutomationsView() {
           {creation && (
             <DeviceAutomationProviders key={creation.deviceId} device={targetDevice}>
               <CreateAutomationView
-                readOnly={!target || !machineAcceptsWork(target) || (!target.isLocal && !targetDevice?.isOnline)}
+                readOnly={!target || !machineAcceptsWork(target) || (!target.isLocal && !hostAcceptsWork(targetDevice))}
                 onClose={closeCreateDrawer}
                 onSaved={() => setCreation((current) => current === creation ? null : current)}
                 initialTemplate={creation.template}

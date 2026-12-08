@@ -112,7 +112,11 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
         },
         revealMessage: async (currentTarget, commit) => {
           assertCurrent()
-          await requestUnreadMessageReveal(currentTarget, isCurrent, viewport, commit)
+          if (commit.revealAt !== null) {
+            const at = commit.revealAt
+            const target = at ? { ...currentTarget, locator: { ...currentTarget.locator, message_id: at.id, message_seq: at.seq } } : currentTarget
+            await requestUnreadMessageReveal(target, isCurrent, viewport, commit)
+          }
           // A confirmed entry is consumed before the read RPC: it must not discard a later reading anchor.
           if (saved) consumeUnreadEntry(chatId, saved)
         },

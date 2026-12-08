@@ -32,12 +32,6 @@ vi.mock('@renderer/lib/ipc', () => ({
   rpcOn: () => ({}),
 }));
 
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => ({
-  invoke: async () => ({ target: { url: 'preview', text: 'Page action', elementTag: 'button', selector: '#action',
-    rect: { x: 0, y: 0, width: 600, height: 320 }, viewport: { width: 600, height: 320, scrollX: 0, scrollY: 0 } } }),
-  eventOn: () => () => {},
-}) }));
-
 let harness: ReturnType<typeof createReactHarness> | null = null;
 afterEach(async () => {
   await act(async () => { await userEvent.keyboard('{/Space}'); });
@@ -165,6 +159,11 @@ it('returns keyboard routing from a real opaque HTML iframe for another Space br
   const hostKey = (event: KeyboardEvent) => { if (event.code === 'Space') hostSpaceDowns++; };
   window.addEventListener('message', childClick);
   window.addEventListener('keydown', hostKey);
+  vi.stubGlobal('electronAPI', {
+    invoke: async () => ({ target: { url: 'preview', text: 'Page action', elementTag: 'button', selector: '#action',
+      rect: { x: 0, y: 0, width: 600, height: 320 }, viewport: { width: 600, height: 320, scrollX: 0, scrollY: 0 } } }),
+    eventOn: () => () => {},
+  });
   try {
     await harness.render(<SessionLocalizationProvider><div style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: 600, height: 360 }}>
       <HtmlPreviewSurface fileName="focus.html" url={url} onLink={() => true} annotation={{ sessionId: 'html-focus-routing', path: 'focus.html' }} />
@@ -191,5 +190,6 @@ it('returns keyboard routing from a real opaque HTML iframe for another Space br
     window.removeEventListener('message', childClick);
     window.removeEventListener('keydown', hostKey);
     URL.revokeObjectURL(url);
+    vi.unstubAllGlobals();
   }
 });

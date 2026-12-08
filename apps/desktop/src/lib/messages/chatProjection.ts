@@ -71,7 +71,6 @@ import { ingestMessages } from '../messageIngest'
 import { messageAccessWrites } from '../messageRevisionWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
-import { sendGroupPreview } from '../sendGroupPreview'
 import { applyAttention } from '../listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
@@ -93,7 +92,7 @@ const STORED_VALUE_STAMP = '0'
 type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
-export type ChatProjectionLedgerEntry = {
+type ChatProjectionLedgerEntry = {
   trigger: string[]
   revisions: [string, string]
   keysDirty: number
@@ -172,7 +171,7 @@ const CHAT_SCOPED_EVENTS = [
  * 投影认领的 event。⚠️ presence 不在其中:在线状态的属主是 agentPresenceStore,
  * `ChatItem` 里也没有在线字段 —— 投影再拉一遍就是第二个属主(spec I7 反过来也成立)。
  */
-export const PROJECTED_REVISION_EVENTS = [
+const PROJECTED_REVISION_EVENTS = [
   ...CHAT_SCOPED_EVENTS, 'agent_changed', 'friendship_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
@@ -379,17 +378,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         byId.set(identity.id, value)
       }
       return indexExact(ids, byId)
-    },
-    presence: async (ids, signal) => {
-      const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byId = new Map<string, unknown>()
-      for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-        const id = String(row.agent_user_id ?? row.user_id ?? '')
-        if (id) byId.set(id, { id, online: row.is_online === true || row.online === true })
-      }
-      // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
-      return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
     },
     line: async (ids, signal, onReferenceRead, alongside) => {
       // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
@@ -1026,7 +1014,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
  * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
  * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
  */
-export async function previewValues(
+async function previewValues(
   rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
 ): Promise<Array<PreviewValue | null>> {
   // No time = no visible message: no preview (❌ String(null) as a date — the list assembler parses it).
@@ -1043,7 +1031,8 @@ export async function previewValues(
       chat_id: String(row.chat_id),
       created_at: String(row.created_at),
       // Only a row that quotes has its source: the quote is replaced by its summary first, then cut.
-      preview: sendGroupPreview(row.send_group_size as number | null | undefined) ?? (line == null ? null : composerCardLine(line)),
+      preview: line == null ? null : composerCardLine(line),
+      send_group_size: typeof row.send_group_size === 'number' ? row.send_group_size : null,
       // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
       notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
       seq: typeof row.seq === 'number' ? row.seq : null,

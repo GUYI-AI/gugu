@@ -1,8 +1,8 @@
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
-import type { TurnFile } from '../acp/models/turn-files';
 import type { TerminalState } from '../acp/models/terminals';
 import type { PermissionSubject } from '../acp/models/permissions';
+import type { GuguToolSpelling } from '../acp/transport/gugu-tool-identity';
 /**
  * 会话记录（session record）契约 —— product spec 的读侧骨架。
  *
@@ -90,6 +90,12 @@ export type SessionRecordLocator = {
    * latest / beta / prod 的构建库名带通道;通道是 harness 构建时定的，宿主不知道。关了按通道分库就不给。
    */
   channelDbs?: { app: string; dirs: string[] };
+  /**
+   * How Gugu's tools are spelled in this record: its harness's declaration on the session's leg, resolved by the host.
+   * Its entries are read under the canonical `mcp__gugu__<tool>` as they enter (`guguToolEvent`); absent, only names
+   * already `mcp__<server>__<tool>` are read as MCP calls.
+   */
+  toolNames?: GuguToolSpelling;
 };
 
 // ─── 游标 ────────────────────────────────────────────────────────────────
@@ -166,21 +172,27 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; position?: number; state?: unknown; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; position?: number; state?: unknown; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; position?: never; state?: never; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
+  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
-// `position`: where the record line (or row) that produced the entry starts, as `SessionRecordSource.startingAt` takes it.
-// `state` (a fill read only): the source's decoder state before that line, so a read started there decodes as this one.
 
 /**
- * Where a turn starts in the record, the source's decoder state there (`RecordEntry.position` / `.state`), and the
- * timeline's own state from before it that later turns can refer to (subagents, plan, config; no turns).
+ * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
+ * `TIMELINE_SEGMENT_TURNS` record turns, numbered by their place among the record's turns (segment `k` holds turns
+ * `64k`…`64k+63`), as the reducer folded them; what only the host knows of a turn is added when it is read. A generation
+ * is one read of the record from its start: a reset starts another, and an older generation's segments are never read.
  */
-export type TurnStart = { position: number; state?: unknown; timeline?: unknown };
+export interface TimelineTurnStore {
+  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  read(generation: string, segment: number): Promise<TimelineSegment>;
+}
+/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`TimelineArchive.images`). */
+export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
  * 一张工具图在记录文件里的原文位置:那段 base64 正文从哪个字节起、多少个字。`imageOrigins` 与这条 `tool_update`
@@ -188,8 +200,7 @@ export type TurnStart = { position: number; state?: unknown; timeline?: unknown 
  *
  * 为什么(#980):图本来就在记录里,时间线存档再抄一份,存档 72–96% 是 base64(一份 50MB 的存档里 36MB 是图),
  * 每次冷开都要整份读进来再解析。存档只记位置。
- * Nothing reads a picture back by its place any more (tool pictures are not drawn); the archive keeps the field so its
- * format does not change.
+ * The timeline reads the referenced bytes on demand for a visible tool output.
  */
 export type RecordImageRef = {
   readonly path: string;
@@ -253,21 +264,8 @@ export interface SessionRecordSource {
   awaiting?(): boolean;
   getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
-  /**
-   * A resume point that reads from `position` (a `RecordEntry.position`, where a turn started) with the decoder `state`
-   * that held there (`RecordEntry.state`); null = read from the start (also for a record that cannot start elsewhere,
-   * a `.zst` archive).
-   */
-  startingAt?(position: number, state?: unknown): Promise<SessionRecordResume | null>;
-  /** The native children a decoder `state` (`RecordEntry.state`) already knows: a read starting there reads them too. */
-  childIdsAt?(state: unknown): string[];
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
-  /**
-   * What the record holds just before `position`, to tell later whether a read from there would still continue the same
-   * record (not rewound, rewritten or replaced up to there); null = cannot tell (a `.zst` archive, a shorter record).
-   */
-  checkAt?(position: number): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
 }
@@ -548,11 +546,18 @@ export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
-  getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
+  readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
+  getSnapshot(options?: { limit?: number }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
-  /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */
-  getOlder(input: { beforeTurnId: string; limit?: number }): TimelineOlderResult;
+  /**
+   * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
+   * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
+   * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
+   */
+  getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
+  /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
+  pages(): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
@@ -608,10 +613,6 @@ export interface SessionTimeline {
    * Only the fold thread takes one (the session's checkpoint), so it has no size budget.
    */
   archive?(): Promise<TimelineArchive | null>;
-  /** A fill only: hand out settled turns as the record streams, so a long record never sits on one heap. */
-  drainSettled?(): { turns: TranscriptTurn[]; starts: Array<TurnStart | null>; prunedDrops: number; resets: number };
-  /** A fill only: where each turn still held (committed, then the active one) starts in the record, if the source says. */
-  heldStarts?(): ReadonlyArray<TurnStart | null>;
 }
 
 // ─── agent 的跨机器动作(机器 ↔ 机器)──────────────────────────────────────────────────────────────────
@@ -625,8 +626,6 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'project_list', 'project_create', 'project_get', 'project_add_folder', 'project_remove_folder',
-  'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
 
 /** An explicit session_spawn chat_id that leaves the child outside any chat. */
@@ -656,8 +655,6 @@ export type RemoteSessionCaller = {
    * 可选:旧版本的发起方不带,收方按没配处理。
    */
   childHarness?: string | null;
-  /** 调用方项目的跨设备身份;旧调用方或任务工作区不带。 */
-  groupChatId?: string;
   transport: 'acp' | 'pty';
   /** 发起方跑的 harness 自家模型;没有 = null。 */
   model: string | null;
@@ -680,9 +677,12 @@ export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
 export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
-/** An App starts an agent on another computer through the same App spawn core. */
+/**
+ * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
-  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; project?: string; chat?: string; device?: string;
+  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
@@ -1184,12 +1184,10 @@ export type SessionpageSessionCreateRequest = {
   taskChatId?: string;
   /** 在项目的哪个文件夹里开工(那台机器上的绝对路径或 `~` 开头),须是这个项目的文件夹;不给 = 项目根目录。老宿主不认这一格。 */
   cwd?: string;
-  /** The first turn's files, already in the folder of the chat its card lands in (with `taskChatId`): queued with it. */
-  files?: TurnFile[];
   /**
    * The first turn has files that go into the agent's DM folder, which exists only once the session does: the session is
-   * created with no first turn, and the caller sends it with its files (`sessionSend`, id `initialMessageId`). These are
-   * their names, the first turn's content until then (its title, `firstUtterance`).
+   * created with no first turn, and the caller sends it with their links (`sessionSend`, id `initialMessageId`). These
+   * are their names, the first turn's content until then (its title, `firstUtterance`).
    */
   fileNames?: string[];
 };
@@ -1232,7 +1230,6 @@ export type RemoteFailureKind =
   /** 选的展示 / 权限档这家不支持。 */
   | 'option-rejected'
   | 'folder-unavailable'
-  | 'attachment-missing'
   /** 问不到那台机器(离线、没回话)。 */
   | 'machine-unreachable'
   /** #6264 远程 SSH 的机器:要先在这台电脑上登录它(SSH 密码 / 口令 / 新主机指纹)。 */
@@ -1253,9 +1250,7 @@ const REMOTE_FAILURE_KIND_BY_CODE: Readonly<Record<string, RemoteFailureKind>> =
   project_not_found: 'folder-unavailable',
   project_open_failed: 'folder-unavailable',
   project_not_open: 'folder-unavailable',
-  attachment_missing: 'attachment-missing',
-  attachment_incomplete: 'attachment-missing',
-  invalid_attachment: 'attachment-missing',
+  folder_not_in_project: 'folder-unavailable',
   device_offline: 'machine-unreachable',
   timeout: 'machine-unreachable',
   // The task-host client's own refusal while the directory says that machine is away (session-host-client `connect`).
@@ -1294,7 +1289,11 @@ export type LeanPage = boolean | 'folded';
 export type SessionpageSessionSnapshotRequest = { conversationId: string; limit?: number; trim?: boolean; lean?: LeanPage };
 /** `lean`: as on a snapshot, for the snapshot a reset answer carries; batches go whole. A host that does not know it sends that snapshot whole. */
 export type SessionpageSessionAfterRequest = { conversationId: string; cursor: RecordCursor; trim?: boolean; terminalPatch?: boolean; lean?: LeanPage };
-export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage };
+/**
+ * `until`: read back as far as that turn (`SessionTimeline.getOlder`), cut to what one answer carries. A host that does
+ * not know it sends the page before `beforeTurnId`, so a reader asks again until it holds the turn.
+ */
+export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage; until?: string };
 /**
  * 手机点开一张附件卡(#7193):agent 用 `session_open_in_tab` 打开给人看的那份文件,从那台机器上按块现读
  * (不经云,与时间线同一条线)。只读这条会话**真的打开过**的文件 —— 机器拿它自己的记录核对。
@@ -1306,8 +1305,6 @@ export type SessionpageOpenedFileChunk = { size: number; etag: string; data: str
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {
-  /** The first push is the whole snapshot: the reader subscribes without reading one first. */
-  recordEvents?: true;
   conversationId: string;
   subscriptionId: string;
   cursor: RecordCursor | null;
@@ -1337,14 +1334,13 @@ export type SessionpageSessionSendRequest = {
   clientMessageId?: string;
   /** The person's explicit insert-now action; ordinary sends never set this. */
   steerIfBusy?: true;
-  /** The files sent with the turn, already in a chat's folder: what the turn shows, and the lines its agent reads (P3). */
-  files?: TurnFile[];
   /** Existing runtime-store images, used only when replaying an edited turn. */
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The linked folder pictures' sizes, as the sender measured them (`PromptInput.pictureSizes`); an older host ignores it. */
+  pictureSizes?: import('../acp/models/prompt').PromptInput['pictureSizes'];
 };
-export type { TurnFile } from '../acp/models/turn-files';
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =
   /**
@@ -1424,4 +1420,3 @@ export type SessionpageQueueAction =
   | { kind: 'reorder'; ids: string[] }
   | { kind: 'send-now'; id: string; steers: boolean };
 
-export * from './attachment-upload-contract';

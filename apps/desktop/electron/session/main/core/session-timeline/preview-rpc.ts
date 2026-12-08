@@ -39,7 +39,7 @@ export async function readSessionPreview(
 
 /** 请求来自别人,同时开着的预览必须有上限。 */
 export const MESSAGE_PREVIEW_MAX_WATCHES = 32;
-export const MESSAGE_PREVIEW_THROTTLE_MS = 1_000;
+const MESSAGE_PREVIEW_THROTTLE_MS = 1_000;
 
 type Watch = {
   topic: string;
@@ -168,7 +168,7 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     }
     const sessionId = await deps.resolveSessionId(request.agentId);
     if (isDisposed()) return rpcError('host_disposed', '这条设备频道已经拆了');
-    if (!sessionId) return rpcError('agent_not_hosted', `agent ${request.agentId} 的任务会话不在这台机器上`);
+    if (!sessionId) return rpcError('agent_not_hosted', `智能体 ${request.agentId} 的任务会话不在这台机器上`);
     if (watches.has(topic)) return subscribe(request);
 
     const watch: Watch = {

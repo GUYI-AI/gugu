@@ -23,13 +23,13 @@ export const devicesModel = replica({
   fresh: Infinity,
   // The snapshot keeps each machine's card (name, kind, online, version: what the first frame lists), not what grows with
   // the machine's use: its action list (~280 B per action, a Mac registers dozens), its session digest (up to
-  // DEVICE_SESSION_DIGEST_LIMIT rows) and its projects. Those read as "not read yet" until the read that follows at once.
+  // DEVICE_SESSION_DIGEST_LIMIT rows). Those read as "not read yet" until the read that follows at once.
   // A card is ~0.6 KB, so 8 KB holds about a dozen machines (the account block's budget leaves no more).
   persist: { maxBytes: 8192, maxEntries: 1, kept: (rows) => rows.map(deviceCard) },
 })
 
 /** A machine as the snapshot keeps it: the row without the parts whose size follows the machine's use. */
-function deviceCard({ session_digest: _digest, projects: _projects, projects_error: _projectsError, ...card }: Device): Device {
+function deviceCard({ session_digest: _digest, ...card }: Device): Device {
   if (!card.capabilities?.actions) return card
   const { actions: _actions, ...capabilities } = card.capabilities
   return { ...card, capabilities }

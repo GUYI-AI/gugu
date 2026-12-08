@@ -1,5 +1,4 @@
 import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
-import { machineOutwardProjectIds } from '../../projects/project-public-id';
 import { inArray, sql } from 'drizzle-orm';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { db } from '@main/db/client';
@@ -10,6 +9,8 @@ import { sessionPlatformModels } from '../platform-model-selection';
 import { sessionModelFromDecision } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
 import { refuseItself, sessionParentId } from '../utils';
+import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
+import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import type { SessionAction, SessionRow, SessionSnapshot } from './types';
 import {
   byLastActiveDesc,
@@ -30,10 +31,9 @@ function childrenOf(rows: SessionRow[], parentSessionId: string): SessionRow[] {
 
 async function listChildren(rows: SessionRow[], parentSessionId: string, signal?: AbortSignal): Promise<SessionSnapshot[]> {
   const summaries = await readAcpSessionSummaries();
-  const outward = await machineOutwardProjectIds();
   signal?.throwIfAborted();
   const children = await Promise.all(
-    childrenOf(rows, parentSessionId).map(async (row) => snapshot(row, summaries, await sessionModel(row), outward)),
+    childrenOf(rows, parentSessionId).map(async (row) => snapshot(row, summaries, await sessionModel(row))),
   );
   return children.sort(byLastActiveDesc);
 }
@@ -44,10 +44,9 @@ export async function childMetadata(parentSessionId: string, signal?: AbortSigna
   const parent = sql`coalesce(${sessions.parentSessionId}, json_extract(${storedConfig}, '$.parentRemote.sessionId'),
     case when json_extract(${storedConfig}, '$.spawnedByRemote.nested') = 1 then json_extract(${storedConfig}, '$.spawnedByRemote.sessionId') end)`;
   const rows = await db.select().from(sessions).where(sql`${parent} = ${parentSessionId}`);
-  const outward = await machineOutwardProjectIds();
   signal?.throwIfAborted();
   // Schema-invalid/future config has the same null semantics as the ordinary row reader.
-  return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row, outward)).sort(byLastActiveDesc);
+  return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row)).sort(byLastActiveDesc);
 }
 
 /** One page batch owns one sessions query, one summaries read and bounded model-KV reads. */
@@ -60,7 +59,7 @@ export async function readSessionDetails(sessionIds: unknown, signal?: AbortSign
   signal?.throwIfAborted();
   const rows = await db.select().from(sessions).where(inArray(sessions.id, [...new Set(sessionIds)]));
   const byId = new Map(rows.map(row => [row.id, row]));
-  const [summaries, models, reported, outward] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), sessionReportedModels(sessionIds), machineOutwardProjectIds()]);
+  const [summaries, models, reported] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), sessionReportedModels(sessionIds)]);
   // Bound preview I/O and write by index to retain request order.
   const result: unknown[] = new Array(sessionIds.length);
   let next = 0;
@@ -70,7 +69,7 @@ export async function readSessionDetails(sessionIds: unknown, signal?: AbortSign
       const id: string = sessionIds[i];
       const row = byId.get(id);
       if (!row) { result[i] = { session_id: id, preview: { error: { code: 'session_not_found', message: '这台机器上没有这条会话' } } }; continue; }
-      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null), outward);
+      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null));
       if (row.archivedAt) { result[i] = value; continue; }
       try { result[i] = { ...value, preview: await sessionPreview(id) }; }
       catch (error) { result[i] = { ...value, preview: { error: { code: 'preview_failed', message: error instanceof Error ? error.message : String(error) } } }; }
@@ -92,7 +91,7 @@ async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Prom
   const refreshed = fresh.find((row) => row.id === target.id);
   signal?.throwIfAborted();
   if (!refreshed) throw new Error('session disappeared after stop');
-  return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
+  return snapshot(refreshed, summaries, await sessionModel(refreshed));
 }
 
 export async function runTargetAction(
@@ -121,7 +120,7 @@ export async function runTargetAction(
     case 'get': {
       const summaries = await readAcpSessionSummaries();
       signal?.throwIfAborted();
-      return { ...snapshot(target, summaries, await sessionModel(target), await machineOutwardProjectIds()), preview: await sessionPreview(target.id) };
+      return { ...snapshot(target, summaries, await sessionModel(target)), ...await chatSeatOf(target), preview: await sessionPreview(target.id) };
     }
     case 'stop':
       return stopTargetSession(target, signal);
@@ -147,4 +146,16 @@ export async function runTargetAction(
     default:
       throw new Error(`${actionName} is not a session action`);
   }
+}
+
+/**
+ * Whether the session's agent sits in the chat session_get reports, read from the same roster facts its opening context
+ * reads: a session created in a group is not seated there until the join succeeds.
+ */
+async function chatSeatOf(target: SessionRow): Promise<Pick<SessionSnapshot, 'chat_membership' | 'chat_join_failure'>> {
+  const bornIn = sessionBornInChatId(target.config);
+  if (!bornIn) return {};
+  const seat = birthChatSeat(await localAgentForSession(target.id, process.env), bornIn);
+  if (!seat || seat.chatId !== bornIn) return { chat_membership: 'unconfirmed' };
+  return { chat_membership: seat.membership, ...(seat.joinFailure ? { chat_join_failure: seat.joinFailure } : {}) };
 }

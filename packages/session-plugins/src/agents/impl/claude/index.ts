@@ -149,13 +149,14 @@ export const plugin = definePlugin(
     },
     acp: {
       kind: 'supported',
+      // Mid-turn (#4846 matrix, CLI 2.1.337 + bridge 1.7.4, by effect): model, effort and mode reach the running
+      // turn's next request ⇒ `apply`. `fast` was not measured; `apply` keeps what it did before (sent at once).
       liveSettings: {
         // The bridge's ids (session-model.ts MODEL_CONFIG_ID, session-mode.ts MODE_CONFIG_ID): a setup request
         // carries the initial values under them, before the session has reported its options.
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           configId: 'model',
@@ -163,7 +164,6 @@ export const plugin = definePlugin(
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -172,14 +172,12 @@ export const plugin = definePlugin(
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         fast: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },

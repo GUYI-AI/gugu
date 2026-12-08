@@ -10,11 +10,11 @@ import { Field } from '../ui/Field'
 import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
 import { WebhookAvatar } from './MessageSenderAvatar'
-import { WebhookTargetChecklist, WebhookTargetsSummary } from './WebhookTargets'
+import { WebhookTargetSheet, WebhookTargetsSummary } from './WebhookTargets'
 import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
+import { GROUP_WEBHOOK_NAME_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import type { GroupWebhooksState } from './useGroupWebhooks'
 
 // #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
@@ -32,17 +32,16 @@ const rowNameStyle: CSSProperties = { fontWeight: 500, display: 'flex', alignIte
 const rowLineStyle: CSSProperties = { color: 'var(--muted-fg)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 const emptyStyle: CSSProperties = { textAlign: 'center', padding: '40px 8px 24px', color: 'var(--muted-fg)', display: 'flex', flexDirection: 'column', alignItems: 'center' }
 const hintStyle: CSSProperties = { fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', marginTop: 6 }
-const urlStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--bg-elevated)', padding: '6px 6px 6px 10px' }
+const urlStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', padding: '6px 6px 6px 10px' }
 const monoStyle: CSSProperties = { fontFamily: 'var(--font-family-mono)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflowWrap: 'anywhere', wordBreak: 'break-all' }
-const urlCodeStyle: CSSProperties = { ...monoStyle, flex: 1, minWidth: 0, color: 'var(--text-primary)' }
+const urlCodeStyle: CSSProperties = { ...monoStyle, flex: 1, minWidth: 0, color: 'var(--fg)' }
 const exampleStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, ...monoStyle, whiteSpace: 'pre-wrap' }
 const recordStyle: CSSProperties = { display: 'grid', gridTemplateColumns: '84px 1fr', rowGap: 6, color: 'var(--muted-fg)', padding: '12px 0' }
-const recordValueStyle: CSSProperties = { color: 'var(--text-primary)', minWidth: 0, overflowWrap: 'anywhere' }
+const recordValueStyle: CSSProperties = { color: 'var(--fg)', minWidth: 0, overflowWrap: 'anywhere' }
 const offTagStyle: CSSProperties = { fontWeight: 400 }
 const rowNameTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const emptyTitleStyle: CSSProperties = { ...settingsRowTitleStyle, margin: '12px 0 6px' }
 const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, marginTop: 8 }
-const dialogPopupClass = 'pointer-events-auto flex w-full max-w-[440px] flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--card)] text-[length:var(--font-body)] text-[var(--text-primary)] shadow-[var(--shadow-dialog)] outline-none'
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
 
@@ -63,7 +62,7 @@ export function GroupWebhookList({ webhooks, destination, head, bodyStyle, onOpe
     <>
       {head(t('group.webhooks.title'))}
       <div style={bodyStyle} data-testid="group-webhook-list">
-        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro', { name: destination.agentName }) : t('group.webhooks.intro')}</p>
+        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : t('group.webhooks.intro')}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>
             <WebhookAvatar size={44} />
@@ -110,7 +109,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
   const hook = webhooks.hooks?.find((entry) => entry.id === webhookId) ?? null
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
-  const [targetDraft, setTargetDraft] = useState<string[] | null>(null)
+  const [editingTargets, setEditingTargets] = useState(false)
   const [busy, setBusy] = useState(false)
   if (!hook) {
     return <>{head(t('group.webhooks.title'))}<div style={bodyStyle}>
@@ -134,13 +133,12 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
     toast(t(confirming === 'reset' ? 'group.webhooks.resetDone' : 'group.webhooks.deleted'), 'success')
     if (confirming === 'delete') onDeleted()
   }
-  const saveTargets = async () => {
-    if (!targetDraft) return
+  const saveTargets = async (targetUserIds: string[]) => {
     setBusy(true)
-    const row = await webhooks.update(hook, { targetUserIds: targetDraft })
+    const row = await webhooks.update(hook, { targetUserIds })
     setBusy(false)
     if (!row) return
-    setTargetDraft(null)
+    setEditingTargets(false)
     toast(t('group.webhooks.targetsSaved'), 'success')
   }
   return (
@@ -173,7 +171,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 
         <div style={settingsSectionLabelStyle}>{t('agentName' in destination ? 'group.webhooks.destination' : 'group.webhooks.targets')}</div>
         {'agentName' in destination ? <p>{t('group.webhooks.dmDestination', { name: destination.agentName })}</p>
-          : <WebhookTargetsSummary hook={hook} members={destination.members} onEdit={() => setTargetDraft(pickableTargets(hook, destination.members))} />}
+          : <WebhookTargetsSummary ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionRecord')}</div>
         <div style={recordStyle}>
@@ -198,17 +196,9 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
             <Button variant="danger" disabled={busy} data-testid="group-webhook-confirm" onClick={() => { void confirm() }}>{t(confirming === 'reset' ? 'group.webhooks.resetConfirm' : 'group.webhooks.deleteConfirm')}</Button>
           </>} />
       ) : null}
-      {targetDraft && 'members' in destination ? (
-        <WebhookDialog testId="group-webhook-targets-dialog" onClose={() => setTargetDraft(null)} title={t('group.webhooks.targetsTitle')}
-          description={t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}
-          body={<>
-            <WebhookTargetChecklist members={destination.members} selected={targetDraft} onChange={setTargetDraft} />
-            {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
-          </>}
-          actions={<>
-            <Button variant="secondary" disabled={busy} onClick={() => setTargetDraft(null)}>{t('common.cancel')}</Button>
-            <Button variant="primary" disabled={busy} data-testid="group-webhook-targets-save" onClick={() => { void saveTargets() }}>{t('group.webhooks.targetsSave')}</Button>
-          </>} />
+      {editingTargets && 'members' in destination ? (
+        <WebhookTargetSheet members={destination.members} initial={pickableTargets(hook, destination.members)} actionLabel={t('group.webhooks.targetsSave')}
+          busy={busy} error={webhooks.error} onSave={(ids) => { void saveTargets(ids) }} onClose={() => setEditingTargets(false)} />
       ) : null}
     </>
   )
@@ -224,6 +214,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   const { toast } = useToast()
   const [name, setName] = useState('')
   const [targets, setTargets] = useState<string[]>([])
+  const [pickingTargets, setPickingTargets] = useState(false)
   const [busy, setBusy] = useState(false)
   const create = async () => {
     if (!name.trim() || busy) return
@@ -245,8 +236,9 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
         {'members' in destination ? <>
           <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
-          <WebhookTargetChecklist members={destination.members} selected={targets} onChange={setTargets} />
-          <div style={hintStyle}>{t('group.webhooks.targetsHint')}</div>
+          <WebhookTargetsSummary ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
+          {pickingTargets ? <WebhookTargetSheet members={destination.members} initial={targets} actionLabel={t('common.done')}
+            onSave={(ids) => { setTargets(ids); setPickingTargets(false) }} onClose={() => setPickingTargets(false)} /> : null}
         </> : null}
         {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
       </>}
@@ -265,6 +257,7 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
+  const { t } = useTranslation('messaging')
   const layerStyle = { zIndex: useUiPopupZIndex('var(--z-modal)') }
   useBackLayer(onClose, true)
   return (
@@ -272,14 +265,16 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
       <Dialog.Portal>
         <Dialog.Backdrop forceRender style={layerStyle} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
         <Dialog.Viewport style={layerStyle} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
-          <Dialog.Popup data-testid={testId} className={dialogPopupClass}>
+          <Dialog.Surface data-testid={testId} className="max-w-[440px]">
             <div className="flex flex-col gap-3 p-6">
-              <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
+              <Dialog.Header closeLabel={t('common.close')} className="items-start p-0">
+                <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
+              </Dialog.Header>
               <Dialog.Description className="leading-relaxed text-[var(--text-secondary)]">{description}</Dialog.Description>
               {body}
             </div>
             <div className="flex justify-end gap-2 px-6 pb-6">{actions}</div>
-          </Dialog.Popup>
+          </Dialog.Surface>
         </Dialog.Viewport>
       </Dialog.Portal>
     </Dialog.Root>

@@ -12,7 +12,6 @@ import type {
   SelectedSource,
 } from '@shared/core/agents/agent-payload';
 import { sameSelection, withRegistryChoice } from '@shared/core/agents/agent-payload';
-import { AgentAccountSection } from './AgentAccountSection';
 import { AgentSourceList, type SourceKind } from './AgentSourceList';
 import { resolveHarnessState } from './harness-state';
 import {
@@ -28,33 +27,19 @@ import { InstallationOverrideCard } from './InstallationOverrideCard';
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from './agent-source-actions';
 import { ManagedVersionsRow } from './ManagedVersionsRow';
 import { useLibraryHost } from '@renderer/features/library/library-host';
-import type { AgentInstallErrorPresentation } from './agent-install';
-import { InstallProgressRow } from './InstallProgressRow';
+import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { Button } from '@renderer/lib/ui/button';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
 
 export type AgentInstallationHeader = {
-  version: string | null;
-  source: SourceKind | null;
   installed: boolean;
-  runnable: boolean;
-  busy: boolean;
-  installing: boolean;
-  updating: boolean;
-  uninstalling: boolean;
-  update: (() => void) | undefined;
-  uninstall: (() => Promise<void>) | undefined;
-  install: (() => void) | undefined;
-  /** Existing cleanup UI for the active managed mise copy, reused by the compact details dialog. */
-  managedVersions?: ReactNode;
-  /** The 高级设置 rows (source, extra arguments, env, registry), shown by the compact details dialog as its own view. */
+  program: ReactNode;
   advanced: ReactNode;
-  /** The settings page's live install row (phase, source switch, measured bytes, cancel) while installing or updating. */
-  progress: ReactNode;
-  /** The connections block (sign in / API key) once the engine can run; the settings view shows the same one. */
-  connections: ReactNode;
-  /** Why the last install or update failed; null once a new attempt starts or one succeeds. */
-  failure: AgentInstallErrorPresentation | null;
-  /** Runs a detection again (it re-reads the current PATH first). */
-  check: () => Promise<void>;
+  hasUpdate: boolean;
+  busy: boolean;
+  reset: (() => void) | undefined;
+  uninstall: (() => Promise<void>) | undefined;
 };
 
 type InstallSectionProps = {
@@ -63,8 +48,6 @@ type InstallSectionProps = {
   agentPayload: AgentPayload | undefined;
   /** Platform-specific install options from the agent payload. */
   installOptions: InstallOption[];
-  /** Link to installation documentation, null if not set. */
-  installDocs?: string | null;
   renderPage?: (installation: AgentInstallationHeader) => ReactNode;
   manageOldVersions?: boolean;
 };
@@ -74,10 +57,11 @@ export const InstallSection = observer(function InstallSection({
   agentId,
   agentPayload,
   installOptions,
-  installDocs,
   renderPage,
   manageOldVersions = false,
 }: InstallSectionProps) {
+  const { translate } = useSessionMessages();
+  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const vm = useAgentInstallationStatus(agentId, agentPayload);
   const host = useLibraryHost();
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
@@ -155,14 +139,12 @@ export const InstallSection = observer(function InstallSection({
   );
 
   /** 状态判据与图标网格**同一个函数** —— ❌ 两处各算一遍就是 #6101 那格 bug 的形状。 */
+  const hasUpdate = !!describedInstall?.updateAvailable;
   const state = resolveHarnessState({
     reading: vm.data?.reading ?? agentPayload?.reading ?? 'not-detected',
     status: vm.status,
     busy: vm.isInstalling || vm.isUpdating,
-    // 另几条腿的程序有新版本也算(#6335)—— 顶上那一行与「更新」按钮说同一件事。
-    updateAvailable:
-      !!describedInstall?.updateAvailable ||
-      (vm.data?.programs ?? []).slice(1).some((program) => program.managedUpdateAvailable),
+    updateAvailable: hasUpdate,
   });
 
   const onInstall = () => {
@@ -189,36 +171,15 @@ export const InstallSection = observer(function InstallSection({
     setManualOpen(false);
   };
 
-  /**
-   * 点「自定义路径」那一行的「指定… / 修改」:只是把输入卡打开。
-   *
-   * ❌ 不在这一下改选中态:从前这里会先把选中态改成 `{kind:'path', path:''}`,于是还没填任何东西,
-   * 「在用」那一行就先跳了一下;点「取消」之后选中态也回不去。真正的切换发生在校验通过那一刻
-   * (`onOverrideResolved`)。预填值照旧来自已存的那一份(#6087)。
-   */
-  const openManual = () => setManualOpen(true);
-
-  /**
-   * 自定义可执行文件路径那张输入卡。
-   *
-   * 已经在用一个手动指定的目标时它常驻(不然用户没地方改它);点「高级」里那一项也能把它开出来。
-   * ❌ 判据不能写成「选中的那一份好不好使」—— 手动指定过一个能跑的目标之后再点它,
-   * 界面会一个像素都不变(owner 实遇,#6087)。
-   */
-  const manualSlot = manualOpen ? (
-    // 输入框里的点击 ❌ 不冒泡成「切到这一行」。
-    <div onClick={(e) => e.stopPropagation()}>
-      <InstallationOverrideCard
-        /* 换了一家 / 换了预填值就重新播种输入框 —— ❌ 不靠组件自己 `useState(initial)`:
-           那一份只在挂载时读一次,留在屏幕上的会是上一次的文字。 */
-        key={`${agentId}:${manualInitialValue}`}
-        vm={vm}
-        initialValue={manualInitialValue}
-        onResolved={onOverrideResolved}
-        onCancel={() => setManualOpen(false)}
-      />
-    </div>
-  ) : undefined;
+  const manualSlot = manualOpen && (
+    <InstallationOverrideCard
+      key={`${agentId}:${manualInitialValue}`}
+      vm={vm}
+      initialValue={manualInitialValue}
+      onResolved={onOverrideResolved}
+      onCancel={() => setManualOpen(false)}
+    />
+  );
 
   /** 手动指定下载源。undefined = 自动 —— 存下来的 `used` 里就不带 registry。 */
   const onRegistryChange = (registry: string | undefined) => {
@@ -280,76 +241,45 @@ export const InstallSection = observer(function InstallSection({
     managedCopy,
     managedInstall,
     registry: selectedSource.registry,
-    companionUpdate: (vm.data?.programs ?? []).slice(1).some((program) => program.managedUpdateAvailable),
   });
-  const onManagedUpdate = update
+  const install = managedInstall ? onInstall : undefined;
+  const upgrade = inUse === 'managed' && update
     ? () => void (update.kind === 'update' ? vm.update : vm.install)(update.method, update.registry)
-    : undefined;
-
+    : inUse !== 'managed' && (describedInstall?.updateAvailable || update) ? install : undefined;
   const installed = (vm.data?.reading ?? agentPayload?.reading ?? 'not-detected') !== 'not-detected';
-  const canUninstall = canUninstallManagedSource(agentPayload, managedCopy, state);
-  const managedVersions = manageOldVersions && inUse === 'managed' && describedInstall?.provenance.kind === 'mise'
-    ? <ManagedVersionsRow key={`${host.key}:${agentId}`} agentId={agentId} name={agentPayload?.name ?? agentId} disabled={vm.isInstalling || vm.isUpdating || vm.isUninstalling || host.remote?.online === false} /> : undefined;
-  const sources = (
-    <AgentSourceList
-      vm={vm}
-      agentPayload={agentPayload}
-      inUse={inUse}
-      local={localCopy}
-      managed={managedCopy}
-      custom={customCopy}
-      canInstall={!!managedInstall}
-      sourceOnly={!!renderPage}
-      canUninstall={canUninstall}
-      installDocs={installDocs}
-      onSelect={onSelect}
-      onInstall={onInstall}
-      onUpdate={onManagedUpdate}
-      onOpenCustom={openManual}
-      customEditor={manualSlot}
-      managedVersions={managedVersions}
-    />
-  );
-  const runnable = vm.status === 'available' && state !== 'broken';
   const busy = vm.isInstalling || vm.isUpdating || vm.isUninstalling;
-  const ready = runnable && state !== 'installing' && !vm.isUninstalling && !vm.lastInstallError && !vm.lastUpdateError;
-  const connections = ready && agentPayload ? <AgentAccountSection agent={agentPayload} /> : null;
-  const advanced = (panel: boolean) => (
-    <AgentAdvancedSection key={`${host.key}:${agentId}`} compact panel={panel} agentId={agentId} registries={registries} registry={selectedSource.registry} onRegistryChange={onRegistryChange}>
-      {panel && sources}
-      {/* The sources' versions could not be read (again): said where they are listed. */}
-      {registries.length > 0 ? <RefreshFailed reading={sourceVersions} /> : null}
+  const uninstall = canUninstallManagedSource(agentPayload, managedCopy, state) ? vm.uninstall : undefined;
+  const program = <>
+    <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
+      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
+      install={install} upgrade={upgrade} onSelect={onSelect} />
+    <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
+  </>;
+  return (
+    <AgentAdvancedSection agentId={agentId} registries={registries} registry={selectedSource.registry}
+      onRegistryChange={onRegistryChange} render={(advanced, reset) => renderPage ? renderPage({
+        installed, program, advanced, hasUpdate: hasUpdate || !!upgrade, busy, reset,
+        uninstall,
+      }) : <>
+        {program}
+        {advanced}
+        {reset && <Button size="sm" variant="ghost" disabled={busy} onClick={reset}>{translate('agentsPage.resetToDefaults')}</Button>}
+        {uninstall && <Button size="sm" variant="ghost" disabled={busy} onClick={() => requestUninstall(agentPayload?.name ?? agentId, uninstall)}>{translate('apps.uninstallAction')}</Button>}
+        {confirmation}
+      </>}>
+      {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
+      <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
+        control={<div className="flex gap-2">
+          {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
+          <Button variant="outline" size="sm" data-testid="manual-override-open" disabled={busy} onClick={() => setManualOpen(true)}>
+            {translate(customCopy ? 'agentsPage.customEdit' : 'agentsPage.sourceSpecify')}
+          </Button>
+        </div>}>
+        {manualSlot}
+      </SettingsRow>
+      {manageOldVersions && (managedCopy?.provenance.kind === 'mise'
+        ? <ManagedVersionsRow agentId={agentId} name={agentPayload?.name ?? agentId} disabled={busy || host.remote?.online === false} />
+        : managedInstall && <SettingsRow title={translate('agentsPage.oldVersions')} description={translate('agentsPage.oldVersionsNoOld')} />)}
     </AgentAdvancedSection>
   );
-  const settings = (
-    <>
-      {sources}
-      {/* The installation read before (or the library row standing in), its re-read failed: said with a retry. */}
-      <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
-      {connections}
-      {advanced(false)}
-    </>
-  );
-  if (!renderPage) return settings;
-  return renderPage({
-    version: describedInstall?.version ?? null,
-    source: inUse,
-    installed,
-    runnable,
-    busy,
-    installing: vm.isInstalling,
-    updating: vm.isUpdating,
-    uninstalling: vm.isUninstalling,
-    update: onManagedUpdate,
-    uninstall: canUninstall ? vm.uninstall : undefined,
-    install: managedInstall ? onInstall : undefined,
-    managedVersions,
-    advanced: advanced(true),
-    progress: vm.isInstalling || vm.isUpdating
-      ? <InstallProgressRow progress={vm.installProgress} onCancel={() => void vm.cancelInstall()} compact />
-      : null,
-    connections,
-    failure: vm.lastInstallError ?? vm.lastUpdateError,
-    check: vm.refresh,
-  });
 });

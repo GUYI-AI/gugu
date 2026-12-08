@@ -7,8 +7,8 @@ import { skipMobileTransition } from './navigateMobile'
 export type PhoneChatMotionState = { shown: boolean; enabled: boolean; place: string | null; onBack: () => void }
 const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
 
-/** One interaction drives the existing page and its actual root underneath; no copied chat tree. */
-export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement, dim: HTMLElement,
+/** One interaction drives the existing page and its actual root underneath (the list pages and their tab bar); no copied chat tree. */
+export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLElement[], dim: HTMLElement,
   state: () => PhoneChatMotionState, ios: boolean) {
   let controls: { stop(): void } | undefined
   let generation = 0
@@ -24,10 +24,11 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
     for (const property of ['border-radius', 'opacity']) page.style.removeProperty(property)
     if (state().shown) page.style.removeProperty('transform')
     else page.style.transform = 'scale(0)'
-    underlay.style.removeProperty('transform'); dim.style.removeProperty('opacity'); dim.style.removeProperty('display')
+    for (const element of underlay()) element.style.removeProperty('transform')
+    dim.style.removeProperty('opacity'); dim.style.removeProperty('display')
   }
   const backdrop = (x: number, opacity: number) => {
-    underlay.style.transform = `translateX(${x}px)`
+    for (const element of underlay()) element.style.transform = `translateX(${x}px)`
     dim.style.display = 'block'; dim.style.opacity = String(opacity)
   }
   const paintSlide = (x: number) => {
@@ -53,7 +54,9 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
   const slideBack = (velocity = 0) => {
     const place = state().place
     finishing = true
-    spring(distance, width(), paintSlide, () => commit(place), velocity)
+    // The page is gone once less than a pixel of it is left on screen: leave then, ❌ after the spring's sub-pixel tail
+    // settles. Waiting for rest kept the list on screen without its tab bar for ~0.5 s on every back (owner 12-05).
+    spring(distance, width(), (x) => { if (x < width() - 1) paintSlide(x); else commit(place) }, () => commit(place), velocity)
   }
   const back = () => {
     if (!canBack()) return false

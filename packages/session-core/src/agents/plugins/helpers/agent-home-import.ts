@@ -3,6 +3,7 @@ import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
+import { parseEnv } from 'node:util';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomeGroupId, AgentHomeImportPath } from '../capabilities/session-bundle';
@@ -18,24 +19,24 @@ import {
 export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
-import {
-  AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
+import { AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
 export const AGENT_HOME_MARKER = '.gugu-agent-home.json';
-export const AGENT_HOME_PENDING = '.gugu-agent-home.pending.json';
 const FILE_LIMIT = 50 * 1024 * 1024;
 
 export class AgentHomeNotImported extends Error {
-  readonly code: typeof AGENT_HOME_NOT_IMPORTED | typeof AGENT_HOME_IMPORT_REQUIRED;
-  constructor(readonly providerId: string, options?: ErrorOptions & { choiceRequired?: boolean }) {
-    super(`In Settings → Subscriptions, import local configuration or sign in to ${providerId}. On a server, run gugu-server agent-home import ${providerId} to import, or use its sign-in flow if you chose Skip.`, options);
+  readonly code = AGENT_HOME_NOT_IMPORTED;
+  constructor(readonly providerId: string, options?: ErrorOptions) {
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with gugu-server agent-home import ${providerId}.`, options);
     this.name = 'AgentHomeNotImported';
-    this.code = options?.choiceRequired ? AGENT_HOME_IMPORT_REQUIRED : AGENT_HOME_NOT_IMPORTED;
   }
 }
 export type AgentHomeImportStage = 'configuration' | 'history' | 'sign-in' | 'marker';
+
+/** Gugu's copy of an item already differs from what would be imported: it is the person's, and is never replaced. */
+class ManagedConfigurationDiffers extends Error {}
 
 export class AgentHomeMigrationFailure extends Error {
   constructor(readonly stage: AgentHomeImportStage, cause: unknown) {
@@ -48,7 +49,7 @@ export type AgentHomeImportIssue = {
   path: string;
   reason:
     | 'symlink' | 'sensitive' | 'database' | 'tooLarge' | 'sourceChanged' | 'unreadable'
-    | 'excluded' | 'historyLimit';
+    | 'excluded' | 'historyLimit' | 'kept';
 };
 export type AgentHistoryImportSummary = { imported: number; skipped: number; sessionBytes: number; limitBytes: number };
 export type AgentHomeMarker = {
@@ -72,7 +73,7 @@ type Item = {
   linkTarget?: string;
   sourceFile?: string; sourceRoot?: string;
 };
-type SnapshotItem = Item & { bytes: Buffer };
+type SnapshotItem = Item & { bytes: Buffer; source?: Buffer };
 export type AgentHomeDiffState =
   | 'unchanged' | 'userChanged' | 'guguChanged' | 'bothChanged' | 'userAdded' | 'userDeleted';
 export type AgentHomeDiffEntry = { id: string; path: string; group: AgentHomeGroupId; state: AgentHomeDiffState; uncertain?: boolean; revision: string;
@@ -401,7 +402,7 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
       }
       const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
       items.push(item);
-      snapshots.push({ ...item, bytes: projected });
+      snapshots.push({ ...item, bytes: projected, source: content });
     }
   }
 }
@@ -426,12 +427,36 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
     if (!object(value) || typeof value.importedAt !== 'string' || !object(value.files) || !Array.isArray(value.groups)) {
       throw new Error('Managed configuration import record is invalid');
     }
-    return value as AgentHomeMarker;
+    const marker = value as AgentHomeMarker;
+    if (filename === AGENT_HOME_MARKER && await splitWholeFileBaselines(home, marker)) await writeMarker(home, marker);
+    return marker;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
-export function readAgentHomePending(home: ResolvedAgentHome): Promise<AgentHomeMarker | null> {
-  return readAgentHomeMarker(home, AGENT_HOME_PENDING);
+/**
+ * @@@whole-file-split - a file once imported whole (Codex `config.toml`) can later be declared as key projections (settings
+ * without `mcp_servers`, and `mcp_servers` on its own). The whole-file baseline still vouches for every projection while the
+ * source is byte-identical to it; otherwise the projections start without a baseline, so a difference is asked, never guessed.
+ * Every group the file fed counts as imported, because the whole file was.
+ */
+async function splitWholeFileBaselines(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
+  const declared = importDeclarations(home);
+  const whole = new Set(declared.filter(({ spec }) => !spec.keys && !spec.omitKeys).map(({ path }) => path));
+  const parts = declared.filter(({ path, spec }) => (spec.keys || spec.omitKeys) && !whole.has(path)
+    && marker.files[path] !== undefined && marker.files[itemId(path, spec)] === undefined);
+  if (!parts.length) return false;
+  for (const path of new Set(parts.map((part) => part.path))) {
+    let raw: Buffer | null = null;
+    try { raw = await snapshot(home.userConfigRoot, resolve(home.userConfigRoot, path)); } catch { raw = null; }
+    const unchanged = raw !== null && hash(raw) === marker.files[path];
+    for (const { group, spec } of parts.filter((part) => part.path === path)) {
+      if (unchanged) marker.files[itemId(path, spec)] = hash(project(raw!, spec, group));
+      if (!marker.groups.includes(group)) marker.groups.push(group);
+    }
+    delete marker.files[path];
+  }
+  return true;
 }
+
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
   const destination = join(home.shadowHome, filename), temporary = `${destination}.${randomUUID()}`;
   await disk.writeFile(temporary, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
@@ -457,7 +482,7 @@ async function writeItem(
     guard?.(null, before);
     if (before === first.hash) return;
     if (before && mode !== 'reimport')
-      throw new Error('Managed configuration already differs at ' + first.target);
+      throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + first.target);
     const temporary = target + '.' + randomUUID();
     try {
       if (first.linkTarget !== undefined)
@@ -484,14 +509,16 @@ async function writeItem(
       const current = parseDocument(managed, item.spec.path);
       return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
     });
-    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
+    if (conflict) throw new ManagedConfigurationDiffers(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
     if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
     // A CLI may have written defaults while it was being discovered. Add selected values
     // without removing unrelated runtime settings on the first import.
-    const current = existing ? parseDocument(existing, target) : {};
+    // An old generated overlay is replaced, as a whole file was.
+    const legacy = !!existing && mode === 'upgrade' && items.some((item) => item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8')));
+    const current = existing && !legacy ? parseDocument(existing, target) : {};
     for (const item of items) {
       const subset = parseDocument(item.bytes, item.spec.path);
       if (mode === 'reimport') {
@@ -500,7 +527,10 @@ async function writeItem(
       }
       if (object(subset)) Object.assign(current, subset);
     }
-    bytes = Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
+    // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes (comments, layout).
+    const source = first.source && parseDocument(first.source, first.spec.path);
+    bytes = source && stable(source) === stable(current) ? first.source!
+      : Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
   }
   if (existing) await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
   const temporary = existing ? `${target}.${randomUUID()}` : target;
@@ -634,7 +664,8 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
     providerId: home.providerId, userRoot: home.userConfigRoot, marker, newestMtime, sourceUpdated,
     groups: home.importGroups.map((group) => {
       const members = items.filter((item) => item.group === group.id);
-      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0) };
+      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0),
+        imported: !!marker && !marker.skipped && marker.groups.includes(group.id) };
     }),
     issues,
     mcpSecrets, mcpNames, projectMcpCount
@@ -642,11 +673,8 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
 }
 type AgentHomeImportOptions = {
   groups: ReadonlySet<AgentHomeGroupId>; now?: Date; migratedFrom?: 'shared';
-  historyPaths?: readonly string[];
-  historyIssues?: readonly AgentHomeImportIssue[];
   skip?: boolean;
-  upgradeSummary?: (issues: readonly AgentHomeImportIssue[]) => Pick<AgentHomeMarker, 'oldSessionsSkipped' | 'upgradeIssues' | 'historyImport'>;
-  prepareAfterPublish?: () => Promise<void>;
+  upgradeSummary?: (issues: readonly AgentHomeImportIssue[]) => Pick<AgentHomeMarker, 'upgradeIssues'>;
   afterCommit?: () => Promise<Pick<AgentHomeMarker, 'upgradeSignIn' | 'terminalNeedsSignIn'> | void>;
 };
 
@@ -692,11 +720,7 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
   try {
     const originalMarker = await readAgentHomeMarker(home);
     if (originalMarker && (!originalMarker.skipped || !options.groups.size)) return { marker: originalMarker, issues: [] };
-    const pendingMarker = options.prepareAfterPublish ? await readAgentHomePending(home) : null;
-    if (options.migratedFrom && !pendingMarker)
-      await checkAgentHomeImportSpace([
-        { home, groups: options.groups, historyPaths: options.historyPaths }
-      ]);
+    if (options.migratedFrom) await checkAgentHomeImportSpace([{ home, groups: options.groups }]);
     const apply = async (target: ResolvedAgentHome) => {
       const existing = target === home ? originalMarker : await readAgentHomeMarker(target);
       if (existing && (!existing.skipped || !options.groups.size)) return { marker: existing, issues: [] };
@@ -707,8 +731,8 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
         if (conflict) throw new Error(`Managed configuration already differs at ${conflict.path}; review the differences in Settings → Subscriptions before importing`);
       }
       await makeDirectory(target, target.configRoot);
-      const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
-      const linkIssues: AgentHomeImportIssue[] = [];
+      const root = options.groups.size ? await realSource(home.userConfigRoot) : home.userConfigRoot;
+      const notWritten: AgentHomeImportIssue[] = [];
       const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
       const { items, issues } = options.groups.size ? await collect(target, {
         root, groups: options.groups, strict: () => true,
@@ -716,19 +740,18 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
           for (const entries of byTarget(snapshots)) {
             try { await writeItem(target, entries, mode); }
             catch (error) {
-              // An OS-refused link is skipped while the other items finish importing.
-              if ((error as NodeJS.ErrnoException).syscall !== 'symlink') throw error;
-              linkIssues.push({ path: entries[0]!.path, reason: 'symlink' });
+              // An OS-refused link, or an item already changed in Gugu (the harness runs in Gugu's root before any
+              // import, so a setting changed there is the person's), is skipped while the other items finish importing.
+              if (error instanceof ManagedConfigurationDiffers && mode !== 'repair') notWritten.push({ path: entries[0]!.path, reason: 'kept' });
+              else if ((error as NodeJS.ErrnoException).syscall === 'symlink') notWritten.push({ path: entries[0]!.path, reason: 'symlink' });
+              else throw error;
             }
           }
         },
       }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
-      // A link that was not made is not imported: the marker records only what landed.
-      const notLinked = new Set(linkIssues.map((entry) => entry.path));
-      issues.push(...linkIssues);
-      stage = 'history';
-      if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
-      issues.push(...options.historyIssues ?? []);
+      // An item that was not written is not imported: the marker records only what landed.
+      const notLinked = new Set(notWritten.map((entry) => entry.path));
+      issues.push(...notWritten);
       const marker: AgentHomeMarker = {
         importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot, groups: [...options.groups],
         files: Object.fromEntries(items.filter(item => !notLinked.has(item.path)).map(item => [item.id, item.hash])),
@@ -737,25 +760,17 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
         ...options.upgradeSummary?.(issues),
       };
       stage = 'marker';
-      if (options.prepareAfterPublish) {
-        await writeMarker(target, marker, AGENT_HOME_PENDING);
-        if (existing?.skipped) await disk.rm(join(target.shadowHome, AGENT_HOME_MARKER), { force: true });
-      } else await writeMarker(target, marker);
+      await writeMarker(target, marker);
       return { marker, issues };
     };
-    const result = pendingMarker ? { marker: pendingMarker, issues: pendingMarker.upgradeIssues ?? [] }
-      : options.migratedFrom ? await stageAgentHomeUpgrade(home, apply) : await apply(home);
-    stage = 'history';
-    // Native indexes contain absolute paths, so initialize only after publication at the final root.
-    await options.prepareAfterPublish?.();
+    const result = options.migratedFrom ? await stageAgentHomeUpgrade(home, apply) : await apply(home);
     stage = 'sign-in';
     // Path-scoped credentials (for example Keychain) must use the final managed home.
     const upgrade = await options.afterCommit?.();
-    if (!upgrade && !options.prepareAfterPublish) return result;
+    if (!upgrade) return result;
     stage = 'marker';
     const marker = { ...result.marker, ...upgrade };
     await writeMarker(home, marker);
-    if (options.prepareAfterPublish) await disk.rm(join(home.shadowHome, AGENT_HOME_PENDING), { force: true });
     return { ...result, marker };
   } catch (error) {
     if (options.migratedFrom) throw new AgentHomeMigrationFailure(stage, error);
@@ -763,6 +778,78 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
   }
 }
 
+
+/**
+ * Brings the person's own sign-in into Gugu's root as the harness declares it (`configRoot.signIn`), and says what came
+ * of it: `reference` when everything the person signed in with is now usable in Gugu, `relogin` when one of their
+ * credential stores (`credentialPaths`) was not brought, nothing when they have no sign-in to bring.
+ * - `link`: a store of theirs is linked (a trailing `/`: a directory), never copied, so a token refresh on either side
+ *   is seen by both. Only what exists in their root is linked; an empty directory the harness made in Gugu's root gives
+ *   way, anything else there is Gugu's and is kept. Their root is never written.
+ * - `keys`: named top-level keys of a JSON or dotenv file are copied when Gugu's file does not have them yet.
+ */
+export async function referenceSignIn(home: ResolvedAgentHome): Promise<'reference' | 'relogin' | undefined> {
+  // covered: a store of theirs that Gugu's root now has what it needs from; brought: something actually came over.
+  const linked = await linkSignIn(home), copied = await copySignInKeys(home);
+  const covered = [...linked, ...copied.covered];
+  const isCovered = (path: string) => covered.some((item) => path === item || path.startsWith(`${item}/`));
+  for (const path of home.credentialPaths) {
+    if (!isCovered(path) && await pathExists(join(home.userConfigRoot, localPath(path)))) return 'relogin';
+  }
+  return linked.length || copied.brought ? 'reference' : undefined;
+}
+
+function pathExists(path: string): Promise<boolean> {
+  return disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
+}
+
+async function linkSignIn(home: ResolvedAgentHome): Promise<string[]> {
+  const linked: string[] = [];
+  for (const declared of home.signIn?.link ?? []) {
+    const directory = declared.endsWith('/'), path = declared.replace(/\/$/, '');
+    const from = join(home.userConfigRoot, localPath(path)), to = join(home.configRoot, localPath(path));
+    if (!await pathExists(from)) continue;
+    const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) { linked.push(path); continue; }
+    if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) continue;
+    if (existing) await disk.rmdir(to);
+    await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
+    await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
+    linked.push(path);
+  }
+  return linked;
+}
+
+function readSignInDocument(root: string, path: string): Promise<Record<string, unknown> | null> {
+  return disk.readFile(join(root, localPath(path))).then(
+    (bytes) => basename(path).startsWith('.env') ? { ...parseEnv(bytes.toString('utf8')) } : parseDocument(bytes, path),
+    (error: unknown) => { if (missing(error)) return null; throw error; });
+}
+
+async function copySignInKeys(home: ResolvedAgentHome): Promise<{ covered: string[]; brought: boolean }> {
+  const covered: string[] = [];
+  let brought = false;
+  for (const { path, keys } of home.signIn?.keys ?? []) {
+    const source = await readSignInDocument(home.userConfigRoot, path);
+    if (!source) continue;
+    // `*_KEY` names every key ending in `_KEY`.
+    const wanted = Object.keys(source).filter((key) => source[key] !== ''
+      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+    if (!wanted.length) { covered.push(path); continue; }
+    const next = { ...await readSignInDocument(home.configRoot, path) };
+    for (const key of wanted) if (!Object.hasOwn(next, key)) next[key] = source[key];
+    const target = join(home.configRoot, localPath(path)), temporary = `${target}.gugu-${randomUUID()}`;
+    await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await disk.writeFile(temporary, basename(path).startsWith('.env')
+      ? Object.entries(next).map(([key, value]) => `${key}=${JSON.stringify(String(value))}\n`).join('')
+      : `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    await disk.rename(temporary, target);
+    brought = true;
+    // A key Gugu's file already had with another value was kept: that sign-in is not the person's.
+    if (wanted.every((key) => next[key] === source[key])) covered.push(path);
+  }
+  return { covered, brought };
+}
 
 /** Stream resumable transcripts separately from the configuration-file budget. */
 export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: readonly string[], sourceRoot?: string, signal?: AbortSignal): Promise<AgentHomeImportIssue[]> {

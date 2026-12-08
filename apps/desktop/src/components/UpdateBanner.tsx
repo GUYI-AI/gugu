@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Download, CheckCircle2, AlertTriangle } from '@/lib/icons'
-import { useNotice } from '../lib/notices'
+import { persistentNotices, useNotice } from '../lib/notices'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -28,7 +28,7 @@ const updateLog = rendererLogger('update-banner')
 export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePlacement }) {
   const { t } = useTranslation('main')
   const model = useUpdateBannerState(placement)
-  const { phase, failReason, dismissed } = model
+  const { phase, failReason } = model
 
   // @@@4891 状态码/原始报错进日志不进横幅:HTTP 码对客服定位有用、对用户没有意义(owner 拍板)。
   // rendererLogger 会回传主进程,落 userData/logs/gugu-main.log —— 用户报问题时可随反馈勾选一并上传(#4899)。
@@ -48,7 +48,7 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePla
   const labels = updateBannerLabels(model, t)
 
   // 手机上是横幅位上的一条常驻提示(桌面在栏底,见下);关闭钮与「稍后」都只收起这一次。
-  useNotice('app-update', placement === 'floating' && visible && !dismissed ? renderUpdateNotice(model, labels, t) : null)
+  useNotice('app-update', placement === 'floating' && visible ? renderUpdateNotice(model, labels, t) : null)
 
   return visible && placement === 'rail' ? renderUpdateRail(model, labels, t) : null
 }
@@ -56,7 +56,6 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePla
 function useUpdateBannerState(placement: UpdatePlacement) {
   const [phase, setPhase] = useState<UpdatePhase>('idle')
   const [version, setVersion] = useState<string | null>(null)
-  const [dismissed, setDismissed] = useState(false)
   // The host rechecks the feed before restarting or downloading a newer build.
   // ❌ A click does not mean restarting yet: the host may report a newer build that still needs downloading.
   const [installing, setInstalling] = useState<UpdateInstallation>(false)
@@ -81,7 +80,6 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           const restarting = detail.status === 'installing'
           phaseRef.current = 'ready'
           setPhase('ready')
-          setDismissed(false)
           installInFlight.current = restarting
           setInstalling(restarting ? 'restarting' : false)
           break
@@ -96,13 +94,10 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           break
         case 'downloaded-manual':
           setPhase('manual-install')
-          setDismissed(false)
           break
         case 'available':
           setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
           setPhase(updateAvailablePhase)
-          // A background check must preserve a dismissed failure until retry.
-          if (phaseRef.current !== 'failed') setDismissed(false)
           break
         case 'error':
           if (phaseRef.current !== 'downloading' && !installInFlight.current) break
@@ -112,7 +107,6 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           // A replacement download can fail after the user already pressed Install.
           setInstalling(false)
           installInFlight.current = false
-          setDismissed(false)
           break
       }
     }
@@ -142,7 +136,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     void Promise.resolve(platform.installUpdate())
       .catch(() => { installInFlight.current = false; setInstalling(false) })
   }
-  return { phase, version, dismissed, setDismissed, installing, percent, failReason, install, startDownload }
+  return { phase, version, installing, percent, failReason, install, startDownload }
 }
 
 // @@@5576 The About rail can show background progress. The floating banner stays quiet
@@ -158,11 +152,6 @@ function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
 
 type UpdateBannerState = ReturnType<typeof useUpdateBannerState>
 type UpdateBannerLabels = ReturnType<typeof updateBannerLabels>
-
-function updateFailureText(failReason: UpdateErrorReason | null, t: TFunction<'main'>): string {
-  if (!failReason) return t('shell.update.errorFallback')
-  return failReason.code === 'raw' ? failReason.message : t(`shell.update.errors.${failReason.code}`)
-}
 
 function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t: TFunction<'main'>) {
   const ready = phase === 'ready'
@@ -181,7 +170,8 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
             ? t('shell.update.availableVersion', { version: version.replace(/^v/, '') })
             : t('shell.update.availableTitle')
   const sub = failed
-    ? updateFailureText(failReason, t)
+    ? (!failReason ? t('shell.update.errorFallback')
+      : failReason.code === 'raw' ? failReason.message : t(`shell.update.errors.${failReason.code}`))
     : manualInstall
       ? t('shell.update.manualDescription')
       : ready
@@ -193,12 +183,12 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
 }
 
 function renderUpdateNotice(
-  { phase, percent, installing, setDismissed, startDownload, install }: UpdateBannerState,
+  { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
 ) {
   return {
-    title, ongoing: true, onDismiss: () => setDismissed(true),
+    title, ongoing: true,
     icon: failed ? <AlertTriangle size={16} /> : ready || manualInstall ? <CheckCircle2 size={16} /> : <Download size={16} />,
     description: <div data-testid={AUTOMATION_TEST_IDS.updateBanner} data-phase={phase} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div>{sub}</div>
@@ -212,7 +202,7 @@ function renderUpdateNotice(
               style={{
                 height: '100%',
                 width: `${percent === null ? 0 : Math.round(percent)}%`,
-                background: 'var(--accent)',
+                background: 'var(--primary)',
                 // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
                 transition: 'width var(--transition-normal)',
               }}
@@ -235,7 +225,7 @@ function renderUpdateNotice(
           >
             {failed ? t('shell.update.retry') : t('shell.update.download')}
           </button>
-          <button type="button" onClick={() => setDismissed(true)} style={laterBtnStyle}>
+          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
             {t('shell.update.later')}
           </button>
         </div>
@@ -253,7 +243,7 @@ function renderUpdateNotice(
           >
             {updateInstallLabel(installing, t)}
           </button>
-          <button type="button" onClick={() => setDismissed(true)} style={laterBtnStyle}>
+          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
             {t('shell.update.later')}
           </button>
         </div>
@@ -289,7 +279,7 @@ function primaryBtnStyle(busy: boolean): React.CSSProperties {
   return {
     flex: 1, height: 32, borderRadius: 'var(--radius-control)', border: 'none',
     cursor: busy ? 'default' : 'pointer',
-    background: 'var(--accent)', color: 'var(--text-on-accent)',
+    background: 'var(--primary)', color: 'var(--primary-fg)',
     fontSize: 'var(--font-body)', fontWeight: 600, opacity: busy ? 0.6 : 1,
   }
 }

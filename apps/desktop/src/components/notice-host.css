@@ -4,8 +4,8 @@
  * 与本文件谁先谁后取决于加载顺序,同权重就是靠运气 —— 明暗主题那两条(`[data-sonner-theme]`)更是天然比 `.class` 高。
  */
 .gugu-notices[data-sonner-toaster][data-sonner-theme] {
-  --normal-bg: var(--surface-white);
-  --normal-text: var(--text-on-white);
+  --normal-bg: var(--card);
+  --normal-text: var(--fg);
   --normal-border: transparent;
   --border-radius: var(--radius-surface);
   font-family: inherit;
@@ -72,7 +72,7 @@
   inset: 8px 10px -8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
-  background: var(--surface-white);
+  background: var(--card);
 }
 .gugu-notice-deck-peek[data-depth='2']::before {
   content: '';
@@ -87,8 +87,8 @@
   padding: 16px 16px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
-  background: var(--surface-white);
-  color: var(--text-primary);
+  background: var(--card);
+  color: var(--fg);
   font-size: var(--font-body);
   line-height: var(--lh-body);
 }
@@ -112,6 +112,16 @@
   background: var(--muted);
   color: var(--text-secondary);
 }
+/* 铃铛里没有头像的那几类(卡片、密码、事件):同卡片上的图标。 */
+.gg-notification-icon {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  color: var(--text-secondary);
+}
+.gg-notification-icon[data-tier='error'],
+.gg-notification-icon[data-tier='warning'],
 .gugu-notice-card[data-tier='error'] .gugu-notice-card-icon,
 .gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon {
   color: var(--danger-fg);
@@ -141,14 +151,21 @@
   overflow-wrap: anywhere;
   font-size: var(--font-size-xs, 11px);
 }
+/* 翻页 + 两个按钮放不下一行(中文的长按钮)时折行:两个按钮一起落到下一行靠右,❌ 被卡片边裁掉。 */
 .gugu-notice-card-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   margin-top: 12px;
 }
 .gugu-notice-card-spacer {
   flex: 1;
+}
+.gugu-notice-card-buttons {
+  display: flex;
+  gap: 6px;
 }
 .gugu-notice-card-close {
   position: absolute;

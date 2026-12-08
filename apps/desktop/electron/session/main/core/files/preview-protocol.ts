@@ -426,7 +426,7 @@ function withDeadline<T>(work: Promise<T>, ms: number, onTimeout: () => T): Prom
       try { resolve(onTimeout()); }
       catch (error) { reject(error); }
     }, ms);
-    timer.unref?.();
+    timer.unref();
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -703,7 +703,7 @@ function readRemoteChunk(
       cleanup();
       reject(Object.assign(new Error('remote read timed out'), { code: 'timeout' }));
     }, REMOTE_CHUNK_TIMEOUT_MS);
-    timer.unref?.();
+    timer.unref();
     signal?.addEventListener('abort', abort, { once: true });
     events.emit(remotePreviewReadChannel, { requestId, projectId, workspaceId, ...chunk });
   });

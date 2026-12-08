@@ -27,13 +27,13 @@
 .msg-sender:has(> .gg-chat-reply-quote) > .msg-sender-name { max-width: calc(100% - var(--lh-caption) - 6px); }
 .msg-sender-link { border: 0; border-radius: 0; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .msg-sender-link:hover, .msg-sender-link:focus-visible:not([data-pointer-focus]) { text-decoration: underline; }
-.msg-sender > .gg-chip { display: block; flex-shrink: 1; font-weight: var(--font-weight-regular); }
+.msg-sender > .gg-chip { flex-shrink: 1; font-weight: var(--font-weight-regular); }
 /* Preserve the label’s intrinsic contribution so hiding it cannot shrink the bubble and lock it hidden. */
 .msg-sender[data-owner-hidden] > .gg-chip { visibility: hidden; padding-inline: 0; margin-left: -6px; }
 /* 「xx 的 agent」平时不显示,悬停在这条消息上才浮出(设计稿 #67);留着它的宽度,浮出时气泡不跳。
    形状照稿子;稿子的灰底放在白底上,这里在气泡里,底色取气泡色的下一档才读得出是标签。 */
 .msg-sender > [data-message-agent-owner] { visibility: hidden; margin-left: 2px; min-height: 14px; line-height: 14px; border-radius: 6px; color: var(--faint-fg); background: var(--bubble-own); }
-:is(:hover, :focus-within) > [data-message-bubble-column] .msg-sender:not([data-owner-hidden]) > [data-message-agent-owner] { visibility: visible; }
+:is(:hover, [data-kbd-focus-within]) > [data-message-bubble-column] .msg-sender:not([data-owner-hidden]) > [data-message-agent-owner] { visibility: visible; }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
 .msg-sender > [data-message-webhook-tag] { margin-left: 2px; min-height: 16px; line-height: 16px; border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
@@ -72,3 +72,45 @@
   pointer-events: none;
 }
 [data-bubble-tail='mine']::before { left: auto; right: -8px; transform: scaleX(-1); }
+
+/* @@@message-actions 按钮条那一格(MessageActionBar.tsx):别人的在气泡右边,我的在左边、和气泡之间让出已读圈。
+   格子一直占着,宽度写成 --gg-msg-actions-w:消息列(MessageBubble 的 data-message-bubble-column)宽出这一格,气泡(和气泡里的图)最宽让出它,
+   所以气泡最宽还是原来的 70%,按钮条占的是列外那 30% 空白。按钮平时透明,指上去 / 键盘聚焦 / 菜单开着才显出来,气泡不跳。
+   竖向:格子撑满气泡行的高,按钮条 margin-block:auto 居中;sticky 让长气泡滚出一半时它停在列表可视区边上,但不离开气泡那一段。
+   聊天区窄于 480(MessageList 滚动区是容器 gg-chat-list):只留 ⋯,它的菜单带表情和回复。 */
+[data-message-bubble-column][data-actions] {
+  --gg-msg-actions-bar: calc(3 * var(--control-h-sm) + 2 * 2px);
+  --gg-msg-actions-gap: 6px;
+  --gg-msg-actions-w: calc(var(--gg-msg-actions-bar) + var(--gg-msg-actions-gap));
+}
+/* 我方挂着已读圈时:按钮条、已读圈(15 + 左右各 4/6)、气泡。没有圈(Agent 卡、发送中)就不给圈留位,窄聊天区里这一格最省。 */
+[data-message-bubble-column][data-actions]:has([data-testid="message-read-receipt"]) { --gg-msg-actions-gap: 25px; }
+[data-message-actions-row] { display: flex; width: fit-content; max-width: 100%; min-width: 0; }
+[data-message-actions-row][data-mine] { flex-direction: row-reverse; margin-left: auto; }
+.gg-msg-actions-slot {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--gg-msg-actions-w);
+  padding-left: var(--gg-msg-actions-gap);
+  display: flex;
+  flex-direction: column;
+}
+[data-mine] > .gg-msg-actions-slot { padding-left: 0; padding-right: var(--gg-msg-actions-gap); }
+.gg-msg-actions {
+  position: sticky;
+  top: 8px;
+  bottom: calc(var(--gg-chat-dock-h, 0px) + 8px);
+  margin-block: auto;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+[data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
+.gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }
+/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。 */
+[data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
+@container gg-chat-list (width < 480px) {
+  [data-message-bubble-column][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
+  /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
+  .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
+}

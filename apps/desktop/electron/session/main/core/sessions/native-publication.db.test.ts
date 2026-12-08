@@ -1,7 +1,12 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { nativePromptMeta } from '@gugu/session-core/acp/native-prompt';
+import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
 const mock = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mock.db) throw new Error('Missing fixture'); return mock.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
@@ -10,6 +15,7 @@ import { nativeInputPublication, pendingNativePublications, queueNativeInput, qu
 import { nativePublicationFailures, startNativeConversationPublicationHost } from './native-publication-host';
 import { recordNativePublicationTurn } from './native-publication-turn';
 import { observeCommittedTurn } from './committed-turn-observer';
+import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from './native-prompt-receipts';
 import { enqueuePending } from './session-pending';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let host: ReturnType<typeof startNativeConversationPublicationHost> | undefined;
@@ -41,7 +47,8 @@ it('stores input and publication atomically once through the real lifecycle admi
   expect(enqueuePending(input).inserted).toBe(false);
   expect(pendingNativePublications()).toEqual([original]);
   expect(nativeInputPublication('s', 'input-a')?.id).toBe(original.id);
-  enqueuePending({ ...input, messageId: 'background', kind: 'session-direct' });
+  // Whether an input is personal is the caller's one judgement (nativePersonalInputContext): a background input has no context.
+  enqueuePending({ sessionId: 's', messageId: 'background', text: 'hello', kind: 'session-direct' });
   expect(pendingNativePublications()).toHaveLength(1);
 });
 
@@ -55,7 +62,9 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
   expect(first.items[0]).toMatchObject({ _meta: { guguPublicationId: input.id, guguPublicationAt: at } });
   const revised = { ...first, seq: 10, endedAt: Date.parse(at) + 500, items: first.items.map(item => ({ ...item, id: 'new-provider-alias:' + item.id })) };
   const second = recordNativePublicationTurn({ sessionId: 's', rowId: 's:10', source: 'revision', turn: revised, context: null }, fixture.db);
-  expect(pendingNativePublications()).toEqual(pending);
+  expect(pendingNativePublications()).toEqual(pending.map(({ messageAliases, ...entry }, index) => ({
+    ...entry, messageAliases: [...messageAliases!, `new-provider-alias:${first.items[index]!.id}`],
+  })));
   expect(second.items[1]).toMatchObject({ _meta: { guguPublicationId: pending[1]!.id, guguPublicationAt: pending[1]!.occurredAt } });
   recordNativePublicationTurn({ sessionId: 's', rowId: 's:10', source: 'revision', context: null, turn: { ...revised,
     items: [...revised.items, { kind: 'message', id: 'late-reply', seq: 2, role: 'assistant', text: 'a genuinely late message' }] } }, fixture.db);
@@ -66,10 +75,10 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
 it('publishes attachment-only personal replies and owner notifications, excluding background and NO_REPLY', () => {
   const turn: TranscriptTurn = { ...record(), initiator: 'agent', trigger: { kind: 'delivery' }, items: [
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
-    { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOwnerInput: true } },
+    { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOrigin: 'manual' } },
     { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
-    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', files: [{ itemId: 'f', name: 'file.txt', mimeType: 'text/plain', sizeBytes: 1 }] },
-    { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOwnerInput: false } },
+    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
+    { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOrigin: 'communication' } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },
     { kind: 'message', id: 'notification', seq: 6, role: 'assistant', text: 'owner action required', ownerNotification: { requestId: 'notification', requestHash: 'fixture' } },
   ] };
@@ -192,6 +201,86 @@ it('keeps the failure visible through retry until a real ACK, then removes only 
   host.identityChanged(); await host.flush();
   expect(nativePublicationFailures('s')).toEqual([]);
   expect(nativeInputPublication('s', 'input-a')).toMatchObject({ id: entry.id, ack: { accountRevision: '4', already: true } });
+});
+
+it('keeps Codex input and reply refusals through record handover and clears each only on its ACK', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'publication-record-'));
+  const thread = '01a20e21-ffaf-7ff0-ac0b-9cda461fa5b3';
+  const file = join(root, '2026', '11', '01', `rollout-${thread}.jsonl`);
+  const line = (type: string, payload: object) => JSON.stringify({ timestamp: at, type, payload }) + '\n';
+  const meta = line('session_meta', { id: thread });
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, meta);
+  const open = () => createSessionTimeline(createSessionRecordSource({ harness: 'codex', providerSessionId: thread, roots: [root] }), {
+    sessionId: 's',
+    hostPrompts: digest => nativePromptReceipt('s', digest),
+    promptTurns: { byReceipt: digest => promptTurnsByReceipt('s', digest), byNativeId: id => promptTurnByNativeId('s', id) },
+  });
+  const timeline = await open();
+  try {
+    const input = queueNativeInput(owner, 's', 'input-a', at, fixture.db);
+    const accepted = new Set<string>();
+    const publish = vi.fn(async (entry: { id: string }) => {
+      if (!accepted.has(entry.id)) throw publicationDenied();
+      return { accountRevision: '11', already: false };
+    });
+    const deps = { context: async () => owner, address, publish, failed: vi.fn() };
+    host = startNativeConversationPublicationHost(deps);
+    const live: TranscriptTurn = { ...record(), items: [
+      { kind: 'message', id: 'input-a', seq: 0, role: 'user', text: 'hello', _meta: {
+        ...nativePromptMeta([{ type: 'text', text: 'hello' }]), guguClientMessageId: 'input-a', guguNativeMessageId: 'codex-input-1',
+      } },
+      { kind: 'message', id: 'runtime:turn:0:message:codex-reply-1', seq: 1, role: 'assistant', text: 'reply' },
+    ] };
+    timeline.syncActiveTurn({ ...live, endedAt: undefined, items: live.items.slice(0, 1) });
+    await host.flush();
+    expect(timeline.getSnapshot().turns.at(-1)?.items[0]).toMatchObject({ id: 'input-a', _meta: { guguClientMessageId: 'input-a' } });
+    expect(nativePublicationFailures('s')).toEqual([input.id, 'input-a']);
+
+    await observeCommittedTurn({ sessionId: 's', source: 'live', turn: live });
+    await host.flush();
+    await writeFile(file, meta
+      + line('event_msg', { type: 'task_started', turn_id: 'codex-turn-1' })
+      + line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello' }] })
+      + line('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: 'codex-input-1' } })
+      + line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'codex-reply-1' } })
+      + line('response_item', { type: 'message', id: 'codex-reply-1', role: 'assistant', content: [{ type: 'output_text', text: 'reply' }] })
+      + line('event_msg', { type: 'task_complete', turn_id: 'codex-turn-1' }));
+    timeline.syncActiveTurn(null);
+    await timeline.catchUp();
+
+    const settled = timeline.getSnapshot().turns.at(-1)!;
+    expect(settled.outcome).toMatchObject({ kind: 'done' });
+    expect(settled.items[0]).toMatchObject({ id: 'input-a', _meta: { guguNativeMessageId: 'codex-input-1' } });
+    expect(settled.items[0]).not.toHaveProperty('_meta.guguClientMessageId');
+    const [refusedInput, refusedReply] = pendingNativePublications();
+    expect(refusedInput).toMatchObject({ id: input.id, refused: true });
+    expect(refusedReply).toMatchObject({ refused: true });
+    expect(pendingNativePublications()).toHaveLength(2);
+    const inputKeys = [input.id, 'input-a', 'native-publication:user:codex-input-1'];
+    const replyKeys = [refusedReply!.id, 'runtime:turn:0:message:codex-reply-1', 'native-publication:assistant:codex-reply-1'];
+    expect(nativePublicationFailures('s')).toEqual([...inputKeys, ...replyKeys]);
+    expect(publish.mock.calls.map(([entry]) => entry.id)).toEqual([input.id, refusedReply!.id]);
+
+    accepted.add(refusedReply!.id);
+    host.identityChanged();
+    await host.flush();
+    expect(nativePublicationFailures('s')).toEqual(inputKeys);
+    expect(pendingNativePublications().map(entry => entry.id)).toEqual([input.id]);
+
+    host.dispose();
+    const receipt = Promise.withResolvers<{ accountRevision: string; already: boolean }>();
+    publish.mockReturnValueOnce(receipt.promise);
+    host = startNativeConversationPublicationHost(deps);
+    expect(nativePublicationFailures('s')).toEqual(inputKeys);
+    receipt.resolve({ accountRevision: '12', already: true });
+    await host.flush();
+    expect(nativePublicationFailures('s')).toEqual([]);
+    expect(pendingNativePublications()).toEqual([]);
+  } finally {
+    timeline.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it('does not lose an identity notification arriving during an in-flight refusal', async () => {

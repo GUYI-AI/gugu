@@ -21,6 +21,7 @@ const fn = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   reportLayout: vi.fn(),
   propose: vi.fn(),
+  openFolderProject: vi.fn(),
   machineCodec: vi.fn(),
   invoke: vi.fn(),
   openApp: vi.fn(),
@@ -85,6 +86,7 @@ vi.mock('@renderer/lib/machine-routing', async (importOriginal) => ({
   machineRegistry: { propose: fn.propose },
   machineCodec: fn.machineCodec,
 }));
+vi.mock('@renderer/features/sessions/open-folder-project', () => ({ openFolderProject: fn.openFolderProject }));
 vi.mock('@/platform/desktopIpc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/desktopIpc')>()),
   desktopIpc: () => ({ invoke: fn.invoke }),
@@ -627,14 +629,22 @@ describe('peek', () => {
     expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', sessionTarget);
   });
 
-  it('a folder on another machine proposes its ids to that machine first', () => {
-    const folder = { kind: 'folder', deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x', ask: false };
-    run({ kind: 'peek', target: folder });
+  it('a group folder on another machine is opened there by its path, its ids proposed to that machine before it shows', async () => {
+    fn.openFolderProject.mockResolvedValue({ projectId: 'P1', folder: { workspaceId: 'W1' } });
+    const place = { workspace: 'folder:D1//home/b/repo' };
+    const mounted = { kind: 'mounted', place, deviceId: 'D1', folder: '/home/b/repo', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false };
+    await run({ kind: 'peek', target: mounted });
+    expect(fn.openFolderProject).toHaveBeenCalledWith('D1', '/home/b/repo');
     expect(fn.propose).toHaveBeenCalledWith('D1', ['P1', 'W1']);
-    expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', folder);
+    expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', {
+      kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false,
+    });
     expect(fn.propose.mock.invocationCallOrder[0]).toBeLessThan(fn.peekOpen.mock.invocationCallOrder[0]);
-    run({ kind: 'peek', target: { ...folder, deviceId: undefined } });
+    // A folder already named by its ids is shown as it is: nothing to open, nothing to propose.
+    const folder = { kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x', ask: false };
+    run({ kind: 'peek', target: folder });
     expect(fn.propose).toHaveBeenCalledTimes(1);
+    expect(fn.peekOpen).toHaveBeenLastCalledWith('S1', 'T1', folder);
   });
 });
 

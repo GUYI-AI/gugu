@@ -6,6 +6,7 @@ import { getSessions } from '../session/main/core/sessions/getSessions'
 import { claudePlatformSearchSession, credentialForRuntimeRequest } from './sessionpage-platform-model'
 import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { platformToolFailure } from './platform-tool-failure'
 
 /** No retries: a search request is metered separately from inference. */
 export function platformWebSearchForSession(sessionId: string): SessionWebSearch {
@@ -44,21 +45,26 @@ export function platformWebSearchForSession(sessionId: string): SessionWebSearch
           redirect: 'error',
         })
       } catch {
-        throw new Error(signal.aborted ? 'Web search was cancelled or timed out' : 'Web search could not reach the platform gateway')
+        throw signal.aborted
+          ? platformToolFailure('The web search was cancelled or timed out.', 'may-be-charged', 'Try again.')
+          : platformToolFailure('The web search service could not be reached.', 'not-charged', 'Try again in a moment.')
       }
       if (!response.ok) {
         // Never echo arbitrary gateway bodies: they may contain credentials or private upstream details.
         const reason = response.status === 401 || response.status === 403 ? 'platform access was rejected'
           : response.status === 429 ? 'quota or rate limit was reached' : 'the gateway rejected the search request'
         await response.body?.cancel()
-        throw new Error(`Web search failed (HTTP ${response.status}): ${reason}`)
+        throw platformToolFailure(`The web search was refused (HTTP ${response.status}): ${reason}.`, 'not-charged',
+          response.status === 429 ? 'Wait a while before searching again.' : 'Try again in a moment.')
       }
       let result: unknown
       try { result = await response.json() } catch {
-        throw new Error(signal.aborted ? 'Web search was cancelled or timed out' : 'Web search gateway returned an invalid JSON response')
+        throw signal.aborted
+          ? platformToolFailure('The web search was cancelled or timed out.', 'may-be-charged', 'Try again.')
+          : platformToolFailure('The web search service answered with an unreadable result.', 'may-be-charged', 'Try again.')
       }
       if (!result || typeof result !== 'object' || !('output' in result) || typeof result.output !== 'string') {
-        throw new Error('Web search gateway response is missing its text output')
+        throw platformToolFailure('The web search service answered without any results text.', 'may-be-charged', 'Try again.')
       }
       return result.output
     },

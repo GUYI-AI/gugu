@@ -22,6 +22,7 @@ import type { PaneLayoutStore } from './pane-layout-store';
 import { TAB_STRIP_NARROW_PX, TabBar, TabStripShell } from './tab-bar';
 import { CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX } from './chat-tool-geometry';
 import { ChatWorkspaceTabContext } from './chat-workspace-context';
+import { isDom } from '@shared/dom-realm';
 
 export type ChatWorkspaceChromeProps = {
   actions: ReactNode;
@@ -80,7 +81,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     if (!ownerDocument || !workspace) return;
     const keyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || ownerDocument.fullscreenElement || ownerDocument.documentElement.hasAttribute('data-gugu-dragging') || !escapeIsFree(event.target)) return;
-      const target = event.target instanceof Element ? event.target : ownerDocument.activeElement;
+      const target = isDom(event.target, 'Element') ? event.target : ownerDocument.activeElement;
       const from = target?.closest('[data-chat-tool-workspace]');
       if (embedded ? from !== workspace : from && from !== workspace) return;
       event.preventDefault();
@@ -208,15 +209,16 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
-      {/* Only while the tools are shown: hidden, they are on their way off and the buttons are already the header's. */}
-      {divided && !toolsFirst && mode === 'split' && actionRow}
+      {/* Only while the tools are shown: hidden, they are on their way off and the buttons are already the header's.
+          A narrow split's one shared strip ends with them too: no other row is drawn there. */}
+      {(divided && !toolsFirst || sharedStrip) && mode === 'split' && actionRow}
     </div>
   );
   return (
     <>
       {!inCells && <div
         className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'}
-        data-chat-workspace-header={mode} data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
+        data-chat-workspace-header={mode} data-kbd-scope="" data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
       >
         <SurfaceBox host={heads.chat} park={park} className="contents" />
         <SurfaceBox host={heads.tools} park={park} className="contents" />

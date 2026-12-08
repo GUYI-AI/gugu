@@ -7,6 +7,7 @@ import { createFileSink } from './fileSnapshot'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { FileIntegrityError, fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision, type FileStageCommand } from '@gugu/core/shared/fileResolver'
 
 type NativeFileHostDependencies = {
@@ -20,6 +21,8 @@ type NativeFileHostDependencies = {
   published(directory: string): void
   maxBytes?: number
   publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage): Promise<unknown>
+  /** Several files published with their messages as one send (gugu#4903); null when this device uploads what it sends. */
+  publishSend?(chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], owner: string): Promise<unknown>
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
@@ -147,17 +150,17 @@ class NativeFileCapabilities {
   }
 
   /**
-   * With `file`: publish it from this device, or null when this device uploads what it sends. Without: whether this device
-   * keeps what it sends (`publication`).
+   * With `file`: publish it from this device, or null when this device uploads what it sends; `files`: several, with
+   * their messages, as one send. Without either: whether this device keeps what it sends (`publication`).
    */
-  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage }) {
+  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; files?: { file: SelectedProjectFile; message: ProjectFileMessage }[] }) {
     const { deps } = this
     const epoch = this.epochOf(scope)
     const owner = await deps.owner()
-    if (!owner || !deps.publish || !request.file && !deps.publication) throw new Error('File publisher is unavailable')
+    if (!owner || !deps.publish || request.files && !deps.publishSend || !request.file && !request.files && !deps.publication) throw new Error('File publisher is unavailable')
     await this.check(scope, owner, epoch)
-    const row = request.file
-      ? await deps.publish(request.chatId, request.file, owner, request.message)
+    const row = request.files ? await deps.publishSend!(request.chatId, request.files, owner)
+      : request.file ? await deps.publish(request.chatId, request.file, owner, request.message)
       : await deps.publication!()
     await this.check(scope, owner, epoch)
     return row
@@ -436,9 +439,23 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
     return id
   }
   ipc.handle('files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
-    try { return await host.publish(scope(event), row) } catch (error) { warn(error); throw error }
+    try { return await host.publish(scope(event), row) } catch (error) {
+      warn(error)
+      // A folder rule's refusal keeps its code and the statement that refused (DETAIL) across the IPC boundary, which
+      // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
+      const { hint, details } = error as { hint?: unknown; details?: unknown }
+      if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
+      throw error
+    }
   })
-  ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
+  ipc.handle('attachments:declare', async (event, row: AttachmentDeclareRequest) => {
+    try { return await host.attachment(scope(event), { ...row, op: 'declare' }) } catch (error) {
+      // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
+      // rule's does on publish: the sender is told why this file did not go.
+      if (!(error instanceof AttachmentsError)) throw error
+      return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details } }
+    }
+  })
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,

@@ -5,23 +5,23 @@ import { readInterface, takeLegacyLocalStorage, writeInterface } from '@/lib/vie
 import { FILE_ZOOM_ATTRIBUTE, FILE_ZOOM_EVENT, isFileZoomCommand, type FileZoomCommand } from '@/session/shared/preview/file-zoom';
 
 /** A file type's reading zoom, or an App page's (`app:<id>`: the host zooms the App's whole page, as a browser tab). */
-export type FileZoomKind = 'markdown' | 'text-code' | 'html' | 'pdf' | 'image' | 'docx' | `app:${string}`;
+export type FileZoomKind = 'markdown' | 'text-code' | 'html' | 'pdf' | 'docx' | `app:${string}`;
 const CHANGED = 'gugu:file-zoom-preference';
 const keyOf = (kind: FileZoomKind) => `gugu.file-content-zoom.${kind}`;
 // A reading zoom is view state of the device (lib/viewStateTable); the old localStorage values move over once.
 takeLegacyLocalStorage((key) => key.startsWith('gugu.file-content-zoom.'), (key, raw) => writeInterface(key, Number(raw)));
 
-const normalizeZoom = (kind: FileZoomKind, value: number) => kind === 'image' ? Math.max(1, value) : clampZoom(value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM);
+const normalizeZoom = (value: number) => clampZoom(value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM);
 
-/** Images always open at fit size; other views use the platform's preference. */
-const remembers = (kind: FileZoomKind) => platform.capabilities.readingZoomMemory && kind !== 'image';
+/** Views use the platform's preference. */
+const remembers = () => platform.capabilities.readingZoomMemory;
 
 /** The ratio a type was last left at: where a view of it opened next starts (both renderer roots read the same one). */
 export function readFileZoom(kind: FileZoomKind): number {
-  if (!remembers(kind)) return 1;
+  if (!remembers()) return 1;
   const value = readInterface<number>(keyOf(kind)) ?? 1;
   if (!Number.isFinite(value) || value <= 0) return 1;
-  return normalizeZoom(kind, value);
+  return normalizeZoom(value);
 }
 /**
  * Changes a type's remembered ratio and tells its subscribers: only for what has one view at a time (the code editor,
@@ -29,7 +29,7 @@ export function readFileZoom(kind: FileZoomKind): number {
  * `shownOn`: the view the person zoomed — the new ratio floats over it for a moment (zoom B: no lasting control).
  */
 function writeFileZoom(kind: FileZoomKind, value: number, shownOn?: Element | null): void {
-  if (!remembers(kind) || !Number.isFinite(value) || value <= 0 || value === readFileZoom(kind)) return;
+  if (!remembers() || !Number.isFinite(value) || value <= 0 || value === readFileZoom(kind)) return;
   writeInterface(keyOf(kind), value);
   window.dispatchEvent(new Event(CHANGED));
   if (shownOn) showZoomRatio(shownOn, readFileZoom(kind));
@@ -86,10 +86,10 @@ export function createFileZoomView(): FileZoomView {
     get,
     set(kind, value, shownOn) {
       if (!Number.isFinite(value) || value <= 0) return;
-      const next = normalizeZoom(kind, value);
+      const next = normalizeZoom(value);
       if (next === get(kind)) return;
       zooms.set(kind, next);
-      if (remembers(kind)) writeInterface(keyOf(kind), next);
+      if (remembers()) writeInterface(keyOf(kind), next);
       listeners.forEach(listener => listener());
       if (shownOn) showZoomRatio(shownOn, next);
     },
@@ -104,6 +104,7 @@ export const FileZoomViewContext = createContext<FileZoomView | null>(null);
 
 /** Native menus and page keys share the same viewer command, owned by actual focus. `apply` returning false leaves it to the window. */
 export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
+  const view = element.ownerDocument.defaultView ?? window;
   element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
   const command = (event: Event) => {
     const detail = (event as CustomEvent<{ command?: unknown; handled?: boolean } | null>).detail;
@@ -111,7 +112,7 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
     detail.handled = apply(detail.command) !== false;
   };
   const key = (event: KeyboardEvent) => {
-    if (!(event.target instanceof Node) || !element.contains(event.target) || event.defaultPrevented
+    if (!(event.target instanceof view.Node) || !element.contains(event.target) || event.defaultPrevented
       || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
     const command = event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
     if (!command || apply(command) === false) return;
@@ -126,7 +127,6 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
   if (oldTabIndex === null) element.tabIndex = -1;
   element.addEventListener(FILE_ZOOM_EVENT, command);
   // Window capture: the focused viewer owns its zoom keys before app hotkeys, which also listen in capture (code editor bridge, captured commands).
-  const view = element.ownerDocument.defaultView ?? window;
   view.addEventListener('keydown', key, true);
   element.addEventListener('pointerdown', focus);
   return () => {

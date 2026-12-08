@@ -118,10 +118,9 @@ export class AgentConfigRuntime {
   refreshAuthStatus(
     providerId: string,
     runContext: AgentRunContext,
-    program?: string,
     connectionId?: string
   ): Promise<Result<AgentAuthStatus, AgentConfigAuthError>> {
-    return this.auth.refreshAuthStatus(providerId, runContext, program, connectionId);
+    return this.auth.refreshAuthStatus(providerId, runContext, connectionId);
   }
 
   /**
@@ -203,6 +202,14 @@ export class AgentConfigRuntime {
     }
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
+    // One line per read, for every provider: which account, and what came back (windows, or why none).
+    this.deps.logger.info('AgentConfigRuntime: subscription usage read', {
+      providerId,
+      connectionId: runContext.connectionId ?? 'native',
+      ...(reading.kind === 'windows'
+        ? { windows: reading.windows.length }
+        : { windows: 0, reason: reading.reason, ...(reading.message ? { message: reading.message } : {}) }),
+    });
     const kept = keptAfterRefreshError(reading, this.lastUsage.get(usageKey)?.reading);
     if (kept) return ok(mark(kept));
     this.lastUsage.set(usageKey, { reading, fetchedAt: reading.kind === 'windows' ? Date.now() : undefined });
@@ -211,7 +218,7 @@ export class AgentConfigRuntime {
 
   /** Shared auth reading for this connection. Omitting its identity would select the current account. */
   private async signIn(providerId: string, runContext: AgentRunContext): Promise<AgentAuthStatus> {
-    const result = await this.auth.refreshAuthStatus(providerId, runContext, undefined, runContext.connectionId ?? 'native');
+    const result = await this.auth.refreshAuthStatus(providerId, runContext, runContext.connectionId ?? 'native');
     return result.success ? result.data : { kind: 'unknown' };
   }
 
@@ -227,13 +234,11 @@ export class AgentConfigRuntime {
     return this.auth.clearExpired(providerId, connectionId);
   }
 
-  // 登录这一组的 `program`:缺席 = 主程序,给了 = 那个伴随程序(#6335,见 `authKey`)。
   async startLogin(
     providerId: string,
     methodId: string,
     runContext: AgentRunContext,
-    program?: string,
-    options: { headless?: boolean } = {},
+    options: { headless?: boolean; manualBrowser?: boolean } = {},
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
     // A subscription login must never reuse the native profile or overwrite a signed-in connection.
@@ -243,7 +248,7 @@ export class AgentConfigRuntime {
       if (targetConnection === 'native') {
         return err({ type: 'invalid-state', message: '现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。' });
       }
-      const status = await this.deps.agentHost.checkAuthStatus(providerId, runContext, program);
+      const status = await this.deps.agentHost.checkAuthStatus(providerId, runContext);
       if (!status.success) return err({ type: 'invalid-state', message: hostErrorMessage(status.error) });
       // CLI 只照盘上的凭据答「已登录」;被标着「登录已失效」的连接正是要重新登录的那一个,❌ 拿这句读数把它挡回去。
       const current = applyAuthExpiry(status.data, await this.auth.isMarkedExpired(providerId, targetConnection));
@@ -254,33 +259,32 @@ export class AgentConfigRuntime {
     const usageKey = `${providerId}\u0000${agentRunContextKey(runContext)}`;
     this.lastUsage.delete(usageKey);
     this.usageRevisions.set(usageKey, (this.usageRevisions.get(usageKey) ?? 0) + 1);
-    return this.auth.startLogin(providerId, methodId, runContext, program, options, connectionId);
+    return this.auth.startLogin(providerId, methodId, runContext, options, connectionId);
   }
 
-  cancelLogin(providerId: string, program?: string, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
-    return this.auth.cancelLogin(providerId, program, connectionId);
+  cancelLogin(providerId: string, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
+    return this.auth.cancelLogin(providerId, connectionId);
   }
 
-  sendLoginInput(providerId: string, data: string, program?: string, connectionId?: string): Result<void, AgentConfigAuthError> {
-    return this.auth.sendLoginInput(providerId, data, program, connectionId);
+  sendLoginInput(providerId: string, data: string, connectionId?: string): Result<void, AgentConfigAuthError> {
+    return this.auth.sendLoginInput(providerId, data, connectionId);
   }
 
   resizeLogin(
     providerId: string,
     cols: number,
     rows: number,
-    program?: string,
     connectionId?: string
   ): Result<void, AgentConfigAuthError> {
-    return this.auth.resizeLogin(providerId, cols, rows, program, connectionId);
+    return this.auth.resizeLogin(providerId, cols, rows, connectionId);
   }
 
-  markUrlHandled(providerId: string, urlId: string, program?: string, connectionId?: string): Result<void, AgentConfigAuthError> {
-    return this.auth.markUrlHandled(providerId, urlId, program, connectionId);
+  markUrlHandled(providerId: string, urlId: string, connectionId?: string): Result<void, AgentConfigAuthError> {
+    return this.auth.markUrlHandled(providerId, urlId, connectionId);
   }
 
-  loginOutputLog(providerId: string, program?: string, connectionId?: string): LiveLog | null {
-    return this.auth.loginOutput(providerId, program, connectionId);
+  loginOutputLog(providerId: string, connectionId?: string): LiveLog | null {
+    return this.auth.loginOutput(providerId, connectionId);
   }
 
   saveMcpServer(server: McpServer): Promise<Result<void, AgentConfigMcpError>> {

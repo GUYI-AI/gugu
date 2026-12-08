@@ -1,7 +1,6 @@
 import { egress } from '@gugu/core/shared/egress'
 import { AccountBootRejectedError, createServerVersionLifecycle, isServerPackageBad, type ServerVersionLifecycle } from './server-version-lifecycle'
-// Prepare and verify the next package in the background. Switch only when no agent is active;
-// the running tmux sessions belong to the installation, so switching an updater does not stop them.
+// 后台校验受管安装新包，空闲或经确认才切 current。监督进程重启 server，保留安装的 tmux 会话。
 import { execFileSync } from '@gugu/core/local/childProcess'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -19,10 +18,7 @@ import { touchVersion, versionManifestUrl } from './server-account-versions'
 import { legacyGuardActive } from './server-startup'
 import { controllerOwnsUpdates, readInstallation } from './server-package-environment.mts'
 
-// 受管安装后台校验新包，空闲或经确认才切 current。监督进程重启 server，tmux 不受影响。
-
-// 半小时巡检与手机一致；巡检只取一行，发现新版本才取包。
-// Owner 10-27 saw cloud beta updates take hours on a 6 h scan. A 30 min interval fetches only a one-line manifest (48/day); packages download only on a new version.
+// 10-27 云机等 Beta 数小时。与手机同为半小时巡检；先取单行清单，发现新版本才取包。
 const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const FIRST_CHECK_DELAY_MS = 60 * 1000
 const IDLE_POLL_MS = 30 * 1000

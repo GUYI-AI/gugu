@@ -3,7 +3,7 @@
 import { tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
 import { initializeNativeCodexSession, nativeCodexSessionArgs } from '../../../../packages/core/src/local/codex-native-auth.mjs'
 import { isUserFacingModelId } from '../../../../packages/session-core/src/acp/models/model-visibility.ts'
-import { CONTEXT_THRESHOLD_ENV } from '../../../../packages/session-core/src/models/context-threshold.ts'
+import { CONTEXT_THRESHOLD_ENV, contextWindowOverride } from '../../../../packages/session-core/src/models/context-threshold.ts'
 import { codexTerminalUpdate } from './codex-terminals.mjs'
 import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex-fast-mode.mjs'
 
@@ -12,10 +12,13 @@ import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
+import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
@@ -27,6 +30,7 @@ import { planDirectSpawn } from '../../../../packages/session-core/src/exec/wind
 import { codexReasoningText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
+import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
 import { isCodexKeyRefusal, withCodexHttpStatus } from '../../../../packages/session-core/src/acp/transport/codex-http-status.ts'
 import { createCodexSubagents } from './codex-subagents.mjs'
@@ -108,7 +112,9 @@ function configuredContextWindow(argv = process.argv) {
 }
 
 // The native model catalog is the source for platform aliases and effort levels, so ACP does not maintain another list.
-const declaredContextWindow = configuredContextWindow()
+const launchContextWindow = configuredContextWindow()
+const contextOverride = contextWindowOverride(process.env, launchContextWindow)
+const declaredContextWindow = contextOverride ?? launchContextWindow
 
 // Notify on resume if the route switch dropped a sealed summary.
 /** @type {string | null} */
@@ -346,10 +352,14 @@ function mcpServerOptions(servers) {
       }
       env[envName] = value
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
+      // Gugu's own grant also answers the SessionStart hook (`sessionContextHooks`).
+      if (key === GUGU_MCP_CONFIG_KEY) Object.assign(env, sessionContextEnv(url, value))
     }
   }
+  if (env.GUGU_SESSION_CONTEXT_URL) config.hooks = codexSessionContextHooks()
   return { config, env }
 }
+
 
 /** @param {NativeThreadConfig} config */
 function applyMcpConfigFragment(config) {
@@ -896,6 +906,7 @@ async function startAppOnce(servers) {
 /** @param {NativeThreadConfig} config @param {McpServers} servers */
 function configureCodexThread(config, servers) {
   config['tools.update_plan.enabled'] = true
+  if (contextOverride !== undefined) config.model_context_window = contextOverride
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
   if (Number.isSafeInteger(threshold) && threshold > 0) {
     config.model_auto_compact_token_limit = threshold
@@ -1229,6 +1240,7 @@ function imageViewTool(item) {
 }
 /** @typedef {HistoryItem & Parameters<typeof codexMcpCall>[0] & Parameters<typeof codexFilePatches>[0] & {
  * command?: string, cwd?: string, clientId?: string, processId?: RpcId, aggregatedOutput?: string, exitCode?: number | null,
+ * savedPath?: unknown, revisedPrompt?: unknown,
  * durationMs?: number | null, result?: {content?: unknown, isError?: boolean} | null}} NativeItem */
 /** @param {NativeItem} item @param {RpcId | undefined} terminalId */
 function commandExecutionTool(item, terminalId) {
@@ -1252,9 +1264,21 @@ function mcpToolRow(item) {
   }
 }
 
+/** @param {NativeItem} item */
+function imageGenerationTool(item) {
+  const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
+    [process.env.CODEX_HOME || join(homedir(), '.codex')], sessionId ?? '', String(item.id ?? ''))
+  return {
+    name: CODEX_IMAGE_TOOL, title: CODEX_IMAGE_TOOL, kind: 'other',
+    ...(item.revisedPrompt ? { rawInput: { prompt: item.revisedPrompt } } : {}),
+    ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+  }
+}
+
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
   if (type === 'imageView') return imageViewTool(item)
+  if (type === 'imageGeneration') return imageGenerationTool(item)
   if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)
@@ -1905,7 +1929,7 @@ function questionTitle(question) {
   const header = String(question?.header ?? '').trim()
   const body = String(question?.question ?? '').trim()
   if (header && body && header !== body) return `${header} — ${body}`
-  return body || header || 'Agent 有一个问题'
+  return body || header || '智能体有一个问题'
 }
 
 /** @param {string} itemId @param {UserInputQuestion & {options: UserInputOption[]}} question */

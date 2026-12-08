@@ -28,7 +28,6 @@ import {
   type CommandRunResult,
 } from '../local/terminal/commandRunner'
 import { fetchThreadMessagesViaRest } from './threadMessagesRest'
-import { recordAgentDeliverOutcome, type AgentDeliverOutcomeInput } from '../local/agent/agentDeliverOutcome'
 import { isSaidInChat } from '../local/agent/agentInboxReader'
 import {
   deferDeviceCommand,
@@ -228,10 +227,6 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   // 那时租约至少还剩 60 s(TTL 90 s、续租周期 30 s)⇒「认领之前实例心跳必新鲜」这条不变量照旧成立。
   // ❌ 缺省不跳:老调用方与测试没有独立续租这条腿,它们的 tick 必须自己续。
   skipInstanceLeaseRenewal?: boolean
-  // @@@2175 — deliver 回合结局记录(连续异常计数,状态灯异常态数据源)。缺省 = 真 RPC
-  // recordAgentDeliverOutcome;测试注入 spy。best-effort:记录失败仅告警,不影响命令流转。
-  // S2b:喂灯点从命令结果迁到读者注入结果(注入成功/批失败/must-reply 违约)。
-  recordDeliverOutcome?: (outcome: AgentDeliverOutcomeInput) => Promise<unknown>
 }
 
 export interface DeviceRuntimeTickResult {
@@ -956,17 +951,6 @@ export async function runDeviceRuntimeTick(
     recoveredOrphans = await recoverOrphanedDeviceCommands(input.commandClient, deviceId, input.operationTimeouts)
   }
   input.onPhase?.('orphans')
-  // @@@2175 deliver 回合结局记录(连续异常计数)best-effort 收口:记录失败仅告警(fail-loud 可 grep),
-  // 绝不影响命令流转——灯是派生信号,数据源写失败不能反过来弄失败回合本身。
-  const recordDeliverOutcomeBestEffort = (outcome: AgentDeliverOutcomeInput): void => {
-    const record = input.recordDeliverOutcome ?? ((o: AgentDeliverOutcomeInput) => recordAgentDeliverOutcome(o, { env }))
-    // record 进 promise 链后再调:注入实现若同步 throw 也被 catch 兜住,不反噬命令流转。
-    void Promise.resolve()
-      .then(() => record(outcome))
-      .catch((e: unknown) =>
-        console.warn(`[device-runtime] #2175 deliver outcome record failed for ${outcome.agentUserId}:`, e)
-      )
-  }
   const commandHandlers: DeviceCommandHandlers = {
       'agent.create': (command, signal) =>
         handleAgentCreateDeviceCommand(
@@ -1010,7 +994,6 @@ export async function runDeviceRuntimeTick(
             // @@@1379 thread bootstrap — 首进 thread 隔离 session 时拉该 thread 历史作上下文 seed。
             fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, input.accessToken),
             commandCreatedAt: command.created_at,
-            recordDeliverOutcome: (outcome) => recordDeliverOutcomeBestEffort(outcome),
           },
           env
         )
@@ -1091,11 +1074,7 @@ export async function runDeviceRuntimeTick(
           )
           return
         }
-        // @@@2175 终态失败 = 异常回合 +1(held 不进本回调,与「瞬时失败区分」天然对齐)。
-        if (agentUserId) {
-          recordDeliverOutcomeBestEffort({ agentUserId, ok: false })
-        }
-        // The failure's surfaces read the command row (reply_notice + reason, `deviceCommands`); the raw error is for the log.
+        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',

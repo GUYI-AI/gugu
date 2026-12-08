@@ -47,7 +47,7 @@ vi.mock('./runtime-process/host', () => ({
   provisionStartIdentity: async (input: { cwd: string }) => { h.identityCwd = input.cwd; return h.identity; },
   withEmdashPlatformInjection: h.platformInjection,
   withHostResolvedCli: h.resolvedCli,
-  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, _files: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
+  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
     if (apply) {
       h.piPrepared(command.input.sessionId);
       await apply(() => h.piWrites(command.input.sessionId));
@@ -77,7 +77,7 @@ import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
-const ctx = () => ({ gen, signal: new AbortController().signal });
+const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
@@ -363,10 +363,15 @@ describe('session-life ACP leg', () => {
     expect(exits).toEqual([{ processExited: true, cause: { name: 'adapter-exit', message: 'claude exited: login required' }, code: 1, signal: null }]);
   });
 
-  it('maps the worker admission: started/queued is accepted with its turn, declined is rejected, missing is a lost channel', async () => {
+  it('maps the worker admission: started is accepted with its turn, busy stays queued, declined is rejected, missing is a lost channel', async () => {
     const adapter = await boundAdapter();
-    h.inject.mockResolvedValueOnce({ outcome: 'queued', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't1' });
+    h.inject.mockResolvedValueOnce({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't1' });
     expect(await adapter.dispatch({} as StageOut, row, ctx())).toEqual({ result: 'accepted', nativeReceiptId: 't1' });
+    h.inject.mockResolvedValueOnce({ outcome: 'busy', completion: Promise.resolve({ success: true, data: undefined }) });
+    expect(await adapter.dispatch({} as StageOut, row, ctx())).toEqual({ result: 'agent-busy' });
+    // A prompt the runtime queued is not one the agent took: never reported accepted.
+    h.inject.mockResolvedValueOnce({ outcome: 'queued', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't2' });
+    await expect(adapter.dispatch({} as StageOut, row, ctx())).rejects.toThrow('queued a prompt it was told not to queue');
     h.inject.mockResolvedValueOnce({ outcome: 'declined', completion: Promise.resolve({ success: true, data: undefined }) });
     expect(await adapter.dispatch({} as StageOut, row, ctx())).toMatchObject({ result: 'rejected-before-admission' });
     // #552: the runtime no longer has the session (its executor ended before admission): no byte taken, channel lost.
@@ -379,10 +384,10 @@ describe('session-life ACP leg', () => {
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     const prompt = { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true } }, turn: { kind: 'prompt', origin: 'communication', hiddenContext: 'ctx' } } as never;
     await adapter.dispatch({} as StageOut, prompt, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'communication', hiddenContext: 'ctx' });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'communication', hiddenContext: 'ctx', noQueue: true });
     const first = { ...(row as object), turn: { kind: 'chat-page-first-turn' } } as never;
     await adapter.dispatch({ capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never, first, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual' });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
   });
 
@@ -432,7 +437,7 @@ describe('session-life ACP leg', () => {
     h.inject.mockResolvedValueOnce({ outcome, reason: 'command did not run' });
 
     await expect(adapter.dispatch(agentCardCapabilities(), agentCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
-    expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual' });
+    expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual', noQueue: true });
   });
 
   it('#552: only the runtime\'s typed refusal (missing) is a lost channel; a thrown refusal is the owner\'s exit', async () => {
@@ -510,31 +515,27 @@ describe('session-life ACP leg', () => {
     expect(exits).toHaveLength(1);
   });
 
-  it('a delivery into a next-tool-call harness steers its running turn unless the sender queued it (#4708)', async () => {
+  it('sends as the host decided: a steer goes into the running turn, anything else only into an idle agent; neither into the runtime queue', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    await adapter.dispatch({} as StageOut, row, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
-    await adapter.dispatch({} as StageOut, { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true } } } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm' });
+    await adapter.dispatch({} as StageOut, row, ctx(true));
+    // Where the runtime cannot steer (it is cancelling or compacting) it says busy, and the row waits for idle.
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true, noQueue: true });
     await adapter.dispatch({} as StageOut, { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, steerIfBusy: true } } } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', noQueue: true });
   });
 
-  it('a backlog waiting when the channel was admitted goes out turn by turn; only later input steers the running turn', async () => {
+  it('reports the agent busy while its summary is not ready, and idle again after a busy refusal even if nothing changed', async () => {
     const adapter = await boundAdapter();
-    const process = { ...(await processLease()), client: { startSession: h.startSession } } as unknown as ProcessLease;
-    h.startSession.mockResolvedValueOnce({ success: true, data: { providerSessionId: 'native-s' } });
-    h.pending = { queued: [1, 2], dispatching: [] };
-    const have = { process, cli: { command: { input: { projectId: 'p', providerId: 'claude', cwd: '/repo' } } }, platform: { injected: false },
-      capabilities: { injection: {}, facts: { mcpDisabledServers: [] } } } as never;
-    await adapter.run('channel', have, ctx());
-    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    await adapter.dispatch({} as StageOut, { ...(row as object), seq: 2 } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm' });
-    await adapter.dispatch({} as StageOut, { ...(row as object), seq: 3 } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
-    h.pending = { queued: [], dispatching: [] };
+    const seen: boolean[] = [];
+    adapter.onAgent({} as StageOut, busy => seen.push(busy));
+    const summary = (lifecycle: string) => h.watchers.get('s')!({ lifecycle } as never);
+    summary('working'); summary('working'); summary('ready'); summary('ready');
+    expect(seen).toEqual([true, false]);
+    h.inject.mockResolvedValueOnce({ outcome: 'busy', completion: Promise.resolve({ success: true, data: undefined }) });
+    await adapter.dispatch({} as StageOut, row, ctx());
+    summary('ready');
+    expect(seen).toEqual([true, false, false]);
   });
 
   it('teardown uses the one ACP stop; without a process it only settles the ticket; a failed stop fails loudly', async () => {
@@ -570,13 +571,3 @@ describe('session-life ACP leg', () => {
   });
 });
 
-it('a turn\'s files go to the agent as sent: each with the lines it reads, nothing fetched or prepared on the host', async () => {
-  const adapter = await boundAdapter();
-  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://brief"}]' }];
-  h.inject.mockResolvedValue({ outcome: 'queued', turnId: 't', completion: Promise.resolve({ success: true, data: undefined }) });
-  const pending = { ...(row as object), message: { id: 'm-file', text: 'original caption', delivery: { queue: true, origin: 'manual', files } }, turn: { kind: 'prompt' } } as never;
-  await expect(adapter.dispatch({} as StageOut, pending, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.inject).toHaveBeenLastCalledWith('s', 'original caption', expect.objectContaining({ files }));
-  expect(h.inject.mock.lastCall?.[2]).not.toHaveProperty('attachments');
-  expect((pending as { message: { text: string } }).message.text).toBe('original caption');
-});

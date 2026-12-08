@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase', async () => {
 })
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { navigation: { currentViewId: 'home' } }, sidebarStore: { sidebarProjects: [{ id: 'actual-project' }] },
+  appState: { navigation: { currentViewId: 'home' } }, sidebarStore: {},
 }))
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => {

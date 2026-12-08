@@ -57,7 +57,7 @@ export interface AppTabContributionEntry {
   perSession: boolean;
 }
 
-export type InstalledAppsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
+type InstalledAppsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
 
 export type InstalledAppsList = NonNullable<Awaited<ReturnType<InstalledAppsApi['list']>>['data']> & {
   /** The phone only: why its App store index could not be read. */
@@ -278,7 +278,7 @@ export class InstalledApps {
 
 const built = new WeakMap<InstalledAppsList, Map<string, InstalledApps>>();
 
-export function appsOf(list: InstalledAppsList, locale: string): InstalledApps {
+function appsOf(list: InstalledAppsList, locale: string): InstalledApps {
   let byLocale = built.get(list);
   if (!byLocale) built.set(list, (byLocale = new Map()));
   let apps = byLocale.get(locale);

@@ -38,7 +38,7 @@ describe('session_pending store', () => {
     expect(first).toMatchObject({ inserted: true, state: 'queued' });
     expect(enqueuePending({ sessionId: 's', messageId: 'm1', text: 'hello', kind: 'ordinary' })).toEqual({ inserted: false, seq: first.seq, state: 'queued' });
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM messages WHERE id = 'm1'").get()).toEqual({ n: 1 });
-    expect(lifeStore.pending('s')).toEqual({ queued: [first.seq], dispatching: [] });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [first.seq], dispatching: [] });
   });
 
   it.each([2, 3])('gives %i recipients independent local bodies for one cloud message', (count) => {
@@ -56,7 +56,7 @@ describe('session_pending store', () => {
     expect(pending.every(row => row.id !== 'cloud-message')).toBe(true);
     for (const [index, row] of pending.entries()) {
       lifeStore.commit(row.sessionId, [{ e: 'write-receipt', seq: row.seq, receipt: { state: 'accepted', nativeReceiptId: `native-${index}` } }]);
-      expect(lifeStore.pending(row.sessionId)).toEqual({ queued: [], dispatching: [] });
+      expect(lifeStore.pending(row.sessionId)).toMatchObject({ queued: [], dispatching: [] });
       for (const other of pending.slice(index + 1)) expect(lifeStore.pending(other.sessionId).queued).toEqual([other.seq]);
     }
   });
@@ -126,7 +126,7 @@ describe('session_pending store', () => {
     const bad = enqueuePending({ ...batch('bad', ['bad-source']), failure: { name: 'Error', message: 'bad input' } });
     const good = enqueuePending(batch('good', ['good-source']));
     expect(lifeStore.row('s', bad.seq)).toMatchObject({ state: 'failed', failure: { message: 'bad input' } });
-    expect(lifeStore.pending('s')).toEqual({ queued: [good.seq], dispatching: [] });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [good.seq], dispatching: [] });
     lifeStore.commit('s', [{ e: 'write-receipt', seq: good.seq, receipt: { state: 'accepted', nativeReceiptId: 'native-good' } }]);
     expect(lifeStore.pending('s').queued).toEqual([]);
     expect(enqueuePending(batch('bad-refetched', ['bad-source']))).toMatchObject({ inserted: false, state: 'failed' });
@@ -150,7 +150,7 @@ describe('session_pending store', () => {
 
   it('a discard takes the message and its row, and creation turns can not re-admit it', () => {
     fixture.sqlite.prepare("UPDATE sessions SET config = ? WHERE id = 's'").run(JSON.stringify({ version: '1', type: 'acp', agentDisplayName: 'T', firstUtterance: 'first', initialQueue: [{ text: 'first', origin: 'manual' }] }));
-    expect(lifeStore.pending('s')).toEqual({ queued: [], dispatching: [] });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [], dispatching: [] });
     const seeded = fixture.db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, 's')).get();
     expect(seeded?.config, 'the fixture really is a stored config').toMatchObject({ type: 'acp', initialQueue: [{ text: 'first' }] });
     const keep = enqueuePending({ sessionId: 's', messageId: 'keep', text: 'keep', kind: 'ordinary' }).seq;
@@ -160,7 +160,7 @@ describe('session_pending store', () => {
     lifeStore.commit('s', [{ e: 'delete-row', seq: gone }]);
 
     expect(fixture.sqlite.prepare("SELECT id FROM messages WHERE session_id = 's' ORDER BY id").all()).toEqual([{ id: 'keep' }]);
-    expect(lifeStore.pending('s')).toEqual({ queued: [keep], dispatching: [] });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [keep], dispatching: [] });
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending_source').get(), 'its sources go with the row').toEqual({ n: 0 });
     const after = fixture.db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, 's')).get();
     expect(after?.config).toMatchObject({ type: 'acp' });
@@ -176,7 +176,7 @@ describe('session_pending store', () => {
       { e: 'write-receipt', seq: b, receipt: { state: 'dispatching', attempt: 3 as never } },
       { e: 'write-hold', hold: { reason: 'user-stop', barrier: b } },
     ]);
-    expect(lifeStore.read('s')).toEqual({ archived: false, hold: { reason: 'user-stop', barrier: b } });
+    expect(lifeStore.read('s')).toEqual({ archived: false, hold: { reason: 'user-stop', barrier: b }, resumes: false });
     expect(lifeStore.acceptedUnsettled('s')).toEqual([a]);
     lifeStore.claim('s');
     expect(lifeStore.row('s', b).state).toBe('unknown');
@@ -189,9 +189,30 @@ describe('session_pending store', () => {
     const cause = { name: 'NativeInputUnresolved', code: 'native_source_changed', message: 'native_source_changed' };
     lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'unknown', cause } }]);
     expect(lifeStore.row('s', seq)).toMatchObject({ state: 'unknown', failure: cause });
-    expect(lifeStore.pending('s')).toEqual({ queued: [], dispatching: [] });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [], dispatching: [] });
     lifeStore.claim('s');
     expect(lifeStore.row('s', seq)).toMatchObject({ state: 'unknown', failure: cause });
   });
 
+
+  it('revises waiting rows in place: the order trades rows across the same seq slots, the words and the edit stay on their row', () => {
+    const waiting = (id: string) => enqueuePending({ sessionId: 's', messageId: id, text: id, kind: 'ordinary', delivery: { queue: true, origin: 'manual', waits: true } }).seq;
+    const [a, b, c] = ['a', 'b', 'c'].map(waiting) as [Seq, Seq, Seq];
+    const order = () => [a, b, c].map(seq => lifeStore.row('s', seq).message.id);
+    expect(lifeStore.reviseQueued('s', { kind: 'order', messageIds: ['c', 'a', 'b'] })).toBe(true);
+    expect(order()).toEqual(['c', 'a', 'b']);
+    const edit = { draftText: 'a, edited', originalDraftText: 'my draft' };
+    expect(lifeStore.reviseQueued('s', { kind: 'text', messageId: 'a', text: 'a, edited', queueEdit: edit })).toBe(true);
+    expect(lifeStore.row('s', b)).toMatchObject({ message: { id: 'a', text: 'a, edited', delivery: { queueEdit: edit, waits: true } } });
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [a, b, c], editing: [b] });
+    expect(lifeStore.reviseQueued('s', { kind: 'text', messageId: 'a', text: 'a, edited', queueEdit: null })).toBe(true);
+    expect(lifeStore.row('s', b).message.delivery).not.toHaveProperty('queueEdit');
+    expect(lifeStore.reviseQueued('s', { kind: 'insert', messageId: 'b' })).toBe(true);
+    expect(lifeStore.pending('s')).toMatchObject({ queued: [a, b, c], inserted: [c], editing: [] });
+    // Only a waiting row is revised: one on its way to the agent is not.
+    lifeStore.commit('s', [{ e: 'write-receipt', seq: a, receipt: { state: 'dispatching', attempt: 1 as never } }]);
+    expect(lifeStore.reviseQueued('s', { kind: 'text', messageId: 'c', text: 'too late' })).toBe(false);
+    expect(lifeStore.reviseQueued('s', { kind: 'order', messageIds: ['b', 'c'] })).toBe(false);
+    expect(lifeStore.row('s', a).message.text).toBe('c');
+  });
 });

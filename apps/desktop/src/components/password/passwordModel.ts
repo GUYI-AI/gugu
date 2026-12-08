@@ -3,7 +3,6 @@ import type { PasswordSyncRequest, PasswordSyncView, PasswordUiCommand, Password
 import { passwordVault } from '@/lib/passwordBetaNotifications'
 import { passwordErrorText } from '@/lib/passwordErrorText'
 
-export { passwordErrorText }
 
 /** Which device requests this device should put in front of the person: not those opened on another device. */
 export const promptedRequests = (sync?: PasswordSyncView): PasswordSyncRequest[] =>

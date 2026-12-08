@@ -14,14 +14,10 @@ import type { DesktopMarketShelf } from '@renderer/features/apps/panel/desktop-a
 import type { InstalledRowNotice } from '@renderer/features/apps/panel/installed-app-row';
 import type { LibraryRemoteDevice } from '@renderer/features/library/library-host';
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
-import { matchesAppQuery } from '@shared/extensions/catalog';
+import { localizedReleaseNotes, matchesAppQuery } from '@shared/extensions/catalog';
 import type { MarketListItem, MarketUpdatesSummary } from '@shared/extensions/market';
 import { compareExtensionVersions, type ExtensionManifest } from '@shared/extensions/manifest';
 import type { AppOrigin } from '@shared/extensions/upgrade';
-
-/** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
- *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
-export type ShelfItem = MarketListItem;
 
 /**
  * The shelf, as this screen has read it so far. 一页一页取(#5410):`items` 是已经取到的
@@ -128,7 +124,7 @@ export function isOnRail(
 }
 
 /** What the market says of one installed App on its row: withdrawn, deprecated, behind its upstream, an update, or gone. */
-export function noticeOf(updates: MarketUpdatesSummary | null, manifest: ExtensionManifest): InstalledRowNotice | undefined {
+export function noticeOf(updates: MarketUpdatesSummary | null, manifest: ExtensionManifest, locale: string): InstalledRowNotice | undefined {
   if (!updates) return undefined;
   const yanked = updates.yanked[manifest.id];
   if (yanked) return { kind: 'yanked', reason: yanked.reason, installable: yanked.installable };
@@ -139,7 +135,7 @@ export function noticeOf(updates: MarketUpdatesSummary | null, manifest: Extensi
   const behind = updates.forkBehind?.[manifest.id];
   if (behind) return { kind: 'forkBehind', ...behind };
   const update = updates.updates[manifest.id];
-  if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: update.releaseNotes };
+  if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: localizedReleaseNotes(update, locale) };
   // No longer in the market: said on its row, not counted as something to do (there is nothing to do).
   if (updates.gone?.includes(manifest.id)) return { kind: 'gone' };
   return undefined;
@@ -158,7 +154,7 @@ export function lifecycleFor(
     translate: SessionTranslate;
   },
   appId: string,
-  item?: Pick<ShelfItem, 'manifest' | 'cloud'>
+  item?: Pick<MarketListItem, 'manifest' | 'cloud'>
 ): AppLifecycle {
   // ❌ 「安装」 for an App that may be installed.
   if (!apps || !installedById) return null;
@@ -194,25 +190,26 @@ export function appShelfOf(shelf: ShelfState, debouncedQuery: string): ShelfStat
 }
 
 /** The market rows read so far (none before the shelf is ready). */
-export function marketRowsOf(shelf: ShelfState): ShelfItem[] {
+export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
   return shelf.status === 'ready' ? shelf.items : [];
 }
 
-/** The search box's placeholder for the tab. */
-export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
+/** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
+export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
   return translate(tab === 'agents' ? 'apps.searchAgents'
-    : tab === 'connectors' ? 'apps.searchConnectors' : 'apps.searchApps');
+    : tab === 'connectors' ? 'apps.searchConnectors'
+    : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */
-export function pendingPermissionsIn(pendingPermissions: Record<string, true>, appId: string): string[] {
+export function pendingPermissionsIn(pendingPermissions: Partial<Record<string, true>>, appId: string): string[] {
   return Object.keys(pendingPermissions)
     .filter((key) => key.startsWith(`${appId}\u0000`))
     .map((key) => key.slice(appId.length + 1));
 }
 
 // The catalog read again while this page is open (a new version listed): the page says the newer one, as the list does.
-export function productSubjectOf(marketRows: ShelfItem[], detail: Extract<AppDetail, { page: 'market' }>) {
+export function productSubjectOf(marketRows: MarketListItem[], detail: Extract<AppDetail, { page: 'market' }>) {
   const listed = marketRows.find((row) => row.manifest.id === detail.subject.manifest.id);
   return listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : detail.subject;
 }

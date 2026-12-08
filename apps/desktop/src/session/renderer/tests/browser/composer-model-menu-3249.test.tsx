@@ -641,7 +641,10 @@ describe('#3249 composer 模型下拉', () => {
     expect(slots.filter((el) => el.hasAttribute('data-fallback')).map((el) =>
       el.closest('[role="option"]')?.querySelector('[data-slot="composer-model-name"]')?.textContent?.trim()
     )).toEqual(['Relay Model (preview)'])
-    expect(document.querySelector('[data-testid="composer-model-search"]')).toBeNull()
+    // The 11-25 final draft (#3874) dropped the provider pills and left finding a provider to the search above the list.
+    const search = document.querySelector('[data-slot="combobox-content"] [data-testid="composer-model-search"]')
+    const firstRow = document.querySelector('[data-slot="combobox-content"] [role="option"]')
+    expect(search && firstRow && search.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(document.querySelector('[data-slot="combobox-content"] [data-testid^="composer-model-provider-"]')).toBeNull()
   })
 

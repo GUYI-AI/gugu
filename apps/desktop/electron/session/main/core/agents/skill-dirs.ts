@@ -10,13 +10,13 @@ import { readSkillFolders, type SkillFolder } from './skill-folders';
  * #1800 Where one harness reads skills, as folders on this machine: the harness's own `skills` declaration
  * (session-bundle `HarnessSkills`) resolved against the environment a real session of it gets. The one reader for
  * the new-task skill picker, the skill library (a live view of every harness's user-level folders), the Marketplace
- * project group and "this harness already has a skill of that name". ❌ A second table of folders anywhere else.
+ * and "this harness already has a skill of that name". ❌ A second table of folders anywhere else.
  */
-export type HarnessSkillDir = { dir: string; scope: 'project' | 'config' | 'home' };
-export type HarnessSkillDirs = { dirs: HarnessSkillDir[]; builtIn: string[] };
+type HarnessSkillDir = { dir: string; scope: 'project' | 'config' | 'home' };
+type HarnessSkillDirs = { dirs: HarnessSkillDir[]; builtIn: string[] };
 
 /** The config root this harness reads in a session: Gugu's managed one when it manages it, else the person's own. */
-export function harnessConfigRoot(bundle: SessionBundleDescriptor, env: Record<string, string | undefined>, osHome = homedir()): string | null {
+function harnessConfigRoot(bundle: SessionBundleDescriptor, env: Record<string, string | undefined>, osHome = homedir()): string | null {
   if (bundle.configRoot) return env[bundle.configRoot.envVar]?.trim() || join(osHome, bundle.configRoot.userPath);
   if (bundle.nativeHome) return nativeHomeRoots(bundle.nativeHome, env, osHome)[0] ?? null;
   if (bundle.acpConfigRoot) {

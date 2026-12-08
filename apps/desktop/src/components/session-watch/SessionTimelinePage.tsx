@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary, type TurnFile } from '@gugu/session-core/session-record/contract'
+import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
@@ -25,7 +25,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { RefreshCw } from '@/lib/icons'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
-import { enqueueSessionInput, releaseQueuedSessionInput, queuedSessionInputs, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
@@ -50,10 +50,8 @@ import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { hostedInputIds } from './local-queued-inputs'
-import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
-import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -112,13 +110,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const [sessionMenu] = useState(() => DropdownMenu.createHandle<SessionMenuTarget>())
   // owner 10-16 The App this page shows instead of the timeline, picked from the mode button; null = the timeline.
   const [appKind, setAppKind] = useState<string | null>(initialAppKind ?? null)
-  // An App is told the project's id (its project group's chat id), not the session machine's own row id.
-  const projectChatId = session.projectId ? accountProjectsStore.projectOfLocal(session.projectId, device.device_id)?.chatId ?? null : null
   useEffect(() => showPhoneAppView({
     activeSessionId: session.conversationId,
-    activeProjectId: projectChatId,
     panes: [{ paneId: 'workspace', focused: true, activeTab: { tabId: appKind ?? session.conversationId, kind: appKind ?? 'session', ...(!appKind ? { agentId: session.conversationId } : {}) } }],
-  }), [session.conversationId, projectChatId, appKind])
+  }), [session.conversationId, appKind])
   // Its back key goes back to the timeline, as its header's back does — not past it to the list (the App is a layer here).
   useBackLayer(() => setAppKind(null), appKind !== null)
   // A draft brought to this session (a cite from its Files App) is the person's next words here: its conversation comes up.
@@ -159,29 +154,24 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const timelineUnavailable = phase === 'error'
   const attention = timelineUnavailable ? 'idle' : deriveAttention(conversation)
   const foregroundWorking = attention === 'running' || attention === 'waiting' || recovery.pendingPrompt !== null
-  const queueReady = answering && phase === 'ready' && link === 'ok'
   const queuedInput = foregroundWorking || queuedInputs.length > 0
   const beforeSend = () => {
     if (mobile && native && queuedInput && session.nativeInputIdentity !== true) {
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, annotations?: TurnAnnotation[]) => {
     beforeSend()
-    const request = { deviceId: device.device_id, sessionId: session.conversationId, text, composer: true as const,
-      ...phoneInputQueueIntent(foregroundWorking, queuedInputs), ...sessionInputBaseline(conversation.turns), ...(files?.length ? { files } : {}),
-      ...(annotations?.length ? { annotations } : {}) }
-    await enqueueSessionInput(request)
-    if (canResumePhoneInput(queueReady, foregroundWorking, conversation.turns)) {
-      const head = [...queuedSessionInputs(session.conversationId)].filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)[0]
-      if (head) {
-        await runNativeInputAction(session.conversationId, head.id, head.deviceId, () => releaseQueuedSessionInput(session.conversationId, conversation.turns, head.id))
-      }
-    }
+    // Its copy waits in the queue until its host holds it when the agent works or messages wait before it.
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: queuedInput,
+      ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
+  useOwnedAgentEntries()
+  // 「智能体设置」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  const settingsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
@@ -261,7 +251,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         </IconButton>
       ) : null}
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems ? (
+      {canManage || appItems || settingsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -270,7 +260,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
       <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
-        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}) }} />
+        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
   }
@@ -310,11 +300,11 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timeline={conversation}
           deviceId={device.device_id}
           sessionId={session.conversationId}
+          projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
           phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
-          queueReady={queueReady}
           machineLabel={machineLabel(device)}
           sessionRuntime={session.runtime}
           respondingItemId={respondingItemId}
@@ -346,7 +336,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} settingsAgentId={settingsAgentId} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>

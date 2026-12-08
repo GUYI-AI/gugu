@@ -16,3 +16,9 @@ export const widgetTabId = (widgetId: string, inTimeline: boolean) => inTimeline
 
 /** The pane a mounted widget is drawn in, including a copy in a task timeline or another window. */
 export const widgetPanes = new WeakMap<Element, PaneStore>()
+
+/**
+ * Inside a chat's floating window of a pinned widget: how to bring that window forward. Its widget slot is the window's,
+ * which holds the live page whenever it is shown (widgetPresence), and has no line of its own under the frame.
+ */
+export const PinnedWindowSurface = createContext<(() => void) | null>(null)

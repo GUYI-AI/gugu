@@ -31,7 +31,7 @@ export const TRANSPORT_TEXT_LIMIT = 8_192;
 const TRIMMED_FIELDS = ['outputText', 'rawOutput', 'rawInput', 'content'] as const;
 
 /**
- * 工具交回来的图**不随记录走**:每张只留 `{ mimeType, chars }`(`imageRefs`)。No view draws or fetches them.
+ * 工具交回来的图**不随记录走**:每张只留 `{ mimeType, chars }`(`imageRefs`)。The output tile reads them on demand from the owning session.
  *
  * 为什么(owner 10-15「手机上看的话每张图传过去岂不是很 costly」,155 定):随记录下发时,app_check 的四张约
  * 120K 字跟着冷开那一份一起下来,可轮次默认是折叠的,人还没看见(2026-10-15 实抓手机流量)。
@@ -53,7 +53,7 @@ const TRANSPORTED_BLOCKS = new Set(['diff', 'terminal']);
 export const HELD_PREVIEW_CHARS = 300;
 const HELD_FIELDS: ReadonlySet<string> = new Set(['outputText', 'rawOutput']);
 /** Gugu's own calls whose answer the conversation view reads: a send's receipt, what a tab opened, and a wrapped call. */
-const READ_WHEN_FOLDED = /(?:^|__)(?:message_send|message_send_file|message_send_as_owner|widget_send|session_message|session_open_in_tab|catalog_call)$/;
+const READ_WHEN_FOLDED: ReadonlySet<string> = new Set(['message_send', 'message_send_file', 'message_send_as_owner', 'widget_send', 'session_message', 'session_open_in_tab', 'catalog_call']);
 
 /**
  * Whether the conversation view does without a call's output. Not when it reads or shows it: a call that did not
@@ -70,10 +70,10 @@ function plainCall(node: ToolNode, unwrap: boolean): boolean {
   if (node.kind === 'patch-tool-call' || node.kind === 'create-plan-tool-call'
     || node.kind === 'spawn-subagent-tool-call' || node.kind === 'subagent-done-tool-call') return false;
   if (isQuestionOrPlanToolName(toolCallName(node))) return false;
-  if (!(node.kind === 'mcp-tool-call' && isGuguServer(node.server) && READ_WHEN_FOLDED.test(node.tool))) return true;
+  if (!(node.kind === 'mcp-tool-call' && isGuguServer(node.server) && READ_WHEN_FOLDED.has(node.tool))) return true;
   // A wrapped call is what it wraps (a folded page looks; a lean page keeps every wrapped call whole).
   const inner = unwrap ? catalogCall(node.tool, node.rawInput)?.tool : undefined;
-  return inner !== undefined && !READ_WHEN_FOLDED.test(inner);
+  return inner !== undefined && !READ_WHEN_FOLDED.has(inner);
 }
 
 /**
@@ -128,7 +128,7 @@ export const HELD_BODY_CHARS = 120;
 const ROSTER_UNREAD_FIELDS = ['rawInput', 'rawOutput', 'outputText', 'content', 'contentBlocks', 'locations', 'terminalId', '_meta'] as const;
 /** The strings a stub keeps: what tells calls apart and where they hang. Numbers and flags are kept as they are. */
 const STUB_STRINGS: ReadonlySet<string> = new Set(['kind', 'id', 'toolCallId', 'status', 'server', 'tool', 'parentToolCallId', 'segmentId']);
-const PLAIN_SEND = /(?:^|__)(?:message_send|session_message)$/;
+const PLAIN_SEND: ReadonlySet<string> = new Set(['message_send', 'session_message']);
 
 /** What a folded page knows of itself: who its envelopes prove an agent, which sub-agents it shows ended, and the turn at hand. */
 type PageFacts = { agents: ReadonlySet<string>; ended: ReadonlySet<string>; turn?: TranscriptTurn };
@@ -169,7 +169,7 @@ function stubOf(node: Readonly<ToolNode>, limit: number, row: boolean, facts?: P
 
 /** Cut a confirmed send to agents to its opening, or return the original call. */
 function foldedSend(node: ToolNode, facts: PageFacts): ToolNode {
-  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.test(node.tool)) return node;
+  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.has(node.tool)) return node;
   const to = sendAddressesOf(node, facts.turn);
   if (!to?.confirmed || !to.recipients?.length || !to.recipients.every(address => facts.agents.has(address))) return node;
   try {
@@ -529,6 +529,12 @@ export function trimBatchForTransport(
   const turns = trimPatches(batch.turns, limit);
   const terminals = trimTerminals(batch.terminals, limit);
   return turns === batch.turns && terminals === batch.terminals ? batch : { ...batch, turns, ...(terminals !== undefined ? { terminals } : {}) };
+}
+
+/** A read back to a turn by a window of this computer: its turns whole, as many as the local budget carries. */
+export function fitOlderToLocalBudget(older: TimelineOlderResult): TimelineOlderResult {
+  const fitted = fitTurnsToBudget(older.turns, LOCAL_PAYLOAD_BUDGET);
+  return fitted.dropped ? { ...older, turns: fitted.turns as TranscriptTurn[], hasOlder: true } : older;
 }
 
 export function trimOlderForTransport(

@@ -30,23 +30,6 @@
   -webkit-app-region: no-drag;
 }
 
-/* 面板开关(#6753)。左那颗离 ← → 格子 8px = mac 上那颗离 rail 的 8px(window-chrome 的 TITLEBAR_LEFT_EDGE_GAP_PX),
-   两个平台同一个横坐标;右那颗离窗口控件 8px(TITLEBAR_ACTION_EDGE_GAP_PX)。 */
-:root .gg-titlebar-panel-toggle {
-  display: flex;
-  align-items: center;
-  -webkit-app-region: no-drag;
-}
-:root .gg-titlebar-panel-toggle[data-edge='start'] {
-  margin-inline: 8px 4px;
-}
-:root .gg-titlebar-panel-toggle[data-edge='end'] {
-  margin-inline-end: 8px;
-}
-:root .gg-titlebar-panel-toggle:empty {
-  display: none;
-}
-
 :root .gg-titlebar-menubar {
   display: flex;
   align-items: center;
@@ -63,15 +46,16 @@
   color: var(--text-secondary);
   font: inherit;
   cursor: default;
+  /* 焦点环画在按钮里面:菜单栏贴着窗口顶,往外扩的环会被窗口边裁掉。 */
+  outline-offset: -2px;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-/* 键盘在菜单栏里左右走时,落点靠底色标出来 —— ❌ 焦点环(@@@no-focus-ring,owner 拍板全站无环)。 */
+/* 键盘在菜单栏里左右走时,落点是文字色的焦点环(@@@focus-ring-ink,tokens.css);悬浮和打开时靠底色。 */
 :root .gg-titlebar-menu-trigger:hover,
-:root .gg-titlebar-menu-trigger:focus-visible:not([data-pointer-focus]),
 :root .gg-titlebar-menu-trigger[data-popup-open] {
   background: var(--press);
-  color: var(--text-primary);
+  color: var(--fg);
 }
 
 /* 下拉菜单的弹层(ui/Menu 的同一张浮层),只多给一个最小宽度,让快捷键列对齐。 */

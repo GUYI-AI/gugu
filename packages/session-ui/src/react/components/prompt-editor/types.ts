@@ -132,6 +132,8 @@ export interface CommandItem {
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
+  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
+  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -152,11 +154,6 @@ export interface PromptEditorRef {
   removeMention(id: string): void;
   /** Update the pending state for mention nodes with the given id. */
   setMentionPending(id: string, pending: boolean): void;
-  /**
-   * Hide (or show again) the @ / slash menus while the host hides the composer. The menus are portaled out of the
-   * composer, so the host's own `hidden` does not reach them; the suggestion itself is kept, as the draft is.
-   */
-  setMenusHidden(hidden: boolean): void;
   /** The inline images in the document, in order (their attachment ids). */
   inlineImageIds(): string[];
   /** Place pictures at the caret, or at the point under `at` (a drop's client coordinates). */
@@ -209,6 +206,8 @@ export interface PromptEditorProps {
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
+  /** Reports whether the mention picker is visible. */
+  onMentionMenuOpenChange?: (open: boolean) => void;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

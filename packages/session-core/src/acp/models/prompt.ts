@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { promptAttachmentSchema } from './attachments';
-import { turnFileSchema } from './turn-files';
 import { turnAnnotationSchema } from './turn-annotations';
 export type { PromptAttachment } from './attachments';
 
@@ -10,7 +9,12 @@ export const promptInputSchema = z.object({
   clientMessageId: z.string().min(1).optional(),
   hiddenContext: z.string().optional(),
   attachments: z.array(promptAttachmentSchema).optional(),
-  files: z.array(turnFileSchema).optional(),
+  /**
+   * The size of each folder picture the words link, by item id, as the sender measured it before sending. The turn's
+   * user message carries it (`_meta.guguFilePictureSizes`), so every reader draws the picture at its size from the first
+   * frame. Display only: the agent is not sent it.
+   */
+  pictureSizes: z.record(z.string(), z.object({ width: z.number().positive(), height: z.number().positive() })).optional(),
   /** Comments left on what the person was looking at; shown as cards, sent to the agent as their promptText. */
   annotations: z.array(turnAnnotationSchema).optional(),
   /**

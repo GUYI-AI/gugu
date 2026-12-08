@@ -108,6 +108,8 @@ for (const width of [390, 1180]) {
         await userEvent.click(action)
         expect(apply).toHaveBeenCalledOnce()
         await keyboard.hide(mode)
+        // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
+        await Promise.all(box.getAnimations().map(animation => animation.finished))
         const restored = box.getBoundingClientRect()
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
       })

@@ -123,12 +123,13 @@ export class AcpRuntime {
   promptDetached(
     sessionId: string,
     prompt: PromptInput,
-    opts?: { steerIfBusy?: boolean },
+    opts?: { steerIfBusy?: boolean; noQueue?: boolean },
   ) {
     return this.manager.promptDetached({
       sessionId,
       prompt,
       ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
+      ...(opts?.noQueue ? { noQueue: true } : {}),
     });
   }
 

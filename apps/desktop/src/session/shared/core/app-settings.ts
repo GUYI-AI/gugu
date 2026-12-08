@@ -10,8 +10,9 @@ import {
 } from '@shared/core/terminals/terminal-settings';
 import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
+import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import type { DevicePreferences } from '../../../../shared/device-preferences';
+import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -66,6 +67,8 @@ const terminalSettingsSchema = z.object({
 const devicePreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
+  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
+  voiceInputModel: z.string().min(1).nullable().default(null),
   sidebarTint: z.boolean(),
   trayBadge: z.boolean(),
   chatMessages: z.boolean(),
@@ -156,13 +159,13 @@ const interfaceSettingsSchema = z.object({
   confirmBeforeCancelAndSend: z.boolean(),
 
   /**
-   * GUYI-AI/gugu#2548 C9: where the one-list sidebar's two-step intro is (renderer `sidebar-intro.ts`). `collapse` = step 1
-   * (侧栏可以收起来, on the collapse button) is next; `history` = step 1 is done with (下一步, or the sidebar was collapsed
-   * once by any route) and step 2 (会话历史) is next; `ended` = 跳过 / 完成 / 打开看看 / Escape, it never comes up again.
-   * Internal, no settings UI. Coming up is not stored: an unfinished intro comes up again, at this step, the first time a
-   * group or project opens while the sidebar is expanded.
+   * GUYI-AI/gugu#2548 C9, the one-list sidebar's two tips (renderer `sidebar-intro.ts`). Named after the two-step intro they
+   * were: `collapse` = 侧栏可以收起 not shown yet (it comes up the first time the sidebar is collapsed); `history` = it was;
+   * `ended` = both were. Internal, no settings UI.
    */
   sidebarIntro: z.enum(['collapse', 'history', 'ended']),
+  /** C9's 智能体历史 tip was shown (it comes up the first time 会话历史 is opened). Also done when `sidebarIntro` is `ended`. */
+  sidebarHistoryTipSeen: z.boolean(),
 });
 
 const changesViewModeSchema = z.object({
@@ -212,24 +215,29 @@ const openInSettingsSchema = z.object({
   hidden: z.array(openInAppIdSchema),
 });
 
+/** Categories a page no longer has (ChatGPT `projects` and `memories`) may still be stored: they are dropped on read. */
+const knownImportCategory = (value: unknown) => (ENVIRONMENT_IMPORT_CATEGORIES as readonly unknown[]).includes(value);
 const dataImportSettingsSchema = z.object({
   owners: z.record(z.string(), z.object({
     automatic: z.boolean(),
     sources: z.array(z.string()),
-    categories: z.array(z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors'])).optional(),
+    categories: z.preprocess((value) => Array.isArray(value) ? value.filter(knownImportCategory) : value,
+      z.array(z.enum(ENVIRONMENT_IMPORT_CATEGORIES))).optional(),
     categoryAttempts: z.record(z.string(), z.record(z.string(), z.string())).optional(),
-    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.array(z.object({
-      id: z.string(), title: z.string(), category: z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors']),
-      status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
-    })).max(10000) })).max(50).optional(),
+    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.preprocess(
+      (value) => Array.isArray(value) ? value.filter((item: unknown) => knownImportCategory((item as { category?: unknown } | null)?.category)) : value,
+      z.array(z.object({
+        id: z.string(), title: z.string(), category: z.enum(ENVIRONMENT_IMPORT_CATEGORIES),
+        status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
+      })).max(10000)) })).max(50).optional(),
   })),
 });
 
 const tokenCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const contextThresholdsSchema = z.record(z.string().max(500), z.object({
   tokens: tokenCount,
-  maximum: tokenCount,
-}).refine(({ tokens, maximum }) => tokens < maximum));
+  maximum: tokenCount.optional(),
+}).refine(({ tokens, maximum }) => maximum === undefined || tokens < maximum));
 
 export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => value is AgentProviderId) {
   /**
@@ -297,7 +305,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
 
 export type AppSettings = z.infer<ReturnType<typeof createAppSettingsSchemas>['appSettingsSchema']>;
 export type AppSettingsKey = keyof AppSettings;
-export type ProjectSettings = AppSettings['project'];
 export type SessionSettings = AppSettings['sessions'];
 export type NewSessionMemory = AppSettings['newSessionMemory'];
 export type ChangesViewMode = AppSettings['changesViewMode'];

@@ -1,4 +1,4 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
@@ -13,9 +13,6 @@ import { sessionLife } from './session-life';
 // #2507 Eligibility belongs to the harness connection, including engines with an API-key connection.
 export type SubscriptionProvider = string;
 export type LiveSession = { projectId: string; sessionId: string; busy: boolean; acp: boolean };
-
-/** 停一条会话等它的进程退出,一轮最多 10 s(`stop_pending` = 信号发了、还没退)。几轮都没退才报失败。 */
-const STOP_ATTEMPTS = 3;
 
 function acpBusy(summary: SessionSummary | undefined): boolean {
   return summary === undefined || summary.lifecycle !== 'ready'
@@ -36,7 +33,7 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
     const recordId = parentId ?? sessionId;
     const row = db.select({ projectId: sessions.projectId, provider: sessions.provider, config: sessions.config }).from(sessions).where(eq(sessions.id, recordId)).get();
     if (!row) throw new Error(`subscription switch: running session ${recordId} has no row`);
-    if (row.provider !== providerId || customModelRefFromOption(row.config?.model)) continue;
+    if (row.provider !== providerId || (customModelRefFromOption(row.config?.model) || subscriptionModelRefFromOption(row.config?.model))) continue;
     live.set(sessionId, { projectId: row.projectId, sessionId, busy: acpBusy(summaries.get(sessionId)), acp: true });
   }
   for (const { metadata, ptySessionId } of ptySessionRegistry.listActiveSessions()) {
@@ -45,22 +42,15 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
     if (!parsed) continue;
     const { projectId, leafId: sessionId } = parsed;
     const row = db.select({ status: sessions.agentStatus, config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (customModelRefFromOption(row?.config?.model)) continue;
+    if (customModelRefFromOption(row?.config?.model) || subscriptionModelRefFromOption(row?.config?.model)) continue;
     live.set(sessionId, { projectId, sessionId, busy: row?.status === 'working' || row?.status === 'needs_user', acp: false });
   }
   return [...live.values()];
 }
 
-// stop_pending means signalled, still exiting. Wait again for that case; other failures still surface.
+/** A stop either ends the session's process or fails saying why; that failure stops the switch. */
 export async function stopForSwitch(session: LiveSession): Promise<boolean> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await stopExactSessionpageSession({ ...session, reason: 'version-switch' });
-    } catch (error) {
-      const pending = typeof error === 'object' && error !== null && 'code' in error && error.code === 'stop_pending';
-      if (!pending || attempt >= STOP_ATTEMPTS) throw error;
-    }
-  }
+  return stopExactSessionpageSession({ ...session, reason: 'version-switch' });
 }
 
 /** Migration reuses the same busy guard and stops idle processes before touching credentials. */

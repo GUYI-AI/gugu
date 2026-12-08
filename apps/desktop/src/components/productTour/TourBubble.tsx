@@ -14,12 +14,14 @@ type PopupProps = ComponentProps<typeof Popover.Popup>
  * (ProductTour) and the sidebar's intro (sidebar-one-list-chrome) each own their steps, keys, focus and shade, and draw
  * this one card (❌ a second look for a second walkthrough).
  *
- * `onPrevious` absent = no 上一步; `extra` goes between 上一步 and the primary button.
+ * `onPrevious` absent = no 上一步; `extra` goes between 上一步 and the primary button. `onNext` absent = no primary button:
+ * the step moves on when its target is used (群引导's 建群 steps), and the only button is `skipLabel` (结束引导), on every step.
+ * One step alone has no 「1 / 1」.
  */
 export function TourBubble({
   anchor, side, align, sideOffset, alignOffset, collisionPadding, positionerClassName,
   popupRef, initialFocus, finalFocus, onOpenChange, testId, buttonTestIdPrefix,
-  current, total, title, body, error, onSkip, onPrevious, onNext, extra,
+  current, total, title, body, error, onSkip, skipLabel, onPrevious, onNext, extra,
 }: {
   anchor: PositionerProps['anchor']
   side: PositionerProps['side']
@@ -42,8 +44,10 @@ export function TourBubble({
   body: ReactNode
   error?: string | null
   onSkip: () => void
+  /** Default 跳过. */
+  skipLabel?: ReactNode
   onPrevious?: () => void
-  onNext: () => void
+  onNext?: () => void
   extra?: ReactNode
 }) {
   const { t } = useTranslation('productTour')
@@ -53,20 +57,20 @@ export function TourBubble({
     <Popover.Root open modal={false} onOpenChange={onOpenChange}>
       <Popover.Portal>
         <Popover.Positioner anchor={anchor} side={side} align={align} alignOffset={alignOffset} sideOffset={sideOffset} collisionPadding={collisionPadding} className={positionerClassName}>
-          <Popover.Popup ref={popupRef} className="product-tour-bubble" role="dialog" aria-labelledby={`${id}title`} aria-describedby={`${id}progress`} initialFocus={initialFocus} finalFocus={finalFocus} data-testid={testId}>
+          <Popover.Popup ref={popupRef} className="product-tour-bubble" role="dialog" aria-labelledby={`${id}title`} aria-describedby={total > 1 ? `${id}progress` : undefined} initialFocus={initialFocus} finalFocus={finalFocus} data-testid={testId}>
             <Popover.Arrow className="product-tour-arrow" />
-            <div className="product-tour-kicker" id={`${id}progress`} aria-label={t('stepAria', { current, total })}>
+            {total > 1 && <div className="product-tour-kicker" id={`${id}progress`} aria-label={t('stepAria', { current, total })}>
               {t('stepProgress', { current, total })}
-            </div>
+            </div>}
             <h2 id={`${id}title`}>{title}</h2>
             <p>{body}</p>
             {error && <p role="alert" className="product-tour-error">{error}</p>}
             <footer className="product-tour-actions">
-              {last ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('skip')}</Button>}
+              {last && onNext ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{skipLabel ?? t('skip')}</Button>}
               <div>
                 {onPrevious && <Button variant="ghost" size="sm" onClick={onPrevious} data-testid={`${buttonTestIdPrefix}-previous`}>{t('previous')}</Button>}
                 {extra}
-                <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{last ? t('done') : t('next')}</Button>
+                {onNext && <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{last ? t('done') : t('next')}</Button>}
               </div>
             </footer>
           </Popover.Popup>

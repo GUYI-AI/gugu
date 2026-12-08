@@ -61,8 +61,8 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
   )
 }
 
-/** 文件夹那一行:页头「…」里「文件」那一项的同一个动作(开这个群的文件夹页签),名字也是同一个(useChatFolderName)。 */
-export function GroupFolderRow({ chatId }: { chatId: string }) {
+/** The mobile info page's shortcut to this chat's shared files tab. */
+export function GroupChatFolderRow({ chatId }: { chatId: string }) {
   return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }
 

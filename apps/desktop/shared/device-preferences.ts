@@ -11,10 +11,16 @@
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type LocalePreference = 'system' | 'zh-CN' | 'en-US'
+/** Speech-to-text language: `follow` = the interface language; `auto` = the transcription service detects it. */
+export const VOICE_INPUT_LANGUAGES = ['follow', 'zh-CN', 'zh-TW', 'en', 'ja', 'auto'] as const
+export type VoiceInputLanguage = typeof VOICE_INPUT_LANGUAGES[number]
 
 export type DevicePreferences = {
   theme: ThemePreference
   locale: LocalePreference
+  voiceInputLanguage: VoiceInputLanguage
+  /** Speech-to-text model this device picked from the service's list; null = the service's recommended one. */
+  voiceInputModel: string | null
   sidebarTint: boolean
   trayBadge: boolean
   /** Chat messages raise a notification (direct messages, a group message that names you). */
@@ -35,6 +41,8 @@ export type DevicePreferences = {
 export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   theme: 'light',
   locale: 'system',
+  voiceInputLanguage: 'follow',
+  voiceInputModel: null,
   sidebarTint: false,
   trayBadge: true,
   chatMessages: true,
@@ -75,6 +83,16 @@ export const STORED_PREFERENCES = {
     key: 'gugu.locale.preference.v1',
     read: (raw) => (raw === 'system' || raw === 'zh-CN' || raw === 'en-US' ? { locale: raw } : undefined),
     write: (p) => p.locale,
+  },
+  voiceInputLanguage: {
+    key: 'gugu.voice-input-language',
+    read: (raw) => ((VOICE_INPUT_LANGUAGES as readonly string[]).includes(raw) ? { voiceInputLanguage: raw as VoiceInputLanguage } : undefined),
+    write: (p) => p.voiceInputLanguage,
+  },
+  voiceInputModel: {
+    key: 'gugu.voice-input-model',
+    read: (raw) => ({ voiceInputModel: raw || null }),
+    write: (p) => p.voiceInputModel ?? '',
   },
   sidebarTint: {
     key: 'gugu.sidebar-tint',
@@ -168,7 +186,7 @@ export function removeStoredPreferences(storage: Pick<Storage, 'removeItem'>, na
   for (const name of names) storage.removeItem(STORED_PREFERENCES[name].key)
 }
 
-export type Adoption = {
+type Adoption = {
   /** The fields to write into main's setting. */
   patch: Partial<DevicePreferences>
   /** The keys preload may delete: adopted, main's own value won, or unreadable (said by main). */

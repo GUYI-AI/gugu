@@ -2,14 +2,15 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronLeft, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
+import { MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
 import { RESTORE_LANE_FOLLOWER } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { isStripOverflowing, readStripTabs, wheelToHorizontal, type StripTabEntry } from './tab-bar/tab-overflow';
 import { readRendererPlatform, shellRestoreLane, WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
-import { PaneContext, usePaneContext } from '@renderer/features/tabs/pane-context';
+import { PaneValueProvider, usePaneContext } from '@renderer/features/tabs/pane-context';
 import { PaneDropZone } from './tab-bar/draggable-tab';
 import { SESSION_TAB_HEIGHT_PX } from './tab-bar/tab-chip';
 import { isUnavailableTabResource, UnavailableTabBarItem } from './unavailable-tab';
@@ -150,9 +151,9 @@ export const TabBar = observer(function TabBar({
         if (!entry) return null;
         const { tab, host } = entry;
         const Item = host.registry.has(tab.kind) ? host.registry.get(tab.kind).TabBarItem : null;
-        return <PaneContext.Provider key={id} value={{ paneId: entry.paneId, pane: host, isFocusedPane: entry.focused }}>
+        return <PaneValueProvider key={id} paneId={entry.paneId} pane={host} isFocusedPane={entry.focused}>
           {isUnavailableTabResource(tab.resource) || !Item ? <UnavailableTabBarItem tab={tab} host={host} /> : <Item tab={tab} host={host} ctx={host.ctx} />}
-        </PaneContext.Provider>;
+        </PaneValueProvider>;
       })}
       </TabStripMotion>
     </TabStripShell>
@@ -170,16 +171,22 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
         <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} title={label} />}>
           <ChevronDown className="size-3.5" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
-          {entries.map((entry) => (
-            <DropdownMenuItem key={entry.tabId} onClick={() => onPick(entry.tabId)}>
-              <span className={cn('min-w-0 flex-1 truncate', entry.isActive && 'text-foreground')}>{entry.label}</span>
-            </DropdownMenuItem>
-          ))}
+        <DropdownMenuContent align="end" className={`w-56 ${searchableMenuClassName}`}>
+          <TabOverflowRows entries={entries} onPick={onPick} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
   );
+}
+
+function TabOverflowRows({ entries, onPick }: { entries: StripTabEntry[]; onPick: (tabId: string) => void }) {
+  const { search, shown } = useMenuSearch(entries, (entry) => entry.label);
+  return <>
+    {search && <MenuSearch {...search} />}
+    {shown.map((entry) => (
+      <MenuItem key={entry.tabId} checked={entry.isActive} onClick={() => onPick(entry.tabId)}>{entry.label}</MenuItem>
+    ))}
+  </>;
 }
 
 /**
@@ -288,6 +295,7 @@ export function TabStripShell({
       ref={barRef}
       // 页签条的空白处拖窗口,三个平台、每种块都一样(项目块、对话块、App 块原先这里什么都没有);
       // 页签、按钮这些可交互的东西由 index.css 的 @@@4259 规则默认退订,照常能点。
+      data-kbd-scope=""
       className={cn('session-tab-bar relative flex shrink-0 items-stretch justify-between bg-tab-strip [-webkit-app-region:drag]', follows && RESTORE_LANE_FOLLOWER)}
       data-testid={testId}
       data-strip-narrow={(restNarrow ?? narrow) ? '' : undefined}

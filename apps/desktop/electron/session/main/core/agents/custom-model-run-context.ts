@@ -9,7 +9,7 @@ import { resolveCustomModel, type ResolvedCustomModel } from './custom-models';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV, claudeApiKeyEnv, codexApiKeyConnectionArgs } from './harness-connection-launch';
 
 /** Where the session's Claude reads its settings: its env (the config root) and its folder (project and local files). */
-export type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
+type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
 
 /** Who reviews this connection session: the user's pick on any connection that can be reached, else its own default. */
 async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettingsScope): Promise<ClaudeReviewResolution> {
@@ -100,7 +100,11 @@ export async function resolveCustomModelRunContext(providerId: string, sessionId
   }
   if (providerId === 'antigravity') {
     const launch = antigravityCustomModelLaunch({ apiKey: custom.apiKey, endpoint: custom.endpoint, model });
-    return { ...marker, credentialEnv: launch.env, unsetEnv: [...launch.unsetEnv] };
+    // agy lists the gateway's whole catalog and runs its first entry; the gateway environment does not choose (agy
+    // 1.5.24 measured). Its model option ids are the gateway's own model ids, so the chat leg asserts this one by id —
+    // a model the gateway does not offer is then refused out loud instead of another one running.
+    return { ...marker, ...(acp && model ? { customModel: { ...marker.customModel, runtimeOption: model } } : {}),
+      credentialEnv: launch.env, unsetEnv: [...launch.unsetEnv] };
   }
   if (providerId === 'dsh' && !model) {
     return { ...marker, credentialEnv: { DEEPSEEK_API_KEY: custom.apiKey, DEEPSEEK_BASE_URL: custom.endpoint }, unsetEnv: ['DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'] };

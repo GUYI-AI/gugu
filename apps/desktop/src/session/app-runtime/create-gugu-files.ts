@@ -98,6 +98,10 @@ export function filesApi(
     keep: (files: unknown, how: 'temporary' | 'permanent') => withRefs(files, (refs) => host.appFiles.keep({ refs, how })),
     /** 子文件夹: a chat's folder at `path` (made all the way down), and a file or folder moved into another (`''` the top). */
     mkdir: (target: unknown) => loadFiles().then((m) => m.makeFolder(host, target)),
+    /** A chat folder's rules: their text, revision and whether the reader may change them; `setRules` replaces the whole text. */
+    rules: (place: unknown) => withPlace(place, (where) => host.appFiles.rules({ place: where })),
+    setRules: (place: unknown, rules: string, options?: { revision?: number }) =>
+      withPlace(place, (where) => host.appFiles.setRules({ place: where, rules, ...(options?.revision === undefined ? {} : { revision: options.revision }) })),
     move: (file: unknown, to: unknown) => loadFiles().then((m) => m.moveFile(host, file, to)),
     onChanged,
     viewPreferences: (place: unknown, options?: { showAppData?: boolean }) => withPlace(place, (where) => host.appFiles.viewPreferences({ place: where, ...options })),

@@ -9,96 +9,15 @@ export default {
     "saving": "保存中…"
   },
   "create": {
-    "action": {
-      "cancel": "取消这次创建",
-      "cancelling": "取消中…",
-      "continue": "继续启动",
-      "create": "创建 Agent",
-      "creating": "创建中",
-      "retrySame": "重试同一 Agent"
-    },
-    "chooseAnother": "换一个",
-    "chooseType": "选择 Agent 类型",
-    "close": "关闭",
     "composer": {
-      "addAttachment": "添加附件",
-      "attachmentPreview": "附件",
-      "attachmentPreviewTruncated": "文件较大，仅显示开头部分。",
-      "attachmentPreviewUnavailable": "此附件无可预览的内容。",
-      "created": "{{name}} 已创建，消息已发送",
-      "device": "选择设备",
-      "deviceRequired": "请选择一台在线设备",
-      "project": "选择项目",
-      "projectRequired": "请选择 Agent 要工作的项目目录",
-      "prompt": "给 Agent 发消息…",
-      "provider": "智能体",
-      "providerLocked": "创建中已锁定 {{name}}",
-      "removeAttachment": "移除 {{name}}",
-      "searchProviders": "搜索智能体",
-      "send": "发送消息",
-      "signedOut": "登录已失效，请重新登录后再创建",
-      "viewAttachment": "查看 {{name}}"
+      "project": "选择文件夹"
     },
-    "defaults": {
-      "devicesFailed": "设备列表加载失败。请重试。",
-      "readFailed": "无法读取上次使用的设备和项目，请重新选择。",
-      "saveFailed": "无法保存本次选择，下次可能需要重新选择。"
-    },
-    "devices": {
-      "connecting": "正在连接…",
-      "wakeFailed": "无法连接你的咕咕：",
-      "creditsExhausted": "积分已用完，你的咕咕暂停处理消息。",
-      "loadFailed": "设备列表加载失败",
-      "loading": "正在加载设备...",
-      "local": "本机",
-      "noneBody": "{{tool}} 需要运行在你自己的电脑上，请在该设备启动咕咕后重试。",
-      "noneTitle": "没有可运行的在线设备。",
-      "offline": "离线",
-      "offlineDays": "{{count}} 天未上线",
-      "offlineDays_one": "{{count}} 天未上线",
-      "offlineDays_other": "{{count}} 天未上线",
-      "offlineToday": "今天内离线",
-      "online": "在线 · 可运行",
-      "title": "运行设备"
-    },
-    "cleanupStage": {
-      "remove": "移除 Agent",
-      "stop": "停止运行时"
-    },
-    "error": {
-      "cancellationPending": "仍在取消 Agent 创建，以下步骤尚未完成：{{steps}}。请留在此页面直到完成。",
-      "cancellationPhase": "正在取消 Agent 创建（{{phase}}）",
-      "cancelledWithWarning": "已取消 Agent 创建，但以下步骤未完成：{{steps}}。原因已记入日志，可在反馈时一并上传。",
-      "missingCompletedRecord": "Agent 已创建，但无法打开创建结果。请重试。",
-      "missingRecord": "找不到这次 Agent 创建。请重新创建。",
-      "startFailed": "Agent 启动失败；可重试同一 Agent。",
-      "stillStarting": "Agent 仍在启动。请留在此页面查看进度。",
-      "toolUnavailable": "工具「{{tool}}」暂无可用引擎，无法创建"
-    },
-    "failure": {
-      "cloudGeneric": "云端启动 Agent 时出错，未能完成创建",
-      "cloudTimeout": "云端长时间未响应，Agent 未能启动",
-      "deviceGeneric": "设备启动 Agent 时出错，未能完成创建",
-      "deviceOffline": "设备已离线，Agent 未能启动",
-      "deviceTimeout": "设备长时间未响应，Agent 未能启动"
-    },
-    "focus": "具体目标（可选）",
-    "focusExpanded": "具体目标",
-    "focusPlaceholder": "例如：负责竞品调研，产出对比表与一页纸结论；只看国内 + 近一年",
-    "genericStorageError": "服务暂时无法保存这个 Agent，请稍后重试",
-    "memory": "继承 {{tool}} 的记忆",
-    "memoryUnavailable": "当前平台无法读取所选本机记忆",
-    "mobileBack": "返回 Agent 列表",
     "remoteFolders": {
       "connecting": "正在连接远程主机… {{seconds}} 秒",
       "empty": "该目录为空",
       "error": {
-        "emptyResponse": "远程主机返回了空响应",
         "invalidPath": "无效的路径",
-        "notDirectory": "该路径不是目录",
-        "notFound": "目录不存在",
         "pathBlocked": "该目录受安全策略限制，无法访问",
-        "permissionDenied": "没有权限访问此目录",
         "timeout": "远程主机目录服务无响应（超时）。请确认远程机在线、咕咕已更新到最新版本后重试。",
         "unauthorized": "未授权访问",
         "unknown": "未知错误",
@@ -136,49 +55,11 @@ export default {
         "unsupported": "该设备上的咕咕版本过旧，无法新建文件夹",
         "unknown": "创建失败，请重试"
       },
-      "broadRoot": "这是根目录，agent 将可以修改该设备上的所有文件。建议选择具体的项目文件夹。",
-      "broadHome": "这是主目录，agent 将可以修改其中的所有文件。建议选择具体的项目文件夹。",
+      "broadRoot": "这是根目录，智能体将可以修改该设备上的所有文件。建议选择具体的文件夹。",
+      "broadHome": "这是主目录，智能体将可以修改其中的所有文件。建议选择具体的文件夹。",
       "broadUseAnyway": "仍然使用",
       "broadPickAnother": "换一个"
-    },
-    "title": "创建 Agent",
-    "unfinished": {
-      "title": "未完成创建",
-      "continue": "继续",
-      "delete": "删除",
-      "deleteTitle": "删除这次创建？",
-      "deleteDescription": "将取消“{{name}}”尚未完成的创建。",
-      "readFailed": "无法读取创建状态，记录已保留"
-    },
-    "toast": {
-      "cancelFailed": "取消 Agent 创建失败。请重试。",
-      "cancelled": "已取消这次 Agent 创建",
-      "cancelWarning": "Agent 已取消，{{steps}} 未完成",
-      "createFailed": "Agent 创建失败。请重试。",
-      "online": "Agent 正在上线：{{name}}",
-      "startFailed": "Agent 启动失败，可重试同一 Agent",
-      "stillStarting": "Agent 仍在启动，没有重复创建"
-    },
-    "toolCategory": "AI 工具",
-    "toolDescription": {
-      "claude-code": "Anthropic 的 AI 编程助手",
-      "codex": "OpenAI 的 AI 编程助手",
-      "gemini": "Google 的 AI 编程助手",
-      "hermes": "Nous Research 自学习 AI Agent",
-      "openclaw": "开源 AI 编程助手",
-      "opencode": "SST 开源 AI 编程助手"
     }
-  },
-  "presets": {
-    "close": "关闭",
-    "empty": "暂无可用模板",
-    "noMatch": "没有匹配的模板",
-    "search": "搜索模板名称或标签…",
-    "summary": "{{count}} 个模板",
-    "summary_one": "{{count}} 个模板",
-    "summary_other": "{{count}} 个模板",
-    "title": "Agent 模板库",
-    "use": "使用"
   },
   "runtime": {
     "groupMine": "我的",
@@ -193,11 +74,11 @@ export default {
       "hostSilent": "{{machine}} 无响应，无法读取近期活动",
       "promptElsewhere": "来自其他来源的消息",
       "promptFailed": "无法读取这条消息",
-      "recordNotFound": "此设备无法读取该 Agent 的记录",
+      "recordNotFound": "此设备无法读取该智能体的记录",
       "toolCount": "{{state}} ×{{count}}",
       "unavailable": "暂时无法获取近期活动"
     },
-    "more": "更多运行中的 Agent",
+    "more": "更多运行中的智能体",
     "stateWord": {
       "editing": "编辑中",
       "executing": "执行中",
@@ -208,11 +89,11 @@ export default {
       "thinking": "思考中"
     },
     "toolCallUnit": "次工具调用",
-    "openSession": "进入 Agent 对话",
+    "openSession": "进入智能体对话",
     "viewDetails": "{{name}} {{status}}，查看运行详情",
-    "viewMore": "查看另外 {{count}} 个运行中的 Agent",
-    "viewMore_one": "查看另外 {{count}} 个运行中的 Agent",
-    "viewMore_other": "查看另外 {{count}} 个运行中的 Agent",
+    "viewMore": "查看另外 {{count}} 个运行中的智能体",
+    "viewMore_one": "查看另外 {{count}} 个运行中的智能体",
+    "viewMore_other": "查看另外 {{count}} 个运行中的智能体",
   },
   "scheduledTasks": {
     "errors": {
@@ -221,7 +102,7 @@ export default {
     }
   },
   "settings": {
-    "ariaLabel": "Agent 设置",
+    "ariaLabel": "智能体设置",
     "back": "返回",
     "close": "关闭",
     "model": {
@@ -230,30 +111,24 @@ export default {
       "retryApply": "重试切换",
       "retryCatalog": "重新读取",
       "retired": "{{model}}(已下线)",
-      "deviceCatalogUnavailable": "暂时无法读取运行设备的订阅模型。",
       "deviceSubscriptionMissing": "运行设备尚未登录该模型账号。",
       "billed": "由咕咕提供，按积分计费，受平台额度窗口限制。",
-      "custom": "你自己的模型（沿用这个 Agent 的配置）",
       "label": "运行模型",
-      "notLocal": "这个 Agent 不在当前设备上运行",
-      "own": "沿用这个 Agent 自己配置的模型和密钥，不消耗积分。",
-      "provided": "咕咕提供的模型",
-      "unavailable": "当前选择（已不可用）",
+      "own": "沿用这个智能体自己配置的模型和密钥，不消耗积分。",
       "membersOnlyHint": "咕咕 {{model}} 需要开通会员。",
       "membersOnlyAction": "开通会员",
       "applying": "正在请求设备切换…",
-      "appliedHot": "已生效：运行中的 Agent 已立即切换。",
-      "appliedReloadPreserved": "已生效：Agent 已重新打开，历史记录已恢复。",
-      "appliedReloadReplaced": "已生效：Agent 已开始新会话；咕咕中的对话记录已保留，但 Agent 不保留之前的上下文。",
+      "appliedHot": "已生效：运行中的智能体已立即切换。",
+      "appliedReloadPreserved": "已生效：智能体已重新打开，历史记录已恢复。",
+      "appliedReloadReplaced": "已生效：智能体已开始新会话；咕咕中的对话记录已保留，但智能体不保留之前的上下文。",
       "appliedReloadRouteSwitched": "已生效：已切换计费路线。",
-      "appliedReload": "已生效：Agent 已重开。",
-      "appliedNextSession": "已保存：该 Agent 当前未在运行，将从下次启动起生效。",
+      "appliedReload": "已生效：智能体已重开。",
+      "appliedNextSession": "已保存：该智能体当前未在运行，将从下次启动起生效。",
       "applyFailed": "设备无法应用此选择，原因如下：",
-      "pendingOnDevice": "已保存，将在该 Agent 的运行设备上线后生效。",
-      "noDevice": "该 Agent 未绑定运行设备，模型选择无法生效。",
-      "catalogUnavailable": "咕咕模型暂不可用，可先用 Agent 自带模型。",
-      "noPlatformForEngine": "该 Agent 的引擎不支持咕咕提供的模型，将沿用其自身配置。",
-      "liveSessionHint": "如果该 Agent 正在运行：支持时立即切换；否则将重新打开 Agent，并中断正在进行的回复。在咕咕提供的模型与自有模型之间切换时，部分引擎会开始新会话；咕咕中的对话记录均会保留。"
+      "pendingOnDevice": "已保存，将在该智能体的运行设备上线后生效。",
+      "noDevice": "该智能体未绑定运行设备，模型选择无法生效。",
+      "noPlatformForEngine": "该智能体的引擎不支持咕咕提供的模型，将沿用其自身配置。",
+      "liveSessionHint": "如果该智能体正在运行：支持时立即切换；否则将重新打开智能体，并中断正在进行的回复。在咕咕提供的模型与自有模型之间切换时，部分引擎会开始新会话；咕咕中的对话记录均会保留。"
     },
     "nav": {
       "aiModel": "AI 模型",
@@ -263,17 +138,17 @@ export default {
       "tasks": "定时任务"
     },
     "profile": {
-      "pause": "暂停 Agent",
+      "pause": "暂停智能体",
       "pauseHint": "暂停后仅回复你与它的私聊。",
       "pauseFailed": "无法更改暂停状态，请重试。",
       "avatar": "头像",
       "bio": "简介",
-      "bioPlaceholder": "描述这个 Agent 的能力（可选）",
-      "deleteAgent": "归档 Agent",
-      "deleteFailed": "归档 Agent 失败，请重试。",
+      "bioPlaceholder": "描述这个智能体的能力（可选）",
+      "deleteAgent": "归档智能体",
+      "deleteFailed": "归档智能体失败，请重试。",
       "deleting": "归档中…",
       "emptyFile": "头像文件不能为空",
-      "idLabel": "Agent ID",
+      "idLabel": "智能体 ID",
       "invalidType": "头像必须是 PNG、JPEG、GIF 或 WebP 图片",
       "name": "名称",
       "nameRequired": "名称不能为空",
@@ -286,19 +161,16 @@ export default {
     "share": {
       "copied": "已复制",
       "copy": "复制",
-      "copyFailed": "复制失败，请手动选择并复制上方链接",
       "enable": "开启对外分享",
       "enableFailed": "开启对外分享失败",
       "enabling": "开启中…",
       "external": "对外分享",
       "forward": "转发给联系人",
-      "forwarding": "发送邀请中…",
-      "noContacts": "暂无联系人",
       "open": "扫码或用链接打开",
-      "openHint": "任何人都能与该 Agent 对话并把它加入消息列表",
+      "openHint": "任何人都能与该智能体对话并把它加入消息列表",
+      "pickFriends": "选择好友",
       "qrAlt": "对外分享二维码",
-      "search": "搜索联系人",
-      "title": "分享 Agent",
+      "title": "分享智能体",
     },
     "tasks": {
       "content": "任务内容",
@@ -337,7 +209,7 @@ export default {
       "operationFailed": "操作失败",
       "pause": "暂停",
       "paused": "已暂停",
-      "placeholder": "到点让 Agent 做什么（如：总结今天群里的未读消息）",
+      "placeholder": "到点让智能体做什么（如：总结今天群里的未读消息）",
       "preset30Minutes": "每 30 分钟",
       "preset3Hours": "每 3 小时",
       "presetDay": "每天",
@@ -350,8 +222,5 @@ export default {
       "title_other": "定时任务（{{count}}）",
       "unscheduled": "未排期"
     }
-  },
-  "wizard": {
-    "starterRecoveryFailed": "开场 Agent 恢复失败。请重试。"
   }
 } as const;

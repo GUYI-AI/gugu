@@ -19,11 +19,12 @@ import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
+import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
 
 const log = rendererLogger('chat/line')
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
-export type MemberReadSeqsStore = {
+type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
   setMemberReadSeqs: Dispatch<SetStateAction<Record<string, number>>>
@@ -31,7 +32,7 @@ export type MemberReadSeqsStore = {
   readMemberReadSeqs: () => Record<string, number>
 }
 
-export type ChatLine = MemberReadSeqsStore & {
+type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
   /** The thread this line shows (null = its main timeline); only that thread's replies reach the thread view. */
@@ -67,6 +68,8 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
+    // Offline, the read could only fail; the network coming back wakes it again.
+    wake: listener => watchRendererRevisionReconcile(() => { if (navigator.onLine) listener() }),
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public

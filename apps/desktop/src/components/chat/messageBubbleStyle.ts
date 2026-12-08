@@ -21,7 +21,8 @@ export function buildBubbleStyle(
   return {
     position: 'relative', // 右下角的时间(BubbleTime inline)钉在气泡自己身上
     width: 'fit-content',
-    maxWidth: '100cqw',
+    // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
+    maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
     // 手机 8×16(v7.12「间距只用 4/8/16/24」,owner 10-26);桌面不动。
     padding: `8px ${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px`,
@@ -37,7 +38,7 @@ export function buildBubbleStyle(
       ? { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }
       : {}),
     // @@@bubble-style - 无边框的纯灰填充;own 深一档 / other 浅一档(#7333 起都是纯灰)。圆角见上。
-    background: isMine ? 'var(--bubble-mine)' : 'var(--bubble-other)',
+    background: isMine ? 'var(--bubble-own)' : 'var(--bubble-agent)',
     // A fill inside my bubble (a picture still loading, an album tile) is mixed from the bubble's own text, not the
     // page's --muted: in dark my bubble and --muted are one grey (#2902), so a placeholder would vanish into it.
     ...(isMine && !isWhisper ? { '--muted': 'color-mix(in oklab, currentColor 10%, transparent)' } : {}),
@@ -52,5 +53,19 @@ export function buildBubbleStyle(
           opacity: 0.92,
         }
       : {}),
+  }
+}
+
+/**
+ * Where a message of mine shows its one status mark (@@@1460: sending ring, then read-receipt ring, never both): just
+ * left of the bubble, out of the bubble row's flow. A mark in flow takes width from a bubble that fills its column (a
+ * picture album on a phone), and that width comes back when the mark changes, so the bubble would grow under the reader.
+ * On a phone the slot keeps a 44px touch area.
+ */
+export function messageStatusSlot(compactMobile: boolean): CSSProperties {
+  return {
+    width: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15, height: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15,
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    position: 'absolute', right: '100%', bottom: compactMobile ? -14 : 0, marginRight: compactMobile ? -8 : 4, zIndex: 1,
   }
 }

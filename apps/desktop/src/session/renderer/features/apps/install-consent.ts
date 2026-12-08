@@ -12,7 +12,7 @@ import {
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { getLocaleSnapshot } from '@/i18n';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { localizedManifestText } from '@shared/extensions/catalog';
+import { localizedManifestText, localizedReleaseNotes } from '@shared/extensions/catalog';
 import { installedHereLine } from '@/components/appBundle/installedHere';
 import { computerNamed, consentPrompt, withMarketSource, type ConsentPrompt } from './app-consent';
 
@@ -30,7 +30,7 @@ export type InstallConsentAsk = Omit<AppInstallConsentRequest, 'sourceDir'>;
  */
 export function installConsentPrompt(request: InstallConsentAsk, manifest: ExtensionManifest): ConsentPrompt {
   const locale = getLocaleSnapshot().resolvedLocale;
-  const asked = consentPrompt(request.installed, request.revokedPermissions, manifest, translateSessionMessage, locale, request.market?.releaseNotes, request.machine);
+  const asked = consentPrompt(request.installed, request.revokedPermissions, manifest, translateSessionMessage, locale, request.market && localizedReleaseNotes(request.market, locale), request.machine);
   if (request.removeVariant) {
     const values = { variant: request.removeVariant.name, name: localizedManifestText(manifest, locale).name, computer: computerNamed(translateSessionMessage, request.machine) };
     return { title: translateSessionMessage('apps.removeVariantTitle', values),

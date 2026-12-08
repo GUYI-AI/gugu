@@ -1,6 +1,6 @@
 import { reaction, when } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW } from '@shared/aux-window';
@@ -21,7 +21,6 @@ import { readChatSummary } from '@/lib/chatSummariesBridge';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
 import { ShellTitlebarDragRegion } from '@renderer/lib/components/titlebar/shell-titlebar';
-import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { log } from '@renderer/utils/logger';
 import { placeWindow, takeWindow, warmFirstSpare } from './aux-window-pool';
 import { auxLeadingReserve } from './aux-window-chrome';
@@ -29,7 +28,7 @@ import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow 
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { windowClosed, windowFocused } from './screen-layout-actions';
-import { ChatBlock } from './screen-frame';
+import { AuxConversationPage } from './aux-conversation-page';
 
 /**
  * 单独成窗的那几扇窗(spec session-page「一屏几块」,照 VS Code 的浮动编辑器窗口):同一个渲染进程开一扇同源空白窗,
@@ -114,10 +113,8 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
   if (!mounted) return null;
   return createPortal(
     <UiPortalContainerProvider value={mounted.layer}>
-      {aux.content.kind === 'session' ? (
-        <AuxSessionPage windowId={id} projectId={aux.content.projectId} sessionId={aux.content.sessionId} />
-      ) : aux.content.kind === 'chat' ? (
-        <AuxChatPage windowId={id} chatId={aux.content.chatId} />
+      {aux.content.kind === 'session' || aux.content.kind === 'chat' ? (
+        <AuxConversationPage window={aux} />
       ) : aux.content.kind === 'tab' || aux.content.kind === 'chat-tab' ? (
         <AuxTabPage windowId={id} content={aux.content} />
       ) : aux.content.kind === 'image' ? (
@@ -157,7 +154,8 @@ function revealWhenDrawn(win: Window, name: string, id: string): () => void {
   const drawn = when(() => auxWindows.windows.get(id)?.drawn === true);
   void drawn.then(() => {
     clearTimeout(bound);
-    // Two frames in that window: its first frame with the content is painted before it shows.
+    // Two frames in that window: the content is committed and painted in the page. Painted while hidden is not yet on
+    // screen (Windows): the main process shows the window transparent until its frames are on screen (aux-window.ts reveal).
     win.requestAnimationFrame(() => win.requestAnimationFrame(show));
   }, () => {});
   return () => {
@@ -184,77 +182,6 @@ function useWindowTitle(aux: AuxWindow): string {
   // ❌ the raw kind while not known.
   return peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === tabKind)?.title ?? '';
 }
-
-/** 窗里的会话页:和屏上一块里的那一页是同一个东西,只是这扇窗就是它的一块(它是唯一一块,焦点跟着这扇窗)。 */
-const AuxSessionPage = observer(function AuxSessionPage({
-  windowId,
-  projectId,
-  sessionId,
-}: {
-  windowId: string;
-  projectId: string;
-  sessionId: string;
-}) {
-  useMarkDrawn(windowId);
-  const focused = auxWindows.focusedWindowId === windowId;
-  const place = useMemo<ScreenBlockPlace>(
-    () => ({ blockId: null, focused, multi: false, windowId }),
-    [focused, windowId]
-  );
-  return (
-    <div className="flex h-full min-h-0 w-full flex-col" data-aux-window={windowId}>
-      {/* A window of its own is its own screen: shown whatever the main window hides. */}
-      <SurfaceShownContext.Provider value={true}>
-        <ScreenBlockContext.Provider value={place}>
-          <sessionView.WrapView projectId={projectId} sessionId={sessionId}>
-            <WorkspaceContentLayout titlebarSlot={<ShellTitlebarDragRegion />} mainPanel={<sessionView.MainPanel />} />
-          </sessionView.WrapView>
-        </ScreenBlockContext.Provider>
-      </SurfaceShownContext.Provider>
-    </div>
-  );
-});
-
-/**
- * 窗里的一个对话(群、话题、私聊):就是屏上那块对话块 —— 同一条页签条(头像、名字、右端那排图标),对话由壳画进格子。
- * 一个对话同一时刻只画在一处(格子 `chat:<id>` 只有一个):它在窗里就不在这屏上(openInWindow、raiseWindowOf)。
- */
-const AuxChatPage = observer(function AuxChatPage({ windowId, chatId }: { windowId: string; chatId: string }) {
-  // Drawn once the shell has portalled the conversation into its slot (another React tree, so it comes after this page).
-  const page = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const element = page.current;
-    if (!element) return;
-    const filled = () => (element.querySelector('[data-chat-slot]')?.childElementCount ?? 0) > 0;
-    if (filled()) {
-      auxWindows.markDrawn(windowId);
-      return;
-    }
-    const observer = new MutationObserver(() => {
-      if (!filled()) return;
-      observer.disconnect();
-      auxWindows.markDrawn(windowId);
-    });
-    observer.observe(element, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [windowId]);
-  const focused = auxWindows.focusedWindowId === windowId;
-  const place = useMemo<ScreenBlockPlace>(
-    () => ({ blockId: null, focused, multi: false, windowId }),
-    [focused, windowId]
-  );
-  return (
-    <div ref={page} className="relative flex h-full min-h-0 w-full flex-col bg-background text-foreground" data-aux-window={windowId}>
-      <ShellTitlebarDragRegion />
-      {/* A window of its own is its own screen: shown whatever the main window hides. */}
-      <SurfaceShownContext.Provider value={true}>
-        <ScreenBlockContext.Provider value={place}>
-          <ChatBlock chatId={chatId} />
-        </ScreenBlockContext.Provider>
-      </SurfaceShownContext.Provider>
-    </div>
-  );
-});
 
 /** 窗里的一枚页签:它那条会话的上下文里,画它那一格。那一格没了(✕ 掉了它)窗就关。 */
 const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowId: string; content: AuxTabContent | AuxChatTabContent }) {

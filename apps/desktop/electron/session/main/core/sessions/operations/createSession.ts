@@ -43,8 +43,7 @@ async function preflightHarness(
   // 而那是一条谁都没要求过的新限制。spec(session-resume)也把 fork 与导入排除在「新建」之外。
   if (ic.origin?.kind === 'import') return null;
 
-  // 与下面建会话同一个缺省(`runtime: ic.type ?? 'pty'`):问的是真会起的那条腿的程序(#6335)。
-  return checkLocalHarnessAvailable(ic.provider, ic.type === 'acp' ? 'acp' : 'tui');
+  return checkLocalHarnessAvailable(ic.provider);
 }
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
@@ -130,6 +129,7 @@ export async function prepareCreateSession(
     initialMessageId: ic.initialMessageId,
     taskChatId: ic.taskChatId,
     ...(params.birthGroup && { birthGroup: params.birthGroup }),
+    ...(params.birthExpert && { birthExpert: params.birthExpert }),
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,

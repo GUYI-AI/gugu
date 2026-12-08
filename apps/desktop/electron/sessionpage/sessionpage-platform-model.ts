@@ -24,7 +24,6 @@ import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } 
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
   codexPlatformProviderArgs,
   pluginRegistry,
   resolveSessionpageCredentialLifecycle,
@@ -114,6 +113,8 @@ const activeAccessSessions = new Map<string, {
    * 没有 = undefined。每次签发、续期重算;变了就告诉界面(刷新目录,通用模式那一行说清、给去路)。
    */
   membershipLocked?: readonly string[]
+  /** The ticket's `spend_blocked` sentence (IssuedModelAccess.spendBlocked), recomputed on every issue and renewal. */
+  spendBlocked?: string
   /** Claude may ask for a token from several concurrent requests; issue one replacement only. */
   rotationPromise?: Promise<boolean>
   agentUserId?: string
@@ -398,9 +399,6 @@ function credentialRequestAuthorized(request: import('node:http').IncomingMessag
   return authorization === `Bearer ${secret}`
 }
 
-// These local capability hints must not reach the model gateway.
-const LOCAL_ONLY_REQUEST_HEADERS = new Set([CODEX_ACTOR_AUTHORIZATION_HEADER])
-
 /** 宿主听「这条会话的哪些模型被会员档收掉了」(#7056):界面据此刷新目录、在下一轮之前停下说清。 */
 let membershipListener: ((change: { sessionId: string; locked: readonly string[] }) => void) | null = null
 
@@ -446,7 +444,6 @@ async function proxyPlatformRequest(
   }
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
-    localOnlyHeaders: LOCAL_ONLY_REQUEST_HEADERS,
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
@@ -1138,6 +1135,7 @@ async function renewOnce(sessionId: string, previousExpiresAt: string): Promise<
     // 认回的会话手里还没有令牌:续期只推有效期,令牌仍要在第一次要票时重签(见 restorePlatformRelaySessions)。
     if (held.token) held.renewalFailedAt = undefined
     noteMembershipLocked(sessionId, held, renewed.membershipLocked)
+    held.spendBlocked = renewed.spendBlocked
     persistRelaySession(sessionId)
     observeLease(held, accessSessionId, () => ({
       leaseExpiresAt: renewed.expiresAt, operation: 'renew', outcome: 'success', classification: 'lease-renewed',
@@ -1224,6 +1222,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     held.token = replacement.token
     held.relayUrl = replacement.relayUrl
     noteMembershipLocked(sessionId, held, replacement.membershipLocked)
+    held.spendBlocked = replacement.spendBlocked
     held.launch = {
       ...held.launch,
       accessSessionId: replacement.accessSessionId,
@@ -1404,6 +1403,7 @@ type PlatformSwitchableModel = {
   displayName: string
   contextWindow: number | null
   reasoningEfforts: readonly string[] | null
+  inputImage: boolean
 }
 
 /**
@@ -1448,7 +1448,7 @@ export function withPlatformDeclaration<T extends SessionModelCapability>(
     ...(positiveWindow(platform.contextWindow) ? { contextWindow: platform.contextWindow } : {}),
     // 推理档与窗口同一份声明(#6447):codex 的 catalog 按它给这个模型声明档位。目录没有 ⇒ 不加键。
     ...(platform.reasoningEfforts ? { reasoningEfforts: platform.reasoningEfforts } : {}),
-    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开出图工具。服务端没报 ⇒ 不加键。
+    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开联网搜索。服务端没报 ⇒ 不加键。
     ...(platformCallableRoutes ? { platformCallableRoutes } : {}),
   }
 }
@@ -1506,7 +1506,7 @@ export function codexPlatformInjection(input: {
   switchableModels: readonly PlatformSwitchableModel[]
   /**
    * 签发响应的 `callable_routes`(#6921);undefined / 空 = 老服务端 = 没有。
-   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能出图」。
+   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能联网搜索」。
    */
   callableRoutes: PlatformCallableRoutes | undefined
 }): AcpPlatformInjection {
@@ -1533,7 +1533,7 @@ export function codexPlatformInjection(input: {
         })),
       }
       : {}),
-    // ❌ 别在这里省掉它:ACP 腿的出图开关只从这一项来(#6921),漏了就是「终端腿能出图、聊天腿不能」。
+    // ❌ 别在这里省掉它:ACP 腿的联网搜索开关只从这一项来(#6921),漏了就是「终端腿能搜、聊天腿不能」。
     ...(input.callableRoutes && Object.keys(input.callableRoutes).length > 0
       ? {
         callableRoutes: Object.fromEntries(
@@ -1843,6 +1843,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     displayName: entry.displayName,
     contextWindow: entry.contextWindow,
     reasoningEfforts: entry.reasoningEfforts,
+    inputImage: entry.inputImage,
   }))
   // 空集合 = 服务端没报可切集合(旧版 edge function),于是这条会话退回「只有当前这一个模型」。
   // 那是**兼容行为、不是故障**,所以❌ 不抛;但它与「功能坏了」在产品面上长得一模一样
@@ -1878,7 +1879,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
       // Claude `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, OpenCode `limit.context`, Pi `contextWindow`).
       contextWindow: await sessionContextWindow(input.sessionId, launch.access.contextWindow),
       reasoningEfforts: launch.access.reasoningEfforts,
-      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开出图工具)。
+      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开联网搜索)。
       callableRoutes: launch.access.callableRoutes,
     },
     ...(configuredEffort ? { reasoningEffort: configuredEffort } : {}),
@@ -2022,6 +2023,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   })
   // 指定的是这一档走不到的会员模型(#7092):会话照常起,调它那一轮由中转说清原因;界面据此刷新目录、挂上去路。
   const heldNow = activeAccessSessions.get(input.sessionId)
+  if (heldNow) heldNow.spendBlocked = launch.access.spendBlocked
   if (heldNow && launch.access.membershipLocked.length) {
     noteMembershipLocked(input.sessionId, heldNow, launch.access.membershipLocked)
   }
@@ -2050,6 +2052,21 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  */
 export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
   return activeAccessSessions.get(sessionId)?.launch ?? null
+}
+
+/**
+ * The gateway's sentence while this session's account has no credit to spend (gugu-dev#2368). A host tool whose route the
+ * gateway cannot answer in words (a multipart upload) says it instead of calling.
+ */
+export function platformSpendBlockedForSession(sessionId: string): string | undefined {
+  return activeAccessSessions.get(sessionId)?.spendBlocked
+}
+
+/** Only a callable route on the active runtime lease can send a host tool request. */
+export function platformToolRelayForSession(sessionId: string, route: string, models: readonly string[]): string | undefined {
+  const held = activeAccessSessions.get(sessionId)
+  const granted = held?.launch.modelCapability?.platformCallableRoutes?.[route]
+  return held?.credentialRoute && models.some(model => granted?.includes(model)) ? held.relayUrl : undefined
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */

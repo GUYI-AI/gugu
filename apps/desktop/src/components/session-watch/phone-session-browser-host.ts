@@ -3,8 +3,8 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
-import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
+import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, remoteProjectionInputOutcome } from '@shared/extensions/projection-remote-rpc';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 
 /** A person's phone watches the task's existing page through the same authenticated watch as another desktop. */
@@ -24,7 +24,11 @@ export function phoneSessionBrowserHost(deviceId: string, sessionId: string, pag
     projection: {
       watch: async ({ watchId }) => { watch = watchId; await ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, session: sessionId, page: true }); },
       unwatch: async ({ watchId }) => { if (watch === watchId) watch = null; await ask(PROJECTION_REMOTE_RPC.unwatch, { watch: watchId }); },
-      send: async ({ watchId, packet }) => await ask(PROJECTION_REMOTE_RPC.send, { watch: watchId, packet }) as ProjectionInputOutcome,
+      send: async ({ watchId, packet }) => {
+        const { outcome, failure } = remoteProjectionInputOutcome(await ask(PROJECTION_REMOTE_RPC.send, { watch: watchId, packet }));
+        if (failure) rendererLogger('mobile/task-browser').warn({ failure, status: outcome.status }, 'The watched computer did not apply task page input');
+        return outcome;
+      },
       create: () => Promise.reject(new Error('The task page is watched here')),
       publish: () => Promise.reject(new Error('The task page is watched here')),
       close: async () => {}, closed: async () => {}, inputResult: async () => {},

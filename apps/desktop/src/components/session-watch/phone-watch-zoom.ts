@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type PointerEvent, type RefObject } from 'reac
 type Point = { x: number; y: number }
 const distance = (points: Map<number, Point>) => {
   const [first, second] = [...points.values()]
-  return first && second ? Math.hypot(first.x - second.x, first.y - second.y) : 0
+  return Math.hypot(first.x - second.x, first.y - second.y)
 }
 const scaleOf = (node: HTMLElement) => Math.max(1, Math.min(3, Number(node.dataset.phoneWatchZoom) || 1))
 

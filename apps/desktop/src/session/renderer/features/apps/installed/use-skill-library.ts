@@ -4,7 +4,7 @@ import type { LibraryMcpProjectServer } from '@shared/mcp-library'
 import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library'
 
 /** #1800 The skill library of a library host (@@@client-state-model). No push: `refresh` reads it again. */
-export const librarySkills = replica({
+const librarySkills = replica({
   name: 'librarySkills',
   scope: 'device',
   read: (_owner: string, hostKey: string): Promise<LibrarySkill[]> => libraryHostOf(hostKey).skillLibrary.list(),
@@ -17,7 +17,7 @@ export const libraryAppSkills = replica({
   read: (_owner: string, hostKey: string): Promise<AppSkill[]> => libraryHostOf(hostKey).skillLibrary.appSkills(),
 })
 
-/** The projects on that machine: the Marketplace 「项目」 group lists them, read only. */
+/** The folder owners registered on the selected device, used to discover its existing installations. */
 export const libraryProjects = replica({
   name: 'libraryProjects',
   scope: 'device',

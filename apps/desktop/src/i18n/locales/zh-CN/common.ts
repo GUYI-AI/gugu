@@ -13,9 +13,6 @@ export default {
   "agentName": {
     "naming": "正在生成名称…"
   },
-  "needsYou": {
-    "title": "需要你处理"
-  },
   "actions": {
     "copy": "复制",
     "copyFailed": "复制失败"
@@ -47,8 +44,8 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
-    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "online": "在线",
     "connecting": "连接中",
     "deviceOffline": "设备离线",
@@ -71,6 +68,7 @@ export default {
     "removed": "已移除",
     "pending": "确认中",
     "starting": "启动中",
+    "resuming": "恢复中",
     "none": "状态不可用"
   },
   "agentShare": {
@@ -85,8 +83,7 @@ export default {
     "makePublic": "开启公开",
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败",
-    "title": "分享 Agent"
+    "makePublicFailed": "开启公开失败"
   },
   "dialog": {
     "close": "关闭对话框",
@@ -94,9 +91,6 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试"
-  },
-  "locale": {
-    "label": "语言"
   },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",
@@ -115,7 +109,7 @@ export default {
     "next": "下一条提示",
     "position": "第 {{index}} 条，共 {{total}} 条提示",
     "later": "以后再说",
-    "clear": "清除这条通知"
+    "close": "关闭"
   },
   "toast": {
     "dismiss": "关闭提示"

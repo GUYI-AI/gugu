@@ -5,8 +5,7 @@ import { hostCopy } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
 
-// @@@touchid-passkey 使用内嵌描述文件；系统提示固定为启动时的界面语言。
-// Run after choosing the interface language: Touch ID uses it for the system prompt.
+// @@@touchid-passkey 内嵌描述文件启用 Touch ID；先选界面语言，系统提示沿用该语言。
 export function enableMacTouchIdPasskeys(
   loadEmdashBridge: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'emdashVisibleHostOfPage'> | null,
 ): void {

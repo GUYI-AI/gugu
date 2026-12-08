@@ -64,7 +64,7 @@ beforeAll(async () => {
     )
   }
   aliceId = login.userId
-}, 30_000)
+})
 
 afterAll(async () => {
   try {
@@ -73,7 +73,7 @@ afterAll(async () => {
     await supabase.auth.signOut()
     publishRendererSession('SIGNED_OUT', null)
   }
-}, 15_000)
+})
 
 // ── Auth Service ───────────────────────────────────────────────────────────
 
@@ -183,7 +183,7 @@ describe('Chat Service', () => {
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should be removed from group').toBe(false)
 
     await chatService.archiveChat(chatId)
-  }, 30_000)
+  })
 
   it('creates a group with one invited agent member through the service path', async () => {
     const agentName = `E2E Single Member Agent ${TS}`
@@ -201,7 +201,7 @@ describe('Chat Service', () => {
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should join one-invited-member group').toBe(true)
 
     await chatService.archiveChat(chatId)
-  }, 30_000)
+  })
 })
 
 // ── Contacts Service ───────────────────────────────────────────────────────

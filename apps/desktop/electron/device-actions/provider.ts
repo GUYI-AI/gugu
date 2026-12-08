@@ -26,7 +26,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<DeviceActionErrorCode>([
  */
 const PICTURE_MAX_BASE64 = 700_000
 
-export type ConnectResult =
+type ConnectResult =
   | { ok: true }
   | { ok: false; code: 'os_permission' | 'execution_failed' | 'unsupported' | 'unknown_group'; message: string; settingsUrl?: string; restart?: true }
 

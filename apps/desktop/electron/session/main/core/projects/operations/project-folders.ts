@@ -106,10 +106,10 @@ export async function getProjectOwningAttachedFolder(
  * 项目的根目录:它那一行工作区记录和路径(会话在根目录那一行记着的路径里跑,workspace-bootstrap-service)。
  * 本机没有这个项目 = undefined。App 的 `{ project }` 文件位置也认这一个。
  */
-export async function projectRootFolder(projectId: string): Promise<{ workspaceId: string; path: CanonicalPath } | undefined> {
+async function projectRootFolder(projectId: string): Promise<{ workspaceId: string; path: CanonicalPath } | undefined> {
   const project = await getProjectById(projectId);
   if (!project) return undefined;
-  // 与打开项目(openProject)同一步:项目一定有根目录那一行,指空了也就地按原 id 修好。项目首页本来就先打开项目,
+  // 与打开项目(openProject)同一步:项目一定有根目录那一行,指空了也就地按原 id 修好。群页本来就先打开项目,
   // 这里保留历史工作区锚点;是否还属于项目由 rootFolderDetached 单独记录。
   const workspaceId = ensureRepositoryWorkspace(project);
   const [rootRow] = await db.select({ path: workspaces.path }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);

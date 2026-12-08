@@ -4,6 +4,7 @@ import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAtta
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
+import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
@@ -26,6 +27,7 @@ import {
   type ChatListOptions,
   type AppFileChunk,
   type AppFileEntry,
+  type AppFolderRules,
   type AppFileRef,
   type AppFileSearch,
   type AppFileOpened,
@@ -40,7 +42,7 @@ import {
   type SyncRevokeReason,
   type PreparedChatFile,
 } from './app-runtime-protocol';
-import { fileOpenersFor } from './file-openers';
+import { appDataFolder, fileOpenersFor } from './file-openers';
 import type { ExtensionManifest } from './manifest';
 import { displayNameOf } from './file-openers';
 import { readUserSettingsConfig, updateUserSettingsConfig, type VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
@@ -121,6 +123,11 @@ export interface FilesPlatform {
     options?: { next?: { itemId: string; expectedAt: string } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; signal?: AbortSignal }): Promise<ResolvedFile | null>;
+  /**
+   * A file kept on a device with no readable cloud copy, about to be copied: its device uploads it, as for a reader (the
+   * one file resolver's `uploadKept`). Resolves once the file is stored.
+   */
+  uploadKept?(itemId: string, actorId: string): Promise<void>;
   /** The server refused this account the file: this machine forgets the bytes it read of it. */
   forgetFile?(itemId: string): Promise<void>;
   /** The signed-in account; throw `AppFileError('failed', …)` when there is none. */
@@ -171,11 +178,11 @@ export type BesideDocument =
   | { kind: 'offline'; machine: string; deviceId: string };
 
 /** `readAtPath`'s answer (#1927): the file and its text, or which of the three ways it is not there to read. */
-export type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
+type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
-export type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
+type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -218,9 +225,9 @@ interface ItemRow {
 }
 
 /**
- * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the chat's listing read while the
+ * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the named items read while the
  * file itself is, when the asker named the chat — read again for the file's own chat when that is another (a topic's
- * folder is its source's). Only an image nothing claims pages; a listing that fails opens it alone, said in the log.
+ * folder is its source's). Only an image nothing claims pages; a read that fails opens it alone, said in the log.
  */
 export function viewedAmongOf(
   viewedAmong: (chatId: string, itemId: string, ids: readonly string[]) => Promise<ViewedImage[]>,
@@ -273,7 +280,7 @@ export function tooLargeError(names: readonly string[]): AppFileError {
  * its content then, an opaque string handed back as given. Needed: a replacement that does not know what it replaces is
  * the one that wipes another's change. `invalid` without it.
  */
-export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
+function replacedContentOf(options: { expectedUpdatedAt?: unknown }): string {
   const at = options.expectedUpdatedAt;
   if (typeof at !== 'string' || !at) {
     throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) needs what you started from: the entry\'s updatedAt, as files.list or files.open gave it', { reason: 'expected-updated-at' });
@@ -282,12 +289,12 @@ export function replacedContentOf(options: { expectedUpdatedAt?: unknown }): str
 }
 
 /** A change refused because the file is read-only (attachments' 409 `read_only`): the way on is a writable copy. */
-export function readOnlyError(name: string): AppFileError {
+function readOnlyError(name: string): AppFileError {
   return new AppFileError('read-only', `${name} is read-only: make a writable copy with files.copy(file) and change that`, { reason: 'read-only', name });
 }
 
 /** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
-export function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
+function replacedSinceError(name: string, now?: string, said?: string): AppFileError {
   // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
   return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that${said ? ` (the server said: ${said})` : ''}`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
@@ -451,7 +458,26 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 }
 
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
-export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
+type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
+
+/** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
+async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {
+  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
+  const mounts = (await listMyMounts(identity as unknown as GroupMountsRpcClient)).filter((mount) => mount.chatId === chatId);
+  if (!mounts.length) return [];
+  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', [...new Set(mounts.map((mount) => mount.deviceId))]);
+  if (machines.error) throw new AppFileError('failed', machines.error.message);
+  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
+  return mounts.map((mount) => {
+    const machine = machineOf.get(mount.deviceId);
+    return {
+      workspace: folderWorkspace(mount.deviceId, mount.path),
+      path: mount.path,
+      machine: machine?.label || machine?.hostname || mount.deviceId,
+      online: !!machine && isDeviceOnline(machine.status as Parameters<typeof isDeviceOnline>[0]),
+    };
+  });
+}
 
 /**
  * The chat a surface is drawn for, as `getContext().chat` carries it: its name and kind, and its group — a topic goes by
@@ -460,43 +486,7 @@ export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessag
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
  * with no workspace.
  */
-/** What the account records of a project group's folders (identity.device_projects, the reader's own machines only). */
-async function projectFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
-  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-  const { data, error, status } = await identity.from('device_projects').select('device_id, folders').eq('user_id', viewerId).eq('chat_id', chatId);
-  if (error) throw dbFailure({ error, status });
-  const rows = (data ?? []) as { device_id: string; folders: { workspace_id: string; kind: string; path: string }[] }[];
-  if (!rows.length) return [];
-  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', rows.map((row) => row.device_id));
-  if (machines.error) throw new AppFileError('failed', machines.error.message);
-  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
-  return rows.flatMap((row) => {
-    const machine = machineOf.get(row.device_id);
-    return [...row.folders].sort((a, b) => Number(b.kind === 'root') - Number(a.kind === 'root')).map((folder) => ({
-      workspace: folderWorkspace(row.device_id, folder.workspace_id),
-      path: folder.path,
-      machine: machine?.label || machine?.hostname || row.device_id,
-      online: !!machine && isDeviceOnline(machine.status as Parameters<typeof isDeviceOnline>[0]),
-    }));
-  });
-}
-
-/**
- * One project folder on one of the reader's machines, as the account records it (the same rows as above): the project it
- * is in there and its path there (that machine's own path). Null when the account no longer records it.
- */
-export async function recordedProjectFolder(token: string, viewerId: string, folder: { deviceId: string; workspaceId: string }): Promise<{ projectId: string; path: string } | null> {
-  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-  const { data, error } = await identity.from('device_projects').select('local_project_id, folders').eq('user_id', viewerId).eq('device_id', folder.deviceId);
-  if (error) throw new AppFileError('failed', error.message);
-  for (const row of (data ?? []) as { local_project_id: string; folders: { workspace_id: string; path: string }[] }[]) {
-    const found = row.folders.find((each) => each.workspace_id === folder.workspaceId);
-    if (found) return { projectId: row.local_project_id, path: found.path };
-  }
-  return null;
-}
-
-export async function appChatOf(
+async function appChatOf(
   token: string,
   chatId: string,
   viewerId: string,
@@ -511,22 +501,21 @@ export async function appChatOf(
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
   if (row.kind === 'topic') row = row.source_chat_id ? await read(row.source_chat_id) : null;
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
-  if (row.kind === 'group') {
-    // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
-    const folders = await projectFoldersOfChat(token, viewerId, row.id).catch((error: unknown) => {
-      coreLogger('app-files').warn({ chatId: row.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a project group could not be read');
-      return [];
-    });
-    return { id: row.id, name: row.name ?? '', kind: 'group', groupId: row.id, ...(folders.length ? { folders } : {}) };
-  }
-  if (row.kind === 'dm') {
-    const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', row.id);
-    if (error) throw dbFailure({ error, status });
-    const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
-    const [peer] = other ? await platform.identities(token, [other]) : [];
-    return { id: row.id, name: peer?.name ?? '', kind: 'dm', groupId: null };
-  }
-  return null;
+  if (row.kind !== 'group' && row.kind !== 'dm') return null;
+  // A private chat is a group with the same code: it mounts folders the same way.
+  const chat = row;
+  // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
+  const folders = await mountedFoldersOfChat(token, chat.id).catch((error: unknown) => {
+    coreLogger('app-files').warn({ chatId: chat.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a chat could not be read');
+    return [];
+  });
+  const mounted = folders.length ? { folders } : {};
+  if (chat.kind === 'group') return { id: chat.id, name: chat.name ?? '', kind: 'group', groupId: chat.id, ...mounted };
+  const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', chat.id);
+  if (error) throw dbFailure({ error, status });
+  const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
+  const [peer] = other ? await platform.identities(token, [other]) : [];
+  return { id: chat.id, name: peer?.name ?? '', kind: 'dm', groupId: null, ...mounted };
 }
 
 /**
@@ -627,10 +616,6 @@ async function listedRows(token: string, args: Record<string, unknown>): Promise
   return [...new Map(rows.map((row) => [row.id, row])).values()];
 }
 
-/** Every row of a chat, newest first, as `actor` (the person, or the agent a program works for) sees them. */
-function rowsOfChat(token: string, chatId: string, actor: string): Promise<ItemRow[]> {
-  return listedRows(token, { p_chat_id: chatId, p_as_user_id: actor });
-}
 
 /** The folder's codes (子文件夹, gugu-supabase 20261016012659): its refusals carry one in `hint`, its message is for people. */
 const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
@@ -650,9 +635,17 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
   workspace_not_member: 'denied',
   workspace_item_not_found: 'not-found',
   workspace_version_conflict: 'content-changed',
+  // Folder rules (gugu-supabase 20261205010000): a write a rule refuses, and the refusals of saving rules.
+  workspace_rule_denied: 'denied',
+  workspace_rule_folder_too_large: 'invalid',
+  workspace_rules_syntax: 'invalid',
+  workspace_rules_not_yours: 'denied',
+  workspace_rules_conflict: 'content-changed',
   // How long a cloud copy is kept (gugu-supabase #68 `file_storage_mark_as`): someone else's upload; no cloud copy.
   file_transfer_denied: 'denied',
   file_transfer_invalid: 'invalid',
+  // A file kept on a device with no readable cloud copy, to be copied: its device uploads it first (gugu-dev#2137).
+  file_upload_needed: 'unavailable',
 };
 
 /**
@@ -661,6 +654,21 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
  */
 function codeOf(error: { message: string; hint?: string | null }): AppFileError['code'] {
   return (error.hint ? FOLDER_CODES[error.hint] : undefined) ?? 'failed';
+}
+
+/**
+ * What a folder-rules refusal says besides its code, for an App to show or act on: which statement refused a write
+ * (`folder-rule`: its line, the block's `match`, the operation, the path, the statement and its message), or where saved
+ * rules do not parse (`rules-syntax`: line, column, message). The database says it as JSON in `details`.
+ */
+export function folderRuleDetail(code: string | null | undefined, details: string | null | undefined): ErrorDetail | undefined {
+  const reason = code === 'workspace_rule_denied' ? 'folder-rule' : code === 'workspace_rules_syntax' ? 'rules-syntax' : null;
+  if (!reason) return undefined;
+  let said: unknown = null;
+  try { said = JSON.parse(details ?? ''); } catch { /* an older backend said no details: the reason alone */ }
+  const kept = Object.entries(said && typeof said === 'object' ? said : {})
+    .filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number');
+  return { ...Object.fromEntries(kept), reason };
 }
 
 /**
@@ -680,6 +688,12 @@ function refusalCode(error: unknown): AppFileError['code'] {
   if (error instanceof AppFileError) return error.code;
   if (error instanceof AttachmentsError) return FOLDER_CODES[error.code] ?? ATTACHMENTS_CODES[error.code] ?? 'failed';
   return 'failed';
+}
+
+/** What a refusal carries besides its code: its own detail, or a folder rule's as attachments/* passed it on. */
+function refusalDetail(error: unknown): ErrorDetail | undefined {
+  if (error instanceof AppFileError) return error.detail;
+  return error instanceof AttachmentsError ? folderRuleDetail(error.code, error.details) : undefined;
 }
 
 /** A folder is listed and entered, never opened or saved: said, with where to look instead. */
@@ -734,7 +748,12 @@ async function itemsByPath(token: string, chatId: string, path: string, actor: s
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: parts.join('/'), p_exact: true }).catch(
+  return itemsNamed(token, chatId, named, actor, parts.join('/'));
+}
+
+/** The chat's items named `name` (by the database's own rule, `p_exact`): in `folder` (a path, '' the top), or anywhere in the chat when it is not given. */
+async function itemsNamed(token: string, chatId: string, name: string, actor: string, folder?: string): Promise<ItemRow[]> {
+  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: name, ...(folder !== undefined ? { p_folder: folder } : {}), p_exact: true }).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -813,11 +832,11 @@ function readOnlyOf(value: unknown): boolean {
 }
 
 /**
- * The file at `name` in `folder` (a path, or the top), made by `make` when it is not there. Two making it at once: the folder
- * names the later one apart (「 (2)」), which goes again, and both answer the first.
+ * The file `find` answers first, made by `make` when there is none. Two making it at once: the folder names the later one
+ * apart (「 (2)」), which goes again, and both answer the first.
  */
-async function madeOnce(token: string, chatId: string, folder: string | undefined, name: string, actor: string, make: () => Promise<ItemRow>): Promise<ItemRow> {
-  const first = async () => (await itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor)).find((row) => row.kind !== 'folder');
+async function madeOnce(token: string, name: string, actor: string, find: () => Promise<ItemRow[]>, make: () => Promise<ItemRow>): Promise<ItemRow> {
+  const first = async () => (await find()).find((row) => row.kind !== 'folder');
   const found = await first();
   if (found) return found;
   const made = await make();
@@ -845,7 +864,8 @@ async function agentRows(token: string, name: string, args: Record<string, unkno
   const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
-  if (error) throw new AppFileError(codeOf(error), error.message);
+  if (error) throw new AppFileError(codeOf(error), error.message,
+    error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : folderRuleDetail(error.hint, error.details));
   return (Array.isArray(data) ? data : data ? [data] : []) as ItemRow[];
 }
 
@@ -890,6 +910,8 @@ export function createAppFiles(platform: FilesPlatform) {
     },
     create: createAppFile.bind(null, runtime),
     mkdir: makeAppFileFolder.bind(null, runtime),
+    rules: appFolderRules.bind(null, runtime),
+    setRules: setAppFolderRules.bind(null, runtime),
     move: moveAppFile.bind(null, runtime),
     keep: setAppFileRetention.bind(null, runtime),
     rename: renameAppFile.bind(null, runtime),
@@ -1367,17 +1389,19 @@ function forgetUnlistedAppFile(platform: FilesPlatform, itemId: string): Promise
 
 /**
  * API 57 `among`: of the files a page showed with the one it opened, those the image viewer pages to — images of that
- * file's chat with a cloud copy to read, in the page's order — from one listing of the chat. None when the opened one
+ * file's chat with a cloud copy to read, in the page's order — from one read of those items. None when the opened one
  * is not such an image itself: it opens alone.
  */
 async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemId: string, ids: readonly string[]): Promise<ViewedImage[]> {
   const { platform } = runtime;
   if (!ids.includes(itemId)) return [];
   const { token, userId } = await platform.account();
-  const rows = new Map((await rowsOfChat(token, chatId, userId)).map((row) => [row.id, row]));
+  // Only the items named, in one read (`workspace_items_as`): listing the whole chat for them took eleven pages of a
+  // ten-thousand-item chat on every click of a picture.
+  const rows = new Map((await agentRows(token, 'workspace_items_as', { p_chat_id: chatId, p_item_ids: ids, p_as_user_id: userId })).map((row) => [row.id, row]));
   const viewed = ids.flatMap((id) => {
     const row = rows.get(id);
-    const readable = row && row.kind === 'file' && !row.host_device_id && (row.availability ? row.availability === 'available' : !row.copy_expired_at)
+    const readable = row && row.kind === 'file' && !row.host_device_id && row.availability === 'available'
       && isRenderableImage(row.filename, row.content_type);
     return readable ? [{ itemId: row.id, name: row.filename, contentType: row.content_type }] : [];
   });
@@ -1385,9 +1409,11 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
 }
 
 /**
- * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`), at the top
- * of the folder, made empty for the person the first time (`{}` for JSON, a JSON file holding an object; the App fills
- * it; two making it at once both open the first, `madeOnce`) — or else the files here it opens (摩擦单 F51).
+ * An App opened in a chat other than as a page of its own: the file it names for the chat (API 14 `chatFile`) in its
+ * `.appdata/<App id>` folder, made empty there for the person the first time (`{}` for JSON, a JSON file holding an
+ * object; the App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens
+ * (摩擦单 F51). A chat from before `.appdata` keeps that file elsewhere, by its name: the first one made of that name is
+ * moved in (a later one is a copy, or an empty one an older build made while it sat in a subfolder), and said.
  */
 async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
   const { platform } = runtime;
@@ -1398,9 +1424,22 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const candidate = fileOpenersFor(name, [manifest], 'chat').find((opener) => opener.tabKind === `${manifest.id}.${tab.name}`);
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
-  const row = await madeOnce(token, chatId, undefined, name, userId, () =>
-    insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: null }, userId));
+  const folder = appDataFolder(manifest.id);
+  const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
+  const row = (await inFolder()).find((item) => item.kind !== 'folder') ?? await movedIn(runtime, token, chatId, manifest.id, name, userId)
+    ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
+      content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
+}
+
+/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder. */
+async function movedIn(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string): Promise<ItemRow | null> {
+  // Another App's `.appdata` folder keeps its own file of that name.
+  const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
+  if (!first) return null;
+  runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
+  return agentRow(token, 'workspace_move_as', { p_item_id: first.id, p_as_user_id: actor, p_folder: appDataFolder(appId), p_name: null });
 }
 
 /** `folder` (子文件夹): the folder it goes in, made all the way down when it is not there; not given, the top. */
@@ -1428,7 +1467,7 @@ async function createAppFile(runtime: AppFileRuntime, chatId: string, args: { na
   const readOnly = readOnlyOf(args.readOnly);
   const make = async () => insertDocument(token, { chatId, name, content, sourceMessageIds, parentId: await folderIdFor(token, chatId, folder, actor), readOnly }, actor);
   if (args.ifExists !== undefined && args.ifExists !== 'use') throw new AppFileError('invalid', "files.create: ifExists is 'use' or not given");
-  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, chatId, folder, name, actor, make) : await make(), actor);
+  return appFileEntry(runtime, token, args.ifExists === 'use' ? await madeOnce(token, name, actor, () => itemsByPath(token, chatId, folder ? `${folder}/${name}` : name, actor), make) : await make(), actor);
 }
 
 /** 子文件夹: a chat's folder at `path`, made all the way down — one already there is answered as it is. */
@@ -1439,6 +1478,42 @@ async function makeAppFileFolder(runtime: AppFileRuntime, chatId: string, args: 
   if (!path || path === '/') throw new AppFileError('invalid', "files.mkdir({ chat, path }) needs the folder's path, such as '合同/2026'");
   const actor = as.asAgent ?? userId;
   return appFileEntry(runtime, token, await agentRow(token, 'workspace_mkdir_as', { p_chat_id: chatId, p_as_user_id: actor, p_path: path }), actor);
+}
+
+/** A chat folder's rules as the database answers them (`workspace_rules_get_as` / `_set_as`), in the API's names. */
+type FolderRulesRow = { chat_id: string; rules: string; revision: number; updated_at: string | null; can_edit: boolean };
+const folderRulesOf = (row: FolderRulesRow): AppFolderRules =>
+  ({ chat: row.chat_id, rules: row.rules, revision: row.revision, updatedAt: row.updated_at, canEdit: row.can_edit });
+
+async function folderRulesCall(token: string, name: string, args: Record<string, unknown>): Promise<AppFolderRules> {
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
+  if (error) throw new AppFileError(codeOf(error), error.message, folderRuleDetail(error.hint, error.details));
+  return folderRulesOf((Array.isArray(data) ? data[0] : data) as FolderRulesRow);
+}
+
+/**
+ * `files.rules({ chat })`: the rules of a chat's folder (gugu-supabase 20261205010000), as their text — every member
+ * reads them. `revision` is what `files.setRules` names; `canEdit`: whether whoever asks may change them.
+ */
+async function appFolderRules(runtime: AppFileRuntime, chatId: string, as: { asAgent?: string | null } = {}): Promise<AppFolderRules> {
+  const { token, userId } = await runtime.platform.account();
+  return folderRulesCall(token, 'workspace_rules_get_as', { p_chat_id: chatId, p_as_user_id: as.asAgent ?? userId });
+}
+
+/**
+ * `files.setRules({ chat }, text, { revision })`: the whole text replaces the rules ('' ends them). Text that does not
+ * parse is `invalid` with where (`detail.reason: 'rules-syntax'`, line, column); rules someone else changed since
+ * `revision` was read are `content-changed`, nothing saved; someone who may not change them is `denied`.
+ */
+async function setAppFolderRules(runtime: AppFileRuntime, chatId: string, args: { rules?: unknown; revision?: unknown },
+  as: { asAgent?: string | null } = {}): Promise<AppFolderRules> {
+  if (typeof args.rules !== 'string') throw new AppFileError('invalid', "files.setRules({ chat }, text) takes the rules as text; '' ends them");
+  if (args.revision !== undefined && args.revision !== null && !Number.isInteger(args.revision)) {
+    throw new AppFileError('invalid', 'revision is the number files.rules answered');
+  }
+  const { token, userId } = await runtime.platform.account();
+  return folderRulesCall(token, 'workspace_rules_set_as', { p_chat_id: chatId, p_as_user_id: as.asAgent ?? userId, p_rules: args.rules,
+    p_expected_revision: args.revision ?? null });
 }
 
 /**
@@ -1517,7 +1592,14 @@ async function copyAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
   const folder = folderOf(args.folder);
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'copying');
   const actor = surface.asAgent ?? userId;
-  const copy = await agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null });
+  // A file kept on a device is copied from its upload: its device uploads it first, then it is asked again. Each call
+  // writes its arguments out: the release contract gate reads an RPC's keys only from an object literal at the call.
+  const copy = await agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null })
+    .catch(async (error: unknown) => {
+      if (!(error instanceof AppFileError && error.detail?.reason === 'upload-needed' && platform.uploadKept)) throw error;
+      await platform.uploadKept(row.id, actor);
+      return agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null });
+    });
   return appFileEntry(runtime, token, copy, actor);
 }
 
@@ -1554,7 +1636,7 @@ async function replaceAppFile(runtime: AppFileRuntime, surface: FileSurface, arg
       { next: { itemId: row.id, expectedAt } }) ?? null;
   } catch (error) {
     if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) throw replacedSinceError(row.filename);
-    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`, refusalDetail(error));
   }
   if (published) return appFileEntry(runtime, token, { ...published, metadata: row.metadata }, actor);
   return replaceCloudAppFile(runtime, surface, token, userId, row, file, expectedAt, contentType);
@@ -1576,7 +1658,7 @@ async function replaceCloudAppFile(
   } catch (error) {
     if (error instanceof AttachmentsError && error.code === 'version_conflict') throw replacedSinceError(row.filename, error.currentUpdatedAt, error.reason);
     if (error instanceof AttachmentsError && error.code === 'read_only') throw readOnlyError(row.filename);
-    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`, refusalDetail(error));
   }
   // Read-only is fixed when a file is made and a replace never changes it (file_replace_as answers no read_only).
   return appFileEntry(runtime, token, { ...replaced, metadata: row.metadata, read_only: row.read_only }, surface.asAgent ?? userId);
@@ -1633,7 +1715,7 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
         .join(', ');
       const why = error instanceof Error ? error.message : String(error);
       // The door's own refusal keeps its code (and detail) — the App branches on it; anything else failed.
-      throw new AppFileError(refusalCode(error), `Upload stopped at ${name} (${why}); not uploaded: ${notIn}`, error instanceof AppFileError ? error.detail : undefined);
+      throw new AppFileError(refusalCode(error), `Upload stopped at ${name} (${why}); not uploaded: ${notIn}`, refusalDetail(error));
     }
   }
   // A row per file, in order: each says which file of its folder already had the name it was picked with — the

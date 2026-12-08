@@ -2,6 +2,7 @@ import {
   discloseInboxRowsFailed,
   DisclosedFailure,
   markInboxRowsRead,
+  settleInboxRowsOnCursor,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { emdashAgentRegistry } from './emdash-agent-registry'
 import type { createSessionInboxHost } from './inbox-host'
@@ -33,6 +34,8 @@ export function installSessionLifeSourceHost(
         })
       }
     },
+    // A person let a settled row go: its chats already heard it failed, and no pull may hand it over again.
+    letGo: (row) => settleSessionLifeSources([row], settleInboxRowsOnCursor),
     // Its unit's delivery already succeeded at acceptance; only the chats are told.
     reportTurnFailure: (row, cause) => settleSessionLifeSources([row], async (agent, sources, deps) => {
       await discloseInboxRowsFailed(agent, sources, deps, { kind: 'turnFailed', cause })

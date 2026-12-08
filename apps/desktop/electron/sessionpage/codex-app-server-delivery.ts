@@ -95,8 +95,8 @@ function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>)
   })
 }
 
-export type CodexThreadModel = { model: string; modelProvider: string }
-export type CodexThreadRecord = { providerSessionId: string; path: string }
+type CodexThreadModel = { model: string; modelProvider: string }
+type CodexThreadRecord = { providerSessionId: string; path: string }
 
 function observeCodexRecord(value: unknown, report?: (record: CodexThreadRecord) => void): void {
   const thread = (value as { thread?: { id?: unknown; path?: unknown } })?.thread
@@ -136,7 +136,7 @@ const deliveryLog = createLogger('sessionpage/codex-delivery')
 const CODEX_LIVE_WAIT_TIMEOUT_MS = 15_000
 
 // Long-running Codex turns stay valid, but a lost completion must not retain reply routing forever.
-export const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
+const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
 const CODEX_TURN_TEARDOWN_SETTLE_TIMEOUT_MS = 30_000
 
 /**
@@ -763,7 +763,7 @@ function codexTuiDirectOnlyArgs(threadConfig: Readonly<Record<string, unknown>> 
  * CLI overrides so they win over user config.toml. The app-server still selects the provider.
  * Resumed threads use their own saved settings (codexTuiThreadSettingsArgs).
  */
-export function codexTuiModelSelectionArgs(extraArgs: readonly string[] | undefined): string[] {
+function codexTuiModelSelectionArgs(extraArgs: readonly string[] | undefined): string[] {
   return codexArgvConfigPins(extraArgs, ['model', 'model_reasoning_effort', 'service_tier'])
 }
 
@@ -823,7 +823,7 @@ function codexBundledCatalog(
  * 只有新建这一路能免:`--remote … resume` 时 codex 不认这个参数(上游 is_persistent_resume,
  * codex-rs/tui/src/lib.rs,rust-v0.153.4 / rust-v0.163.0)。
  */
-export function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unknown>>): string[] {
+function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unknown>>): string[] {
   const FLAGS: Readonly<Record<string, string>> = { approvalPolicy: '-a', sandbox: '-s' }
   const args: string[] = []
   for (const [key, value] of Object.entries(threadStart ?? {})) {
@@ -920,7 +920,7 @@ function codexTuiThreadSettingsArgs(
  * (`{a = 1}` 才是)—— 悄悄降级的结果是这条配置变成一个字符串字面量:不报错、不生效,和「没配」
  * 长得一模一样。❌ 不许静默。
  */
-export function codexThreadConfigProcessArgs(opts: {
+function codexThreadConfigProcessArgs(opts: {
   developerInstructions?: string
   threadConfig?: Readonly<Record<string, unknown>>
   /**
@@ -1052,7 +1052,7 @@ function spokenByCodex(error: Error, codexBin: string): boolean {
  * (❌ stderr:拆进程时会冒出「received SIGTERM」这类行)。界面只显示第一行,咕咕包的那句只进日志;
  * 不是 codex 说的 ⇒ 普通 Error,由起任务失败的分层说成「咕咕这边出错了」(#7103)。导出只为测试。
  */
-export function describeCodexStartFailure(
+function describeCodexStartFailure(
   codexBin: string,
   cause: unknown,
   stderr: string,
@@ -1153,7 +1153,7 @@ export class CodexAppServerSession {
   /**
    * 这条会话服务的**产品** conversation(会话页那条会话的 id),没声明就是 null。
    * @@@4629 它与上面那个的区别是 fail-loud 的分界:`boundSessionIdByAgent` 只认这一格 ——
-   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的本机 outbox
+   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的东西
    * 会稳定查空,而那正是本次修的那类静默空手。
    */
   readonly productSessionId: string | null
@@ -2431,8 +2431,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
    * @@@4629 报的是 conversation,❌ 不是 threadId —— 接口(`SessionpageDeliveryTarget`)写的就是这个意思,
    * claude / opencode / droid / local-session 四家也都照它实现。这一格曾经报 threadId,于是任何按
    * 「agentUserId → 产品 conversation」解析的消费者到了 codex 腿就拿到一个**根本不是 conversation 的 id**:
-   * `session_spawn` 的启动委托是一条按 conversation 键控的本机 outbox 行,取不到它,pty child 就永远等不到
-   * 首轮投递,在 `settle` 挂满 `waitForNextInjectedTurnLive` 的 90s 后被补偿删除。
+   * 投递按 conversation 找收件会话,拿到一个不是 conversation 的 id 就投不进去。
    * conversation → provider session 的那把钥匙在 `sessionIdForConversation`,两个方向各归各的。
    */
   boundSessionIdByAgent(guguAgentUserId: string): string | null {

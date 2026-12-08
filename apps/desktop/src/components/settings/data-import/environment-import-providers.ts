@@ -1,24 +1,34 @@
+import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { rpcOn } from '@renderer/lib/ipc'
 import type { CodexTaskScan } from '@shared/core/session-import/codex-tasks'
 import {
-  ENVIRONMENT_IMPORT_CATEGORIES,
-  type EnvironmentImportCategory, type EnvironmentImportScan, type EnvironmentImportSelection,
+  OUTSIDE_IMPORT_CATEGORIES,
+  type EnvironmentImportScan, type EnvironmentImportSelection, type EnvironmentImportSource, type OutsideImportCategory,
 } from '@shared/core/session-import/environment-import'
+import { GROK_EXPORT_PROMPT } from '@shared/core/session-import/grok-export'
 import type { ImportProvider, ImportResult, ImportPreparation } from './import-providers'
 import { i18n } from '@/i18n/runtime'
 import { importError } from '@shared/core/session-import/import-error-code'
 
 const emptyResult = (): ImportResult => ({ imported: [], entities: [], details: [], existing: 0, failed: 0 })
 
-function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>): ImportProvider {
+const SOURCES = {
+  'grok-bot': { label: 'Grok Bot', iconId: 'grok', supportsAutomaticSync: false, exportMessage: GROK_EXPORT_PROMPT },
+  workbuddy: { label: 'WorkBuddy', iconId: 'codebuddy', supportsAutomaticSync: false },
+} satisfies Record<EnvironmentImportSource, Pick<ImportProvider, 'label' | 'iconId' | 'supportsAutomaticSync' | 'exportMessage'>>
+
+function categoryProvider(source: EnvironmentImportSource, category: OutsideImportCategory): ImportProvider {
   let preview: EnvironmentImportScan | undefined
+  const { label, ...shown } = SOURCES[source]
   const provider: ImportProvider = {
-    id: `codex:${category}`, label: 'ChatGPT', iconId: 'codex', sourceId: 'codex', sourceLabel: 'ChatGPT', category,
-    localOnly: true, supportsAutomaticSync: true,
+    ...shown, id: `${source}:${category}`, label, sourceId: source, sourceLabel: label, category, localOnly: true,
+    ...(category === 'connectors' ? { doneNoteKey: 'settings.dataImport.connectorGuideSaved' as const } : {}),
     async scan(deviceId) {
       if (deviceId) return null
-      preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category)
-      return { count: preview.count, pending: false }
+      preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category, source)
+      // A file that could not be read is said, not shown as an empty source (`<code>:<file>`).
+      const warning = preview.items.find(item => item.status === 'skipped' && item.reason?.includes(':'))?.reason
+      return preview.absent ? null : { count: preview.count, pending: false, ...(warning ? { warning } : {}) }
     },
     capture(seen) {
       // Freeze the preview when queued, rather than importing a later scan.
@@ -46,7 +56,7 @@ function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>)
     signal.addEventListener('abort', cancel, { once: true })
     try {
       signal.throwIfAborted()
-      const read = await api.importEnvironmentCategory({ requestId, category, selection })
+      const read = await api.importEnvironmentCategory({ requestId, source, category, selection })
       for (const item of read.items) {
         result.details!.push({ id: item.localSourceId, title: item.name, category, status: item.status === 'ready' ? 'failed' : item.status, reason: item.reason })
         if (item.status === 'imported') result.entities!.push({ id: item.localSourceId, title: item.name, category })
@@ -60,8 +70,9 @@ function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>)
   return provider
 }
 
-export const codexEnvironmentProviders = ENVIRONMENT_IMPORT_CATEGORIES
-  .filter((kind): kind is Exclude<EnvironmentImportCategory, 'tasks'> => kind !== 'tasks').map(categoryProvider)
+/** Grok Bot (the exports its Bots write into Downloads) and WorkBuddy: skills and connectors only. */
+export const outsideEnvironmentProviders = (['grok-bot', 'workbuddy'] as const)
+  .flatMap(source => OUTSIDE_IMPORT_CATEGORIES.map(category => categoryProvider(source, category)))
 
 /** Local Codex uses the complete-lineage task importer; remote hosts retain their existing path. */
 export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider {
@@ -78,13 +89,13 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
     },
     capture(seen) {
       const snapshot = preview && (!seen ? preview : { ...preview, rows: preview.rows.filter(item => !Object.hasOwn(seen, item.id)), blocked: [] })
-      return { ...provider, importAll: (deviceId, progress, signal) => run(snapshot, deviceId, progress, signal) }
+      return { ...provider, importAll: (deviceId, progress, signal, group) => run(snapshot, deviceId, progress, signal, group) }
     },
-    importAll: (deviceId, progress, signal) => run(preview, deviceId, progress, signal),
+    importAll: (deviceId, progress, signal, group) => run(preview, deviceId, progress, signal, group),
   }
   async function run(snapshot: CodexTaskScan | undefined, deviceId: string | null,
-    onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void, signal: AbortSignal): Promise<ImportResult> {
-    if (deviceId) return transcripts.importAll(deviceId, onProgress, signal)
+    onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void, signal: AbortSignal, group: BirthGroup | undefined): Promise<ImportResult> {
+    if (deviceId) return transcripts.importAll(deviceId, onProgress, signal, group)
     if (!snapshot) throw new Error(i18n.t('settings.dataImport.refreshFirst', { ns: 'main' }))
     signal.throwIfAborted()
     const api = rpcOn(null).sessionImport
@@ -109,7 +120,7 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
     const timer = setInterval(() => { void readProgress() }, 1000)
     try {
       signal.throwIfAborted()
-      const read = await api.importCodexTasks(snapshot.rows.map(({ id, revision }) => ({ id, revision })))
+      const read = await api.importCodexTasks(snapshot.rows.map(({ id, revision }) => ({ id, revision })), group)
       for (const item of read.items) {
         if (item.status === 'imported') result.imported.push({ title: titles.get(item.id) ?? item.id,
           projectId: item.projectId, sessionId: item.sessionId })

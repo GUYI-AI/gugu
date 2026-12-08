@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { useAgentSession } from '@/lib/projectGroupChatsBridge'
-import type { AgentSession } from '@/session/renderer/features/projects/stores/project-group-chats-bridge'
+import { useAgentSession } from '@/lib/agents/agentSessionsBridge'
+import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { useDevicesStore } from '@/store/devicesContext'
 import { directoryRows, useLiveDeviceSessions, type SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 

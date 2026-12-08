@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -12,23 +12,44 @@ const devLinuxSource = readFileSync('.github/workflows/ci-dev-linux.yml', 'utf8'
 const devLinux = YAML.parse(devLinuxSource)
 const classifyScript = ci.jobs.changes.steps.find((step: { id?: string }) => step.id === 'classify').run
 
-function classifyOutputs(files: string[], env: Record<string, string> = {}, contents: Record<string, string> = {}) {
+function classifyRun(files: string[], env: Record<string, string> = {}, contents: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'ci-mac-classify-'))
   try {
     const output = path.join(root, 'outputs')
+    const summary = path.join(root, 'summary')
+    const requests = path.join(root, 'requests')
+    writeFileSync(requests, '')
     // Supply the diff at the shell boundary; never consult the real checkout or a network remote.
     // `git show HEAD:<file>` answers from CLASSIFIER_CONTENT (`file<TAB>content` lines); everything else is refused.
     const diff = 'git() { case "$*" in "diff --name-only HEAD^1 HEAD") printf "%s\\n" "$CLASSIFIER_FILES" ;; '
       + '"show HEAD:"*) awk -F "\\t" -v f="${2#HEAD:}" \'$1 == f { print $2 }\' <<< "$CLASSIFIER_CONTENT" ;; *) return 98 ;; esac; }\n'
-    execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', diff + classifyScript], {
+    const api = String.raw`gh() {
+      printf '%s\n' "$3" >> "$CLASSIFIER_API_LOG"
+      case "$3" in
+        */workflows/ci.yml/runs\?*status=queued*) result=$CLASSIFIER_MAC_QUEUED_RUNS ;;
+        */workflows/ci.yml/runs\?*) result=$CLASSIFIER_MAC_RUNS ;;
+        */runs/*/jobs\?*) result=$(awk -F '\t' -v route="$3" '$1 == route { print $2 }' <<< "$CLASSIFIER_MAC_JOBS") ;;
+        *) return 98 ;;
+      esac
+      [ "$result" != error ] || return 1
+      printf '%s\n' "$result"
+    }
+    `
+    execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', diff + api + classifyScript], {
       cwd: root,
       env: {
         PATH: `${root}:/usr/bin:/bin`,
         HOME: process.env.HOME,
         BASH_ENV: '/dev/null',
         GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_RUN_ID: '100',
         CLASSIFIER_FILES: files.join('\n'),
         CLASSIFIER_CONTENT: Object.entries(contents).map(([file, content]) => `${file}\t${content}`).join('\n'),
+        CLASSIFIER_API_LOG: requests,
+        CLASSIFIER_MAC_QUEUED_RUNS: '',
+        CLASSIFIER_MAC_RUNS: '',
+        CLASSIFIER_MAC_JOBS: '',
         EVENT_NAME: 'pull_request',
         GITHUB_REPOSITORY: 'GUYI-AI/gugu',
         PR_HEAD_REPOSITORY: 'GUYI-AI/gugu',
@@ -37,18 +58,24 @@ function classifyOutputs(files: string[], env: Record<string, string> = {}, cont
         ...env,
       },
     })
-    return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')))
+    return {
+      outputs: Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('='))),
+      summary: readFileSync(summary, 'utf8').trim(),
+      requests: readFileSync(requests, 'utf8').trim().split('\n').filter(Boolean),
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+}
+
+function classifyOutputs(...args: Parameters<typeof classifyRun>) {
+  return classifyRun(...args).outputs
 }
 
 function classify(files: string[], env?: Record<string, string>, contents?: Record<string, string>) {
   const outputs = classifyOutputs(files, env, contents)
   delete outputs['unit-hosted']
   delete outputs['unit-mac']
-  delete outputs['policy-hosted']
-  delete outputs['policy-mac']
   delete outputs.browser
   return outputs
 }
@@ -57,20 +84,87 @@ const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'fal
 const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
 
 describe('PR macOS path classification', () => {
-  it('keeps source checks and due unit tests on hosted runners', () => {
+  it('selects one unit runner for each PR or manual run', () => {
     const source = ['apps/desktop/src/App.tsx']
-    for (const [files, env, hosted] of [
-      [source, {}, 'true'],
-      [source, { PR_BASE_REF: 'main' }, 'true'],
-      [['pnpm-lock.yaml'], {}, 'true'],
-      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true'],
-      [source, { PR_BASE_REF: 'fixture' }, 'true'],
-      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true'],
-      [['README.md'], {}, 'false'],
+    for (const [files, env, hosted, mac] of [
+      [source, {}, 'false', 'true'],
+      [['pnpm-lock.yaml'], {}, 'false', 'true'],
+      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false'],
+      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false'],
+      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false'],
+      [['README.md'], {}, 'false', 'false'],
     ] as const) {
-      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': 'false',
-        'policy-mac': 'false', 'policy-hosted': 'true' })
+      const outputs = classifyOutputs([...files], env)
+      expect(outputs).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac })
+      // Source checks always run on the hosted job, so the classifier no longer routes them.
+      expect(outputs).not.toHaveProperty('policy-mac')
     }
+  })
+
+  const poolTestFile = ['apps/desktop/src/App.tsx']
+  const mac = { 'unit-hosted': 'false', 'unit-mac': 'true' }
+  const hosted = { 'unit-hosted': 'true', 'unit-mac': 'false' }
+  const api = 'repos/GUYI-AI/gugu/actions'
+  const listRuns = (status: string) => `${api}/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100`
+  const listJobs = (run: number) => `${api}/runs/${run}/jobs?per_page=100`
+
+  it('counts one active PR across jobs and attempts, skipping the current run', () => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_RUNS: '100\t11\n101\t12\n102\t12\n103\t13',
+      CLASSIFIER_MAC_JOBS: `${listJobs(101)}\t0\n${listJobs(101)}\t60\n${listJobs(102)}\t20`,
+    })
+    expect(result.outputs).toMatchObject(mac)
+    expect(result.summary).toContain('Active mac1 PRs: 1. Longest mac1 wait (seconds): 60.')
+    expect(result.requests).toEqual([listRuns('queued'), listRuns('in_progress'), listJobs(101), listJobs(102), listJobs(103)])
+  })
+
+  it('counts PRs whose runs report queued while only their Mac jobs wait', () => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_QUEUED_RUNS: '101\t12',
+      CLASSIFIER_MAC_JOBS: `${listJobs(101)}\t61`,
+    })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain('Active mac1 PRs: 1. Longest mac1 wait (seconds): 61.')
+  })
+
+  it('reserves capacity for two already routed PRs before their Mac jobs appear', () => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_RUNS: '101\t12\n102\t13',
+      // Each hosted Route contributes one busy record with zero time waiting for mac1.
+      CLASSIFIER_MAC_JOBS: `${listJobs(101)}\t0\n${listJobs(102)}\t0`,
+    })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain('Active mac1 PRs: 2. Longest mac1 wait (seconds): 0.')
+  })
+
+  it.each([
+    ['101\t12\n102\t13', [['101', '0'], ['102', '40']], 'At least 2 PRs', 2, 40],
+    ['101\t12', [['101', '61']], 'queued for more than 60 seconds', 1, 61],
+  ] as const)('overflows when the pool is full or a job is stuck in its queue', (runs, jobs, reason, count, seconds) => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_RUNS: runs,
+      CLASSIFIER_MAC_JOBS: jobs.map(([run, age]) => `${listJobs(Number(run))}\t${age}`).join('\n'),
+    })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain(reason)
+    expect(result.summary).toContain(`Active mac1 PRs: ${count}. Longest mac1 wait (seconds): ${seconds}.`)
+  })
+
+  it.each([
+    ['error', ''],
+    ['101\t12', `${listJobs(101)}\terror`],
+  ])('keeps both checks hosted when a pool query fails', (runs, jobs) => {
+    const result = classifyRun(poolTestFile, { CLASSIFIER_MAC_RUNS: runs, CLASSIFIER_MAC_JOBS: jobs })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain('Could not read mac1 pool load')
+    expect(result.summary).toContain('Active mac1 PRs: unavailable. Longest mac1 wait (seconds): unavailable.')
+  })
+
+  it('never queries the mac1 pool for a fork', () => {
+    const result = classifyRun(poolTestFile, { PR_HEAD_REPOSITORY: 'fork/gugu' })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.requests).toEqual([])
+    expect(result.summary).toContain('Active mac1 PRs: not checked.')
   })
 
   it.each([

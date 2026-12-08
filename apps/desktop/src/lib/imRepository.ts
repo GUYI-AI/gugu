@@ -2,6 +2,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from './memoizeByReference'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { CreateTopicInput } from './topics'
+import type { DiskFile } from './attachmentsEndpoint'
 import type {
   ChatItem,
   GroupAgentItem,
@@ -45,18 +46,21 @@ export type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
 export type ViewRow = LocalImRow & { key: string; value: unknown }
 export type SyncStateRow = LocalImRow & { key: string; value: unknown }
 
+export type ForwardedCopy = { itemId: string; messageId: string }
 export type OutboxOperation =
   | { kind: 'message' }
   | { kind: 'upload' }
-  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'> }
-  | { kind: 'forward'; source: { kind: 'message'; id: string } | { kind: 'file'; id: string } }
+  /** `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only). */
+  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile }
+  /** `copies`: a task card's files, each sent ahead of it as its own forward (the file, and that send's message). */
+  | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string } }
   | { kind: 'attachment'; commit: CommitArgs }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {
   /** Missing on older durable text records. */
   operation?: OutboxOperation
-  preview?: Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'annotations' | 'local_timeline'>
+  preview?: Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'local_send_index' | 'annotations' | 'local_timeline'>
   clientMessageId: string
   chatId: string
   senderUserId: string
@@ -74,6 +78,8 @@ export interface OutboxRecord {
   /** Local source dependency, preserved across restarts. */
   dependsOn?: string
   dependencyDiscarded?: boolean
+  /** A folder rule of the chat refused the file: sending it again gets the same answer, so the row offers no resend. */
+  refusedByRule?: boolean
   state: 'pending' | 'sending' | 'failed' | 'uploading'
   attempts: number
   lastError: string | null

@@ -1,28 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { chat, createReactHarness, device, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { ListRow } from '@/components/ui/ListRow'
 import { Avatar } from '@/components/Avatar'
-import { NeedsYouSessionRow } from '@/components/needsYou/NeedsYouSessionRow'
-import type { NeedsYouSession } from '@/components/needsYou/useNeedsYouSessions'
-import { PhoneProjectChatAvatar } from '@/mobile/partners/PhoneProjectChatAvatar'
+import { NotificationRow } from '@/components/needsYou/NotificationRow'
+import type { NotificationEntry } from '@/lib/notification-center'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/mobile/partners/partners.css'
 
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [device('host', [], {
-  projects: [{ localProjectId: 'project', chatId: 'project-chat', name: 'task-project', rootPath: '/project', createdAt: '2026-11-02T00:00:00Z', folders: [] }],
-})] }) }))
 vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ codex: 'error' }) }))
-// The project group's badge reads the project's tasks (the desktop project dot's count): one waits for approval.
-// #2600 the row keeps the group's own avatar (here the group default) — no folder cover in its place.
-vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({
-  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
-  useLiveDeviceSessions: () => ({ host: { projects: [], cached: false, loading: false, error: null, sessions: [
-    { conversationId: 'waiting', projectId: 'project', title: 'Codex 1', status: { status: 'needs_user', detail: 'approval' }, runtime: 'acp', supported: true, unseen: true },
-  ] } }),
-}))
 vi.mock('@/lib/agentPresenceMobx', async () => {
   const { presentAgentStatus } = await import('@gugu/core/shared/agentStatusPresentation')
   return { observedAgentPresence: () => ({ presentation: presentAgentStatus({ reading: { status: 'needs_user', detail: 'approval' } }) }) }
@@ -32,11 +20,10 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); delete document.documentElement.dataset.theme })
 
-const waiting: NeedsYouSession = {
-  deviceId: 'host', machine: 'Test host', local: false, phoneHost: false, handled: null,
-  session: { conversationId: 'waiting', title: 'Codex 1', agent: { userId: 'codex' }, status: { status: 'needs_user', detail: 'approval' }, runtime: 'acp', supported: true } as NeedsYouSession['session'],
+const waiting: NotificationEntry = {
+  key: 'agent:host/waiting', kind: 'agent', title: 'Codex 1', at: 0, read: false, tone: 'needs_user',
+  agent: { userId: 'codex', deviceId: 'host', sessionId: 'waiting' },
 }
-const projectChat = chat({ id: 'project-chat', kind: 'group', name: 'task-project', member_user_ids: ['codex'] })
 
 it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, width }))))(
   '$theme $width: message avatar slots, title starts and attention anchors align', async ({ theme, width }) => {
@@ -44,8 +31,8 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     document.documentElement.dataset.theme = theme
     await renderWithAppProviders(harness,
       <div data-phone-shell="" style={{ width, padding: 8 }}><div data-phone-root-list="chats"><div role="listbox">
-        <div data-needs-you-list-slot=""><NeedsYouSessionRow entry={waiting} emphasis onClick={() => {}} onKeyDown={() => {}} /></div>
-        <ListRow mobile title="task-project" leading={<PhoneProjectChatAvatar chat={projectChat} mobile><Avatar name="group" variant="group" size={48} /></PhoneProjectChatAvatar>} />
+        <div data-needs-you-list-slot=""><NotificationRow entry={waiting} mobile onOpen={() => {}} /></div>
+        <ListRow mobile title="group" leading={<Avatar name="group" variant="group" size={48} />} />
         <ListRow mobile title="ordinary agent" leading={<Avatar name="ordinary agent" seed="codex" size={48} isAgent agentStatus="error" />} />
       </div></div></div>,
       { chat: { identitiesById: { codex: displayIdentity('codex', { type: 'agent', display_name: 'Codex 1' }) } } },
@@ -64,11 +51,10 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
       expect(rect.y + rect.height / 2).toBe(slots[i].y + slots[i].height / 2)
     })
     // Every status mark is the avatar's bottom-right corner (Avatar.tsx @@@avatar-status-corner), 2px outside its edges:
-    // the pending task's own status, a project's needs-you mark and an ordinary agent's status (owner 11-24).
+    // the pending task's own status and an ordinary agent's status (owner 11-24).
     const pending = rows[0].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    const project = rows[1].querySelector<HTMLElement>('.gg-phone-message-avatar-badge')!.getBoundingClientRect()
     const ordinary = rows[2].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    for (const [mark, index] of [[pending, 0], [project, 1], [ordinary, 2]] as const) {
+    for (const [mark, index] of [[pending, 0], [ordinary, 2]] as const) {
       expect(mark.right).toBe(slots[index].right + 2)
       expect(mark.bottom).toBe(slots[index].bottom + 2)
     }

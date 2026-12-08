@@ -11,8 +11,7 @@ import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
 type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
 
 export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Promise<void> {
-  // Reap before spawn. Ownership and endpoint checks protect live groups; cleanup failures leave startup running.
-  // @@@2125/@@@2146 Keep cleanup ahead of engine spawn so an interrupted reap cannot race the new engine. The ownership and endpoint checks protect other live hosts.
+  // @@@2125/@@@2146 Reap before spawning to avoid races. Ownership and endpoint checks protect live hosts; failures leave startup running.
   try {
     const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
     if (info) log.log(info)

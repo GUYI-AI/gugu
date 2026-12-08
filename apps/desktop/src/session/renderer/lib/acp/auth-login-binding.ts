@@ -13,6 +13,7 @@ import {
   type AgentConfigRuntimeRpcClient,
 } from '../agent-config/runtime-client';
 import { createXtermLogSink } from '../pty/xterm-log-sink';
+import { LoginRefusedError } from './login-refused-error';
 
 type AuthStatusHandle = {
   readonly ready: Promise<void>;
@@ -27,8 +28,6 @@ export class AcpAuthLoginBinding {
   private constructor(
     private readonly client: AgentConfigRuntimeRpcClient,
     readonly providerId: string,
-    /** 登哪个程序(#6335);缺席 = 主程序。之后的输入 / 缩放 / 取消都认这一个。 */
-    readonly program: string | undefined,
     readonly connectionId: string | undefined,
     readonly status: AuthStatusHandle,
     /** 协议登录(`acp-authenticate`)没有终端,也就没有输出日志。 */
@@ -38,7 +37,6 @@ export class AcpAuthLoginBinding {
   static async create(args: {
     providerId: string;
     methodId: string;
-    program?: string;
     connectionId?: string;
     /** 缺席 = 协议登录:厂商自己开浏览器,界面上没有终端,不订阅登录输出。 */
     terminal?: Pick<Terminal, 'reset' | 'write'>;
@@ -46,24 +44,28 @@ export class AcpAuthLoginBinding {
     machine?: string | null;
     /** #6264 浏览器不在那台机器上:跑这家不靠回跳的登录方式(`headlessArgs`)。 */
     headless?: boolean;
+    manualBrowser?: boolean;
   }): Promise<AcpAuthLoginBinding> {
     const client = await getAgentConfigRuntimeClient(args.machine ?? null);
-    const target = programTarget(args.providerId, args.program, args.connectionId);
+    const target = loginTarget(args.providerId, args.connectionId);
     const result = await client.startLogin({
       ...target,
       methodId: args.methodId,
       ...(args.headless ? { headless: true } : {}),
+      ...(args.manualBrowser ? { manualBrowser: true } : {}),
     });
-    if (!result.success) throw new Error(errorMessage(result));
+    if (!result.success) {
+      throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message) : new Error(errorMessage(result));
+    }
 
     const key = target;
-    const status = followAuthStatus(args.machine ?? null, args.providerId, args.program, args.connectionId);
+    const status = followAuthStatus(args.machine ?? null, args.providerId, args.connectionId);
     const output = args.terminal
       ? new ReplicaLog(client.loginOutput.handle(key), {
           store: createXtermLogSink(args.terminal),
         })
       : null;
-    const binding = new AcpAuthLoginBinding(client, args.providerId, args.program, args.connectionId, status, output);
+    const binding = new AcpAuthLoginBinding(client, args.providerId, args.connectionId, status, output);
     try {
       await Promise.all([status.ready, output?.ready]);
     } catch (error) {
@@ -86,7 +88,7 @@ export class AcpAuthLoginBinding {
   }
 
   /**
-   * 再问一次**这个程序**的登录态(结果经 `agentConfigList` 那份读数回来,`status` 随之翻)。
+   * 再问一次这一家的登录态(结果经 `agentConfigList` 那份读数回来,`status` 随之翻)。
    * 给「这一趟登完了没有」一个事件触发的读数 —— 登录弹窗在用户从浏览器回到窗口时调它,❌ 不轮询。
    */
   refreshStatus(): void {
@@ -107,14 +109,13 @@ export class AcpAuthLoginBinding {
     if (cancel) void this.client.cancelLogin(this.target());
   }
 
-  private target(): { providerId: string; program?: string; connectionId?: string } {
-    return programTarget(this.providerId, this.program, this.connectionId);
+  private target(): { providerId: string; connectionId?: string } {
+    return loginTarget(this.providerId, this.connectionId);
   }
 }
 
-/** 主程序那一路不带 `program` 键 —— 与改之前发出去的请求逐字节一致。 */
-function programTarget(providerId: string, program: string | undefined, connectionId?: string): { providerId: string; program?: string; connectionId?: string } {
-  return { providerId, ...(program === undefined ? {} : { program }), ...(connectionId ? { connectionId } : {}) };
+function loginTarget(providerId: string, connectionId?: string): { providerId: string; connectionId?: string } {
+  return { providerId, ...(connectionId ? { connectionId } : {}) };
 }
 
 const UNKNOWN_AUTH: AuthStatusModelState = { status: { kind: 'unknown' }, login: null };
@@ -126,7 +127,6 @@ const UNKNOWN_AUTH: AuthStatusModelState = { status: { kind: 'unknown' }, login:
 function followAuthStatus(
   machine: string | null,
   providerId: string,
-  program: string | undefined,
   connectionId?: string
 ): AuthStatusHandle {
   const release = agentConfigList.hold(machine);
@@ -134,7 +134,7 @@ function followAuthStatus(
   const following = new Set<() => void>();
   const pick = (list: AgentConfigList | undefined): AuthStatusModelState => {
     const entry = list?.[providerId];
-    return (connectionId ? entry?.connectionAuth?.[connectionId] : program === undefined ? entry?.auth : entry?.programAuth?.[program]) ?? UNKNOWN_AUTH;
+    return (connectionId ? entry?.connectionAuth?.[connectionId] : entry?.auth) ?? UNKNOWN_AUTH;
   };
   return {
     ready: agentConfigList.reread(machine).then(() => undefined),

@@ -594,7 +594,7 @@ export class OpencodeServeSession {
     serve.kill('SIGTERM')
     setTimeout(() => {
       if (serve.child.exitCode == null && serve.child.signalCode == null) serve.kill('SIGKILL')
-    }, 2_000).unref?.()
+    }, 2_000).unref()
   }
 
   /** Stable zero: resolves only once the owned tree is gone; a tree that will not stop rejects this dispose. */
@@ -884,7 +884,7 @@ export class OpencodeServeSession {
       this.busyWatchdog = null
       if (this.busy) this.settleOverBudgetTurn()
     }, this.completionTimeoutMs)
-    this.busyWatchdog.unref?.()
+    this.busyWatchdog.unref()
   }
 
   // Single place the over-budget verdict is issued — from the watchdog timer, or lazily from
@@ -955,7 +955,7 @@ export class OpencodeServeSession {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms).unref?.() })
+  return new Promise((resolve) => { setTimeout(resolve, ms).unref() })
 }
 
 function formatResponseBody(body: unknown): string {

@@ -25,7 +25,6 @@ function setup() {
     tmuxBackendStartupSweepSettled: phase('tmux-settled'),
     runTaskToSessionOnce: phase('task-second-segment'),
     runSessionNamingOnce: phase('naming-second-segment'),
-    setSessionMessageOutboxReady: phase('outbox-ready'),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-database.ts', import.meta.url), 'utf8')
   const migrations = source
@@ -46,7 +45,7 @@ describe('embedded database startup', () => {
     await f.run()
     expect(f.calls).toEqual([
       'task-backup', 'naming-backup', 'journal', 'schema', 'connections', 'keys', 'assistant-cleanup',
-      'project-kind', 'canonical-paths', 'tmux-settled', 'task-second-segment', 'naming-second-segment', 'outbox-ready',
+      'project-kind', 'canonical-paths', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
     ])
     expect(f.exportStoredTurnsToJournals).toHaveBeenCalledExactlyOnceWith(f.sqlite, '/test/data')
     expect(f.runPendingAssistantProjectCleanup).toHaveBeenCalledExactlyOnceWith(true)
@@ -61,10 +60,9 @@ describe('embedded database startup', () => {
       'sessionJournal: export failed; the database is not migrated until it succeeds', { error: String(error) },
     )
     expect(f.initializeDatabase).not.toHaveBeenCalled()
-    expect(f.setSessionMessageOutboxReady).not.toHaveBeenCalled()
   })
 
-  it('reports optional connection cleanup and external migration failures while reopening the outbox', async () => {
+  it('reports optional connection cleanup and external migration failures and finishes startup', async () => {
     const f = setup()
     const keyError = new Error('key unavailable')
     const migrationError = new Error('migration unavailable')
@@ -76,6 +74,5 @@ describe('embedded database startup', () => {
       'task-to-session: segment 2 failed; retrying next start', { error: String(migrationError) },
     )
     expect(f.runSessionNamingOnce).toHaveBeenCalledOnce()
-    expect(f.setSessionMessageOutboxReady).toHaveBeenCalledOnce()
   })
 })

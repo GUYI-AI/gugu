@@ -4,9 +4,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
 import { AppTabToolbar } from './app-tab-toolbar';
 import { appViewStore, type AppViewClaim } from './app-view-store';
-import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
-import { parseExtensionTabKind } from '@shared/extensions/manifest';
-import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
+import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
 
 type AppSlotLocation = Pick<AppViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
 
@@ -58,9 +56,10 @@ export function AppSharedSlot({
   // root layer only re-places it on a claim change, so a hidden claim would leave it drawn over the
   // session now shown. Claim while shown, release when hidden — the page itself stays in the root layer.
   const shown = useContext(SurfaceShownContext);
-  // A session's slot is in the person's private chat with its agent (`AppWhere`); a chat's slot is in its chat.
+  // A session's slot is in the person's private chat with its agent (`AppWhere`); a chat's slot is in its chat. Its
+  // files are its agent's folder (`agentFolderChat`), whichever App it is.
   const conversation = useSessionConversation(chatId ? null : sessionId) ?? undefined;
-  const resourceChat = useSessionProjectChat(!chatId && parseExtensionTabKind(tabKind)?.extensionId === WORKSPACE_APP_ID ? sessionId : null) ?? undefined;
+  const resourceChat = useAgentFolderChat(chatId ? null : sessionId) ?? undefined;
 
   // Where it is, and nothing else: the session's own facts (its agent, project, working copy) are main's to read
   // (真源原则 13), and what is on screen is `getAppState()`'s.

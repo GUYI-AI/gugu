@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileReadRevokedError, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
-import { fullKey, keptAttachmentCopy, localAttachmentCopy } from '../attachmentLocalCopies'
+import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
@@ -96,9 +96,35 @@ export async function attachmentMetadata(source: AttachmentSource): Promise<File
   await file.dispose(); return { status: 'ready', revision: file.revision }
 }
 
-export async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
+async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
   const ref = attachmentFileRef(source)
   return ref ? resolveFile(ref, fileReader(), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
+}
+
+/**
+ * Where a <video> reads a file in ranges: this machine's copy, else the object store's signed link (renewable); ❌ read
+ * whole. Null: its bytes are kept only where they are read whole (another machine). The caller releases it.
+ */
+export async function videoAddress(source: AttachmentSource): Promise<{
+  videoUrl: string; expiresAt: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release: () => Promise<void>
+} | null> {
+  const preview = await attachmentPreview(source)
+  if (preview.status !== 'ready') throw new Error(preview.status)
+  const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
+  if (here) {
+    await preview.dispose()
+    return { videoUrl: here.url, expiresAt: Infinity, release: here.release }
+  }
+  if (preview.revision.source === 'managed-object') {
+    const renew = async () => {
+      const content = await preview.content()
+      if (content instanceof Blob) throw new Error('Expected a video link')
+      return { videoUrl: content.url, expiresAt: content.expiresAt }
+    }
+    try { return { ...await renew(), renew, release: preview.dispose } } catch (error) { await preview.dispose(); throw error }
+  }
+  await preview.dispose()
+  return null
 }
 async function sessionFileBytes(source: Extract<AttachmentSource, { kind: 'session-file' }>): Promise<AttachmentBytes> {
   const read = sessionFileReader(source.sessionId)
@@ -192,7 +218,7 @@ function confirmKnownFile(source: Extract<AttachmentSource, { kind: 'item' }>, k
 
 async function readAttachmentThumbnail(source: AttachmentSource, metadata?: FileMetadata, onLink?: (link: FileRevision) => void): Promise<ReadBytes> {
   // A full copy already on this device (sent from here, or opened before) is the thumbnail: no signing, no download.
-  const sent = sentFilePreview(source)
+  const sent = sentFilePreview(source, undefined, revisionSha(metadata))
   if (metadata?.status === 'ready') {
     const local = sent?.file ?? await localAttachmentCopy(metadata.revision.sha256, metadata.revision.content_type)
     if (local) return { status: 'ready', blob: local, link: metadata.revision }
@@ -202,7 +228,7 @@ async function readAttachmentThumbnail(source: AttachmentSource, metadata?: File
   if (preview.status !== 'ready') return preview
   try {
     onLink?.(preview.revision)
-    const blob = sent?.file ?? await preview.content()
+    const blob = (sent ?? sentFilePreview(source, undefined, preview.revision.sha256))?.file ?? await preview.content()
     if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
     return { status: 'ready', blob, link: preview.revision }
   } finally { await preview.dispose() }
@@ -336,7 +362,7 @@ const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', rea
  */
 function filePresentation(source: AttachmentSource, variant: AttachmentVariant, metadata: FileMetadata | undefined, messageId?: string) {
   const optimistic = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
-  const sent = variant === 'thumb' ? sentFilePreview(source, messageId) : undefined
+  const sent = variant === 'thumb' ? sentFilePreview(source, messageId, revisionSha(metadata)) : undefined
   const cached = sent && !metadata && !optimistic ? thumbnailEntry(source, metadata) : undefined
   const reading = cached?.model.peek(...cached.args)
   const status = metadata?.status ?? (reading?.state === 'value' ? reading.value.status : undefined)
@@ -408,7 +434,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       }
       if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
       if (bytes.status !== 'ready') return show({ status: bytes.status })
-      const sent = sentFilePreview(source, messageId)
+      const sent = sentFilePreview(source, messageId, bytes.link.sha256)
       if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link })
       const objectUrl = URL.createObjectURL(bytes.blob)
       // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
@@ -584,4 +610,4 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
 }
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
-export { keepSentAttachment, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
+export { keepSentAttachment, localAttachmentCopy } from '../attachmentLocalCopies'

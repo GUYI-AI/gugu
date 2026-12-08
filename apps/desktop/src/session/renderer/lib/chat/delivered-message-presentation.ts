@@ -1,11 +1,12 @@
-import { hasAttachmentDeliveryHints, type ChatAttachment, type ChatState, type DeliveryMessagePresentation } from '@gugu/session-chat-ui';
+import { hasAttachmentDeliveryHints } from '@gugu/session-chat-ui/headless';
+import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { createEffect, createRoot } from 'solid-js';
 import { parseSentAttachmentLink, sentAttachmentLink } from '@gugu/session-core/session-record/send-receipt';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import { sentFileCopy } from '@/lib/sentFileCopies';
+import { sentFileCopy, sentFilePreview } from '@/lib/sentFileCopies';
 import { openImageViewer } from '@/lib/imageViewer';
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -61,6 +62,15 @@ export function resolveDeliveredAttachment(id: string): Promise<string | null> {
   return keptDataUrl(id, () => readDeliveredAttachment(id));
 }
 
+/** A published video's address for its tile's first frame: read in ranges where its preview plays it (`videoAddress`). */
+export async function deliveredVideo(link: string): Promise<{ url: string; release: () => void } | null> {
+  const source = deliveredSource(link);
+  if (!source) return null;
+  const { videoAddress } = await import('@/lib/attachmentBytes');
+  const address = await videoAddress(source);
+  return address && { url: address.videoUrl, release: () => void address.release() };
+}
+
 /** The file a transcript row's link names: a message's file or a chat-folder file, read as the chat reads it. */
 function deliveredSource(link: string | undefined): Extract<AttachmentSource, { kind: 'message' | 'item' }> | null {
   const messageId = link ? parseSentAttachmentLink(link)?.messageId : undefined;
@@ -88,6 +98,15 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
     return url;
   };
   openImageViewer([{ url: attachment.dataUrl ?? '', ...(attachment.dataUrl ? {} : { preview }), alt: attachment.name, file: { name: attachment.name }, thumb }]);
+}
+
+/**
+ * A picture this device sent and still holds, drawn in the row's first frame with no read: a turn's file under the id its
+ * words linked before it went into the folder, or under its folder file's (`holdTurnFile`).
+ */
+export function heldDeliveredAttachment(id: string): string | null {
+  const source = deliveredSource(id);
+  return source?.kind === 'item' ? sentFilePreview(source, source.itemId)?.previewUrl ?? null : null;
 }
 
 function readDeliveredAttachment(id: string): Promise<string | null> {

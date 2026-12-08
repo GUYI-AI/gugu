@@ -22,7 +22,7 @@ program reads as that agent: `chats.list` its chats, the rest only a chat it han
   `limit` 1–100 (50). A chat the reader is not in has none.
 - A message: `{ id, seq, chat, thread, sender: { id, name }, text, contentType, createdAt, refs }`. `sender.id` is
   `user:<uuid>`, as `gugu.chats.members()`; `null` for a line gugu wrote (`system`: someone joined). `text` is as written. `refs` is every file link in
-  it, read for you: `{ file, version?, at? }` — `at` is the place your `refs` named.
+  it, read for you: `{ file, at? }` — `at` is the place your `refs` named.
 
 `{ file }` finds every message citing that file, anywhere in it. To count one place, keep the ones whose `at` is that
 place — the search does not:

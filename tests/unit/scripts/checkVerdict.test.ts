@@ -884,9 +884,7 @@ if (args[0] === 'pr') {
         ...Object.fromEntries([1, 2, 3].map(shard => [
           `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
         ])),
-        'Source checks': { decider: DECIDER, output: 'policy-hosted' },
-        'macOS unit tests / Route': { decider: DECIDER, output: 'policy-mac' },
-        'macOS unit tests / Source checks': { decider: DECIDER, output: 'policy-mac' },
+        'macOS unit tests / Route': { decider: DECIDER, output: 'unit-mac' },
         'macOS unit tests / Unit tests': { decider: DECIDER, output: 'unit-mac' },
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
@@ -898,6 +896,7 @@ if (args[0] === 'pr') {
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
         ].map(name => [name, { decider: DECIDER, output: 'db' }])),
         'Client and community database contracts': { decider: DECIDER, output: 'contract' },
+        'Tooling tests': { decider: DECIDER, output: 'tests' },
         ...Object.fromEntries([
           ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
         ].map(name => [name, { decider: DECIDER, output: 'browser' }]))

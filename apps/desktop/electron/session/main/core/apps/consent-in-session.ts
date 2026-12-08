@@ -21,7 +21,7 @@ import { closeAppInstallConsent, requestAppInstallConsent } from './app-bridge-r
  */
 export const IN_USE_IDLE_SECONDS = 60;
 
-type SessionTimelineService = Pick<typeof import('@main/core/asks'), 'ask'> & Pick<typeof import('@main/core/session-timeline/service'), 'respond'>;
+type SessionTimelineService = Awaited<ReturnType<typeof import('../session-extension-services').consentTimeline>>;
 
 interface ConsentInSessionDependencies {
   /** The session timeline's `ask` and `respond`: the one place the ask is kept and every surface's answer settles it. */

@@ -14,6 +14,7 @@ import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host
 import { APP_OPEN_WITH_EVENT, boxOnWindow, type ViewBox } from '@shared/extensions/app-runtime-protocol';
 import { fetchInstalledApps } from './installed-apps';
 import { peekStore } from './peek-store';
+import { openFolderProject } from '@renderer/features/sessions/open-folder-project';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { focusScreenBlock } from '@renderer/app/screen-layout-actions';
@@ -235,7 +236,7 @@ export function performOpenSessionFile(sessionId: string | null, tabId: string, 
     }
     // The person cancelled 「用哪个打开」: nothing opens, and nothing went wrong.
     const origin = action.origin ? boxOnPage(action.origin, pageId) : undefined;
-    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ask: action.ask, intent: action.intent, byHost: true, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
+    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ask: action.ask, intent: action.intent, byHost: !action.person, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
   })();
 }
 
@@ -247,12 +248,21 @@ export function performOpenSessionFolder(sessionId: string | null, tabId: string
 }
 
 export function performPeek(sessionId: string | null, tabId: string, action: ActionOf<'peek'>): Performed {
-  const block = action.target.kind === 'session' ? blockOnScreen(action.target.sessionId) : null;
+  const { target } = action;
+  const block = target.kind === 'session' ? blockOnScreen(target.sessionId) : null;
   if (block) return focusScreenBlock(block);
-  // A folder on another machine, as the account names it: its project's calls go there even before that machine's
-  // own project list has come in — only for ids no machine has answered for yet (a stale device row of the same
-  // server names the same ids; machine-routing `propose`).
-  if (action.target.kind === 'folder' && action.target.deviceId) machineRegistry.propose(action.target.deviceId, [action.target.projectId, action.target.workspaceId]);
-  peekStore.open(sessionId, tabId, action.target);
-  return;
+  if (target.kind !== 'mounted') {
+    peekStore.open(sessionId, tabId, target);
+    return;
+  }
+  // A group folder on another machine, named by its path there: opened on that machine as agent creation opens a folder
+  // (its engine workspace for that path), then shown as any folder file. Its project's calls go to that machine.
+  return (async () => {
+    const { projectId, folder } = await openFolderProject(target.deviceId, target.folder);
+    machineRegistry.propose(target.deviceId, [projectId, folder.workspaceId]);
+    peekStore.open(sessionId, tabId, {
+      kind: 'folder', place: target.place, deviceId: target.deviceId, projectId, workspaceId: folder.workspaceId,
+      path: target.path, absolutePath: target.absolutePath, name: target.name, ask: target.ask,
+    });
+  })();
 }

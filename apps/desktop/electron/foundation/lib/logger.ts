@@ -13,7 +13,7 @@ import { initProcessLogging, writeLogSync } from '@gugu/session-shared/logger/no
 const MAX_BYTES = 5 * 1024 * 1024
 export const LOG_FILE_RETENTION = 5
 
-export interface LoggerOptions {
+interface LoggerOptions {
   /** 日志目录;缺省用 Electron 的 userData/logs(拿不到 electron 时退到 GUGU_LOG_DIR / 不落盘)。 */
   dir?: string
   level?: pino.Level

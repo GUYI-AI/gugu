@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { readDevicePreferences, useDevicePreferences, writeDevicePreferences } from '../devicePreferences'
 import { readLastSeenVersion } from '../devices/releaseNotes'
 
@@ -9,4 +10,11 @@ export function initializeGroupDetailsEntryHint(): void {
 
 export function useGroupDetailsEntryHint(): boolean {
   return useDevicePreferences().groupDetailsEntryHint === true
+}
+
+/** Complete the tour when Details is actually on screen, including a restored tab, never a hidden retained page. */
+export function useGroupDetailsEntryHintCompletion(groupDetailsVisible: boolean): void {
+  useEffect(() => {
+    if (groupDetailsVisible) writeDevicePreferences({ groupDetailsEntryHint: false })
+  }, [groupDetailsVisible])
 }

@@ -47,7 +47,7 @@ import type {
 } from './normalized-event';
 import { foldMessageContent } from './message-fold';
 import { parseMcpToolName } from '../models/turns/opened-outputs';
-import { patchToolEntity } from './tool-patch';
+import { commandOfToolInput, patchToolEntity } from './tool-patch';
 import { projectToolContent } from '../models/tool-payload';
 
 export type FoldEvent =
@@ -255,12 +255,12 @@ export function createToolCallItem(params: {
   if (isSearchKind(toolKind)) {
     return { kind: 'search-tool-call', ...base, query: title };
   }
-  if (isMcpToolKind(toolKind)) {
+  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
+  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。kind 说了是 MCP 的,也照名字认出它是哪台 server 的。
+  const mcp = parseMcpToolName(params.toolName ?? title);
+  if (isMcpToolKind(toolKind) && !mcp) {
     return { kind: 'mcp-tool-call', ...base, tool: title };
   }
-  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
-  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。
-  const mcp = parseMcpToolName(params.toolName ?? title);
   if (mcp) {
     return { kind: 'mcp-tool-call', ...base, server: mcp.server, tool: mcp.tool };
   }
@@ -281,7 +281,7 @@ export function createToolCallItem(params: {
     return {
       kind: 'execute-tool-call',
       ...base,
-      command: title,
+      command: commandOfToolInput(params.rawInput) ?? title,
       ...(params.terminalId !== undefined ? { terminalId: params.terminalId } : {}),
       ...(params.exitStatus !== undefined ? { exitStatus: params.exitStatus } : {}),
     };
@@ -801,7 +801,6 @@ function foldNewMessage(
     role: event.role,
     text: '',
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
-    ...(event.files?.length ? { files: event.files } : {}),
     ...(event.annotations?.length ? { annotations: event.annotations } : {}),
     ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
     ...(event.revertFiles ? { revertFiles: true as const } : {}),
@@ -1054,7 +1053,6 @@ function updateStreamedMessage(
         ...message,
         ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
         ...(event.revertFiles ? { revertFiles: true as const } : {}),
-        ...(event.files ? { files: event.files } : {}),
         ...(event.annotations ? { annotations: event.annotations } : {}),
         ...(event.attachments && (event.attachments.length || event.attachmentsMode === 'replace')
           ? { attachments: event.attachmentsMode === 'replace' ? event.attachments : [...(message.attachments ?? []), ...event.attachments] }

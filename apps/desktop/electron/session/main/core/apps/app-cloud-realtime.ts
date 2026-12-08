@@ -1,4 +1,4 @@
-export type AppCloudRealtimeSubscriber = (
+type AppCloudRealtimeSubscriber = (
   topic: string,
   event: string,
   onPayload: (payload: Record<string, unknown>) => void,

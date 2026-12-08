@@ -15,7 +15,7 @@
  */
 
 /** 3×5 点阵字形。只有角标要用的这几个字符 —— ❌ 不要在这里长成一套字体。 */
-const GLYPHS: Readonly<Record<string, readonly number[]>> = {
+const GLYPHS: Readonly<Partial<Record<string, readonly number[]>>> = {
   '0': [0b111, 0b101, 0b101, 0b101, 0b111],
   '1': [0b010, 0b110, 0b010, 0b010, 0b111],
   '2': [0b111, 0b001, 0b111, 0b100, 0b111],

@@ -202,14 +202,18 @@ describe('an installed App', () => {
       updates: { notes: { version: '1.3.0', releaseNotes: 'faster' } },
       gone: ['notes'],
     };
-    expect(noticeOf(null, notes)).toBeUndefined();
-    expect(noticeOf(updates(all), notes)).toEqual({ kind: 'yanked', reason: 'broken', installable: '1.1.0' });
-    expect(noticeOf(updates({ ...all, yanked: {} }), notes)).toEqual({ kind: 'deprecated', note: 'use tasks', replacedBy: 'tasks' });
-    expect(noticeOf(updates({ ...all, yanked: {}, deprecated: {} }), notes)).toEqual({ kind: 'forkBehind', upstream: 'org/notes', behind: 3, commit: 'abc' });
-    expect(noticeOf(updates({ updates: all.updates, gone: ['notes'] }), notes)).toEqual({ kind: 'update', version: '1.3.0', releaseNotes: 'faster' });
-    expect(noticeOf(updates({ updates: { notes: { version: '1.2.0', releaseNotes: '' } }, gone: ['notes'] }), notes)).toEqual({ kind: 'gone' });
-    expect(noticeOf(updates({ updates: { notes: { version: '1.0.0', releaseNotes: '' } } }), notes)).toBeUndefined();
-    expect(noticeOf(updates(), notes)).toBeUndefined();
+    expect(noticeOf(null, notes, 'en-US')).toBeUndefined();
+    expect(noticeOf(updates(all), notes, 'en-US')).toEqual({ kind: 'yanked', reason: 'broken', installable: '1.1.0' });
+    expect(noticeOf(updates({ ...all, yanked: {} }), notes, 'en-US')).toEqual({ kind: 'deprecated', note: 'use tasks', replacedBy: 'tasks' });
+    expect(noticeOf(updates({ ...all, yanked: {}, deprecated: {} }), notes, 'en-US')).toEqual({ kind: 'forkBehind', upstream: 'org/notes', behind: 3, commit: 'abc' });
+    expect(noticeOf(updates({ updates: all.updates, gone: ['notes'] }), notes, 'en-US')).toEqual({ kind: 'update', version: '1.3.0', releaseNotes: 'faster' });
+    expect(noticeOf(updates({ updates: { notes: { version: '1.2.0', releaseNotes: '' } }, gone: ['notes'] }), notes, 'en-US')).toEqual({ kind: 'gone' });
+    expect(noticeOf(updates({ updates: { notes: { version: '1.0.0', releaseNotes: '' } } }), notes, 'en-US')).toBeUndefined();
+    expect(noticeOf(updates(), notes, 'en-US')).toBeUndefined();
+    // The market's notes in the reader's language (zh → zh-CN), else the default-language string.
+    const localized = updates({ updates: { notes: { version: '1.3.0', releaseNotes: 'faster', releaseNotesLocalized: { en: 'faster', 'zh-CN': '更快' } } } });
+    expect(noticeOf(localized, notes, 'zh')).toEqual({ kind: 'update', version: '1.3.0', releaseNotes: '更快' });
+    expect(noticeOf(localized, notes, 'ja-JP')).toEqual({ kind: 'update', version: '1.3.0', releaseNotes: 'faster' });
   });
 
   it('lifecycleFor: nothing before the inventory is read; get, enable, update, open, or only installed', () => {

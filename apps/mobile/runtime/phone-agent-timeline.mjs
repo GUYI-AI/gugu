@@ -2,6 +2,7 @@ import { readdir, stat, realpath } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
 import { createPiJsonlSource } from '../../../packages/session-core/src/session-record/sources/pi-jsonl.ts'
 import { createSessionTimeline } from '../../../packages/session-core/src/session-record/timeline.ts'
+import { PHONE_TOOL_NAMES } from '../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../packages/session-core/src/session-record/transport-trim.ts'
 import { createPhoneLiveProjection } from './phone-agent-live.mjs'
 import { phoneInputIdentity } from './phone-input-identity.mjs'
@@ -91,7 +92,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
         const match = /^pi:([^#]+)#(\d+)$/.exec(entry.key)
         const original = match && agent.fileInputs?.[match[1]]
         if (!original) return [entry]
-        return match[2] === '0' ? [{ ...entry, event: { ...entry.event, text: original.text, files: original.files, ...(original.annotations?.length ? { annotations: original.annotations } : {}), content: [{ type: 'text', text: original.text }], contentMode: 'replace' } }] : []
+        return match[2] === '0' ? [{ ...entry, event: { ...entry.event, text: original.text, ...(original.annotations?.length ? { annotations: original.annotations } : {}), content: [{ type: 'text', text: original.text }], contentMode: 'replace' } }] : []
       })
       const projected = live.project(agent, visible)
       const before = new Map()
@@ -115,7 +116,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       if (changed.length) sink.onEntries(changed)
     }
     return {
-      locator: { harness: 'pi', providerSessionId: path ?? agent.sessionId, roots: [directoryOf(agent)] },
+      locator: { harness: 'pi', providerSessionId: path ?? agent.sessionId, roots: [directoryOf(agent)], toolNames: PHONE_TOOL_NAMES },
       async start(events) {
         sink = events; starting = true
         if (path) {
@@ -152,7 +153,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     cached.timeline.syncPendingRequests(pending.map(asRequest))
     for (const settlement of pending) if (settlement.state === 'resolved') cached.settle(settlement)
     cached.timeline.syncPendingRequests(pending.filter((settlement) => settlement.state !== 'cancelled').map(asRequest))
-    cached.timeline.syncQueuedPrompts(Object.values(store.state.jobs).filter((job) => job.status === 'queued' && belongsTo(agent, job)).map((job) => ({ id: job.id, text: job.prompt, ...(job.clientMessageId ? { clientMessageId: job.clientMessageId } : {}), ...(job.files?.length ? { files: job.files } : {}), ...(job.annotations?.length ? { annotations: job.annotations } : {}), ...(job.queueEdit ? { queueEdit: job.queueEdit } : {}) })))
+    cached.timeline.syncQueuedPrompts(Object.values(store.state.jobs).filter((job) => job.status === 'queued' && belongsTo(agent, job)).map((job) => ({ id: job.id, text: job.prompt, ...(job.clientMessageId ? { clientMessageId: job.clientMessageId } : {}), ...(job.annotations?.length ? { annotations: job.annotations } : {}), ...(job.queueEdit ? { queueEdit: job.queueEdit } : {}) })))
     return cached.timeline
   }
   const serialized = async (agent, work) => {
@@ -188,7 +189,8 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   })
   const deliver = async (agent, read) => {
     const epoch = agent.contextEpoch
-    const raw = read(await timeline(agent))
+    // Older pages read the turn store: `getOlder` is asynchronous.
+    const raw = await read(await timeline(agent))
     const identify = turns => phoneInputIdentity(turns, jobsOf(agent), agent.inputIdentities?.epoch === agent.contextEpoch ? agent.inputIdentities.records : undefined)
     const value = Array.isArray(raw.turns) ? { ...raw, turns: identify(raw.turns) }
       : raw.ok === true && raw.batch ? { ...raw, batch: { ...raw.batch, turns: identify(raw.batch.turns) } }
@@ -212,7 +214,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     reset(sessionId) { live.reset(sessionId); discard(open, sessionId); discard(hidden, sessionId) },
     async snapshot(agent, input) { pageSize(input); return readable(agent, (read) => { const result = read.getSnapshot({ limit: input.limit }); return input.trim ? trimSnapshotForTransport(result) : result }) },
     async after(agent, input) { if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw failure('invalid_args', '手机任务时间线游标无效'); return readable(agent, (read) => { const result = read.getAfter(input.cursor); return input.trim ? trimAfterResultForTransport(result) : result }) },
-    async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, (read) => { const result = read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
+    async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, async (read) => { const result = await read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
     async close() { closed = true; await Promise.allSettled([...opening.values()]); for (const { timeline } of [...open.values(), ...hidden.values()]) timeline.dispose(); open.clear(); hidden.clear(); live.clear() },
   }
 }

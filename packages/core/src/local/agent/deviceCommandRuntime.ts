@@ -38,7 +38,6 @@ import {
   type AgentInboxInjectionResult,
   type AgentInboxDeliveryTiming,
   type AgentInboxPullResult,
-  type AgentInboxUnreadRow,
   type AgentInboxReaderDeps,
 } from './agentInboxReader'
 import type { AppInboxPort } from './appInbox'
@@ -220,8 +219,6 @@ export interface AgentRuntimeBridge {
   deliveryToolNames?(agentUserId: string): AgentDeliveryToolNames | null
   /** Declared admission tier for the mapped session-page transport. */
   deliveryTiming?(agentUserId: string): AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
-  /** GUYI-AI/gugu-dev#1992 Keep a group-rules notice on the agent's session for its next turn; false = no session here. */
-  deferToAgentSession?(agentUserId: string, item: { id: string; key: string; text: string }): boolean | Promise<boolean>
   /**
    * 读者的注入口(conversation 键控权威在 host 侧):把一个已拼好的 provider 输入交给该 agent
    * 真正在跑的控制通道。判决归通道:accepted / not-live(映射在、会话冷)/ not-now(仅兼容
@@ -232,12 +229,8 @@ export interface AgentRuntimeBridge {
   /** Apps as inbox sources (appInbox.ts). Absent: this host runs no Apps. */
   appInbox?: AppInboxPort
   queuesAgentInbox?(agentUserId: string): boolean
-  /** Local session-direct outbox projected into the common inbox reader. */
-  fetchLocalSessionDirectInbox?(agentUserId: string): Promise<AgentInboxUnreadRow[]>
   /** Inbox rows this agent's session queue already holds (see AgentInboxReaderDeps.claimedSources). */
   claimedInboxSources?(agentUserId: string, messageIds: readonly string[]): ReadonlyMap<string, boolean>
-  /** A local session-direct row is acknowledged only after common-reader acceptance. */
-  markLocalSessionDirectRead?(input: { agentUserId: string; sessionId: string; messageId: string }): Promise<void>
   /** 冷会话唤醒踢一脚——不 await(收信方开机代价记在收信方头上,#4320)。 */
   wakeAgentSession?(agentUserId: string): void
   /**
@@ -348,8 +341,6 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   commandCreatedAt?: string
   // @@@1379 thread bootstrap — host 注入:取某 thread 历史(时间正序),给「首进 thread」注入上下文 seed。
   fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
-  /** 读者传给灯(#2175)的注入结局;缺省不记。 */
-  recordDeliverOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Test seam: override the reader (unit tests drive the pull deterministically). */
   pullInbox?: (agentUserId: string, deps: AgentInboxReaderDeps) => Promise<AgentInboxPullResult>
   /** Test seam: extra reader deps overrides (fetchUnread/markRead/…). */
@@ -656,7 +647,6 @@ export async function handleAgentDeliverDeviceCommand(
     fetchThreadMessages: options.fetchThreadMessages,
     resolveGuguIds: options.resolveGuguIds,
     markDeliveredRead: options.markDeliveredRead,
-    recordDeliverOutcome: options.recordDeliverOutcome,
     overrides: options.readerDeps,
   })
   try {
@@ -715,7 +705,6 @@ export function agentInboxDepsFromBridge(input: {
     accessToken: string | undefined,
   ) => Promise<Map<string, GuguIdentity>>
   markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
-  recordDeliverOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
   appSource?: string
@@ -740,7 +729,7 @@ export function agentInboxDepsFromBridge(input: {
       ackApp: (ack: Parameters<AppInboxPort['ack']>[0]) => bridge.appInbox!.ack(ack),
       recordAppFailure: (failure: Parameters<AppInboxPort['recordFailure']>[0]) => bridge.appInbox!.recordFailure(failure),
     } : {}),
-    ...localSessionDirectInboxDeps(bridge),
+    ...claimedSourcesDeps(bridge),
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
@@ -748,33 +737,19 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.deliveryTiming
       ? { deliveryTiming: (agentUserId: string) => bridge.deliveryTiming!(agentUserId) }
       : {}),
-    ...(bridge.deferToAgentSession
-      ? { deferToAgentSession: (agentUserId: string, item: { id: string; key: string; text: string }) => bridge.deferToAgentSession!(agentUserId, item) }
-      : {}),
     ...(input.fetchThreadMessages ? { fetchThreadMessages: input.fetchThreadMessages } : {}),
     ...(input.resolveGuguIds ? { resolveGuguIds: input.resolveGuguIds } : {}),
     ...(input.markDeliveredRead
       ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
-    ...(input.recordDeliverOutcome ? { onOutcome: input.recordDeliverOutcome } : {}),
     ...input.overrides,
   }
 }
 
-function localSessionDirectInboxDeps(bridge: AgentRuntimeBridge): Pick<
-  AgentInboxReaderDeps, 'fetchLocalUnread' | 'claimedSources' | 'markLocalRead'
-> {
-  return {
-    ...(bridge.fetchLocalSessionDirectInbox
-      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
-      : {}),
-    ...(bridge.claimedInboxSources
-      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
-      : {}),
-    ...(bridge.markLocalSessionDirectRead
-      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
-      : {}),
-  }
+function claimedSourcesDeps(bridge: AgentRuntimeBridge): Pick<AgentInboxReaderDeps, 'claimedSources'> {
+  return bridge.claimedInboxSources
+    ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
+    : {}
 }
 
 export async function handleAgentStopDeviceCommand(

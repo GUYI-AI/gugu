@@ -29,6 +29,7 @@ import type {
   QueuedPromptEdit,
   ResumeResult,
 } from '@gugu/session-core/acp';
+import { acpFailureReason } from '@gugu/session-core/acp';
 import { errorDetail, ok, type Result } from '@gugu/session-shared';
 import { randomUUID } from 'node:crypto';
 import { blobSourceFromBytes, WireError, type WireFile } from '@gugu/session-wire';
@@ -36,7 +37,7 @@ import type { AcpRuntime } from '../runtime/runtime';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
 
 export type StartSessionInput = AcpRuntimeStartInput;
-type SendPromptInput = { sessionId: string; prompt: PromptInput; steerIfBusy?: boolean };
+type SendPromptInput = { sessionId: string; prompt: PromptInput; steerIfBusy?: boolean; noQueue?: boolean };
 
 export function createAcpProcedures(runtime: AcpRuntime) {
   const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean }, AcpSendPromptError>>>();
@@ -64,10 +65,13 @@ export function createAcpProcedures(runtime: AcpRuntime) {
       return runtime.sendPrompt(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
     },
     async promptDetached(input: SendPromptInput): Promise<{
-      requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string;
+      requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; busy?: true; reason?: string;
     }> {
       const declined = { requestId: '', queued: false, declined: true };
-      const started = runtime.promptDetached(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
+      const started = runtime.promptDetached(input.sessionId, input.prompt, {
+        ...(input.steerIfBusy ? { steerIfBusy: true } : {}),
+        ...(input.noQueue ? { noQueue: true } : {}),
+      });
       if (!started.success) {
         if (started.error.type === 'session_busy' || started.error.type === 'conversation_not_found') {
           return declined;
@@ -81,13 +85,14 @@ export function createAcpProcedures(runtime: AcpRuntime) {
         if (admission.error.type === 'conversation_not_found') {
           const stopped = await runtime.stopSession(input.sessionId);
           if (!stopped.success && !runtime.adapterProvenance(input.sessionId)?.closing) {
-            throw new Error(stopped.error.message ?? 'Provider session teardown did not complete');
+            throw new Error(acpFailureReason(stopped.error));
           }
           return { ...declined, missing: true };
         }
         // 会话此刻不收(原位回退进行中,#7308):调用方留着消息,等它收的那一刻再投。
+        // With noQueue the caller holds the prompt until the agent is idle again.
         if (admission.error.type === 'session_busy') {
-          return declined;
+          return input.noQueue ? { ...declined, busy: true } : declined;
         }
         // The cell refused it before any provider byte (a live setting failed): a definite refusal, with its reason.
         if (admission.error.type === 'invalid_state') {

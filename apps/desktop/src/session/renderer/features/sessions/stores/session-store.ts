@@ -60,7 +60,12 @@ export class SessionPageStore {
   constructor(
     data: Session,
     state: SessionPageStore['state'],
-    phase: UnregisteredSessionPhase | UnprovisionedSessionPhase | null = null
+    phase: UnregisteredSessionPhase | UnprovisionedSessionPhase | null = null,
+    /**
+     * This page created it (the New Agent send): it has its first message before the host has prepared it, so it is
+     * drawn from the send (@@@creation-before-the-host). Any other session is drawn once its workspace is there.
+     */
+    readonly bornHere = false
   ) {
     this.id = data.id;
     this.state = state;
@@ -73,14 +78,13 @@ export class SessionPageStore {
       prs: observable.ref,
     });
 
-    // Create stable session-lifetime stores immediately for registered sessions.
-    if (state !== 'unregistered') {
-      this.ensureRegisteredStores();
-    }
+    // Create stable session-lifetime stores immediately for a session that is drawn: a registered one, and one this page
+    // is creating (its page is drawn from the send, drawnWithoutWorkspace).
+    this.ensureRegisteredStores();
   }
 
   ensureRegisteredStores(): void {
-    if (this.state === 'unregistered') return;
+    if (this.state === 'unregistered' && !(this.bornHere && this.phase === 'creating')) return;
     if (!this.viewModel) {
       this.viewModel = new WorkspaceViewModel(this);
     }
@@ -167,12 +171,11 @@ export {
   isUnregistered,
   isRegistered,
   isUnprovisioned,
-  isProvisioned,
-  registeredSessionData,
+  isProvisioned
 } from './session-page-guards';
 
 export function createUnregisteredSession(data: Session): SessionPageStore {
-  return new SessionPageStore(data, 'unregistered', 'creating');
+  return new SessionPageStore(data, 'unregistered', 'creating', true);
 }
 
 export function createUnprovisionedSession(data: Session): SessionPageStore {

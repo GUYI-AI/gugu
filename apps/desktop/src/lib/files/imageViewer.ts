@@ -3,17 +3,16 @@
 
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
 import type { ResourceContext } from '@/session/shared/resource-actions'
-import type { TabOpenIntent } from '@/session/shared/view-state'
 import { savedFileName } from '@/session/shared/extensions/app-runtime-protocol'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { drawnSvgImage } from '@gugu/session-chat-ui/svg'
 
 /**
- * A file the person opens (a click, a link, an App page's `files.openWith`) that no App claims opens here when it is an
- * image this viewer draws — unless a tab was asked for (「在新标签页打开」, 「在旁边打开」). What an agent opens is not this.
+ * A file opened (the person's click or link, an App page's `files.openWith`, 「在新标签页打开」, 「在旁边打开」, an agent's
+ * open in the working copy) that no App claims opens here when it is an image this viewer draws: a picture is never a tab.
  */
-export function opensInImageViewer(name: string, contentType: string | null | undefined, intent: TabOpenIntent | undefined): boolean {
-  return (intent === undefined || intent === 'navigate') && isRenderableImage(name, contentType ?? undefined)
+export function opensInImageViewer(name: string, contentType: string | null | undefined): boolean {
+  return isRenderableImage(name, contentType ?? undefined)
 }
 
 export interface ImageViewerItem {
@@ -68,10 +67,14 @@ interface ThumbBounds {
   innerRect?: { x: number; y: number; w: number; h: number }
 }
 
+/** A bubble may supply its image or a container from another window. */
+export function thumbnailImage(thumb: HTMLElement | null | undefined): HTMLImageElement | null {
+  return thumb?.tagName === 'IMG' ? thumb as HTMLImageElement : thumb?.querySelector('img') ?? null
+}
+
 /** 已解码的 <img> 的 natural 尺寸。只有它画的就是原图(没有另取原图的办法)时,这才是原图尺寸。 */
 export function decodedSizeOf(thumb: HTMLElement | null | undefined): Size | null {
-  // By tag, not `instanceof`: a thumbnail in a pop-out window is that window's HTMLImageElement.
-  const img = thumb?.tagName === 'IMG' ? thumb as HTMLImageElement : thumb?.querySelector('img')
+  const img = thumbnailImage(thumb)
   if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return null
   return { width: img.naturalWidth, height: img.naturalHeight }
 }

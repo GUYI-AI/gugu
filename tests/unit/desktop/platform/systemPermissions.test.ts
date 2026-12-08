@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   microphoneCheck: vi.fn(),
   microphoneRequest: vi.fn(),
   openSettings: vi.fn(),
+  openIOSSettings: vi.fn(),
   batteryCheck: vi.fn(),
   batteryRequest: vi.fn(),
   bgEnable: vi.fn(),
@@ -39,8 +40,11 @@ vi.mock('@capacitor/core', async importOriginal => {
   }
 })
 
-vi.mock('../../../../apps/desktop/src/platform/capacitorMicrophone', () => ({ nativeAudioPermissions: {
-  checkPermissions: mocks.microphoneCheck, requestPermissions: mocks.microphoneRequest,
+// One permission plugin holds both: each test answers through the device it asks about.
+vi.mock('../../../../apps/desktop/src/platform/capacitorMediaPermissions', () => ({ nativeMediaPermissions: {
+  checkPermissions: async () => ({ ...await mocks.microphoneCheck(), ...await mocks.cameraCheck() }),
+  requestPermissions: (options: { permissions: ['microphone' | 'camera'] }) =>
+    options.permissions[0] === 'camera' ? mocks.cameraRequest(options) : mocks.microphoneRequest(options),
 } }))
 
 vi.mock('@anuradev/capacitor-background-mode', () => ({
@@ -61,10 +65,6 @@ vi.mock('@capacitor/local-notifications', () => ({
     schedule: mocks.schedule,
   },
 }))
-vi.mock('@capacitor-mlkit/barcode-scanning', () => ({
-  BarcodeFormat: { QrCode: 'QR_CODE' },
-  BarcodeScanner: { checkPermissions: mocks.cameraCheck, requestPermissions: mocks.cameraRequest },
-}))
 vi.mock('capacitor-native-settings', () => ({
   AndroidSettings: {
     AppNotification: 'app_notification',
@@ -72,7 +72,7 @@ vi.mock('capacitor-native-settings', () => ({
     BatteryOptimization: 'battery_optimization',
   },
   IOSSettings: { App: 'App' },
-  NativeSettings: { open: mocks.openSettings },
+  NativeSettings: { open: mocks.openSettings, openIOS: mocks.openIOSSettings },
 }))
 vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(), getState: mocks.appState } }))
 
@@ -205,6 +205,14 @@ describe('capacitor openSystemPermissionSettings', () => {
     mocks.openSettings.mockResolvedValue({ status: false })
     await expect(capacitorPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
   })
+})
+
+it('opens the iOS app settings from the microphone denial action', async () => {
+  const { iosPlatform } = await import('../../../../apps/desktop/src/platform/ios')
+  mocks.openIOSSettings.mockResolvedValue({ status: true })
+  await expect(iosPlatform.openSystemPermissionSettings('microphone')).resolves.toBe(true)
+  await expect(iosPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
+  expect(mocks.openIOSSettings).toHaveBeenCalledExactlyOnceWith({ option: 'App' })
 })
 
 /**

@@ -5,7 +5,7 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
+import { openCodeFamilyImageInput, openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
 
 /** The id Gugu gives the provider block it injects into an opencode session. */
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
@@ -60,7 +60,7 @@ export function openCodeFamilyConfigContent(
   const models: Record<string, unknown> = {}
   for (const { id: rawId, contextWindow: window } of platformModels) {
     const id = rawId.trim()
-    if (id) models[id] = modelEntry(id, window ?? (id === selectedModel ? contextWindow : null))
+    if (id) models[id] = modelEntry(id, id === selectedModel ? contextWindow ?? window : window)
   }
   // 选中的那个必须在表里 —— 目录与令牌之间有任何时序差时,至少这一轮跑得动。
   if (!models[selectedModel]) models[selectedModel] = modelEntry(selectedModel, contextWindow)
@@ -92,7 +92,7 @@ function openCodeFamilyModelEntry(
   window: number | null | undefined,
 ) {
   const custom = model.customModels?.entries.find((entry) => entry.id === id)
-  const context = custom?.contextWindow ?? window
+  const context = id === model.model ? window ?? custom?.contextWindow : custom?.contextWindow ?? window
   const reasoningEntry = !model.customModels ? openCodeFamilyReasoningEntry(reasoning, model.reasoningEffort) : {};
   const catalog = custom?.effortCatalog;
   const variants = reasoning.reasoningVariants;
@@ -104,6 +104,7 @@ function openCodeFamilyModelEntry(
   }
   return {
     ...(positiveWindow(context) ? { limit: { output: custom?.maxOutput ?? OPENCODE_PLATFORM_OUTPUT_LIMIT, context } } : {}),
+    ...openCodeFamilyImageInput(model, id),
     // 自定义模型在「默认」档整个不声明 variants:opencode 的 ACP 腿会把第一个 variant(low)当成当前档送出去。
     ...reasoningEntry,
   }

@@ -21,7 +21,7 @@ export function connectionModelLaunch(input: {
   piProviders?: readonly PiCustomModelProvider[]
   effort?: string
 }): SessionpagePlatformModel {
-  const [model, ...others] = input.models
+  const [model] = input.models
   const plugin = pluginRegistry.get(input.providerId)
   if (!model && !plugin?.capabilities.sessionBundle.customModel?.modelOptional) throw new Error(`${input.providerId}: the custom connection names no model`)
   // The model's levels and the recorded one, armed the way a platform model's are.
@@ -35,7 +35,8 @@ export function connectionModelLaunch(input: {
     const declared = writer.declare({
       explicitModel: model, requestedEffort: platformArmedEffort(input.effort, reasoningEfforts, reasoningEfforts) ?? undefined, envOverride: () => undefined,
       platformProvider: { baseUrl: input.endpoint, apiKey: input.apiKey }, platformAccess: null,
-      platformModels: others.length ? others.map((id) => ({ id, displayName: id, reasoningEfforts: efforts(id) })) : undefined,
+      // The whole set, the start model included: the writers read it as the session's switchable models.
+      platformModels: input.models.length > 1 ? input.models.map((id) => ({ id, displayName: id, reasoningEfforts: efforts(id) })) : undefined,
       contextWindow: input.capabilities?.contextWindow, callableRoutes: {},
       protocolEnv: () => { throw new Error(`${input.providerId}: a custom model has no platform protocol environment`) },
     })
@@ -65,4 +66,9 @@ export function connectionModelLaunch(input: {
 
 export function notOnPlatform(platform: SessionpagePlatformModel): boolean {
   return platform.accessSessionId === null && platform.modelCapability === null
+}
+
+/** A custom connection's launch values: a declared model with no platform lease behind it. */
+export function isConnectionLaunch(platform: SessionpagePlatformModel): boolean {
+  return platform.accessSessionId === null && platform.modelCapability !== null
 }

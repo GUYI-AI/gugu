@@ -20,7 +20,7 @@ export interface AvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | number
   isAgent?: boolean
   agentStatus?: AgentDisplayStatus
-  // A group or a project: `seed` is its id (the project group's chat id; a project with no group yet, its own). With no
+  // A group: `seed` is its chat id. With no
   // picture of its own it shows the default face: that id's colour around the first characters of `name`.
   variant?: 'default' | 'group'
   imageMatteColor?: string
@@ -29,8 +29,8 @@ export interface AvatarProps {
 export const AVATAR_PX = { xs: 18, sm: 32, md: 40, lg: 64 } as const
 // @@@avatar-status-corner - an agent's one status mark, in the avatar's bottom-right corner (AgentContactStatusMark).
 // The running glyph sits on a small see-through round backing so it covers little of the face; the solid marks
-// (needs you, error, offline — AgentMarkGlyph) are opaque shapes and have no backing.
-const SOLID_MARKS: ReadonlySet<AgentDisplayStatus> = new Set(['needs_user', 'error', 'offline'])
+// (needs you, error, offline, starting, resuming — AgentMarkGlyph) are opaque shapes and have no backing.
+const SOLID_MARKS: ReadonlySet<AgentDisplayStatus> = new Set(['needs_user', 'error', 'offline', 'starting', 'resuming'])
 
 function AgentStatusCorner({ status, avatarSize }: { status: AgentDisplayStatus; avatarSize: number }) {
   const { t } = useTranslation('common')
@@ -126,7 +126,7 @@ export function Avatar({
     // 没设头像是正常空态，只有已设头像加载失败或无效才进错误态。
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
     const emptyStyle: React.CSSProperties = {
-      ...circle, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+      ...circle, background: 'var(--card)', border: '1px solid var(--border-subtle)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none',
     }
     return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined}

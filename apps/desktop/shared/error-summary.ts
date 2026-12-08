@@ -14,7 +14,7 @@ const EMAIL = /[^\s/@]+@[^\s/@]+\.[^\s/@]+/
 const PHONE = /(?:\+?\d[\d ().-]{7,}\d)/
 
 /** A second pass checks values, including values under otherwise allowed keys. */
-export function redactErrorSummaryValue(value: unknown): string | null {
+function redactErrorSummaryValue(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 512 || SECRET.test(value) || EMAIL.test(value) || PHONE.test(value)) return null
   return value.replace(/((?:\/|\\)(?:Users|home|Documents and Settings)(?:\/|\\))[^/\\\s]+/gi, '$1[redacted]')
 }

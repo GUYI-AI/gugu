@@ -4,6 +4,7 @@ import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
 import { rendererLogger } from '@/lib/log'
+import { FOLDED, type TimelinePages } from '@/components/session-watch/folded-pages'
 import { devicesModel, readCachedDevices } from '@/store/devicesCache'
 import { cloudComputer, cloudSnapshotOf } from '@/lib/cloudComputer'
 import { remoteHostReachable } from '@/session/shared/remote-hosts'
@@ -216,14 +217,17 @@ export function fetchSnapshot(deviceId: string, sessionId: string, limit?: numbe
 
 // A phone can reconcile its cached cursor via a separate request while the window subscribes.
 export const reconcileOnSubscribe = !desktopIpc()
+/** Over a link pages come folded (`folded-pages`), and the copy read stays for the next visit. */
+export const pages: TimelinePages = { lean: FOLDED }
+export const keeps = true
 
 /** 补齐:一问一答,不等窗口(见 `once`)。 */
 export function fetchAfter(deviceId: string, sessionId: string, cursor: RecordCursor, lean?: LeanPage): Promise<TimelineAfterResult> {
   return value(once(deviceId).sessionTimeline.sessionAfter({ conversationId: sessionId, cursor, trim: true, terminalPatch: true, lean }))
 }
 
-export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: string, limit?: number, lean?: LeanPage): Promise<TimelineOlderResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean }))
+export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: string, limit?: number, lean?: LeanPage, until?: string): Promise<TimelineOlderResult> {
+  return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean, until }))
 }
 
 export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown> {

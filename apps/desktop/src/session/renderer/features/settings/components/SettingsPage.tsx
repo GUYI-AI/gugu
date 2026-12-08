@@ -6,7 +6,7 @@ import { InSettingsPanelProvider, PageHeader } from '@renderer/lib/components/pa
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { queryClient } from '@/lib/replica';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { FirstRunThemePackGrid, ThemePackSettings } from '@renderer/features/library/themes/themes-library-page';
+import { ThemePackSettings } from '@renderer/features/library/themes/themes-library-page';
 import { BrowserSettingsCard } from './BrowserSettingsCard';
 import HiddenToolsSettingsCard from './HiddenToolsSettingsCard';
 import InterfaceSettingsCard from './InterfaceSettingsCard';
@@ -108,7 +108,7 @@ function BrowserSettingsPage() {
 // ---------------------------------------------------------------------------
 
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
-export type SessionSettingsSection = 'theme-packs-first-run' | 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
+export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
 /** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
@@ -122,13 +122,12 @@ export type SessionSettingsContext = {
 
 function RoutedConnectors(context: SessionSettingsContext) {
   const owner = (route: ConnectionRoute) => <OwnerConnectorsSettings route={route} panelNavigation={context.panelNavigation} initialConnectorId={context.initialConnectorId}
-    deviceId={context.connectionDeviceId} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
+    deviceId={context.connectionDeviceId ?? null} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
   if (context.connectionRoute) return owner(context.connectionRoute);
   return <ConnectionRouteBoundary owner={owner} legacy={null} />;
 }
 
 const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsContext) => ReactNode> = {
-  'theme-packs-first-run': () => <FirstRunThemePackGrid />,
   sessions: () => <GeneralSettingsPage />,
   prompts: () => <PromptLibraryView />,
   interface: () => <InterfaceSettingsPage />,

@@ -4,7 +4,7 @@
  * 转录(ChatRoot)与对话左缘的时间线都把它当成一轮来画,所以「它长什么样」只在这里定一次 ——
  * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
  */
-import type { ChatAttachment, ChatItem, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatAttachment, ChatItem, InputSendStatus, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import type { ToolNode } from '@gugu/session-core/acp/client';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
 import { deliverySourceIds as sourceMessageIds } from '@gugu/core/local/agent/deliveryIdentity';
@@ -13,8 +13,6 @@ export type PendingPrompt = {
   id: string;
   text: string;
   attachments?: ChatAttachment[];
-  /** Folder files sent with it, drawn as its turn will draw them. */
-  files?: readonly import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -27,7 +25,7 @@ export type PendingPrompt = {
   /** Its session is still starting (the lifecycle's own state): the live line says so instead of the working label. */
   starting?: TurnProcessItem['starting'];
   /** Ordinary sender custody, kept here until this exact input is visible in the transcript. */
-  delivery?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+  delivery?: InputSendStatus;
   /** Existing user identities cannot acknowledge this input when older history is loaded. */
   baselineMessageIds?: readonly string[];
   afterTurnId?: string;
@@ -124,6 +122,35 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
   }
 }
 
+/**
+ * What a person sees of an input's delivery: only whether they must act now (owner: sending, delivered, failed).
+ * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
+ * its own, and draws one ring whatever the reason.
+ */
+export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
+  if (!status) return null;
+  if (status.state === 'failed' || status.state === 'unknown') return 'failed';
+  return status.state === 'accepted' ? 'delivered' : 'sending';
+}
+
+/** The host settled this input as failed or unknown: it did not reach the agent, so no run of the agent contains it. */
+export function endedDelivery(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
+}
+
+/** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
+function takenDelivery(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'accepted' && !input.stopped;
+}
+
+/**
+ * Settled either way, it waits for nothing: drawn where it already stands (`drawnInPlace`), else at its send time
+ * (`atSendTime`), ❌ never in the waiting tail.
+ */
+function settledDelivery(input: PendingPrompt): boolean {
+  return endedDelivery(input) || takenDelivery(input);
+}
+
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
   return findPendingPromptEcho(prompt, turns) !== undefined;
 }
@@ -157,13 +184,13 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !settledDelivery(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
 /** Incoming deliveries occupy their native position after the current turn's already visible items. */
 export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, incoming: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
-  const waiting = incoming.filter(input => input.id !== prompt?.id && !pendingPromptLanded(input, turn ? [turn] : []));
+  const waiting = incoming.filter(input => !pendingPromptLanded(input, turn ? [turn] : []));
   const active = activeTurnWithPending(turn, prompt, committed);
   if (!waiting.length) return active;
   if (!active) return { ...pendingPromptTurn(waiting[0]), items: waiting.flatMap(input => pendingPromptTurn(input).items) };
@@ -234,13 +261,21 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   // when it moves into the committed tier, rather than returning all its tools to the old head.
   const inserted = new Map<TranscriptTurn, PendingPrompt[]>();
   const remaining = waiting.filter(input => {
-    const matches = input.position?.withinTurn ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
+    const matches = input.position?.withinTurn && !endedDelivery(input) ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
     const target = matches.find(turn => turn.id === input.position?.turnId) ?? (matches.length === 1 ? matches[0] : undefined);
     if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
     return !target;
   });
-  if (!bindings.size && !inserted.size) return { committed, active, waiting };
-  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+  // A taken delivery keeps the place it is drawn at in the running turn, so its echo takes over there.
+  const drawnInPlace = (input: PendingPrompt) => takenDelivery(input) && !!active
+    && (input.position === undefined || !!positionInTurn(input.position, active));
+  const settled = remaining.filter(input => settledDelivery(input) && !drawnInPlace(input));
+  if (!(bindings.size + inserted.size + settled.length)) return { committed, active, waiting };
+  return {
+    committed: atSendTime(committed.map(decorate), settled),
+    active: active ? decorate(active) : null,
+    waiting: remaining.filter(input => !settled.includes(input)),
+  };
 
   function decorate(turn: TranscriptTurn): TranscriptTurn {
     const added = inserted.get(turn) ?? [];
@@ -257,6 +292,24 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
     return result;
   }
+}
+
+const settledTurns = new WeakMap<PendingPrompt, TranscriptTurn>();
+
+/**
+ * A delivery the host settled (failed, unknown, or taken by the agent with no native echo to stand in for it) waits for
+ * nothing: it is a message of its own at the time it was sent, among the committed turns. ❌ After them: an old one would
+ * sit under today's history with its old date.
+ */
+function atSendTime(turns: TranscriptTurn[], settled: readonly PendingPrompt[]): TranscriptTurn[] {
+  for (const input of settled) {
+    let turn = settledTurns.get(input);
+    if (!turn) settledTurns.set(input, turn = pendingPromptTurn(input));
+    const at = input.sentAt;
+    const index = at === undefined ? -1 : turns.findIndex(other => other.startedAt !== undefined && other.startedAt > at);
+    turns.splice(index < 0 ? turns.length : index, 0, turn);
+  }
+  return turns;
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
@@ -276,7 +329,6 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
       text: prompt.text,
       _meta: { guguClientMessageId: prompt.id },
       attachments: prompt.attachments,
-      ...(prompt.files?.length ? { files: [...prompt.files] } : {}),
       ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
       ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),
     } as TranscriptTurn['items'][number]],

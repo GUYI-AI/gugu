@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { appendActivityUnits, preserveActivityIds, trailingActivity } from './state/agent-activity';
-import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
+import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
  * ChatRoot — the Solid component that implements the chat transcript renderer.
@@ -32,12 +32,14 @@ import { latestViewerInput, resetActivityOnInput } from './state/activity-bounda
  */
 
 import {
-  For,
   Show,
+  batch,
   createEffect,
   createComputed,
   createMemo,
+  createRenderEffect,
   createSignal,
+  mapArray,
   on,
   onCleanup,
   onMount,
@@ -81,14 +83,14 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
 import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
 import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
 import {
   flattenTier, lastConversationMessage,
   isDeliveredFromAgent,
   makeUnitsView,
-  trailingDayKey,
+  announcedDayKey,
   BACKGROUND_TASKS_ID,
   backgroundTasksView,
 } from './state/flatten';
@@ -112,6 +114,7 @@ import {
   scrollContainer,
   scrollContainerEmbedded,
   unitRowWrapper,
+  rowsLayer,
   widthProbeClass,
   olderPageLoading, olderPageLoadingDot,
 } from './chat-root.css';
@@ -233,7 +236,7 @@ export type EngineControls = {
 
 // ── ChatRootProps ─────────────────────────────────────────────────────────────
 
-export type ChatRootProps = {
+type ChatRootProps = {
   /** Global services: theme, shared caches, measureEpoch, highlighter. */
   context: ChatContext;
   /**
@@ -318,6 +321,37 @@ export type ChatRootProps = {
 };
 
 // ── ChatRoot ──────────────────────────────────────────────────────────────────
+
+/**
+ * @@@rows-keep-their-node - places row elements in `next` order inside `parent` without moving a row that stays, unless
+ * the order of the staying rows itself changed. Rows are positioned by transform, so DOM order is only reading and
+ * selection order; but a node that is moved (removed and inserted again) drops a selection inside it. A keyed list
+ * diff that minimizes operations may still move a staying row to make room for new neighbours: a new row in front of
+ * a pending input replaced the input's node and inserted it again.
+ */
+function placeRowsInOrder(parent: Element, placed: readonly Element[], next: readonly Element[]): Element[] {
+  const keep = new Set(next);
+  for (const el of placed) if (!keep.has(el)) el.remove();
+  const staying = placed.filter((el) => keep.has(el));
+  const done = new Set<Element>();
+  let k = 0;
+  for (const el of next) {
+    while (k < staying.length && done.has(staying[k])) k++;
+    if (staying[k] === el) { k++; continue; }
+    parent.insertBefore(el, staying[k] ?? null);
+    done.add(el);
+  }
+  return [...next];
+}
+
+/** Renders one element per id (kept while the id stays in `ids`) and places them with placeRowsInOrder. */
+function OrderedRows(props: { ids: () => readonly string[]; render: (id: string) => HTMLDivElement }) {
+  const rows = mapArray(props.ids, (id) => props.render(id));
+  const layer = (<div data-chat-rows class={rowsLayer} />) as HTMLDivElement;
+  let placed: Element[] = [];
+  createRenderEffect(() => { placed = placeRowsInOrder(layer, placed, rows()); });
+  return layer;
+}
 
 export function ChatRoot(props: ChatRootProps) {
   const viewShown = useViewShown();
@@ -408,8 +442,8 @@ export function ChatRoot(props: ChatRootProps) {
   let composerSlotEl: HTMLElement | undefined;
   let contentOverlaySlotEl: HTMLElement | undefined;
   const virt = new Virtualizer();
-  // Visible row wrapper elements keyed by unit index.
-  const rowEls = new Map<number, HTMLDivElement>();
+  // Visible row wrapper elements keyed by unit id: a row follows its unit when units above it come or go.
+  const rowEls = new Map<string, HTMLDivElement>();
 
   const [totalHeight, setTotalHeight] = createSignal(0);
   const [scrollVelocity, setScrollVelocity] = createSignal(0);
@@ -550,6 +584,7 @@ export function ChatRoot(props: ChatRootProps) {
     aboveResidue: 0,
     lastTopUnitIndex: -1,
     skipped: false,
+    announcedScrollTop: null,
     smoothScrolling: false,
     smoothScrollTarget: undefined,
     lastUserScrollAt: 0,
@@ -570,7 +605,7 @@ export function ChatRoot(props: ChatRootProps) {
    * `units` is the committed prefix of `units()`. `indexById` maps an itemId to
    * the index of its FIRST committed unit (active-tier items are handled by a
    * small scan in firstUnitIndexOf, the active turn is always short).
-   * `dayKey` is the calendar day the tier ends on — the `prevDayKey` seed for the
+   * `dayKey` is the calendar day the tier last announced — the `prevDayKey` seed for the
    * active tier, like the prevKind seam: without it every new active turn would
    * re-announce a day separator that is already on screen.
    * `reseed` marks a rebuild that moved units between numeric slots: their
@@ -624,7 +659,7 @@ export function ChatRoot(props: ChatRootProps) {
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
         state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
+        dayKey: announcedDayKey(newUnits, prev.dayKey), reseed: false,
       };
     }
 
@@ -634,7 +669,7 @@ export function ChatRoot(props: ChatRootProps) {
     indexCommittedUnits(units, indexById);
     return {
       state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
-      dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
+      dayKey: announcedDayKey(units),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
     };
@@ -772,11 +807,12 @@ export function ChatRoot(props: ChatRootProps) {
         if (!condition && !withBackground) return [] as ReturnType<typeof flattenTier>;
         return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
       }
-      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns)!;
+      // An incoming delivery the host settled as failed or unknown is not here: it is a committed turn at its send time.
+      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns);
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
-      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'failed' || input.delivery?.state === 'unknown');
-      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
+      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || endedDelivery(input));
+      const body = activeTurn ? flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1)) : [];
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
       return [...body, ...flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, body.at(-1)?.kind ?? prevKind, committedBuild()!.dayKey, lastConversationMessage(body), trailingActivity(body), body.at(-1))];
@@ -809,7 +845,8 @@ export function ChatRoot(props: ChatRootProps) {
     return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
   });
 
-  let pendingPromptCommittedTurns = state().transcript.state.committedTurns;
+  // A history seed is not a receipt: one read before the input's record is written holds nothing, and dropping the
+  // input then leaves the page empty until the next read. It leaves when the seeded history holds it.
   createEffect(() => {
     const s = state();
     const pendingPrompt = s.session.state.pendingPrompt;
@@ -817,10 +854,9 @@ export function ChatRoot(props: ChatRootProps) {
     const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
     if (pendingPrompt && (pendingPrompt.delivery
       ? pendingPromptLanded(pendingPrompt, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && committedTurns !== pendingPromptCommittedTurns))) {
+      : hasActiveTurn || (!pendingPrompt.held && pendingPromptLanded(pendingPrompt, committedTurns)))) {
       s.session.setPendingPrompt(null);
     }
-    pendingPromptCommittedTurns = committedTurns;
   });
 
   const units = createMemo<UnitsView>(() => {
@@ -830,6 +866,12 @@ export function ChatRoot(props: ChatRootProps) {
 
   const committedActivityLanes = createMemo(() => { return activityLanes(committedUnits()); });
   const activityLaneRanges = createMemo(() => joinedActivityLanes(committedActivityLanes(), activeUnits(), committedUnits().length));
+  /** What folding an exchange takes away: its rows, ❌ the ones pinned on screen (a reply's outputs). */
+  const foldedHeight = (lane: ActivityLane) => {
+    let height = 0;
+    for (let index = lane.index + 1; index < lane.end; index++) if (!units().at(index)?.activityPinned) height += virt.size(index);
+    return height;
+  };
 
   const [hoveredUtterance, setHoveredUtterance] = createSignal<string>();
   const utteranceAt = (target: EventTarget | null) => target instanceof Element && outerEl?.contains(target)
@@ -875,18 +917,62 @@ export function ChatRoot(props: ChatRootProps) {
   // commit() in the write phase, with a sameRange equality guard so JSX
   // reconciles only on actual changes.
   const [visible, setVisible] = createSignal<number[]>([], { equals: sameRange });
+  const [visibleWrites, setVisibleWrites] = createSignal(0);
+  /** Writes the visible set; the rows follow in the same flush (rows mounting here measure synchronously). */
+  const writeVisible = (next: number[]) => batch(() => { setVisible(next); setVisibleWrites((n) => n + 1); });
 
   // appliedTop: the last placement written for each row element, so commit()
   // skips the DOM write when it hasn't changed.
-  const appliedTop = new Map<number, string>();
+  const appliedTop = new WeakMap<HTMLElement, string>();
 
   /** Places a row at `top`, by transform. */
-  const placeRow = (el: HTMLElement, idx: number, top: number) => {
+  const placeRow = (el: HTMLElement, top: number) => {
     const key = `t${top}`;
-    if (appliedTop.get(idx) === key) return;
-    appliedTop.set(idx, key);
+    if (appliedTop.get(el) === key) return;
+    appliedTop.set(el, key);
     el.style.transform = `translateY(${top}px)`;
   };
+
+  /**
+   * @@@rows-follow-units - one row component per visible UNIT, not per visible index. Per index, a unit coming or going
+   * above a row (a turn's steps folding or unfolding, a reply committing, an older page loading) handed every row below
+   * it a different unit to draw: their text was drawn again, copy buttons blinked and a selection in them was lost.
+   * Keyed by unit id, a row keeps its element and only moves. The set is the units at the visible indices; when the
+   * units change between two writes of `visible` (its indices are stale until the next commit), the rows already on
+   * screen whose unit is still there stay as well: read off stale indices alone, a row whose unit just moved down
+   * would unmount and mount again a frame later. A unit that is gone leaves at once, a new unit at a visible index
+   * mounts at once. Rows are placed by transform, so a row that stays is never moved in the DOM either (see
+   * placeRowsInOrder): moving a node drops the selection inside it.
+   */
+  /** Unit id → index in the committed tier, rebuilt with it. */
+  const committedUnitIndex = createMemo(() => new Map(committedUnits().map((unit, i) => [unit.id, i])));
+  /** Where a unit is now; -1 once it is gone. The active tier is short (see firstUnitIndexOf). */
+  function unitIndexById(id: string): number {
+    const committed = committedUnitIndex().get(id);
+    if (committed !== undefined) return committed;
+    const active = activeUnits();
+    for (let i = 0; i < active.length; i++) if (active[i].id === id) return committedUnits().length + i;
+    return -1;
+  }
+  let rowIdsWrite = -1;
+  const visibleRowIds = createMemo<string[]>((previous) => {
+    const write = visibleWrites();
+    const us = units();
+    const at = new Map<string, number>();
+    for (const i of visible()) {
+      const id = us.at(i)?.id;
+      if (id !== undefined) at.set(id, i);
+    }
+    if (write === rowIdsWrite) {
+      for (const id of previous) {
+        if (at.has(id)) continue;
+        const i = unitIndexById(id);
+        if (i >= 0) at.set(id, i);
+      }
+    }
+    rowIdsWrite = write;
+    return [...at].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  }, [], { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
 
   // lastVisibleStart/End: mirrors of the last derived visible range, used by
   // the idle prefetch slice (which runs outside the reactive scheduler).
@@ -1159,7 +1245,7 @@ export function ChatRoot(props: ChatRootProps) {
           // The reader's row holds still through the content-height tween, including offscreen children.
           const collapse = frame.activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
           if (!(collapse.model === state() && collapse.itemId === m.itemId && m.edge === 'top' && lane)
-            || virt.top(lane.end) - virt.top(lane.index + 1) < 0.5) frame.activityCollapse = null;
+            || foldedHeight(lane) < 0.5) frame.activityCollapse = null;
         }
         const target =
           m.edge === 'top' ? rowTop + offset : rowTop + virt.size(i) - viewHeight() + padBottom() + offset;
@@ -1350,6 +1436,9 @@ export function ChatRoot(props: ChatRootProps) {
       frame.expectedScrollTop = el.scrollTop;
       frame.needsProject = true;
     }
+    // Read before this frame moves the scroller itself (above-compensation): the reader's position is the one announced.
+    const announced = frame.announcedScrollTop !== null && Math.abs(el.scrollTop - frame.announcedScrollTop) <= USER_SCROLL_EPSILON;
+    frame.announcedScrollTop = null;
     foldHeldOutOfView();
     for (const id of pendingBubbleMeasures) {
       const index = unitIndexOf(id);
@@ -1384,7 +1473,16 @@ export function ChatRoot(props: ChatRootProps) {
       return;
     }
 
-    recordReaderScroll(st, userDelta);
+    // @@@unannounced-scroll — the browser announces every scroll, the reader's included, with a scroll event before the
+    // frame that reads it, at the position read here. A scroller taken out of the page and put back (the host moving a
+    // retained conversation between its boxes when the reader switches) comes back at 0 without one. Like a skipped scroller's, that offset is the
+    // browser's: taken as written, with the intent projected again. Read as the reader's, it turned the tail into an
+    // anchor on the first row, and the conversation opened at its top from then on.
+    if (announced) recordReaderScroll(st, userDelta);
+    else if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
+      frame.expectedScrollTop = st;
+      frame.needsProject = true;
+    }
     requestOlderPage(st);
     schedulePrefetch();
   };
@@ -1407,14 +1505,15 @@ export function ChatRoot(props: ChatRootProps) {
       if (canvasEl) canvasEl.style.height = `${next.canvasHeight}px`;
     }
 
-    // Visible set — setVisible uses sameRange so <For> reconciles on changes only.
-    setVisible(nextVisible);
+    // Visible set — sameRange, so the rows reconcile on changes only.
+    writeVisible(nextVisible);
 
     // Row positions — only write what actually changed.
     const pt = padTop();
-    for (const idx of nextVisible) {
-      const el = rowEls.get(idx);
-      if (el) placeRow(el, idx, virt.top(idx) + pt);
+    for (const id of untrack(visibleRowIds)) {
+      const el = rowEls.get(id);
+      const idx = untrack(() => unitIndexById(id));
+      if (el && idx >= 0) placeRow(el, virt.top(idx) + pt);
     }
 
     frame.lastLayout = next;
@@ -1469,7 +1568,7 @@ export function ChatRoot(props: ChatRootProps) {
     const followingTail = anchor().kind === 'tail' && performance.now() - frame.lastUserScrollAt > SCROLL_SETTLE_MS;
     // Rows mounting here measure synchronously; settle their deltas before any
     // row position is computed from the new geometry.
-    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible, units().length, virt) : nextVisible);
+    writeVisible(followingTail ? keepMounted(untrack(visible), nextVisible, units().length, virt) : nextVisible);
     applyAboveCompensation();
     if (followingTail) {
       if (frame.totalDirty && frame.needsProject) {
@@ -1477,7 +1576,7 @@ export function ChatRoot(props: ChatRootProps) {
         reprojectAnchor();
         nextVisible = computeVisible();
       }
-      setVisible(nextVisible);
+      writeVisible(nextVisible);
       applyAboveCompensation();
     }
     const pt = padTop();
@@ -1635,6 +1734,17 @@ export function ChatRoot(props: ChatRootProps) {
   });
 
   // ── Scroll helpers ────────────────────────────────────────────────────────
+  // @@@smooth-return-lands — the one way to start a smooth scroll. It ends at the browser's scrollend (onScrollEnd below),
+  // so a distance the browser does not animate is written at once: it fires no scroll and no scrollend. Already there,
+  // a zero-length animation also held the settle window open, and the rows of the send that asked for it (the composer
+  // returns the reader to the end) waited it out below the view, ~120 ms.
+  const smoothScrollTo = (el: HTMLElement, top: number) => {
+    if (Math.abs(top - el.scrollTop) <= SCROLL_END_EPSILON_PX) { writeScrollTop(top); return; }
+    frame.smoothScrolling = true;
+    frame.smoothScrollTarget = top;
+    el.scrollTo({ top, behavior: 'smooth' });
+  };
+
   const doScrollToTop = (opts?: { behavior?: ScrollBehavior }) => {
     const el = scrollEl;
     if (!el) return;
@@ -1642,13 +1752,8 @@ export function ChatRoot(props: ChatRootProps) {
     if (firstUnit) {
       setAnchor({ kind: 'anchor', itemId: firstUnit.itemId, edge: 'top', offset: -padTop() });
     }
-    if (opts?.behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = 0;
-      el.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      writeScrollTop(0);
-    }
+    if (opts?.behavior === 'smooth') smoothScrollTo(el, 0);
+    else writeScrollTop(0);
   };
 
   const doScrollToBottom = (opts?: { behavior?: ScrollBehavior }) => {
@@ -1656,15 +1761,8 @@ export function ChatRoot(props: ChatRootProps) {
     if (!el) return;
     const target = maxScrollTop();
     setAnchor({ kind: 'tail' });
-    // Already there: no animation. A smooth scroll of zero length still opened the settle window, and the rows of the
-    // send that asked for it (the composer returns the reader to the end) waited it out below the view, ~120 ms.
-    if (opts?.behavior === 'smooth' && target - el.scrollTop > SCROLL_END_EPSILON_PX) {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = target;
-      el.scrollTo({ top: target, behavior: 'smooth' });
-    } else {
-      writeScrollTop(target);
-    }
+    if (opts?.behavior === 'smooth') smoothScrollTo(el, target);
+    else writeScrollTop(target);
   };
 
   const committedViewerInput = createMemo(() => latestViewerInput(projectedCommitted(), props.context.selfIdentity()?.userId));
@@ -1740,9 +1838,7 @@ export function ChatRoot(props: ChatRootProps) {
     }
 
     if (behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = t0;
-      el.scrollTo({ top: t0, behavior: 'smooth' });
+      smoothScrollTo(el, t0);
     } else {
       writeScrollTop(t0);
       requestAnimationFrame(() => {
@@ -1822,10 +1918,23 @@ export function ChatRoot(props: ChatRootProps) {
       props.controls.onMounted?.();
     }
 
-    const onScroll = () => scheduler.request();
+    const onScroll = () => { frame.announcedScrollTop = el.scrollTop; scheduler.request(); };
+    // @@@smooth-return-lands — the browser ends its animation with scrollend, also where it stopped short of the target:
+    // the end it can reach is rounded to device pixels, and at a fractional scale (Windows at 125 % or 150 %) it sits up
+    // to a pixel and a half above an end computed from row heights. Waiting there for scrollTop to come within a pixel
+    // of the target kept the return running, and its settle window held every projection back, the tail's included,
+    // until the reader's next input: a message just sent stayed under the composer.
+    const onScrollEnd = () => {
+      if (!frame.smoothScrolling || frame.smoothScrollTarget === undefined) return;
+      frame.smoothScrollTarget = undefined;
+      frame.needsProject = true;
+      scheduler.request();
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('scrollend', onScrollEnd);
     onCleanup(() => {
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('scrollend', onScrollEnd);
       cancelPrefetch();
     });
 
@@ -1916,7 +2025,7 @@ export function ChatRoot(props: ChatRootProps) {
         if (activity && viewState().isCollapsed(id)) {
           const next = units().at(activity.end);
           if (scrollEl) {
-            const height = virt.top(activity.end) - virt.top(activity.index + 1);
+            const height = foldedHeight(activity);
             const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
             // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
             const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
@@ -2017,6 +2126,54 @@ export function ChatRoot(props: ChatRootProps) {
   const turnStatus = () => state().transcript.state.turnStatus;
 
   // ── Render ────────────────────────────────────────────────────────────────
+  /** One row: its wrapper stays for as long as its unit id is visible; it draws only while the unit exists. */
+  const renderRow = (rowId: string): HTMLDivElement => {
+    const unitIndex = createMemo(() => unitIndexById(rowId));
+    const u = createMemo(() => { const i = unitIndex(); return i < 0 ? undefined : units().at(i); });
+    const isActiveTurn = () => {
+      const unit = u();
+      return unit ? activeTurnItemIds().has(unit.itemId) : false;
+    };
+
+    return (
+      <div
+        class={unitRowWrapper}
+        ref={(el) => {
+          rowEls.set(rowId, el);
+          // Seed the placement; commit() reconciles on each frame.
+          placeRow(el, virt.top(untrack(unitIndex)) + padTop());
+          onCleanup(() => { if (rowEls.get(rowId) === el) rowEls.delete(rowId); });
+        }}
+        data-index={String(unitIndex())}
+      >
+        <Show when={u()}>
+          <UnitRow
+            unit={u()!}
+            index={unitIndex()}
+            rowWidth={containerWidth()}
+            theme={theme()}
+            viewState={viewState()}
+            virt={virt}
+            onHeightChanged={onHeightChanged}
+            tweenRegistry={tweenRegistry}
+            onActivityTweenReleased={activityGeometry.release}
+            isActiveTurn={isActiveTurn()}
+            caches={caches()}
+            measureEpoch={measureEpoch()}
+            expandedId={expandedUserId()}
+            editingMessage={editingMessage()}
+            bodySize={bodySizeOf}
+            finalReplyId={finalReplyId()}
+            latestConversationMessageId={latestConversationMessageId()}
+            utteranceHovered={u()?.kind === 'turn-completion' && !!u()?.conversationUtterance
+              && hoveredUtterance() === u()?.conversationUtterance}
+            background={backgroundAttachment()}
+          />
+        </Show>
+      </div>
+    ) as HTMLDivElement;
+  };
+
   return (
     <ChatTranslationProvider value={props.context}>
       <SelfIdentityProvider value={props.context.selfIdentity}>
@@ -2077,56 +2234,7 @@ export function ChatRoot(props: ChatRootProps) {
                         <span class={olderPageLoadingDot} /><span class={olderPageLoadingDot} /><span class={olderPageLoadingDot} />
                       </div>
                     </Show>
-                    <For each={visible()}>
-                      {(unitIndex) => {
-                        const u = createMemo(() => units().at(unitIndex));
-                        const isActiveTurn = () => {
-                          const unit = u();
-                          return unit ? activeTurnItemIds().has(unit.itemId) : false;
-                        };
-
-                        return (
-                          <Show when={u()}>
-                            <div
-                              class={unitRowWrapper}
-                              ref={(el) => {
-                                rowEls.set(unitIndex, el);
-                                // Seed the placement; commit() reconciles on each frame.
-                                placeRow(el, unitIndex, virt.top(unitIndex) + padTop());
-                                onCleanup(() => {
-                                  rowEls.delete(unitIndex);
-                                  appliedTop.delete(unitIndex);
-                                });
-                              }}
-                              data-index={String(unitIndex)}
-                            >
-                              <UnitRow
-                                unit={u()!}
-                                index={unitIndex}
-                                rowWidth={containerWidth()}
-                                theme={theme()}
-                                viewState={viewState()}
-                                virt={virt}
-                                onHeightChanged={onHeightChanged}
-                                tweenRegistry={tweenRegistry}
-                                onActivityTweenReleased={activityGeometry.release}
-                                isActiveTurn={isActiveTurn()}
-                                caches={caches()}
-                                measureEpoch={measureEpoch()}
-                                expandedId={expandedUserId()}
-                                editingMessage={editingMessage()}
-                                bodySize={bodySizeOf}
-                                finalReplyId={finalReplyId()}
-                                latestConversationMessageId={latestConversationMessageId()}
-                                utteranceHovered={u()?.kind === 'turn-completion' && !!u()?.conversationUtterance
-                                  && hoveredUtterance() === u()?.conversationUtterance}
-                                background={backgroundAttachment()}
-                              />
-                            </div>
-                          </Show>
-                        );
-                      }}
-                    </For>
+                    <OrderedRows ids={visibleRowIds} render={renderRow} />
                   </div>
                 </div>
                 {/* Content overlay slot: absolute cover above transcript/scroll,

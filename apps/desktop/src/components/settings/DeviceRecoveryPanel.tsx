@@ -76,7 +76,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
           setRestart({ busy: await readServerVersionSwitchBusyAgents(deviceId) })
           return
         }
-        const requested = reportedRestart && machine && update
+        const requested = reportedRestart
           ? (await restartServerVersionNow(deviceId, update.version, serverSupportsConfirmedRestart(machine.capabilities))).requested
           : await requestSshServerUpgrade(deviceId, { force: true, now: true })
         if (!requested) setError('failed')
