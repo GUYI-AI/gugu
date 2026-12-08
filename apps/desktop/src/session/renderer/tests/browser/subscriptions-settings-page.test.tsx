@@ -532,11 +532,12 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
     const section = () => host.querySelector('[data-testid="settings-coding-plans"]');
     await until('the account section renders', () => !!section());
-    // The fixture's Codex CLI is signed in with a ChatGPT subscription, so the button adds another account (#4973).
-    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('添加其他账号');
     expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
     // A ChatGPT account row leads with OpenAI's mark, the same one as the sign-in row.
     await until('the ChatGPT account row renders', () => !!section()!.querySelector('[data-coding-provider="chatgpt-subscription"]'));
+    // The fixture's Codex CLI is signed in with a ChatGPT subscription, so once its connections have loaded the button
+    // adds another account (#4973); before that it reads 「登录账号」.
+    await expect.element(page.getByTestId('coding-plan-add')).toHaveTextContent('添加其他账号');
     const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"]')!;
     expect(heading.querySelector('.gg-account-mark [data-provider-id="openai"]')).not.toBeNull();
     await page.screenshot({ element: heading, path: `../../../../../../../test-results/login-three-chatgpt-heading-${theme}.png` });
