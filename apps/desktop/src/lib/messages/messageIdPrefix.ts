@@ -1,6 +1,7 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import { idPrefixMatches, uuidPrefixRange } from '@gugu/core/shared/idPrefix'
+import { visibleMessageRows } from '../messageIngest'
 import { chatDb } from '../supabase'
 
 /**
@@ -21,5 +22,5 @@ export async function messagesByIdPrefix(chatId: string, prefix: string, userId:
     .limit(11)
   if (error) throw new Error(error.message)
   const items = (data ?? []).flatMap((row) => messageItemFromRow(row as RawMessageRow, userId) ?? [])
-  return idPrefixMatches(prefix, items, (item) => item.id).map(([, item]) => item)
+  return idPrefixMatches(prefix, await visibleMessageRows(userId, items), (item) => item.id).map(([, item]) => item)
 }

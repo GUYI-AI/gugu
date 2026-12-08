@@ -27,7 +27,8 @@ export interface OwnedChild<C extends ChildProcess = ChildProcess> {
   kill(signal?: NodeJS.Signals): void;
   /**
    * 停整树并等到它停下:POSIX 先 SIGTERM,`graceMs` 内没停就 SIGKILL;Windows 活根上 taskkill /T /F,
-   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject。同一个 handle 只停一次。
+   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject,带上 taskkill 自己的话。
+   * 正在进行的那一次由并发的调用共用;结束了的(成了或败了)不复用 —— 下一次 stop 重新看、重新停。
    */
   stop(options?: { graceMs?: number; killMs?: number }): Promise<void>;
 }
@@ -69,16 +70,21 @@ export function spawnOwnedChild(
     detached: group,
   });
   child.on('error', onError);
+  const pid = child.pid;
+  if (pid === undefined) {
+    const stopped = Promise.resolve();
+    return { child, kill() {}, stop: () => stopped };
+  }
   const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
   const hasExited = (): boolean => child.exitCode != null || child.signalCode != null;
   /** 根已退出,且(成组时)组里也没人了 —— 此后这个 pid / pgid 可能被复用,不再对它发任何信号。 */
-  const isSettled = (): boolean => hasExited() && !(group && processAlive(-child.pid!));
+  const isSettled = (): boolean => hasExited() && !(group && processAlive(-pid));
 
   const signal = (sig: NodeJS.Signals): void => {
-    if (child.pid === undefined || isSettled()) return;
+    if (isSettled()) return;
     if (group) {
       try {
-        process.kill(-child.pid, sig);
+        process.kill(-pid, sig);
         return;
       } catch {
         // 组已经没了(或只剩组长):退回只发给它本身。
@@ -87,14 +93,17 @@ export function spawnOwnedChild(
     child.kill(sig);
   };
 
-  /** 一个 handle 只起一次 taskkill:`kill()` 与随后的 `stop()` 等的是同一次。 */
+  /**
+   * 一个**还在跑**的 taskkill 由 `kill()` 与随后的 `stop()` 共用;它一结束就不再记着。
+   * gd#2348:失败曾被记住,于是此后每次停都拿回第一次的失败、再也不跑 taskkill —— 一次 5 s 超时
+   * 让适配器活了 22 小时,它的会话每次启动都报 stop_pending。根还活着,下一次停就再跑一次。
+   */
   let treeKill: Promise<void> | undefined;
   const killTree = (): Promise<void> => {
-    const pid = child.pid;
-    if (pid === undefined || hasExited()) return Promise.resolve();
+    if (hasExited()) return Promise.resolve();
     treeKill ??= taskkillTree(pid).catch((error: unknown) => {
       if (!hasExited() && processAlive(pid)) throw error;
-    });
+    }).finally(() => { treeKill = undefined; });
     return treeKill;
   };
 
@@ -110,32 +119,28 @@ export function spawnOwnedChild(
 
   let stopping: Promise<void> | undefined;
   const stop = async ({ graceMs = 2_000, killMs = 2_000 } = {}): Promise<void> => {
-    if (child.pid === undefined) return;
     if (windows) {
       await killTree();
       if (!(await settled(graceMs + killMs))) {
-        throw new Error(`process tree ${child.pid} still running ${graceMs + killMs}ms after taskkill`);
+        throw new Error(`process tree ${pid} still running ${graceMs + killMs}ms after taskkill`);
       }
       return;
     }
     signal('SIGTERM');
     if (await settled(graceMs)) return;
     signal('SIGKILL');
-    if (await settled(killMs)) return;
-    throw new Error(`${group ? 'process group' : 'process'} ${child.pid} still running after SIGTERM and SIGKILL`);
+    if (!(await settled(killMs))) throw new Error(`${group ? 'process group' : 'process'} ${pid} still running after SIGTERM and SIGKILL`);
   };
 
   return {
     child,
     kill(sig = 'SIGTERM') {
-      if (!windows) {
-        signal(sig);
-        return;
-      }
+      if (!windows) return signal(sig);
       killTree().catch((error: unknown) => onError(error as Error));
     },
     stop(stopOptions) {
-      stopping ??= stop(stopOptions);
+      // Shared while it runs; a stop that ended (stopped or failed) is not replayed: the next one looks again.
+      stopping ??= stop(stopOptions).finally(() => { stopping = undefined; });
       return stopping;
     },
   };

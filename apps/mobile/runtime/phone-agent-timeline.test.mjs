@@ -335,11 +335,12 @@ test('task input admission is idempotent across transport retries and checks imm
     assert.equal(f.store.state.jobs[first.value.messageId].route.kind, 'task')
     await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, text: '换了任务却复用请求' }], randomUUID()), /不能更换任务内容/)
     const menu = (await api('sessionTimeline.sessionOptions', [{ conversationId: f.agent.sessionId }])).value
-    assert.equal(menu.model.selected, 'platform:first')
+    assert.equal(menu.model.selected, 'first')
     assert.equal(menu.mode, null)
     assert.equal(menu.modelMenu.ownCatalog, null)
     f.agent.status = 'working'
-    await assert.rejects(api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'platform:first' }]), { code: 'session_busy' })
+    const changed = (await api('sessionTimeline.sessionSetOption', [{ conversationId: f.agent.sessionId, dimension: 'model', value: 'first' }])).value
+    assert.equal(changed.model.selected, 'first')
   } finally { await f.close() }
 })
 
@@ -372,17 +373,17 @@ test('client identity survives real Pi snapshot, incremental, older and reopened
   } finally { await f.close() }
 })
 
-test('file input projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
+test('a commented input\'s projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
   const f = await fixture(), at = 1_700_000_000_000;
-  const files = [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+  const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'Comment:\nMake it red at /private/docs/index.html' }];
   try {
-    f.agent.fileInputs = { u1: { text: 'original caption', files } };
-    await f.write([row('u1', null, at, { role: 'user', content: 'original caption\n\n[File saved at local path: /private/brief.txt]' }), row('a1', 'u1', at + 1, assistant('read it'))]);
+    f.agent.fileInputs = { u1: { text: 'original caption', annotations } };
+    await f.write([row('u1', null, at, { role: 'user', content: `${annotations[0].promptText}\n\noriginal caption` }), row('a1', 'u1', at + 1, assistant('read it'))]);
     const check = async () => {
       const first = await f.api.snapshot(f.agent, {}), item = first.turns[0].items.find(item => item.kind === 'message' && item.role === 'user');
       assert.equal(item.text, 'original caption');
-      assert.deepEqual(item.files, files);
-      assert.doesNotMatch(JSON.stringify(first), /private|File saved/);
+      assert.deepEqual(item.annotations, annotations);
+      assert.equal(item.files, undefined);
     };
     await check();
     f.store.state.jobs = {};

@@ -1,4 +1,3 @@
-import type { PersonalConversationHiding } from '../../../lib/hideListedConversation'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,8 +19,6 @@ import { AgentHostStaleBadge } from '../../AgentHostStaleBadge'
 import { chatActivityAt, chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { useUnavailableProjects } from '@/lib/projectRecovery'
-import { ProjectRecoverySubtitle } from '../../projects/ProjectRecoverySubtitle'
 import { chatIsAgent } from './chatListRowModel'
 
 // ── Chat row ───────────────────────────────────────────────────────────────────
@@ -39,7 +36,7 @@ export interface ChatRowActions {
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
   unpinFromSidebar: (sessionId: string) => void
   setNotificationLevel: (chatId: string, level: NotificationLevel) => void
-  remove: (chatId: string) => Promise<PersonalConversationHiding | undefined>
+  remove: (chatId: string) => void
   focus: (chatId: string) => void
   keyDown: (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => void
 }
@@ -48,6 +45,7 @@ interface ChatRowProps {
   chat: ChatItem
   /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息是头像右上的小灰点(chatLineNews)。 */
   unreadCount: number
+  latestCall?: ChatItem['latest_call']
   /** #2548 the desktop one list's layout: the bigger avatar, no time. */
   oneList?: boolean
   agentStatus?: AgentDisplayStatus
@@ -68,7 +66,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const menu = useRowContextMenu()
@@ -82,16 +80,14 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = chatPreviewText(chat)
+  const preview = latestCall?.preview ?? chatPreviewText(chat)
   const newsDot = chatLineNews(chat, unreadCount)
-  const unavailable = useUnavailableProjects(!mobile)?.find(project => project.chatId === chat.id)
 
   return (
     <>
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
-        data-unavailable-project={unavailable?.id}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
@@ -111,7 +107,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <AvatarUnread calls={unreadCount} news={newsDot}><Avatar
+          <AvatarUnread calls={unreadCount} news={newsDot} latest={latestCall}><Avatar
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
@@ -130,7 +126,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
-          unavailable ? <ProjectRecoverySubtitle project={unavailable} /> : draft ? (
+          draft ? (
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
@@ -140,7 +136,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
         trailing={chat.is_muted ? (
-          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--text-tertiary)' }}>
+          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>
         ) : undefined}

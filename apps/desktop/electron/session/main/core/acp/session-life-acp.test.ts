@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   inject: vi.fn(),
   logError: vi.fn(),
   reportTurnFailure: vi.fn(async (_row: unknown, _cause: unknown) => {}),
-  turnFiles: vi.fn(),
   release: vi.fn(async (_id: string, _generation?: string) => undefined),
   preparePlatform: vi.fn(async (_info: unknown): Promise<string | null> => null),
   platformModel: null as { modelId: string } | null,
@@ -48,7 +47,7 @@ vi.mock('./runtime-process/host', () => ({
   provisionStartIdentity: async (input: { cwd: string }) => { h.identityCwd = input.cwd; return h.identity; },
   withEmdashPlatformInjection: h.platformInjection,
   withHostResolvedCli: h.resolvedCli,
-  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, _files: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
+  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
     if (apply) {
       h.piPrepared(command.input.sessionId);
       await apply(() => h.piWrites(command.input.sessionId));
@@ -56,7 +55,6 @@ vi.mock('./runtime-process/host', () => ({
     return { command };
   },
 }));
-vi.mock('../session-timeline/turn-files', () => ({ turnFileText: h.turnFiles }));
 vi.mock('./inject-prompt', () => ({ injectEmdashPromptDetached: h.inject }));
 vi.mock('../agents/harness-model-catalog', () => ({ lookupHarnessModelCatalog: async () => ({ state: h.catalog, refreshing: false }) }));
 vi.mock('@main/lib/logger', () => ({ log: { error: h.logError } }));
@@ -76,16 +74,15 @@ vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStart
 
 import { acpWorkerLease } from './runtime-process/host';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
-import { firstTurnFilesPlaced, holdFirstTurnForPlacement } from '../sessions/first-turn-placement';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
-const ctx = () => ({ gen, signal: new AbortController().signal });
+const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
-const taskCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
-function taskCardCapabilities() {
+const agentCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
+function agentCardCapabilities() {
   const envelope = { kind: 'envelope', envelope: { guguUserId: '11111111-1111-4111-8111-111111111111', chatId: '22222222-2222-4222-8222-222222222222', messageId: '33333333-3333-4333-8333-333333333333', senderUserId: '44444444-4444-4444-8444-444444444444', replyTo: null, threadRootId: null },
     identities: new Map(), chat: { publicId: 1, name: 'group', kind: 'group' }, timestamp: '2026-11-27 09:00 UTC+0' };
   return { capabilities: { injection: { firstTurn: envelope } } } as never;
@@ -366,10 +363,15 @@ describe('session-life ACP leg', () => {
     expect(exits).toEqual([{ processExited: true, cause: { name: 'adapter-exit', message: 'claude exited: login required' }, code: 1, signal: null }]);
   });
 
-  it('maps the worker admission: started/queued is accepted with its turn, declined is rejected, missing is a lost channel', async () => {
+  it('maps the worker admission: started is accepted with its turn, busy stays queued, declined is rejected, missing is a lost channel', async () => {
     const adapter = await boundAdapter();
-    h.inject.mockResolvedValueOnce({ outcome: 'queued', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't1' });
+    h.inject.mockResolvedValueOnce({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't1' });
     expect(await adapter.dispatch({} as StageOut, row, ctx())).toEqual({ result: 'accepted', nativeReceiptId: 't1' });
+    h.inject.mockResolvedValueOnce({ outcome: 'busy', completion: Promise.resolve({ success: true, data: undefined }) });
+    expect(await adapter.dispatch({} as StageOut, row, ctx())).toEqual({ result: 'agent-busy' });
+    // A prompt the runtime queued is not one the agent took: never reported accepted.
+    h.inject.mockResolvedValueOnce({ outcome: 'queued', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't2' });
+    await expect(adapter.dispatch({} as StageOut, row, ctx())).rejects.toThrow('queued a prompt it was told not to queue');
     h.inject.mockResolvedValueOnce({ outcome: 'declined', completion: Promise.resolve({ success: true, data: undefined }) });
     expect(await adapter.dispatch({} as StageOut, row, ctx())).toMatchObject({ result: 'rejected-before-admission' });
     // #552: the runtime no longer has the session (its executor ended before admission): no byte taken, channel lost.
@@ -382,23 +384,37 @@ describe('session-life ACP leg', () => {
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     const prompt = { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true } }, turn: { kind: 'prompt', origin: 'communication', hiddenContext: 'ctx' } } as never;
     await adapter.dispatch({} as StageOut, prompt, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'communication', hiddenContext: 'ctx' });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'communication', hiddenContext: 'ctx', noQueue: true });
     const first = { ...(row as object), turn: { kind: 'chat-page-first-turn' } } as never;
     await adapter.dispatch({ capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never, first, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual' });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
   });
 
-  // gugu-dev#1644: in a group, a task card's first sentence that is one of the harness's commands runs as that command;
+  it('rejects an unknown stored turn kind before sending it to the provider', async () => {
+    const adapter = await boundAdapter();
+    const stored: Pick<Parameters<typeof adapter.dispatch>[1], 'turn'> = JSON.parse(
+      '{"kind":"ordinary-message","turn":{"kind":"unknown-saved-turn"}}'
+    );
+    const pending = { ...(row as object), turn: stored.turn } as never;
+    const have = { capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never;
+    const admitted = async () => ({ outcome: 'started', turnId: 'unexpected', completion: Promise.resolve({ success: true }) });
+    await h.inject.withImplementation(admitted, async () => {
+      await expect(adapter.dispatch(have, pending, ctx())).rejects.toThrow(TypeError);
+    });
+    expect(h.inject).not.toHaveBeenCalled();
+  });
+
+  // gugu-dev#1644: in a group, an Agent card's first sentence that is one of the harness's commands runs as that command;
   // inside the card's envelope it would be words only. The command goes first, the envelope after it.
-  it('sends a task card that opens with a harness command as the command, then the card\'s envelope', async () => {
+  it('sends an Agent card that opens with a harness command as the command, then the card\'s envelope', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    const have = taskCardCapabilities();
+    const have = agentCardCapabilities();
     h.catalog = goalCatalog;
 
     h.inject.mockClear();
-    await adapter.dispatch(have, taskCardTurn('/goal ship it'), ctx());
+    await adapter.dispatch(have, agentCardTurn('/goal ship it'), ctx());
     expect(h.inject.mock.calls.map((call) => [call[1].startsWith('<gugu_delivery') ? 'envelope' : call[1], call[2].origin])).toEqual([
       ['/goal ship it', 'manual'], ['envelope', 'communication']]);
 
@@ -406,7 +422,7 @@ describe('session-life ACP leg', () => {
     for (const [text, catalog] of [['ship it', h.catalog], ['/Users/me/a.txt look', h.catalog], ['/goal ship it', { kind: 'unknown' }]] as const) {
       h.catalog = catalog;
       h.inject.mockClear();
-      await adapter.dispatch(have, taskCardTurn(text), ctx());
+      await adapter.dispatch(have, agentCardTurn(text), ctx());
       expect(h.inject).toHaveBeenCalledOnce();
       expect(h.inject.mock.calls[0]![2].origin).toBe('communication');
     }
@@ -415,40 +431,13 @@ describe('session-life ACP leg', () => {
   it.each([
     { outcome: 'declined', result: 'rejected-before-admission' },
     { outcome: 'missing', result: 'channel-lost' },
-  ])('keeps the task card envelope unsent after a $outcome first command', async ({ outcome, result }) => {
+  ])('keeps the Agent card envelope unsent after a $outcome first command', async ({ outcome, result }) => {
     const adapter = await boundAdapter();
     h.catalog = goalCatalog;
     h.inject.mockResolvedValueOnce({ outcome, reason: 'command did not run' });
 
-    await expect(adapter.dispatch(taskCardCapabilities(), taskCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
-    expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual' });
-  });
-
-  it('#2558 a turn whose files are still being placed waits for them before preparing them; a stop while it waits refuses it', async () => {
-    const adapter = await boundAdapter();
-    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    h.turnFiles.mockResolvedValue({ text: '', images: [], files: [] });
-    const files = [{ itemId: 'f', version: 1, name: 'a.png', mimeType: 'image/png', sizeBytes: 1 }];
-    const first = { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, files } } } as never;
-    const PAGE = 1_000_007;
-
-    holdFirstTurnForPlacement('s', PAGE);
-    const sent = adapter.dispatch({} as StageOut, first, ctx());
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(h.turnFiles, 'nothing prepared, nothing sent while the page is still placing').not.toHaveBeenCalled();
-    expect(h.inject).not.toHaveBeenCalled();
-    firstTurnFilesPlaced('s');
-    await expect(sent).resolves.toEqual({ result: 'accepted', nativeReceiptId: 't' });
-    expect(h.turnFiles).toHaveBeenCalledOnce();
-
-    holdFirstTurnForPlacement('s', PAGE);
-    const stop = new AbortController();
-    const stopped = adapter.dispatch({} as StageOut, first, { gen, signal: stop.signal });
-    stop.abort();
-    await expect(stopped).resolves.toMatchObject({ result: 'rejected-before-admission' });
-    expect(h.turnFiles).toHaveBeenCalledOnce();
-    expect(h.inject).toHaveBeenCalledOnce();
-    firstTurnFilesPlaced('s');
+    await expect(adapter.dispatch(agentCardCapabilities(), agentCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
+    expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual', noQueue: true });
   });
 
   it('#552: only the runtime\'s typed refusal (missing) is a lost channel; a thrown refusal is the owner\'s exit', async () => {
@@ -526,31 +515,27 @@ describe('session-life ACP leg', () => {
     expect(exits).toHaveLength(1);
   });
 
-  it('a delivery into a next-tool-call harness steers its running turn unless the sender queued it (#4708)', async () => {
+  it('sends as the host decided: a steer goes into the running turn, anything else only into an idle agent; neither into the runtime queue', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    await adapter.dispatch({} as StageOut, row, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
-    await adapter.dispatch({} as StageOut, { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true } } } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm' });
+    await adapter.dispatch({} as StageOut, row, ctx(true));
+    // Where the runtime cannot steer (it is cancelling or compacting) it says busy, and the row waits for idle.
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true, noQueue: true });
     await adapter.dispatch({} as StageOut, { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, steerIfBusy: true } } } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', noQueue: true });
   });
 
-  it('a backlog waiting when the channel was admitted goes out turn by turn; only later input steers the running turn', async () => {
+  it('reports the agent busy while its summary is not ready, and idle again after a busy refusal even if nothing changed', async () => {
     const adapter = await boundAdapter();
-    const process = { ...(await processLease()), client: { startSession: h.startSession } } as unknown as ProcessLease;
-    h.startSession.mockResolvedValueOnce({ success: true, data: { providerSessionId: 'native-s' } });
-    h.pending = { queued: [1, 2], dispatching: [] };
-    const have = { process, cli: { command: { input: { projectId: 'p', providerId: 'claude', cwd: '/repo' } } }, platform: { injected: false },
-      capabilities: { injection: {}, facts: { mcpDisabledServers: [] } } } as never;
-    await adapter.run('channel', have, ctx());
-    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    await adapter.dispatch({} as StageOut, { ...(row as object), seq: 2 } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm' });
-    await adapter.dispatch({} as StageOut, { ...(row as object), seq: 3 } as never, ctx());
-    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', steerIfBusy: true });
-    h.pending = { queued: [], dispatching: [] };
+    const seen: boolean[] = [];
+    adapter.onAgent({} as StageOut, busy => seen.push(busy));
+    const summary = (lifecycle: string) => h.watchers.get('s')!({ lifecycle } as never);
+    summary('working'); summary('working'); summary('ready'); summary('ready');
+    expect(seen).toEqual([true, false]);
+    h.inject.mockResolvedValueOnce({ outcome: 'busy', completion: Promise.resolve({ success: true, data: undefined }) });
+    await adapter.dispatch({} as StageOut, row, ctx());
+    summary('ready');
+    expect(seen).toEqual([true, false, false]);
   });
 
   it('teardown uses the one ACP stop; without a process it only settles the ticket; a failed stop fails loudly', async () => {
@@ -586,27 +571,3 @@ describe('session-life ACP leg', () => {
   });
 });
 
-it('resolves a queued missing file only at admission, sends its not-saved context and admits following text', async () => {
-  const adapter = await boundAdapter();
-  const files = [{ itemId: 'gone', version: 1, name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
-  h.turnFiles.mockResolvedValue({ files: [{ ...files[0], promptText: '[File not saved: File is no longer available]' }], images: [] });
-  h.inject.mockResolvedValue({ outcome: 'queued', turnId: 't', completion: Promise.resolve({ success: true, data: undefined }) });
-  const pending = { ...(row as object), message: { id: 'm-file', text: 'original caption', delivery: { queue: true, origin: 'manual', files } }, turn: { kind: 'prompt' } } as never;
-  await expect(adapter.dispatch({} as StageOut, pending, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.inject).toHaveBeenLastCalledWith('s', 'original caption', expect.objectContaining({ files: [expect.objectContaining({ promptText: expect.stringContaining('not saved') })] }));
-  expect((pending as { message: { text: string } }).message.text).toBe('original caption');
-  await expect(adapter.dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.turnFiles).toHaveBeenCalledTimes(1);
-});
-
-it('a stop during file preparation refuses admission before sending any provider bytes', async () => {
-  const adapter = await boundAdapter(), controller = new AbortController();
-  h.inject.mockResolvedValue({ outcome: 'queued', turnId: 'cancelled-turn' });
-  let finish!: (value: { images: []; files: [] }) => void;
-  h.turnFiles.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const pending = { ...(row as object), message: { id: 'cancel-file', text: 'caption', delivery: { queue: true, files: [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] } } } as never;
-  const sending = adapter.dispatch({} as StageOut, pending, { gen, signal: controller.signal });
-  controller.abort(); finish({ images: [], files: [] });
-  await expect(sending).resolves.toMatchObject({ result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled' } });
-  expect(h.inject).not.toHaveBeenCalled();
-});

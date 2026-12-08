@@ -1,6 +1,6 @@
 import type { Settlement } from '@gugu/session-core/session-record/contract';
 import { parseQuestionAnswers } from '@gugu/session-core/session-record/question-answer';
-import { isQuestionCardSettlement, type QuestionCardResult } from '@gugu/core/shared/ui/taskCardModels';
+import { isQuestionCardSettlement, type QuestionCardResult } from '@gugu/core/shared/ui/agentCardModels';
 import { publicQuestionCard } from '../session/main/core/sessions/agent-question-model';
 
 type Auth = { userId: string; accessToken: string };
@@ -53,7 +53,7 @@ export function createQuestionCardSync(deps: {
       } while (again && !stopped);
     })().catch(error => { waiting = true; deps.failed(error); }).finally(() => {
       flight = null;
-      if (waiting && !stopped) { retry = setTimeout(() => { retry = null; void wake(); },30_000); retry.unref?.(); }
+      if (waiting && !stopped) { retry = setTimeout(() => { retry = null; void wake(); },30_000); retry.unref(); }
     });
     return flight;
   };

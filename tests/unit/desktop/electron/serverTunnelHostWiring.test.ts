@@ -5,47 +5,48 @@ import { describe, expect, it, vi } from 'vitest'
 
 type Rpc = (payload: unknown, context: unknown) => unknown
 type Endpoint = { rpcHandlers: () => Record<string, Rpc> }
-type StartDeps = {
-  localDeviceId: () => Promise<string | null>
-  setTunnelEndpoint: (endpoint: Endpoint) => void
-  setTunnelEndpointProblem: (problem: string) => void
-}
 
 function setup(SERVER_MODE: boolean) {
   const localDeviceId = vi.fn<() => Promise<string | null>>(async () => null)
-  const runServerTunnelEndpointStart = vi.fn(async (_deps: StartDeps) => {})
-  const ensureServerTunnelEndpointStarted = vi.fn(({ SERVER_MODE, startServerTunnelEndpoint }: {
-    SERVER_MODE: boolean; startServerTunnelEndpoint: () => Promise<void>
-  }) => {
-    if (SERVER_MODE) void startServerTunnelEndpoint()
-  })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const serverTunnelHost = createServerTunnelHost(')
-  const end = source.indexOf('/**\n * #7199', start)
+  const binding = 'const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost'
+  const end = source.indexOf(binding, start)
   if (start < 0 || end < 0) throw new Error('Missing server tunnel wiring')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const { outputText } = ts.transpileModule(source.slice(start, end + binding.length), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const TUNNEL_OPEN_RPC_TYPE = 'tunnel.open'
+  const forward = vi.fn<Rpc>(() => ({ opened: true }))
+  const endpoint: Endpoint = { rpcHandlers: () => ({ [TUNNEL_OPEN_RPC_TYPE]: forward }) }
+  const startTunnelEndpoint = vi.fn(async (_input: { deviceId(): Promise<string | null> }) => endpoint)
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+  const modules: Record<string, unknown> = {
+    electron: { app: { isPackaged: false, getAppPath: () => '/app', getPath: () => '/account' } },
+    './lib/logger': { createLogger: () => log },
+    '@gugu/core/cloud/remoteTunnel': {
+      TUNNEL_OPEN_RPC_TYPE, REMOTE_TUNNEL_OPEN: true,
+      resolveRelayEndpoint: () => ({}), onTunnelRelayChange: vi.fn(),
+    },
+    './server/tunnel-endpoint': { startTunnelEndpoint },
+    './server/frpc-runner': { findFrpc: () => '/frpc', frpcCandidates: () => [] },
+  }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server-tunnel-host.ts', import.meta.url), 'utf8')
-  const factoryStart = helper.indexOf('export function createServerTunnelHost(')
-  if (factoryStart < 0) throw new Error('Missing server tunnel host factory')
-  const { outputText: helperJs } = ts.transpileModule(helper.slice(factoryStart), {
+  const { outputText: helperJs } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const createServerTunnelHost = runInNewContext(`${helperJs}\nexports.createServerTunnelHost`, {
-    exports: {}, TUNNEL_OPEN_RPC_TYPE, runServerTunnelEndpointStart,
-    ensureServerTunnelEndpointStarted: (serverMode: boolean, startServerTunnelEndpoint: () => Promise<void>) =>
-      ensureServerTunnelEndpointStarted({ SERVER_MODE: serverMode, startServerTunnelEndpoint }),
+    exports: {}, require: (id: string) => modules[id],
+    process: { env: { GUGU_SERVER_ACCOUNT: 'owner' }, platform: 'linux', arch: 'x64' },
   })
   const host = runInNewContext(`${outputText}\nserverTunnelHost`, {
-    SERVER_MODE, localDeviceId, deviceRuntimeHost: null, createServerTunnelHost,
+    SERVER_MODE, localDeviceId, state: { deviceRuntimeHost: null }, createServerTunnelHost,
   }) as {
     ensureServerTunnelEndpoint: () => void
     tunnelRpcHandlers: () => Record<string, Rpc>
     currentEndpoint: () => Endpoint | null
   }
-  return { ...host, localDeviceId, runServerTunnelEndpointStart, TUNNEL_OPEN_RPC_TYPE }
+  return { ...host, localDeviceId, startTunnelEndpoint, endpoint, forward, TUNNEL_OPEN_RPC_TYPE }
 }
 
 describe('server tunnel host wiring', () => {
@@ -53,7 +54,8 @@ describe('server tunnel host wiring', () => {
     const f = setup(false)
     expect(f.tunnelRpcHandlers()).toEqual({})
     f.ensureServerTunnelEndpoint()
-    expect(f.runServerTunnelEndpointStart).not.toHaveBeenCalled()
+    expect(f.localDeviceId).not.toHaveBeenCalled()
+    expect(f.startTunnelEndpoint).not.toHaveBeenCalled()
   })
 
   it('reads the current failure and endpoint from a previously registered RPC', async () => {
@@ -64,17 +66,31 @@ describe('server tunnel host wiring', () => {
     expect(f.currentEndpoint()).toBeNull()
     expect(start(payload, context)).toEqual({ error: { code: 'tunnel_unavailable', message: '远程隧道还在启动' } })
     f.ensureServerTunnelEndpoint()
-    const deps = f.runServerTunnelEndpointStart.mock.calls[0][0]
-    expect(f.localDeviceId).not.toHaveBeenCalled()
+    f.ensureServerTunnelEndpoint()
+    await vi.waitFor(() => expect(start(payload, context)).toEqual({
+      error: { code: 'tunnel_unavailable', message: '远程隧道起不来:这台机器还没有设备 id(连上咕咕云后会自己起)' },
+    }))
+    expect(f.localDeviceId).toHaveBeenCalledTimes(1)
+    expect(f.startTunnelEndpoint).not.toHaveBeenCalled()
     f.localDeviceId.mockResolvedValueOnce('device')
-    await expect(deps.localDeviceId()).resolves.toBe('device')
-    deps.setTunnelEndpointProblem('late bridge problem')
-    expect(start(payload, context)).toEqual({ error: { code: 'tunnel_unavailable', message: 'late bridge problem' } })
-    const forward = vi.fn(() => ({ opened: true }))
-    const endpoint = { rpcHandlers: () => ({ [f.TUNNEL_OPEN_RPC_TYPE]: forward }) }
-    deps.setTunnelEndpoint(endpoint)
-    expect(f.currentEndpoint()).toBe(endpoint)
+    f.ensureServerTunnelEndpoint()
+    await vi.waitFor(() => expect(f.currentEndpoint()).toBe(f.endpoint))
+    const [endpointInput] = f.startTunnelEndpoint.mock.calls[0]
+    await expect(endpointInput.deviceId()).resolves.toBe('device')
+    f.ensureServerTunnelEndpoint()
+    expect(f.localDeviceId).toHaveBeenCalledTimes(2)
     expect(start(payload, context)).toEqual({ opened: true })
-    expect(forward).toHaveBeenCalledExactlyOnceWith(payload, context)
+    expect(f.forward).toHaveBeenCalledExactlyOnceWith(payload, context)
+  })
+
+  it('returns the eventual endpoint start error from the registered RPC', async () => {
+    const f = setup(true)
+    const open = f.tunnelRpcHandlers()[f.TUNNEL_OPEN_RPC_TYPE]
+    f.localDeviceId.mockResolvedValueOnce('device')
+    f.startTunnelEndpoint.mockRejectedValueOnce(new Error('late bridge problem'))
+    f.ensureServerTunnelEndpoint()
+    await vi.waitFor(() => expect(open({ target: 'request' }, { origin: 'peer' })).toEqual({
+      error: { code: 'tunnel_unavailable', message: '远程隧道起不来:late bridge problem' },
+    }))
   })
 })

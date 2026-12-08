@@ -2,17 +2,14 @@ import { activityPreviewLabel, activityPreviewSources } from '@gugu/session-chat
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import { isAppRoute, readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
 import { timelineRailAdmits, timelineRailMessages, timelineRailPreviewText, type TimelineRailOptions } from '@gugu/core/shared/timelineRail';
-import { shownSender, type SelfIdentity, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { shownSender } from '@gugu/session-chat-ui/headless';
+import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
 
-/**
- * Who a delivered turn came from. The rail paints these ticks differently from
- * the user's own turns and names the sender in the preview (#4874, owner
- * 2026-09-04:「别人发过来的消息…要看出来消息来自于谁」— identical ticks made
- * the two indistinguishable).
- */
+/** Sender shown on a delivered turn's tick and preview. */
+// #4874 Owner 2026-09-04 asked to show who sent a delivered turn. Identical rail ticks had hidden its source; distinguish it and name the sender.
 export type TimelineSender =
   | { kind: 'chat'; name: string }
   /** `chatId` 从来源链接里取(信封的 chat 是群号,给 agent 寻址用);名字由画的那一层按它去认。 */
@@ -56,6 +53,16 @@ function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): Timeline
   return { kind: 'chat', name };
 }
 
+function timelineEntry(turnId: string, itemId: string, index: number, first: boolean, prompt: string, sender?: TimelineSender): TimelineTurn {
+  const isFirst = first && index === 0;
+  return {
+    id: isFirst ? turnId : `${turnId}:${itemId}${index ? `:${index}` : ''}`,
+    ...(isFirst ? {} : { sourceTurnId: turnId }),
+    anchorItemId: itemId, itemIds: [itemId], prompt, reply: '',
+    ...(sender ? { sender } : {}),
+  };
+}
+
 function appendTimelineInputs(
   turn: TranscriptTurn, item: { id: string; text: string }, firstInput: boolean,
   self: SelfIdentity | null, options: TimelineRailOptions, turns: TimelineTurn[],
@@ -65,21 +72,11 @@ function appendTimelineInputs(
   const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
   let current: TimelineTurn | undefined;
   for (const [index, human] of humans.entries()) {
-    const isFirst = firstInput && index === 0;
-    current = {
-      id: isFirst ? turn.id : `${turn.id}:${item.id}${index ? `:${index}` : ''}`,
-      ...(isFirst ? {} : { sourceTurnId: turn.id }),
-      anchorItemId: item.id,
-      itemIds: [item.id],
-      prompt: human.text,
-      reply: '',
-      ...(human.sender ? { sender: senderOf(human.sender, self) } : {}),
-    };
+    current = timelineEntry(turn.id, item.id, index, firstInput, human.text, human.sender ? senderOf(human.sender, self) : undefined);
     turns.push(current);
   }
   // A reply to a mixed batch cannot be attributed to any one human.
-  if (delivery && delivery.segments.length !== humans.length) current = undefined;
-  return current;
+  return delivery && delivery.segments.length !== humans.length ? undefined : current;
 }
 
 /**
@@ -102,10 +99,8 @@ export function timelineTurnsFromTranscript(
     for (const item of turn.items) {
       if (item.kind === 'message' && item.role === 'user') {
         // Every input ends the preceding preview, including a hidden delivery.
-        current = undefined;
-        const firstInput = first;
+        current = appendTimelineInputs(turn, item, first, self, options, turns);
         first = false;
-        current = appendTimelineInputs(turn, item, firstInput, self, options, turns);
         continue;
       }
       if (!current) continue;
@@ -136,15 +131,10 @@ export function timelineTurnsFromOutline(
     // A reply to a mixed batch cannot be attributed to any one human.
     const attributed = input.segments === null || input.segments === humans.length;
     for (const [index, human] of humans.entries()) {
-      const isFirst = input.first && index === 0;
+      const sender = human.sender ? senderOf(human.sender as DeliveryReadFacts, self) : undefined;
       turns.push({
-        id: isFirst ? turn.id : `${turn.id}:${input.itemId}${index ? `:${index}` : ''}`,
-        ...(isFirst ? {} : { sourceTurnId: turn.id }),
-        anchorItemId: input.itemId,
-        itemIds: [input.itemId],
-        prompt: human.text,
+        ...timelineEntry(turn.id, input.itemId, index, input.first, human.text, sender),
         reply: attributed && index === humans.length - 1 ? input.reply : '',
-        ...(human.sender ? { sender: senderOf(human.sender as DeliveryReadFacts, self) } : {}),
         reference: input.reference,
       });
     }
@@ -156,8 +146,8 @@ export function timelineTurnsFromOutline(
  * 画在轨道上的一格。轮数超过轨道站得下的格数时一格代表多轮(见 `turnsPerTick`),
  * 于是「一格 = 一轮」不再恒成立,`from`/`to` 说清它到底代表哪几轮(1 基,闭区间)。
  */
-export interface TimelineTick {
-  /** 代表这一格的那一轮:格子里有投递就取第一条投递,否则取头一轮。 */
+interface TimelineTick {
+  /** 代表这一格的那一轮:正在读的那一轮在这一格里就是它;否则格子里有投递就取第一条投递,再否则取头一轮。 */
   turn: TimelineTurn;
   from: number;
   to: number;
@@ -169,21 +159,28 @@ export interface TimelineTick {
   delivered: boolean;
 }
 
-/** 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。 */
+/**
+ * 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。
+ * `currentIndex`(0 基)是正在读的那一轮:它那一格的预览与跳转说的是它 —— 一格 51 轮时,格子里第一条投递
+ * 是视口之前 50 条的那条(owner 2026-12-05:视口停在最新一条,「你在这」那格的卡片却是三天前的)。
+ */
 export function ticksFromTurns(
   turns: readonly TimelineTurn[],
-  turnsPerTick: number
+  turnsPerTick: number,
+  currentIndex = -1
 ): TimelineTick[] {
   const stride = Math.max(1, Math.floor(turnsPerTick));
   const ticks: TimelineTick[] = [];
   for (let start = 0; start < turns.length; start += stride) {
     const group = turns.slice(start, start + stride);
+    const reading = currentIndex >= start && currentIndex < start + group.length ? turns[currentIndex] : undefined;
     const delivered = group.find((turn) => turn.sender !== undefined);
     ticks.push({
-      turn: delivered ?? group[0],
+      turn: reading ?? delivered ?? group[0],
       from: start + 1,
       to: start + group.length,
-      delivered: delivered !== undefined,
+      // 正在读的那一格拿蓝(不看 delivered),卡片上的投递圆点与跳转说法跟着它代表的那一轮。
+      delivered: reading ? reading.sender !== undefined : delivered !== undefined,
     });
   }
   return ticks;

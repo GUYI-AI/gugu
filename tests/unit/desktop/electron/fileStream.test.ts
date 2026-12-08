@@ -80,7 +80,7 @@ describe('the server keeps no more than the reader\'s window on the line', () =>
 
 describe('the reader learns the version from the stream\'s head, acknowledges, resumes from what it has, and verifies nothing itself (copyVerifiedFile does)', () => {
   const bytes = Buffer.from(Array.from({ length: 700_000 }, (_, i) => i % 251))
-  const revision = { item_id: 'item', version: 1, size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), content_type: 'video/mp4',
+  const revision = { item_id: 'item', size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), content_type: 'video/mp4',
     source: 'local', chat_id: 'c', file_name: 'v.mp4', relative_path: 'v.mp4', host_account_id: 'owner', host_device_id: 'dev', host_project_id: 'p' } as FileRevision
   const fakeLinks = () => {
     const taps = new Set<{ onMessage(m: unknown): void; onClosed(r: string): void; onData?(p: { stream: string; offset: number; bytes: Buffer }): void }>()
@@ -204,6 +204,16 @@ describe('the reader learns the version from the stream\'s head, acknowledges, r
       await expect(opening).rejects.toMatchObject({ code: 'server_outdated' })
       expect(line.sent.filter(m => m.type === 'file.stream')).toHaveLength(1)
     }
+  })
+
+  it('a link to a server too old for it answers the read as server_outdated, and the read says so by its code', async () => {
+    const line = fakeLinks()
+    const opening = open(line)
+    await flush()
+    const request = line.sent.find(m => m.type === 'file.stream')!
+    // What ssh-link.ts answers for a server below MIN_SERVER_PROTOCOL (the link stays open for its update controls only).
+    line.reply(request.request_id, { error: { code: 'server_outdated', message: '请更新该设备上的咕咕' } })
+    await expect(opening).rejects.toMatchObject({ code: 'server_outdated' })
   })
 
   it('a machine refusing the read is said at once with its reason, never retried as a dropped line', async () => {

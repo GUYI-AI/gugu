@@ -87,9 +87,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
     try {
       if (tab === 'create') {
         if (!githubAccountId) {
-          setError(
-            'Select a GitHub account in project settings before creating a GitHub repository'
-          );
+          setError(translate('remote.selectGitHubAccount'));
           return;
         }
         if (!owner) {
@@ -231,9 +229,9 @@ export const AddRemoteModal = observer(function AddRemoteModal({
                   value={owner?.value}
                   itemToKey={item => item.value}
                   itemToLabel={item => item.label}
-                  renderTrigger={item => item?.label}
+                  renderTrigger={() => owner?.label}
                   renderItem={item => item.label}
-                  triggerTitle={item => item?.label ?? translate('remote.owner')}
+                  triggerTitle={() => owner?.label ?? translate('remote.owner')}
                   searchPlaceholder={translate('common.search')}
                   onValueChange={key => {
                     const selected = owners.value.find(item => item.value === key);

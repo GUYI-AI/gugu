@@ -1,5 +1,5 @@
 // The local session action dispatcher, split out of main.ts: the one host entry for an agent's session_* /
-// device_* / project_* / ask_user / activity_list actions on this machine.
+// device_* / group_folder_* / ask_user / activity_list actions on this machine.
 import { join } from 'path'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -8,15 +8,14 @@ import { displayStatus } from '@shared/core/sessions/session-life'
 import { askForCapability } from './device-actions/capability-ask'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { createLogger } from './lib/logger'
-import { linkProjectDevice } from './sessionpage/host-api/projects'
 import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { withSessionQuestionCard } from './sessionpage/question-card-store'
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { resolveSessionpageSenderBinding } from './sessionpage/session-addressing'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
-import { ensureProjectNoticeAccess } from './sessionpage/sessionpage-project-group-binding'
-import { prepareProjectAgentNotice } from './sessionpage/project-agent-notice'
+import { listGroupMountCounts, listMyMounts, mountGroupFolder, unmountGroupFolder, type GroupMountCountsRpcClient, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
+import { makeChatClient, makeIdentityClient } from './supabase'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
@@ -27,7 +26,7 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // The PTY caller has the start info's addresses before it has a lifecycle.
 type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'>
 
-export type LocalSessionActionDispatcher = (
+type LocalSessionActionDispatcher = (
   auth: RuntimeAuth,
   context: LocalSessionBridgeContext,
   action: unknown,
@@ -37,16 +36,12 @@ export type LocalSessionActionDispatcher = (
 export function createLocalSessionActionPort() {
   let dispatch: LocalSessionActionDispatcher | null = null
 
-  function set(value: LocalSessionActionDispatcher | null): void {
-    dispatch = value
-  }
-
   const run: LocalSessionActionDispatcher = (auth, context, action, signal) => {
     if (!dispatch) throw new Error('local session actions are unavailable')
     return dispatch(auth, context, action, signal)
   }
 
-  return { run, set }
+  return { run, set(value: LocalSessionActionDispatcher | null) { dispatch = value } }
 }
 
 /** What the dispatcher reads from main.ts and from app.whenReady's `if (emdash)` block. */
@@ -102,13 +97,11 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
       await verify()
       return emdash.commitOwnerNotification(context, input, verify, signal)
     }
-    const projectResult = (result: unknown) => typeof record.action === 'string' && record.action.startsWith('project_')
-      ? prepareProjectAgentNotice(result, {
-        agentUserId: () => senderBinding(context, auth.userId).then((binding) => binding.guguAgentUserId),
-        ensureAccess: (agent, project) => ensureProjectNoticeAccess(auth, agent, project, { founding: record.action === 'project_create' }),
-      })
-      : result
     if (record.action === 'devices') return crossMachine().listDeviceRows()
+    // A group's folders are the account's mounts: one RPC each, wherever the folder is (`device` names it, never where to run).
+    if (record.action === 'group_folder_list' || record.action === 'group_folder_add' || record.action === 'group_folder_remove') {
+      return runGroupFolderAction(auth, record, crossMachine())
+    }
     if (record.action === 'activity_list') {
       const caller = await remoteCaller(auth, context)
       return listActivity(record, { scope: `${auth.userId}:${context.sessionId}`,
@@ -141,56 +134,27 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
         createLogger('device-actions').warn({ err: error instanceof Error ? error.message : String(error) }, 'device_call caller identity unavailable')
         return null
       })
+      const args = record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}
+      const phoneFile = record.name === 'recordings.read' || record.name === 'photos.read'
       const call = {
-        device: String(record.device ?? ''),
-        name: String(record.name ?? ''),
-        args: { ...(record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}), ...((record.name === 'recordings.read' || record.name === 'photos.read') ? { _phone_file_transport: 1 } : {}) },
-      }
-      const caller = who ? { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } : undefined
-      const result = await deviceActionCaller().call({
-        deviceId: call.device,
-        action: call.name,
-        args: call.args,
+        deviceId: String(record.device ?? ''),
+        action: String(record.name ?? ''),
         ...(typeof record.timeout_ms === 'number' ? { timeoutMs: record.timeout_ms } : {}),
-        ...(caller ? { caller } : {}),
+        ...(who ? { caller: { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } } : {}),
         signal,
-        // Only this computer's actions are called (device_scope_mismatch otherwise): what it lacks is asked here.
-        askGrant: () => askForCapability({ sessionId: context.sessionId, action: call.name, requester: { name: who?.name ?? 'Agent', agentUserId: who?.agentUserId ?? null }, runtime: deviceActionsRuntime(), signal }),
+      }
+      const result = await deviceActionCaller().call({
+        ...call,
+        args: { ...args, ...(phoneFile ? { _phone_file_transport: 1 } : {}) },
+        // A grant is requested here only for an action that runs on this computer.
+        askGrant: () => askForCapability({ sessionId: context.sessionId, action: call.action, requester: { name: who?.name ?? 'Agent', agentUserId: who?.agentUserId ?? null }, runtime: deviceActionsRuntime(), signal }),
       })
-      if (record.name === 'recordings.read' || record.name === 'photos.read') {
-        const args = record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}
-        const transfer = await receivePhoneDeviceFile({
-          first: result,
-          args,
-          root: join(resolveGuguHome(process.env), 'device-reads', context.sessionId),
-          signal,
-          read: (next) => deviceActionCaller().call({
-            deviceId: String(record.device ?? ''), action: String(record.name), args: { ...next, _phone_file_transport: 1 },
-            ...(typeof record.timeout_ms === 'number' ? { timeoutMs: record.timeout_ms } : {}),
-            ...(who ? { caller: { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } } : {}),
-            signal,
-          }),
-        })
-        return hoistDevicePictures(transfer)
-      }
+      if (phoneFile) return hoistDevicePictures(await receivePhoneDeviceFile({
+        first: result, args, signal,
+        root: join(resolveGuguHome(process.env), 'device-reads', context.sessionId),
+        read: next => deviceActionCaller().call({ ...call, args: { ...next, _phone_file_transport: 1 } }),
+      }))
       return hoistDevicePictures(result)
-    }
-    if (record.action === 'project_add_device') {
-      const caller = await remoteCaller(auth, context)
-      const onDevice = async (device: string | undefined, step: Record<string, unknown>) =>
-        device && !(await crossMachine().isThisDevice(device))
-          ? crossMachine().runOnDevice(device, caller, step as { action: string }, signal)
-          : emdash.runSessionAction(context, step as SessionAction, signal)
-      if (typeof record.project_id === 'string' && typeof record.target_device === 'string' && typeof record.path === 'string') {
-        return projectResult(await onDevice(record.target_device, {
-          action: 'project_bind_folder',
-          chat_id: record.project_id,
-          name: record.path.split(/[\\/]/).filter(Boolean).at(-1) ?? record.project_id,
-          path: record.path,
-          merge_existing: record.merge_existing,
-        }))
-      }
-      return projectResult(await linkProjectDevice(record as unknown as Parameters<typeof linkProjectDevice>[0], onDevice))
     }
     // A session named by a prefix is its full id before anything routes on it (a full id returns at once, unlisted).
     for (const field of ['session_id', 'parent_session_id'] as const) {
@@ -201,7 +165,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     if (typeof record.device === 'string') {
       const { device, ...rest } = record
       if (!(await crossMachine().isThisDevice(device as string))) {
-        return projectResult(await crossMachine().runOnDevice(device as string, await remoteCaller(auth, context), rest as { action: string }, signal))
+        return crossMachine().runOnDevice(device as string, await remoteCaller(auth, context), rest as { action: string }, signal)
       }
       record = rest
     }
@@ -230,6 +194,30 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     if (['get', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel'].includes(String(record.action)) && elsewhere) {
       return crossMachine().runOnSession(sessionId, await remoteCaller(auth, context), record as { action: string }, signal)
     }
-    return projectResult(await emdash.runSessionAction(context, record as SessionAction, signal))
+    return emdash.runSessionAction(context, record as SessionAction, signal)
   }
+}
+
+/** group_folder_*: my mounts on a group (and every member's count), or one mount added / removed on one of my devices. */
+async function runGroupFolderAction(auth: RuntimeAuth, record: Record<string, unknown>, machines: CrossMachineSessions): Promise<unknown> {
+  const chatId = String(record.group_id ?? '')
+  const identity = makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient
+  const devices = await machines.devices()
+  if (record.action === 'group_folder_list') {
+    const [mounts, counts] = await Promise.all([
+      listMyMounts(identity),
+      listGroupMountCounts(makeChatClient(auth.accessToken) as unknown as GroupMountCountsRpcClient, chatId),
+    ])
+    const labels = new Map(devices.map((device) => [device.deviceId, device.label]))
+    return {
+      folders: mounts.filter((mount) => mount.chatId === chatId)
+        .map((mount) => ({ device_id: mount.deviceId, device_label: labels.get(mount.deviceId) ?? null, path: mount.path })),
+      members: counts.map((count) => ({ user_id: count.userId, folder_count: count.folderCount })),
+    }
+  }
+  const deviceId = typeof record.device === 'string' ? record.device : (await machines.thisDevice()).deviceId
+  if (!devices.some((device) => device.deviceId === deviceId)) throw new Error(`device:${deviceId} is not one of your devices; session_devices lists them`)
+  const place = { deviceId, chatId, path: String(record.path ?? '') }
+  const changed = record.action === 'group_folder_add' ? await mountGroupFolder(identity, place) : await unmountGroupFolder(identity, place)
+  return { group_id: chatId, device_id: deviceId, path: place.path, changed }
 }

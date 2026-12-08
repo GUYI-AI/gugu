@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
 
-const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn() }))
+const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
-  sendExtensionCardOf: chat.sendCard,
+  sendAppCardOf: chat.sendCard,
+  appAttachmentOf: chat.attachment,
   widgetCheckScopeOf: chat.widgetScope,
+  groupDataFileOf: chat.dataFile,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
   runHumanToolAction: vi.fn(),
@@ -23,7 +25,7 @@ const context: GuguMcpContext = {
 }
 
 describe('host-side App actions', () => {
-  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset() })
+  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
 
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
@@ -42,6 +44,15 @@ describe('host-side App actions', () => {
       [context, { chatId: action.chat_id, filePath: original.file_path, fileName: original.file_name, sha256: original.sha256 }],
       [context, { chatId: action.chat_id, filePath: bumped.file_path, fileName: bumped.file_name, sha256: bumped.sha256 }],
     ])
+  })
+
+  it('installs a chat\'s .guguext by its file link, as the message that sent it', async () => {
+    const file = 'gugu-file://00000000-0000-4000-8000-000000000002'
+    chat.attachment.mockResolvedValue({ message_id: 'card-message', reader: context.agentId })
+    const run = vi.fn(async (_action: unknown) => ({ installed: true }))
+    expect(await runAppAction({ action: 'install', file }, context, run, undefined)).toEqual({ installed: true })
+    expect(chat.attachment).toHaveBeenCalledExactlyOnceWith(context, file)
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'install_attachment', message_id: 'card-message', reader: context.agentId }, undefined)
   })
 
   it('does not pack or share when installation was declined', async () => {
@@ -70,5 +81,17 @@ describe('host-side App actions', () => {
     await expect(runAppAction({ ...action, tab_kind: 'another.main' }, context, run, undefined))
       .rejects.toThrow('this widget uses example.main, not another.main')
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('makes the data file under the name the App opens in a chat (chatFile), whatever the file is called, in its .appdata folder', async () => {
+    const action = { action: 'install', chat_id: 'storage-chat', market: 'jianghu', data: { file_path: '/fixture/save.jianghu.json', file_name: 'journey.jianghu.json' } }
+    const installed = { installed: true, id: 'jianghu', tabs: [{ tab_kind: 'jianghu.main' }, { tab_kind: 'jianghu.world', chat_files: ['.jianghu.json'], chat_file: '西游.jianghu.json' }] }
+    const packed = { file_path: '/fixture/jianghu.guguext', file_name: 'jianghu.guguext', sha256: 'fixture' }
+    const run = vi.fn(async (input: unknown) => (input as { action: string }).action === 'install' ? installed : packed)
+    chat.dataFile.mockResolvedValue({ item: { id: 'fixture-save', chat_id: 'storage-chat' }, link: 'gugu-file://fixture-save', reused: true })
+    chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
+
+    await runAppAction(action, context, run, undefined)
+    expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
   })
 })

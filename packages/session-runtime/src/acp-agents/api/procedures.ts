@@ -29,6 +29,7 @@ import type {
   QueuedPromptEdit,
   ResumeResult,
 } from '@gugu/session-core/acp';
+import { acpFailureReason } from '@gugu/session-core/acp';
 import { errorDetail, ok, type Result } from '@gugu/session-shared';
 import { randomUUID } from 'node:crypto';
 import { blobSourceFromBytes, WireError, type WireFile } from '@gugu/session-wire';
@@ -36,8 +37,10 @@ import type { AcpRuntime } from '../runtime/runtime';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
 
 export type StartSessionInput = AcpRuntimeStartInput;
+type SendPromptInput = { sessionId: string; prompt: PromptInput; steerIfBusy?: boolean; noQueue?: boolean };
 
 export function createAcpProcedures(runtime: AcpRuntime) {
+  const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean }, AcpSendPromptError>>>();
   return {
     startSession(input: {
       input: StartSessionInput;
@@ -58,14 +61,64 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     }): Promise<Result<void, AcpStopSessionError>> {
       return runtime.stopSession(input.sessionId, input.onlyIfIdle, input.forgetLost);
     },
-    sendPrompt(input: {
-      sessionId: string;
-      prompt: PromptInput;
-      steerIfBusy?: boolean;
-    }): Promise<Result<{ queued: boolean }, AcpSendPromptError>> {
+    sendPrompt(input: SendPromptInput): Promise<Result<{ queued: boolean }, AcpSendPromptError>> {
       return runtime.sendPrompt(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
     },
-    ...createAcpDetachedPromptProcedures(runtime),
+    async promptDetached(input: SendPromptInput): Promise<{
+      requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; busy?: true; reason?: string;
+    }> {
+      const declined = { requestId: '', queued: false, declined: true };
+      const started = runtime.promptDetached(input.sessionId, input.prompt, {
+        ...(input.steerIfBusy ? { steerIfBusy: true } : {}),
+        ...(input.noQueue ? { noQueue: true } : {}),
+      });
+      if (!started.success) {
+        if (started.error.type === 'session_busy' || started.error.type === 'conversation_not_found') {
+          return declined;
+        }
+        throw detachedPromptError(started.error);
+      }
+      const completion = started.data.completion;
+      void completion.catch(() => undefined);
+      const admission = await started.data.admission;
+      if (!admission.success) {
+        if (admission.error.type === 'conversation_not_found') {
+          const stopped = await runtime.stopSession(input.sessionId);
+          if (!stopped.success && !runtime.adapterProvenance(input.sessionId)?.closing) {
+            throw new Error(acpFailureReason(stopped.error));
+          }
+          return { ...declined, missing: true };
+        }
+        // 会话此刻不收(原位回退进行中,#7308):调用方留着消息,等它收的那一刻再投。
+        // With noQueue the caller holds the prompt until the agent is idle again.
+        if (admission.error.type === 'session_busy') {
+          return input.noQueue ? { ...declined, busy: true } : declined;
+        }
+        // The cell refused it before any provider byte (a live setting failed): a definite refusal, with its reason.
+        if (admission.error.type === 'invalid_state') {
+          return { ...declined, reason: admission.error.message ?? admission.error.type };
+        }
+        throw detachedPromptError(admission.error);
+      }
+      const requestId = randomUUID();
+      // The completion has been observed since creation; wait is a separate RPC that can arrive
+      // after the provider has already failed.
+      detachedPrompts.set(requestId, completion);
+      return {
+        requestId,
+        queued: admission.data.queued,
+        ...(admission.data.steered ? { steered: true } : {}),
+        declined: false,
+      };
+    },
+    async waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }> {
+      const completion = detachedPrompts.get(input.requestId);
+      if (!completion) throw new Error(`detached prompt ${input.requestId} was not found`);
+      detachedPrompts.delete(input.requestId);
+      const result = await completion;
+      if (!result.success) throw detachedPromptError(result.error);
+      return result.data;
+    },
     async queuePrompt(input: {
       sessionId: string;
       prompt: PromptInput;
@@ -211,76 +264,12 @@ export function createAcpProcedures(runtime: AcpRuntime) {
   };
 }
 
-function detachedPromptErrorMessage(error: AcpSendPromptError): string {
-  if (error.message) return error.message;
-  // A JSON-RPC cause keeps the provider's sentence in `data.details` (qwen: message "Internal error",
-  // details "400 You've hit your usage limit…"); the host classifies quota failures from this text.
-  if ('cause' in error && error.cause) return errorDetail(error.cause) ?? error.cause.message;
-  return `ACP prompt failed (${error.type})`;
-}
-
 function detachedPromptError(error: AcpSendPromptError): Error {
-  return 'cause' in error && error.cause?.name === 'AcpPromptCancelled' && error.cause.code === 'CANCELLED'
-    ? new WireError('CANCELLED', detachedPromptErrorMessage(error), { cause: error.cause })
-    : new Error(detachedPromptErrorMessage(error));
-}
-
-function createAcpDetachedPromptProcedures(runtime: AcpRuntime) {
-  const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean }, AcpSendPromptError>>>();
-  return {
-    async promptDetached(input: {
-      sessionId: string;
-      prompt: PromptInput;
-      steerIfBusy?: boolean;
-    }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }> {
-      const started = runtime.promptDetached(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
-      if (!started.success) {
-        if (started.error.type === 'session_busy' || started.error.type === 'conversation_not_found') {
-          return { requestId: '', queued: false, declined: true };
-        }
-        throw detachedPromptError(started.error);
-      }
-      const completion = started.data.completion;
-      void completion.catch(() => undefined);
-      const admission = await started.data.admission;
-      if (!admission.success) {
-        if (admission.error.type === 'conversation_not_found') {
-          const stopped = await runtime.stopSession(input.sessionId);
-          if (!stopped.success && !runtime.adapterProvenance(input.sessionId)?.closing) {
-            throw new Error(stopped.error.message ?? 'Provider session teardown did not complete');
-          }
-          return { requestId: '', queued: false, declined: true, missing: true };
-        }
-        // 会话此刻不收(原位回退进行中,#7308):调用方留着消息,等它收的那一刻再投。
-        if (admission.error.type === 'session_busy') {
-          return { requestId: '', queued: false, declined: true };
-        }
-        // The cell refused it before any provider byte (a live setting failed): a definite refusal, with its reason.
-        if (admission.error.type === 'invalid_state') {
-          return { requestId: '', queued: false, declined: true, reason: admission.error.message ?? admission.error.type };
-        }
-        throw detachedPromptError(admission.error);
-      }
-      const requestId = randomUUID();
-      // The completion has been observed since creation; wait is a separate RPC that can arrive
-      // after the provider has already failed.
-      detachedPrompts.set(requestId, completion);
-      return {
-        requestId,
-        queued: admission.data.queued,
-        ...(admission.data.steered ? { steered: true } : {}),
-        declined: false,
-      };
-    },
-    async waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }> {
-      const completion = detachedPrompts.get(input.requestId);
-      if (!completion) throw new Error(`detached prompt ${input.requestId} was not found`);
-      detachedPrompts.delete(input.requestId);
-      const result = await completion;
-      if (!result.success) throw detachedPromptError(result.error);
-      return result.data;
-    },
-  };
+  const cause = 'cause' in error ? error.cause : undefined;
+  // The provider's quota or rejection text can be in the JSON-RPC cause's details.
+  const message = error.message || (cause ? errorDetail(cause) ?? cause.message : `ACP prompt failed (${error.type})`);
+  return cause?.name === 'AcpPromptCancelled' && cause.code === 'CANCELLED'
+    ? new WireError('CANCELLED', message, { cause }) : new Error(message);
 }
 
 export type AcpProcedures = ReturnType<typeof createAcpProcedures>;

@@ -1,13 +1,10 @@
 import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import type { PushedRuntimeAuth } from '../runtime-auth-provider'
 
-/** What the account answer reads from main.ts: its `authProvider` slot, and how to fill that slot on first use. */
-export interface AccountAuthDeps {
-  /** main.ts `authProvider`: in server mode the server's, set at boot; in desktop mode null until first use. */
+/** Read main's provider slot and fill it with a renderer-backed provider on first desktop use. */
+interface AccountAuthDeps {
   provider: () => RuntimeAuthProvider | null
-  /** Stores a provider made on first use as main.ts `authProvider`. */
   adopt: (provider: RuntimeAuthProvider) => void
-  /** Makes the desktop provider, which reads the session the renderer pushed. */
   createProvider: () => RuntimeAuthProvider
   pushedAuth: () => PushedRuntimeAuth
   /** Only servers supply this reader. It still knows the owner during a refresh failure. */
@@ -23,12 +20,7 @@ export function signedInAuth<Auth extends RuntimeAuth>(auth: Auth | null | undef
   return auth?.accessToken && auth.userId ? auth : null
 }
 
-/**
- * @@@account-auth — the main process's answer to "who is signed in to this machine", from main's one provider.
- *
- * `accountId()` reads the current identity synchronously. `auth()` gives callers a usable token. Its aliases
- * preserve the two existing contracts for a missing login. Each awaits the provider exactly once.
- */
+/** @@@account-auth — read the account synchronously or await a usable token once. */
 export function createAccountAuth(deps: AccountAuthDeps) {
   const adopted = (created: RuntimeAuthProvider): RuntimeAuthProvider => {
     deps.adopt(created)
@@ -36,8 +28,6 @@ export function createAccountAuth(deps: AccountAuthDeps) {
   }
   /** main's provider; the desktop one is made on first use and kept. */
   const provider = (): RuntimeAuthProvider => deps.provider() ?? adopted(deps.createProvider())
-  const read = (source: RuntimeAuthProvider | null, options?: Parameters<RuntimeAuthProvider['getAuth']>[0]) =>
-    options === undefined ? source?.getAuth() : source?.getAuth(options)
   return {
     provider,
     accountId(): string | null {
@@ -45,16 +35,18 @@ export function createAccountAuth(deps: AccountAuthDeps) {
       const pushed = deps.pushedAuth()
       return typeof pushed === 'object' ? pushed?.userId ?? null : null
     },
-    /** The signed-in account's RuntimeAuth, or null for nobody. Makes the provider on first use, as `provider()` does. */
-    auth: async (options?: Parameters<RuntimeAuthProvider['getAuth']>[0]): Promise<RuntimeAuth | null> =>
-      signedInAuth(await read(provider(), options)),
+    async auth(options?: Parameters<RuntimeAuthProvider['getAuth']>[0]): Promise<RuntimeAuth | null> {
+      const source = provider()
+      return signedInAuth(await (options === undefined ? source.getAuth() : source.getAuth(options)))
+    },
     requireAuth: async (): Promise<RuntimeAuth> => {
-      const auth = signedInAuth(await read(provider()))
+      const auth = signedInAuth(await provider().getAuth())
       if (!auth) throw new Error('this machine is not signed in to 咕咕')
       return auth
     },
+    // A session page reads only the provider that already exists.
     sessionpageAuth: async (): Promise<{ accessToken: string; refreshToken: string; userId: string } | null> => {
-      const auth = signedInAuth(await read(deps.provider()))
+      const auth = signedInAuth(await deps.provider()?.getAuth())
       return auth
         ? { accessToken: auth.accessToken, refreshToken: auth.refreshToken ?? '', userId: auth.userId }
         : null

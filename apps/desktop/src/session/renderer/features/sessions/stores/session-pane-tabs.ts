@@ -32,6 +32,16 @@ export function sessionPaneTabs(layout: Layout): SessionPaneTab[] {
   }));
 }
 
+/** The tab showing this browser page, if it is still open. */
+export function browserTabId(layout: Layout, browserId: string): string | undefined {
+  for (const pane of panesOf(layout)) {
+    for (const entry of pane.entries.values()) {
+      if (entry.kind === 'browser' && (pane._resources.get(entry.tabId) as { browserId?: string } | undefined)?.browserId === browserId) return entry.tabId;
+    }
+  }
+  return undefined;
+}
+
 export async function closeSessionPaneTab(layout: Layout, tabId: string) {
   const pane = panesOf(layout).find((candidate) => candidate.entries.has(tabId));
   if (!pane) throw new Error('No open tab with this id in this task; use session_list_tabs.');

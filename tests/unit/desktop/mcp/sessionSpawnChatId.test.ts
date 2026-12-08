@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // (resolveOwnerGroupOf): a UUID of another group, or of no chat, used to spawn an agent that then joined nothing.
 const calls: Array<Record<string, unknown>> = []
 vi.mock('@gugu/core', () => ({ listAgents: async () => [], updateAgent: async () => {} }))
-vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: async () => null }))
+vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@main/core/sessionpage/sessionpage-session-agent')>(),
+  localAgentForSession: async () => null,
+}))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   makeChatClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
@@ -25,11 +28,9 @@ const { joinBirthGroup } = await import('../../../../apps/desktop/electron/sessi
 const GROUP = '33333333-3333-4333-8333-333333333333'
 const OTHER_GROUP = '44444444-4444-4444-8444-444444444444'
 const context = { agentId: '11111111-1111-4111-8111-111111111111', supabaseUrl: '', anonKey: '', getAccessToken: async () => 'token' }
-const restGet = async (path: string) => {
-  const publicId = /chats\?public_id=eq\.(\d+)/.exec(path)?.[1]
-  return publicId === '229808' ? [{ id: GROUP, public_id: 229808 }] : []
-}
-const restRpc = async (name: string) => {
+const restGet = async (path: string) => { throw new Error(`unexpected read ${path}`) }
+const restRpc = async (name: string, body: Record<string, unknown>) => {
+  if (name === 'chat_facts') return body.p_chat_id === '229808' ? [{ id: GROUP, kind: 'group', public_id: 229808 }] : []
   if (name !== 'list_owner_groups_as') throw new Error(`unexpected rpc ${name}`)
   return [{ chat_id: GROUP, public_id: 229808, name: 'Team', member_count: 2, joined: true, agent_join_needs_approval: false }]
 }
@@ -80,7 +81,7 @@ describe('session_spawn chat_id', () => {
     const { result, dispatched } = await spawn({ prompt: 'go', chat_id: '999999' })
     const answer = await result as { isError?: boolean; content: { text: string }[] }
     expect(answer.isError).toBe(true)
-    expect(answer.content[0]!.text).toContain('chat_id 999999 looks like a public_id, but no conversation matched it')
+    expect(answer.content[0]!.text).toContain('chat_id 999999: no conversation you can see has this public_id')
     expect(dispatched).toEqual([])
     expect(calls).toEqual([])
   })

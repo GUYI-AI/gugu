@@ -223,6 +223,16 @@ describe('task locale resources', () => {
     ).toThrow('plural pairing mismatch: en-US missing [test.files_other]');
   });
 
+  it('translates the retired group history setting at the shared error boundary', async () => {
+    const { messageForUser } = await import('@/lib/userFacingError');
+    const error = Object.assign(new Error('隐藏历史功能已下线，设置未更改'), { code: 'GHH01' });
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('en-US');
+    expect(messageForUser(error)).toBe('Hiding group history is no longer available. Your settings were not changed.');
+    await i18n.changeLanguage('zh-CN');
+    expect(messageForUser(error)).toBe('隐藏历史功能已下线，设置未更改');
+  });
+
   it('registers the task namespace and translates synchronously', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');
@@ -239,17 +249,11 @@ describe('task locale resources', () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');
     expect(translateSessionMessage('browser.urlLabel')).toBe('Browser URL');
-    // 原本用 projects.remote.hostFromLocalConfig 当样本;远程项目入口 2026-09-05 下线后
-    // 那个键连同目录一并删了(#5052)。换一个仍在的项目域带插值键,覆盖意图不变:
-    // 「项目域文案在两个 locale 都译得出、且插值真的被替换」。
-    expect(translateSessionMessage('projects.error.notFoundAtPath', { path: '/tmp/build-box' })).toBe(
-      'No project found at /tmp/build-box'
-    );
+    // 样本是一个仍在用的项目域带插值键;覆盖意图:「项目域文案在两个 locale 都译得出、且插值真的被替换」。
+    expect(translateSessionMessage('projects.sample.wrote', { files: 'notes.md' })).toBe('Wrote notes.md');
     await i18n.changeLanguage('zh-CN');
     expect(translateSessionMessage('browser.urlLabel')).toBe('浏览器地址');
-    expect(translateSessionMessage('projects.error.notFoundAtPath', { path: '/tmp/build-box' })).toBe(
-      '在 /tmp/build-box 找不到项目'
-    );
+    expect(translateSessionMessage('projects.sample.wrote', { files: 'notes.md' })).toBe('写了 notes.md');
   });
 
   it('keeps every project catalog lookup key connected to production code', () => {

@@ -2,6 +2,7 @@
 import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
 import * as attachmentsApi from '@gugu/core/cloud/attachmentsApi'
 import * as fileAccess from '../../../../apps/desktop/src/lib/fileAccess'
+import { fileOnDisk } from '../../../../apps/desktop/src/lib/fileOnDisk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -477,11 +478,42 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   f.wiring.dispose()
 })
 
+it('publishes a native send again from its disk path after a restart when its message was never committed', async () => {
+  const f = wiringHarness('native-resume')
+  const persisted = { ...persistedMessage('native-resume'), content_type: 'attachment' as const }
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const committed = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment')
+  const publish = vi.spyOn(attachmentEndpoint, 'publishDiskFile').mockResolvedValue(persisted as unknown as Record<string, unknown>)
+  const onDisk = { name: 'native.txt', path: '/Users/someone/native.txt', size: 5, contentType: 'text/plain' }
+  const now = new Date().toISOString()
+  // What a previous run left: queued for native publication, its File gone with that run, its disk path kept.
+  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt'), file: onDisk },
+    state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
+  expect(publish).toHaveBeenCalledWith(onDisk, nativeCommit(persisted.id, 'native.txt'))
+  expect(committed).not.toHaveBeenCalled()
+  f.wiring.dispose()
+})
+
+it('keeps where a kept file is on disk with its queued send, never its bytes', async () => {
+  const f = wiringHarness('native-path')
+  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const native = { ...optimisticMessage('native-path'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: fileOnDisk(new File(['bytes'], 'kept.txt', { type: 'text/plain' }), '/Users/someone/kept.txt') }, nativeCommit(native.id, 'kept.txt'))
+  expect(box.get<ChatSend>('native-path')?.payload.operation).toEqual({ kind: 'nativeAttachment', commit: nativeCommit(native.id, 'kept.txt'),
+    file: { name: 'kept.txt', path: '/Users/someone/kept.txt', size: 5, contentType: 'text/plain' } })
+  f.wiring.dispose()
+})
+
 it('a file sent into a topic is recorded, once its message is confirmed, in the folder of the chat it came from; an unlisted chat records nothing', async () => {
   const recorded = vi.spyOn(fileAccess, 'recordSentFile').mockResolvedValue()
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-  vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) =>
-    ({ ...persistedMessage(args.message_id), chat_id: args.chat_id, content_type: 'attachment', file_item_id: 'item-1', file_version: 3 }))
+  vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), chat_id: (args as unknown as { chat_id: string }).chat_id, content_type: 'attachment', file_item_id: 'item-1' })))
   const sha256 = 'ab'.repeat(32)
   const send = async (id: string, chats: OutboxWiringIo['chats']) => {
     const f = wiringHarness(id, { chats })
@@ -495,7 +527,7 @@ it('a file sent into a topic is recorded, once its message is confirmed, in the 
   }
   await send('topic-file', () => [chat({ id: 'topic-1', kind: 'topic', name: 'Topic', source_chat_id: 'chat-1' })])
   await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce())
-  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ item_id: 'item-1', version: 3, chat_id: 'chat-1', sha256, size_bytes: 5 }))
+  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ item_id: 'item-1', chat_id: 'chat-1', sha256, size_bytes: 5 }))
   await send('unlisted-file', () => [])
   await flushMicrotasks(10)
   expect(recorded).toHaveBeenCalledOnce()
@@ -651,4 +683,80 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
   expect(notices.visible.size).toBe(1)
   expect(notices.show).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ description: '请先添加对方为好友，再发送消息。' }))
   h.wiring.dispose()
+})
+
+// gugu#4903 A send of several files is written in one request: its first row waits while a sibling is still being
+// prepared, then all go together, so a reader receives the send at once instead of redrawing it per row.
+it('the files of one send are committed together, once every one of them is ready', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: `item-${args.message_id}` })))
+  const ids = ['send-a', 'send-b', 'send-c']
+  const f = wiringHarness(ids[0]!)
+  const rows = ids.map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const, send_group_id: 'send-1', send_group_size: 3 }))
+  for (const row of rows) await f.wiring.stageAttachment(row)
+  for (const [index, row] of rows.entries()) {
+    await f.wiring.commitAttachment(row, { staging_key: `staged-${index}`, sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(row.id, `${row.id}.png`, { send_group_id: 'send-1', send_group_size: 3 }))
+    // Nothing goes while a file of the send is still being prepared.
+    if (index < rows.length - 1) expect(committed).not.toHaveBeenCalled()
+  }
+  await vi.waitFor(() => { for (const id of ids) expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })) })
+  expect(committed).toHaveBeenCalledOnce()
+  expect(committed.mock.calls[0]![2].map(args => args.message_id)).toEqual(ids)
+  f.wiring.dispose()
+})
+
+// Read-only is decided when the message is sent: the flag is part of the durable commit, so a send that has to be made
+// again (a restart, a retry) still makes the file read-only.
+it('a file sent read-only keeps read_only in its durable commit and sends it with the commit', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  let answer!: () => void
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) => {
+    await new Promise<void>((resolve) => { answer = resolve })
+    return files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }))
+  })
+  const f = wiringHarness('read-only-1')
+  const row = { ...optimisticMessage('read-only-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
+  await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
+  expect(committed.mock.calls[0]![1]).toBe('commit')
+  expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })])
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
+    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
+  answer()
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
+  f.wiring.dispose()
+})
+
+// A folder rule of the chat refuses the sent file when it is committed. The same file gets the same answer while the
+// rule stands, so its failed row offers no resend (only discard); a send the network failed is still resent.
+it('a file a folder rule refuses offers no resend; a send the network failed still does', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockRejectedValue(new attachmentsApi.AttachmentsError('commit', 400, 'workspace_rule_denied',
+    'A folder rule of this chat does not allow putting /附件/setup.exe there: 群里不收可执行文件.', JSON.stringify({ op: 'create', path: '/附件/setup.exe', line: 8, message: '群里不收可执行文件' })))
+  const f = wiringHarness('ruled-1')
+  const row = { ...optimisticMessage('ruled-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('ruled-1', 'setup.exe'))
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === 'ruled-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false }))
+  expect(f.messages().find(m => m.id === 'ruled-1')!.local_send_error).toContain('群里不收可执行文件')
+  expect(committed).toHaveBeenCalledOnce()
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'ruled-1', state: 'failed', refusedByRule: true })])
+
+  f.wiring.dispose()
+
+  committed.mockRejectedValue(new TypeError('Failed to fetch'))
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const g = wiringHarness('offline-1')
+  const other = { ...optimisticMessage('offline-1'), content_type: 'attachment' as const }
+  await g.wiring.stageAttachment(other)
+  vi.useFakeTimers()
+  try {
+    await g.wiring.commitAttachment(other, { staging_key: 'staged-2', sha256: 'cd'.repeat(32), size_bytes: 5 }, nativeCommit('offline-1', 'notes.txt'))
+    await vi.advanceTimersByTimeAsync(25_000)
+  } finally { vi.useRealTimers() }
+  await vi.waitFor(() => expect(g.messages().find(m => m.id === 'offline-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
+  expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('refusedByRule')
+  g.wiring.dispose()
 })

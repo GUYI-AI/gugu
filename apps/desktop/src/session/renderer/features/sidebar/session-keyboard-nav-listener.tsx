@@ -22,7 +22,7 @@ import {
 
 const PLATFORM = detectPlatform();
 
-/** The ProseMirror element every composer on the session page renders (session, project home, new task). */
+/** The ProseMirror element every composer on the session page renders (session, group page, new task). */
 const PROMPT_EDITOR_SELECTOR = '[data-testid="prompt-editor"]';
 /** Surfaces that own their keyboard outright and must never have a key taken from them. */
 const KEY_OWNING_SURFACES = '.xterm, .cm-editor, webview, iframe';
@@ -56,7 +56,6 @@ function hasKeyboardOwningOverlay(event: KeyboardEvent): boolean {
   );
 }
 
-export { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
 
 /**
  * Which of the three rule sets applies to this event, or null for "not ours".
@@ -112,7 +111,7 @@ function isPrintable(event: KeyboardEvent): boolean {
 function runShortcut(key: SessionNavShortcutKey): boolean {
   switch (key) {
     case 'session.focusComposerFromSidebar':
-      return sessionKeyboardNav.expandProjectOrFocusComposer();
+      return sessionKeyboardNav.handOffToComposer();
     case 'session.projectHome':
       return sessionKeyboardNav.goToParent();
     case 'session.backToList':
@@ -213,15 +212,11 @@ export function SessionKeyboardNavListener() {
   // every key and ⌘0 is the remaining way back.
   useEffect(() => {
     if (!terminalExitHotkey) return;
-    return setTerminalKeyboardExitHandler((event) => {
-      if (!isTerminalExitChord(event, terminalExitHotkey, {
+    return setTerminalKeyboardExitHandler((event) =>
+      isTerminalExitChord(event, terminalExitHotkey, {
         platform: PLATFORM,
         modalOpen: modalStore.isOpen || hasOpenModalDialog(),
-      })) {
-        return false;
-      }
-      return sessionKeyboardNav.leaveComposer();
-    });
+      }) && sessionKeyboardNav.leaveComposer());
   }, [terminalExitHotkey]);
 
   useEffect(() => registerSessionNavigationKeys(hotkeys), [hotkeys]);

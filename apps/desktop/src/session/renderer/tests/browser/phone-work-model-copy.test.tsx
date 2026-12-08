@@ -12,7 +12,7 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { ThemeProvider } from '@/store/theme'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
@@ -45,7 +45,7 @@ vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
           kind: 'ready', models: [{ id: 'new-model', name: 'New Codex Model' }], selected: 'new-model', efforts: [], selectedEffort: null,
         } : null,
         // Exact Codex metadata contract; omitting it correctly disables live changes.
-        ...(host.canSwitch ? { liveSetting: { channel: 'provider-thread-settings', ack: 'ack-read-back', busy: 'queue-next-turn', reloadRequired: false, recovery: 'none' } } : {}),
+        ...(host.canSwitch ? { liveSetting: { channel: 'provider-thread-settings', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } : {}),
       },
     })
     return { read: async (includeOwnModels?: true) => {

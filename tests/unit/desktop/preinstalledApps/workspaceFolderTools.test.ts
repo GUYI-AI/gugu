@@ -1,13 +1,12 @@
 // 群文件夹 App 给 agent 的文件夹工具(群文件夹工具搬进 App,2026-10-11):
-// list / edit(改名、移动)/ delete,经 catalog 叫 workspace__<tool>。每个工具只用 gugu.files 和 Node 自带的模块;
-// 交来的群、交来的文件在网关按调用的 agent 本人核过,所以每个 chat_id / item_id 都必须标 format、标在顶层(方案 R5,
+// list / edit(改名、移动)/ delete / rules(文件夹规则:读、换),经 catalog 叫 workspace__<tool>。每个工具只用 gugu.files 和 Node 自带的模块;
+// 交来的群、交来的文件在网关按调用的 agent 本人核过,所以每个 chat_id / file 都必须标 format、标在顶层(方案 R5,
 // PR-1 评审第 3 条)。程序的 gugu 换成假的,跑的是真的 tools.js / folder.mjs。父提交上没有 folder.mjs,这些格全红。
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
-import { replacedContentOf, replacedSinceError } from '../../../../apps/desktop/src/session/shared/extensions/app-files-core'
+import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/apps/app-programs'
 import { savedFileName } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 
@@ -23,7 +22,7 @@ const by = { id: 'user:22222222-2222-4222-8222-222222222222', name: 'Kip', kind:
 const entry = (id: string, name: string, type: string, more: Record<string, unknown> = {}) => {
   const file = {
     id, chat: CHAT, name, type, contentType: type === 'json' ? 'application/json' : type === 'binary' ? 'application/pdf' : 'text/markdown',
-    size: 10, version: 1, createdBy: by, updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
+    size: 10, createdBy: by, updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
   }
   return { ...file, savedName: savedFileName(file) }
 }
@@ -74,17 +73,6 @@ beforeEach(() => {
         return [entry('0d000000-0000-4000-8000-00000000000a', file.name, binary ? 'binary' : 'text', binary ? { contentType: 'application/octet-stream' } : {})]
       },
       rename: async (ref: unknown, name: string) => (calls.push(['rename', ref, name]), entry(DOC, name, 'text')),
-      // The folder's own version check (app-files-core, #7174), its functions not a copy of them; the fake only knows
-      // which version the file is at. In the order files.replace asks: a version first, then the kind of file.
-      replace: async (ref: { id: string }, blob: Blob, options?: { expectedUpdatedAt?: string; expectedVersion?: number }) => {
-        calls.push(['replace', ref, new Uint8Array(await blob.arrayBuffer()), options])
-        const expected = replacedContentOf(options ?? {})
-        if (ref.id === DOC) throw coded('invalid', 'notes.md is a live text file: change it through files.open, it is never replaced', 'live-text-file')
-        const pdf = ENTRIES.find((candidate) => candidate.id === PDF)!
-        if (expected.version !== undefined && pdf.version !== expected.version) throw replacedSinceError(pdf.name, pdf.version)
-        pdf.version += 1
-        return { ...pdf }
-      },
       remove: async (ref: unknown) => calls.push(['remove', ref]),
     },
   })
@@ -92,14 +80,14 @@ beforeEach(() => {
 
 describe('the folder\'s tools as tools.js gives them', () => {
   // R5 / PR-1 评审第 3 条:没标 format 的 chat_id / item_id 让程序退回人的身份(#6492 的泄漏形状)。标在顶层才算数。
-  test('every chat_id is a handed chat and every item_id a handed file, on the tool\'s own parameters — never nested', async () => {
+  test('every chat_id is a handed chat and every file a handed file, on the tool\'s own parameters — never nested', async () => {
     const all = await tools()
-    expect(Object.keys(all).sort()).toEqual(['delete', 'edit', 'list'])
+    expect(Object.keys(all).sort()).toEqual(['delete', 'edit', 'list', 'rules'])
     const nested = (schema: unknown): string[] => {
       if (!schema || typeof schema !== 'object') return []
       const props = (schema as { properties?: Record<string, unknown>; items?: unknown }).properties ?? {}
       return [
-        ...Object.keys(props).filter((key) => key === 'chat_id' || key === 'item_id'),
+        ...Object.keys(props).filter((key) => key === 'chat_id' || key === 'file' || key === 'item_id'),
         ...Object.values(props).flatMap(nested),
         ...nested((schema as { items?: unknown }).items),
       ]
@@ -107,12 +95,13 @@ describe('the folder\'s tools as tools.js gives them', () => {
     for (const [name, tool] of Object.entries(all)) {
       const props = tool.inputSchema.properties
       expect(tool.inputSchema.type, name).toBe('object')
-      expect('chat_id' in props || 'item_id' in props, `${name} names its chat or file`).toBe(true)
+      expect('chat_id' in props || 'file' in props, `${name} names its chat or file`).toBe(true)
+      expect('item_id' in props || 'item_ids' in props, `${name} names a file by its link (file), as every tool does`).toBe(false)
       if (props.chat_id) expect(props.chat_id, name).toMatchObject({ type: 'string', format: 'gugu-chat' })
-      if (props.item_id) expect(props.item_id, name).toMatchObject({ type: 'string', format: 'gugu-file' })
-      // edit and delete take item_id or item_ids (one of them, checked in run); every other tool requires its own.
-      if (props.item_ids) expect(props.item_ids, name).toMatchObject({ type: 'array', items: { type: 'string', format: 'gugu-file' } })
-      else expect(tool.inputSchema.required, name).toContain(props.chat_id ? 'chat_id' : 'item_id')
+      if (props.file) expect(props.file, name).toMatchObject({ type: 'string', format: 'gugu-file' })
+      // edit and delete take file or files (one of them, checked in run); every other tool requires its own.
+      if (props.files) expect(props.files, name).toMatchObject({ type: 'array', items: { type: 'string', format: 'gugu-file' } })
+      else expect(tool.inputSchema.required, name).toContain(props.chat_id ? 'chat_id' : 'file')
       for (const [key, value] of Object.entries(props)) expect(nested(value), `${name}.${key} hides a chat or a file inside`).toEqual([])
     }
   })
@@ -123,14 +112,16 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(calls[0]).toEqual(['list', { chat: CHAT }])
     expect(all).toMatchObject({ chat_id: CHAT, documents: 2, files: 1, total: 3, rows: '1-3', next: null })
     expect(all.items[0]).toEqual({
-      id: DOC, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, version: 1, by, updated_at: '2026-10-11T00:00:00Z',
-      link: `[notes &#91;v2&#93;.md](gugu-file://${DOC})`,
+      file: `gugu-file://${DOC}`, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, by, updated_at: '2026-10-11T00:00:00Z',
     })
     expect(await list!.run({ chat_id: CHAT, rows: '2' })).toMatchObject({ total: 3, rows: '1-2', next: '3-4' })
     expect(await list!.run({ chat_id: CHAT, rows: '3-4' })).toMatchObject({ rows: '3-3', next: null })
-    expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: { id: string }[] }).items.map((item) => item.id)).toEqual([PDF])
-    expect(((await list!.run({ chat_id: CHAT, kind: 'document', name: 'PRICE' })) as { items: { id: string }[] }).items.map((item) => item.id)).toEqual([SHEET])
+    expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: { file: string }[] }).items.map((item) => item.file)).toEqual([`gugu-file://${PDF}`])
+    expect(((await list!.run({ chat_id: CHAT, kind: 'document', name: 'PRICE' })) as { items: { file: string }[] }).items.map((item) => item.file)).toEqual([`gugu-file://${SHEET}`])
     await expect(list!.run({ chat_id: CHAT, rows: 'all' })).rejects.toThrow(/rows takes "20" or "21-40"/)
+    // A file that refuses every change says so; a writable one carries no read_only at all (the DOC row above).
+    ENTRIES[2] = entry(PDF, 'deck.pdf', 'binary', { readOnly: true })
+    expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: Record<string, unknown>[] }).items[0]).toMatchObject({ file: `gugu-file://${PDF}`, read_only: true })
   })
 
   // chat_id 的说明请 agent 给「the number people see」:agent 照着传 JSON 数字 211178(A/B 10-12)。那个数要在网关里变成
@@ -157,24 +148,25 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(calls).toHaveLength(1)
   })
 
-  // Content goes in with file_put (a file on this computer, its next version from the version downloaded): edit renames
-  // and moves, and says where a content change goes instead.
+  // Content goes in with file_put (a file on this computer, replacing the file downloaded): edit renames and moves, and
+  // says where a content change goes instead; read_only is fixed when a file is made.
   test('edit: name renames it; old/new or path is not edit\'s any more and says file_put, before the folder is asked', async () => {
     const { edit } = await tools()
-    expect(await edit!.run({ item_id: DOC, name: ' plan.md ' })).toMatchObject({ renamed: { id: DOC, name: 'plan.md' } })
+    expect(await edit!.run({ file: DOC, name: ' plan.md ' })).toMatchObject({ renamed: { file: `gugu-file://${DOC}`, name: 'plan.md' } })
     expect(calls.at(-1)).toEqual(['rename', { id: DOC }, 'plan.md'])
     const asked = calls.length
-    for (const args of [{ old: '## Two', new: '## Second' }, { path: '/tmp/deck-v2.pdf', expected_version: 1 }]) {
-      await expect(edit!.run({ item_id: DOC, ...args })).rejects.toThrow(/^edit renames and moves only\. To change what is in a file: message_download_file, change your copy, then file_put it back/)
+    for (const args of [{ old: '## Two', new: '## Second' }, { path: '/tmp/deck-v2.pdf' }]) {
+      await expect(edit!.run({ file: DOC, ...args })).rejects.toThrow(/^edit renames and moves only\. To change what is in a file: download_file, change your copy, then file_put it back/)
     }
+    await expect(edit!.run({ file: DOC, name: 'plan.md', read_only: false })).rejects.toThrow(/^read_only is fixed when a file is made and never changes\. For a writable copy of a read-only file: download_file, then file_put your copy as a new file$/)
     expect(calls).toHaveLength(asked)
     const params = Object.keys(edit!.inputSchema.properties).sort()
-    expect(params).toEqual(['item_id', 'item_ids', 'name'])
+    expect(params).toEqual(['file', 'files', 'folder', 'name'])
   })
 
-  test('delete: the file, by its id', async () => {
+  test('delete: the file, by its link', async () => {
     const { delete: remove } = await tools()
-    expect(await remove!.run({ item_id: PDF })).toEqual({ deleted: PDF })
+    expect(await remove!.run({ file: PDF })).toEqual({ deleted: `gugu-file://${PDF}` })
     expect(calls.at(-1)).toEqual(['remove', { id: PDF }])
   })
 })
@@ -208,8 +200,8 @@ describe('the tools and subfolders', () => {
     const all = (await list.run({ chat_id: CHAT })) as { documents: number; files: number; folders: number; items: { path: string; type: string }[] }
     expect(all).toMatchObject({ documents: 1, files: 1, folders: 1 })
     expect(all.items.map((row) => [row.path, row.type])).toEqual([['合同', 'folder'], ['合同/deck.pdf', 'binary'], ['notes.md', 'text']])
-    // A folder is listed and entered, never opened: no link to open it with; a file has one.
-    expect((all.items as { type: string; link?: string }[]).map((row) => row.type === 'folder' ? 'link' in row : typeof row.link)).toEqual([false, 'string', 'string'])
+    // Every row, a folder too, is named by its link: what edit and delete take.
+    expect((all.items as { file?: string }[]).map((row) => row.file)).toEqual([`gugu-file://${BOX}`, `gugu-file://${PDF}`, `gugu-file://${DOC}`])
     expect(calls.at(-1)).toEqual(['list', { chat: CHAT }])
     await list.run({ chat_id: CHAT, folder: '合同' })
     expect(calls.at(-1)).toEqual(['list', { chat: CHAT, folder: '合同' }])
@@ -217,27 +209,30 @@ describe('the tools and subfolders', () => {
     await expect(list.run({ chat_id: CHAT, folder: 3 })).rejects.toThrow(/folder is a folder's path/)
   })
 
-  test('edit\'s name with / moves it (a leading / to the top); a name the folder has is said in the agent\'s words', async () => {
+  test('edit\'s folder moves it (as file_put and message_send name a folder: a path from the top, "" the top); name only renames', async () => {
     const { edit } = await tools()
-    expect(await edit.run({ item_id: DOC, name: '合同/2026/notes.md' })).toMatchObject({ moved: { id: DOC, name: 'notes.md', path: '合同/2026/notes.md' } })
-    expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '合同/2026', name: 'notes.md' }])
-    await edit.run({ item_id: DOC, name: '/notes.md' })
-    expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '', name: 'notes.md' }])
-    // Ending in /: into that folder, its name kept (no name sent); / alone, the top.
-    expect(await edit.run({ item_id: DOC, name: '合同/' })).toMatchObject({ moved: { id: DOC } })
-    expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '合同' }])
-    await edit.run({ item_id: DOC, name: '/' })
+    expect(await edit.run({ file: DOC, folder: '合同/2026' })).toMatchObject({ moved: { file: `gugu-file://${DOC}`, name: 'notes.md' } })
+    expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '合同/2026' }])
+    // Moved and renamed at once.
+    await edit.run({ file: DOC, folder: '合同', name: 'n2.md' })
+    expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '合同', name: 'n2.md' }])
+    await edit.run({ file: DOC, folder: '' })
     expect(calls.at(-1)).toEqual(['move', { id: DOC }, { folder: '' }])
-    await expect(edit.run({ item_id: DOC, name: '合同/taken.md' })).rejects.toThrow(/already has a file of that name/)
-    // Control: a name without / renames in place, as before.
-    await edit.run({ item_id: DOC, name: 'plain.md' })
+    await expect(edit.run({ file: DOC, folder: '合同', name: 'taken.md' })).rejects.toThrow(/already has a file of that name/)
+    // The place is never in the name.
+    const asked = calls.length
+    await expect(edit.run({ file: DOC, name: '合同/notes.md' })).rejects.toThrow(/^name is the new name alone; where it goes is folder/)
+    await expect(edit.run({ file: DOC })).rejects.toThrow(/^give name \(rename\), folder \(move\), or both/)
+    expect(calls).toHaveLength(asked)
+    // Control: a name alone renames in place, as before.
+    await edit.run({ file: DOC, name: 'plain.md' })
     expect(calls.at(-1)).toEqual(['rename', { id: DOC }, 'plain.md'])
   })
 
 })
 
 // ws-batch(owner 11-05 msg:7d3bb92c):一组 id 挪进同一个文件夹 / 一起删;list 一次存下整份筛选结果。
-describe('several files at once: item_ids, and list save', () => {
+describe('several files at once: files, and list save', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, at) => `0d000000-0000-4000-8000-${String(at).padStart(12, '0')}`)
   let files: Record<string, unknown>
   beforeEach(() => {
@@ -249,25 +244,25 @@ describe('several files at once: item_ids, and list save', () => {
     }
   })
 
-  test('edit item_ids with a name ending in / moves them one by one, stopping at the first refusal and saying where', async () => {
+  test('edit files with a folder moves them one by one, stopping at the first refusal and saying where', async () => {
     const { edit } = await tools()
     const [a, b, c, d] = ids(4)
-    expect(await edit.run({ item_ids: [a, b], name: '证据/2026-10-30/' })).toEqual({ moved: 2 })
+    expect(await edit.run({ files: [a, b], folder: '证据/2026-10-30' })).toEqual({ moved: 2 })
     expect(calls).toEqual([['move', { id: a }, { folder: '证据/2026-10-30' }], ['move', { id: b }, { folder: '证据/2026-10-30' }]])
     calls.length = 0
-    expect(await edit.run({ item_ids: [a, b, c, d], name: '证据/' })).toEqual({ moved: 2, stopped_at: { id: c, error: expect.stringMatching(/already has a file of that name/) } })
+    expect(await edit.run({ files: [a, b, c, d], folder: '证据' })).toEqual({ moved: 2, stopped_at: { file: `gugu-file://${c}`, error: expect.stringMatching(/already has a file of that name/) } })
     expect(calls.map((call) => (call[1] as { id: string }).id)).toEqual([a, b, c])
   })
 
-  test('item_ids: one of item_id or item_ids, at most 200, and in edit only with a folder name ending in /', async () => {
+  test('files: one of file or files, at most 200, and in edit only with folder', async () => {
     const { edit, delete: remove } = await tools()
-    for (const args of [{ item_ids: ids(2), name: '证据/x.png' }, { item_ids: ids(2) }]) {
-      await expect(edit.run(args)).rejects.toThrow(/item_ids goes with a name ending in \/ alone/)
+    for (const args of [{ files: ids(2), folder: '证据', name: 'x.png' }, { files: ids(2), name: 'x.png' }]) {
+      await expect(edit.run(args)).rejects.toThrow(/files goes with folder alone/)
     }
-    await expect(edit.run({ item_id: DOC, item_ids: ids(1), name: '证据/' })).rejects.toThrow(/item_id \(one file\) or item_ids/)
-    await expect(remove.run({})).rejects.toThrow(/item_id \(one file\) or item_ids/)
-    await expect(edit.run({ item_ids: ids(201), name: '证据/' })).rejects.toThrow(/at most 200/)
-    await expect(remove.run({ item_ids: [] })).rejects.toThrow(/at least one/)
+    await expect(edit.run({ file: DOC, files: ids(1), folder: '证据' })).rejects.toThrow(/give file \(one\) or files/)
+    await expect(remove.run({})).rejects.toThrow(/give file \(one\) or files/)
+    await expect(edit.run({ files: ids(201), folder: '证据' })).rejects.toThrow(/at most 200/)
+    await expect(remove.run({ files: [] })).rejects.toThrow(/at least one/)
     expect(calls).toEqual([])
   })
 
@@ -276,10 +271,10 @@ describe('several files at once: item_ids, and list save', () => {
     const [a, b, c] = ids(3)
     const mine = new Set([a, c])
     files.canDelete = async (refs: { id: string }[]) => (calls.push(['canDelete', refs]), refs.map((ref) => mine.has(ref.id)))
-    await expect(remove.run({ item_ids: [a, b, c] })).rejects.toThrow(new RegExp(`^nothing was deleted: you may not delete ${b} `))
+    await expect(remove.run({ files: [a, b, c] })).rejects.toThrow(new RegExp(`^nothing was deleted: you may not delete gugu-file://${b} `))
     expect(calls).toEqual([['canDelete', [{ id: a }, { id: b }, { id: c }]]])
     calls.length = 0
-    expect(await remove.run({ item_ids: [a, c] })).toEqual({ deleted: 2 })
+    expect(await remove.run({ files: [a, c] })).toEqual({ deleted: 2 })
     expect(calls).toEqual([['canDelete', [{ id: a }, { id: c }]], ['remove', { id: a }], ['remove', { id: c }]])
   })
 
@@ -288,9 +283,69 @@ describe('several files at once: item_ids, and list save', () => {
     ENTRIES.splice(0, ENTRIES.length, ...ids(45).map((id, at) => entry(id, `shot-${at}.png`, 'binary')), entry(DOC, 'notes.md', 'text'))
     const answer = (await list.run({ chat_id: CHAT, kind: 'file', rows: '1-5', save: true }, { agent: AGENT })) as { total: number; saved_to: string }
     expect(answer).toEqual({ chat_id: CHAT, total: 45, saved_to: join(tmpdir(), 'gugu-workspace', AGENT.slice('user:'.length), CHAT, 'list.json') })
-    const saved = JSON.parse(readFileSync(answer.saved_to, 'utf8')) as { id: string; by: unknown; updated_at: string }[]
-    expect(saved.map((row) => row.id)).toEqual(ids(45))
+    const saved = JSON.parse(readFileSync(answer.saved_to, 'utf8')) as { file: string; by: unknown; updated_at: string }[]
+    expect(saved.map((row) => row.file)).toEqual(ids(45).map((id) => `gugu-file://${id}`))
     expect(saved[0]).toMatchObject({ by, updated_at: '2026-10-11T00:00:00Z' })
     await expect(list.run({ chat_id: CHAT, save: true })).rejects.toThrow(/^list: only an agent saves/)
+  })
+})
+
+describe('rules: a chat folder\'s rules, read and replaced', () => {
+  const RULES = 'match "/contracts/**" { deny delete }'
+  let saved: { chat: string; rules: string; revision: number; updatedAt: string | null; canEdit: boolean }
+  beforeEach(() => {
+    saved = { chat: CHAT, rules: RULES, revision: 3, updatedAt: '2026-12-05T00:00:00Z', canEdit: true }
+    const files = (globalThis as unknown as { gugu: { files: Record<string, unknown> } }).gugu.files
+    files.rules = async (place: unknown) => (calls.push(['rules', place]), saved)
+    files.setRules = async (place: unknown, text: string, options: { revision?: number }) => {
+      calls.push(['setRules', place, text, options])
+      if (text.includes('allow')) throw Object.assign(new Error('Folder rules, line 1, column 14: expected a statement: deny <operations> …'), { code: 'invalid', detail: { reason: 'rules-syntax', line: 1, column: 14 } })
+      if (options.revision !== undefined && options.revision !== saved.revision) throw coded('content-changed', 'The folder rules changed since revision 2 was read (now 3); read them again')
+      saved = { ...saved, rules: text, revision: saved.revision + 1 }
+      return saved
+    }
+  })
+
+  test('left without rules it reads: the text, its revision, whether this agent may change it', async () => {
+    const { rules } = await tools()
+    expect(await rules!.run({ chat_id: CHAT })).toEqual({ chat_id: CHAT, rules: RULES, revision: 3, can_edit: true, updated_at: '2026-12-05T00:00:00Z' })
+    expect(calls).toEqual([['rules', { chat: CHAT }]])
+    await expect(rules!.run({ chat_id: CHAT, revision: 3 })).rejects.toThrow('revision goes with rules: the text to save')
+    await expect(rules!.run({ chat_id: 211178 })).rejects.toThrow(/^chat_id is a chat's id or the number people see/)
+  })
+
+  test('with rules it replaces the whole text, at the revision read; "" ends them', async () => {
+    const { rules } = await tools()
+    const next = 'match "/**" { deny create if size > 1000000 }'
+    expect(await rules!.run({ chat_id: CHAT, rules: next, revision: 3 })).toEqual({ chat_id: CHAT, saved: true, rules: next, revision: 4, can_edit: true, updated_at: '2026-12-05T00:00:00Z' })
+    expect(calls).toEqual([['setRules', { chat: CHAT }, next, { revision: 3 }]])
+    expect(await rules!.run({ chat_id: CHAT, rules: '' })).toMatchObject({ saved: true, rules: '', revision: 5 })
+    expect(calls[1]).toEqual(['setRules', { chat: CHAT }, '', {}])
+    await expect(rules!.run({ chat_id: CHAT, rules: ['deny delete'] })).rejects.toThrow('rules is the whole text of the rules; "" ends them')
+  })
+
+  test('rules changed by someone else since they were read are not overwritten; text that does not parse says where', async () => {
+    const { rules } = await tools()
+    await expect(rules!.run({ chat_id: CHAT, rules: RULES, revision: 2 })).rejects.toThrow(/^the rules changed since that revision, and nothing was saved: read them again/)
+    await expect(rules!.run({ chat_id: CHAT, rules: 'match "/a" { allow create }' })).rejects.toThrow(/^Folder rules, line 1, column 14: expected a statement/)
+    expect(saved).toMatchObject({ rules: RULES, revision: 3 })
+  })
+
+  test('the description teaches the language within what a tool description may hold', async () => {
+    const { rules } = await tools()
+    expect(rules!.description.length).toBeLessThanOrEqual(2048)
+    for (const word of ['match "/contracts/**"', 'deny create, rename if', 'unless', 'create (', 'delete (', 'actor.role', 'r"regex"', '/附件']) expect(rules!.description, word).toContain(word)
+  })
+
+  test('a rename, a move or a delete a rule refuses says which statement, and where the rules are read', async () => {
+    const { edit, delete: remove } = await tools()
+    const refusal = () => Object.assign(new Error('A folder rule of this chat does not allow taking /contracts/a.pdf away. The rule (line 1, in match "/contracts/**"): deny delete. Read the chat\'s folder rules to see what is allowed here.'),
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'delete', path: '/contracts/a.pdf', match: '/contracts/**', line: 1, rule: 'deny delete' } })
+    const files = (globalThis as unknown as { gugu: { files: Record<string, unknown> } }).gugu.files
+    files.remove = async () => { throw refusal() }
+    files.move = async () => { throw refusal() }
+    const said = /The rule \(line 1, in match "\/contracts\/\*\*"\): deny delete\. .* — workspace__rules reads them\.$/
+    await expect(remove!.run({ file: PDF })).rejects.toThrow(said)
+    await expect(edit!.run({ file: PDF, folder: 'archive' })).rejects.toThrow(said)
   })
 })

@@ -14,7 +14,7 @@ import { useSenderAvatar } from '@session-chat/lib/sender-avatar';
 import { useAppName } from '@session-chat/lib/app-name';
 import { useChatName } from '@session-chat/lib/chat-name';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
-import { composerCardPreview } from '@gugu/core/shared/ui/taskCardModels';
+import { composerCardPreview } from '@gugu/core/shared/ui/agentCardModels';
 import type { ChatMessage } from '@session-chat/model';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
@@ -248,7 +248,7 @@ function channelLabel(facts: DeliveryReadFacts, translate: ChatTranslator, chatN
   }
   // 集体记忆对账第 12 条:App 的投递只有一种语义(没有「附带」那一档),标签也就一个。
   if (isAppRoute(facts.route)) return translate('transcript.deliveryViaExtension');
-  // 信封里的 chat 是群号(给 agent 寻址用的),人读群名:按来源链接里的对话 id 向宿主要名字(项目群就是项目名);
+  // 信封里的 chat 是群号(给 agent 寻址用的),人读群名:按来源链接里的对话 id 向宿主要名字;
   // 宿主不认得这个群就只说「来自群聊」,❌ 把群号写给人看。
   if (facts.chatKind === 'group') {
     const chatId = facts.sourceLink ? parseConversationLink(facts.sourceLink)?.chatId : undefined;

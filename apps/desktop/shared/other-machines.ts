@@ -1,4 +1,3 @@
-import type { AccountProject } from '@gugu/core/cloud/deviceProjects';
 import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 
 /**
@@ -7,6 +6,8 @@ import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnActio
 export type OtherMachines = {
   devices(): Promise<Array<{ deviceId: string; label: string; online: boolean; thisMachine: boolean }>>;
   isThisDevice(deviceId: string): Promise<boolean>;
+  /** The owner's folders on this machine mounted on one group (identity.list_my_mounts), in the order they were made. */
+  groupFolders(chatId: string): Promise<string[]>;
   appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
   /**
    * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。
@@ -26,9 +27,4 @@ export type OtherMachines = {
   appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
   /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
-  /**
-   * The account's projects with each machine's local project ids (identity.list_my_projects): how a local project id another
-   * machine reports is told as its project's id (project-public-id.ts).
-   */
-  accountProjects(): Promise<AccountProject[]>;
 };

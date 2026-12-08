@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
-import { currentOrLastSession } from '@main/core/extensions/extension-bridge';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import { decodeTmuxSessionName, getConfiguredTmuxSocketLabel, listTmuxSessionNames } from '@main/core/pty/tmux-session-name';
@@ -44,10 +43,13 @@ async function readLive(): Promise<{ live: LiveSession[]; withTerminals: Set<str
   // A side chat lives as long as its page (it ends with lifeEnd or its parent), never by idle reclaim.
   for (const { sessionId, parentId } of sessionLife().running()) {
     if (parentId !== null) continue;
-    const row = db.select({ projectId: sessions.projectId }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    const row = db.select({ projectId: sessions.projectId, runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!row) throw new Error(`idle reclaim: running session ${sessionId} has no row`);
-    live.push({ projectId: row.projectId, sessionId, runtime: 'acp', acpAtRest: acpAtRest(summaries.get(sessionId)) });
+    live.push(row.runtime === 'acp'
+      ? { projectId: row.projectId, sessionId, runtime: 'acp', acpAtRest: acpAtRest(summaries.get(sessionId)) }
+      : { projectId: row.projectId, sessionId, runtime: 'pty' });
   }
+  const lifeRunning = new Set(live.map((entry) => entry.sessionId));
   // 终端 pty 的中间段是它所属会话的 id(生命周期脚本那几个是工作区 id,碰不上任何会话)。
   const withTerminals = new Set<string>();
   for (const session of ptySessionRegistry.listActiveSessions()) {
@@ -58,7 +60,7 @@ async function readLive(): Promise<{ live: LiveSession[]; withTerminals: Set<str
       withTerminals.add(parsed.scopeId);
       continue;
     }
-    live.push({ projectId: parsed.projectId, sessionId: parsed.leafId, runtime: 'pty' });
+    if (!lifeRunning.has(parsed.leafId)) live.push({ projectId: parsed.projectId, sessionId: parsed.leafId, runtime: 'pty' });
   }
   // tmux outlives this host: tasks not reattached since restart have no PTY registry entry.
   if (getConfiguredTmuxSocketLabel()) {
@@ -81,8 +83,8 @@ function readFacts(sessionId: string): SessionFacts | null {
   const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
   if (!row || row.archivedAt) return null;
   const config = row.config;
-  // 恢复不回来的一律不停:provider session 已丢 / 等着重开 / 还在起动。
-  const settled = !config?.providerSessionState && !config?.pendingRestart && config?.spawnStartupState !== 'starting';
+  // 恢复不回来的一律不停:provider session 已丢 / 等着重开。
+  const settled = !config?.providerSessionState && !config?.pendingRestart;
   let resumable = false;
   if (settled) {
     if (row.runtime === 'acp') {
@@ -119,7 +121,7 @@ export function installIdleReclaim(sources: { agentStatus: StatusSource }): () =
     facts: readFacts,
     // 屏上的每一条(主窗那页、会话页上每一块、单独的窗、开在窗里的页签,渲染层报来的),加上最后显示的那条
     // (人离开了会话页,刚才看的那条仍留着,#6387)。❌ 只认主窗那一页:页签开在新窗口里审阅的会话会被当成没人看停掉。
-    onScreen: (sessionId) => sessionOnScreen(sessionId) || currentOrLastSession()?.sessionId === sessionId,
+    onScreen: sessionOnScreen,
     watchedRemotely: (sessionId) => sharedRemotePaneRoute().watching(sessionId),
     sessionsWithLiveTerminals: () => withTerminals,
     stop: async (target) => {
@@ -141,7 +143,7 @@ export function installIdleReclaim(sources: { agentStatus: StatusSource }): () =
     void reclaimer.tick().catch((error: unknown) => log.warn('idle reclaim: could not read live session processes', { error: String(error) }));
   }, IDLE_RECLAIM_TICK_MS);
   const offResume = onConfirmedSleep(sleep => reclaimer.resumedFromConfirmedSleep(sleep));
-  timer.unref?.();
+  timer.unref();
   return () => {
     clearInterval(timer);
     offResume();

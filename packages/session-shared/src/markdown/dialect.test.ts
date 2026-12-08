@@ -59,15 +59,15 @@ describe('markdown dialect', () => {
   it('reads a bare group file link as the same link its markdown form is', () => {
     const id = '3e393e34-4bfb-418f-9909-9bb9aca6970d';
     const urls = (text: string) => collect(run(text, { trust: 'chat' }), 'link').map((node) => ('url' in node ? node.url : ''));
-    expect(urls(`图在这里 gugu-file://${id}?v=1 请看`)).toEqual([`gugu-file://${id}?v=1`]);
-    expect(urls(`图在这里 [对比图](gugu-file://${id}?v=1) 请看`)).toEqual([`gugu-file://${id}?v=1`]);
+    expect(urls(`图在这里 gugu-file://${id} 请看`)).toEqual([`gugu-file://${id}`]);
+    expect(urls(`图在这里 [对比图](gugu-file://${id}) 请看`)).toEqual([`gugu-file://${id}`]);
     // Sentence punctuation after it stays prose (ASCII as GFM leaves it out of an autolink, CJK at the boundary).
-    expect(urls(`see gugu-file://${id}?v=2.`)).toEqual([`gugu-file://${id}?v=2`]);
-    const cjk = run(`在 gugu-file://${id}?v=3。下一句`, { trust: 'chat' });
-    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}?v=3`]);
+    expect(urls(`see gugu-file://${id}.`)).toEqual([`gugu-file://${id}`]);
+    const cjk = run(`在 gugu-file://${id}。下一句`, { trust: 'chat' });
+    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}`]);
     expect(textOf(cjk)).toContain('。下一句');
     // Two in one line, and a link inside inline code or one that names no file, stay as written.
-    expect(urls(`a gugu-file://${id} b gugu-file://${id}?v=4`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}?v=4`]);
+    expect(urls(`a gugu-file://${id} b gugu-file://${id}`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}`]);
     expect(urls(`\`gugu-file://${id}\` and gugu-file://not-a-file`)).toEqual([]);
   });
 
@@ -131,7 +131,7 @@ describe('markdown dialect', () => {
 
   it('keeps a group file\'s and a public web address\'s image in chat trust; any other image stays its text', () => {
     const file = 'gugu-file://3118ebd7-4ab7-47a5-a49f-347062317373';
-    const chat = run(`![pinned](${file}?v=1) ![latest](${file}) ![web](https://example.com/p.png) ![lan](http://192.168.1.2/p.png) ![local](http://nas.local/p.png) ![rel](p.png) ![data](data:image/png;base64,AAAA)`, { trust: 'chat' });
+    const chat = run(`![old link](${file}?v=1) ![file](${file}) ![web](https://example.com/p.png) ![lan](http://192.168.1.2/p.png) ![local](http://nas.local/p.png) ![rel](p.png) ![data](data:image/png;base64,AAAA)`, { trust: 'chat' });
     expect(collect(chat, 'image').map((node) => ('url' in node ? node.url : ''))).toEqual([`${file}?v=1`, file, 'https://example.com/p.png']);
     for (const literal of ['![lan](http://192.168.1.2/p.png)', '![local](http://nas.local/p.png)', '![rel](p.png)', '![data](data:image/png;base64,AAAA)']) expect(textOf(chat)).toContain(literal);
   });
@@ -184,6 +184,8 @@ describe('markdown dialect', () => {
     expect(hrefAfter(conversation)).toBe(conversation);
     const session = 'gugu://session/f531076b-76ad-4186-b6b0-e5f0d8963dba';
     expect(hrefAfter(session)).toBe(session);
+    // An agent's link to a file on this computer (render-verify #172: dropped, it drew as a link that clicked to nothing).
+    expect(hrefAfter('file:///Users/me/%E4%B8%AD.html')).toBe('file:///Users/me/%E4%B8%AD.html');
     expect(hrefAfter('javascript:alert(1)')).toBeUndefined();
     expect(hrefAfter('ab:x')).toBeUndefined();
     // An image may name a group's file (an App page's markdown draws it); no other new scheme reaches an image.

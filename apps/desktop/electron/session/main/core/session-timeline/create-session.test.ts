@@ -108,6 +108,12 @@ vi.mock('@main/core/projects/operations/project-folders', () => ({
         { workspaceId: 'ws-docs', kind: 'attached', path: '/work/docs', attachedAt: '2026-10-20T00:00:00.000Z' },
       ]
     : undefined,
+  getProjectOwningAttachedFolder: async (path: string) => path === '/work/docs' ? { id: 'proj-1' } : undefined,
+}));
+
+vi.mock('@main/core/projects/operations/getProjects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@main/core/projects/operations/getProjects')>()),
+  getLocalProjectByPath: async (path: string) => path === '/work/site' ? { id: 'proj-1' } : undefined,
 }));
 
 vi.mock('@main/core/sessions/name-generation/generateSessionName', () => ({ generateRandom: () => 'task-name' }));
@@ -216,7 +222,7 @@ const readAuth = async () => {
   return result.success ? result.data ?? null : null;
 };
 
-const { createSession, createModels, startSession, createAttachmentDraft, autoReviewOffReason } = await import('./create-session');
+const { createSession, createModels, startSession, autoReviewOffReason } = await import('./create-session');
 const { AgentInstallFailedError } = await import('@main/core/agents/ensure-agent-installed');
 
 describe('createSession reasoning effort validation', () => {
@@ -335,7 +341,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     expect(state.createParams[1]).not.toHaveProperty('birthGroup');
   });
 
-  // OpenDCAI/gugu#446 手机在项目里派任务:首句落成那个群里的任务卡(稳定 id 回给手机),agent 坐任务座位。
+  // OpenDCAI/gugu#446 手机在项目里派任务:首句落成那个群里的 Agent 卡(稳定 id 回给手机),agent 坐任务座位。
   it('派任务:首句带上卡的稳定 id 与派出的群,进群坐任务座位,卡的 id 回给发起方', async () => {
     const result = await createSession(
       { projectId: 'proj-1', harness: 'codex', prompt: '修好登录页', sessionView: 'general', chatId: 'chat-project-1', taskChatId: 'chat-project-1' },
@@ -399,6 +405,17 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     const rejected = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/elsewhere' }, { ensureAgentInstalled: async () => {} });
     expect(rejected).toMatchObject({ ok: false, error: { code: 'folder_not_in_project' } });
     expect(state.createParams).toHaveLength(1);
+  });
+
+  // The phone sends only the folder it picked (no project): the session starts in that folder's project, ❌ the task workspace.
+  it('cwd without a project: the folder decides the project; a folder of no project is refused, nothing written', async () => {
+    await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/work/docs' }, { ensureAgentInstalled: async () => {} });
+    expect(state.createParams[0]).toMatchObject({ projectId: 'proj-1', workspaceConfig: { workspace: { kind: 'repository-instance', workspaceId: 'ws-docs' } } });
+    await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/work/site' }, { ensureAgentInstalled: async () => {} });
+    expect(state.createParams[1]).toMatchObject({ projectId: 'proj-1', workspaceConfig: { workspace: { workspaceId: 'ws-1' } } });
+    const rejected = await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/elsewhere' }, { ensureAgentInstalled: async () => {} });
+    expect(rejected).toMatchObject({ ok: false, error: { code: 'folder_not_in_project' } });
+    expect(state.createParams).toHaveLength(2);
   });
 
   it('已经装好:不去装', async () => {
@@ -611,47 +628,37 @@ describe('mobile creation Fast reaches the shared initial document', () => {
 });
 
 
-describe('attachment draft creation preflight and deferred launch', () => {
-  const sessionId = '4f405045-a722-4eef-a2e3-bf9cf8772294';
+describe('a first turn with files', () => {
   const messageId = 'cd19884e-fbc1-48b4-a9e8-50ef2774fe35';
+  const photoLine = '[photo.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
   beforeEach(() => {
     state.agentStatus = 'available'; state.calls = []; state.createParams = []; state.commitCount = 0; state.finalizeCount = 0;
     state.lifeEnqueued = []; state.lifeEnqueueError = null; state.acpStart = { success: true };
-    probe.fast = true; probe.efforts = []; probe.modelEfforts = {};
+    probe.fast = false; probe.efforts = []; probe.modelEfforts = {};
   });
-  afterEach(() => { probe.fast = false; probe.efforts = []; probe.modelEfforts = {}; });
-  it.each(['general', 'code'] as const)('%s: preserves native Fast and stable IDs without queuing a caption or starting', async sessionView => {
-    const beforeCommit = vi.fn(async () => { expect(state.commitCount).toBe(0); });
-    const result = await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra',
-      prompt: 'caption', sessionView, fastMode: true, initialMessageId: messageId, taskChatId: 'source-group' },
-    { sessionId, attachmentNames: ['photo.png'], beforeCommit });
-    expect(result).toMatchObject({ ok: true, value: { conversationId: sessionId, taskMessageId: messageId } });
-    expect(beforeCommit).toHaveBeenCalledOnce(); expect(state.commitCount).toBe(1); expect(state.finalizeCount).toBe(1);
-    const initial = (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
-    expect(initial).toMatchObject({ id: sessionId, initialMessageId: messageId, fastMode: true, platformModel: null, origin: { kind: 'create', firstUtterance: 'caption' } });
-    expect(initial).not.toHaveProperty('initialQueue'); expect(initial).not.toHaveProperty('initialPrompt');
-    expect(state.lifeEnqueued).toEqual([]); expect(state.calls).toEqual(['prepareCreateSession']);
-  });
-  it('uses the real file names for an attachment-only first utterance while keeping it unadmitted', async () => {
-    expect((await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId },
-      { sessionId, attachmentNames: ['photo.png', 'notes.txt'], beforeCommit: async () => {} })).ok).toBe(true);
-    expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } } } });
+  const initial = () => (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
+  it('files for the DM: created with no first turn, the file names its first utterance; the caller sends the turn', async () => {
+    expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId, fileNames: ['photo.png', 'notes.txt'] })).ok).toBe(true);
+    expect(initial()).toMatchObject({ initialMessageId: messageId, origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } });
+    expect(initial()).not.toHaveProperty('initialQueue'); expect(initial()).not.toHaveProperty('initialPrompt');
     expect(state.lifeEnqueued).toEqual([]);
   });
-  it('does not commit or launch if durable registration beforeCommit fails', async () => {
-    const denied = Object.assign(new Error('durable registration denied'), { code: 'EACCES' });
-    await expect(createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: 'caption' },
-      { sessionId, attachmentNames: ['photo.png'], beforeCommit: async () => { throw denied; } })).rejects.toBe(denied);
-    expect(state.commitCount).toBe(0); expect(state.finalizeCount).toBe(0); expect(state.lifeEnqueued).toEqual([]);
+  it('files already in the card\'s chat: linked after the first turn\'s words; the words title it', async () => {
+    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: `look\n\n${photoLine}`, taskChatId: 'source-group' });
+    expect(result).toMatchObject({ ok: true, value: { taskMessageId: expect.any(String) } });
+    expect(initial()).toMatchObject({ taskChatId: 'source-group', origin: { kind: 'create', firstUtterance: 'look' },
+      initialQueue: [{ text: `look\n\n${photoLine}`, origin: 'manual' }] });
+  });
+  it('a client from before the links sends files beside the words: they become its file lines (legacy shim)', async () => {
+    const legacy = { itemId: 'item-photo', name: 'photo.png', mimeType: 'image/png', sizeBytes: 3, promptText: '[附件] photo.png (image/png)' };
+    expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', taskChatId: 'source-group', files: [legacy] } as never)).ok).toBe(true);
+    expect(initial()).toMatchObject({ initialQueue: [{ text: 'look\n\n[photo.png](gugu-file://item-photo)', origin: 'manual' }] });
   });
   it.each([
-    { model: 'platform:deep', fastMode: true, code: 'fast_rejected' },
-    { model: 'gpt-6-astra', effort: 'not-offered', code: 'effort_rejected' },
-  ])('retains ordinary preflight rejection $code before registration', async ({ code, ...choice }) => {
-    const beforeCommit = vi.fn(async () => {});
-    expect(await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: 'caption', ...choice },
-      { sessionId, attachmentNames: ['photo.png'], beforeCommit })).toMatchObject({ ok: false, error: { code } });
-    expect(beforeCommit).not.toHaveBeenCalled(); expect(state.commitCount).toBe(0); expect(state.createParams).toEqual([]);
+    { fileNames: [''] },
+  ])('refuses first-turn files it cannot carry: %o', async (fields) => {
+    expect(await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', ...fields })).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    expect(state.createParams).toEqual([]);
   });
   it('keeps ordinary creation on the existing first-message admission path', async () => {
     expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'ordinary' })).ok).toBe(true);

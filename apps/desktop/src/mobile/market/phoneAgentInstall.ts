@@ -1,7 +1,7 @@
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import type { LibraryAgentsRpc } from '@renderer/features/library/library-host'
-import type { MarketAgentInstallPlan } from '@renderer/features/extensions/panel/market-agent-install-plan'
+import type { MarketAgentInstallPlan } from '@renderer/features/apps/panel/market-agent-install-plan'
 import { getAgentInstallErrorPresentation, getAgentUpdateErrorPresentation } from '@renderer/features/settings/agents-page/agent-install'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { AgentInstallError, AgentUpdateError } from '@shared/core/agents/agent-payload'
@@ -34,7 +34,7 @@ export async function runPhoneAgentInstall(
       log.info({ ...context, elapsedMs: Math.round(performance.now() - started) }, `Agent operation completed (${operationLabel})`)
       return true
     }
-    if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('extensions.tileNeedsApp'))
+    if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('apps.tileNeedsApp'))
     const { error } = result
     const options = { translate: translateSessionMessage }
     const presentation = plan.kind === 'update'
@@ -47,7 +47,7 @@ export async function runPhoneAgentInstall(
     const detail = messageForUser(presentation.message)
     // Android's WebView logcat prints object arguments as [object Object].
     log.warn({ ...context, stage, type: error.type, phase: lastPhase,
-      hostStage, lastProgress, elapsedMs: Math.round(performance.now() - started), error: detail,
+      hostStage, lastProgress, elapsedMs: Math.round(performance.now() - started), error: detail, diagnostic: presentation.diagnostic,
     }, `Host did not complete agent operation (${operationLabel}, ${error.type}, ${phase ?? hostStage ?? 'unknown phase'}) ${detail}`)
     throw new Error(detail)
   } catch (error) {

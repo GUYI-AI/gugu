@@ -1,11 +1,11 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { Unplug, X } from '@/lib/icons'
 import { useState } from 'react';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Button } from '@renderer/lib/ui/button';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { localizedManifestText } from '@shared/extensions/catalog';
@@ -106,17 +106,17 @@ export function UnavailableTabPlaceholder({
       // (registry → providers → app state, which opens IPC on construction) into
       // every surface that can show a placeholder — CI saw it as unhandled IPC
       // errors in an unrelated titlebar test.
-      const { setExtensionEnabled } = await import(
-        '@renderer/features/extensions/set-extension-enabled'
+      const { setAppEnabled } = await import(
+        '@renderer/features/apps/set-app-enabled'
       );
       // The provider registers again and PaneStore promotes this very tab in place.
-      await setExtensionEnabled(manifest, true);
+      await setAppEnabled(manifest, true);
     } catch (error) {
       log.error('extension enable refused:', error);
       toast({
-        title: translate('extensions.switchFailed'), description: messageForUser(error),
+        title: translate('apps.switchFailed'), description: messageForUser(error),
         tier: 'error',
-        action: { label: translate('extensions.retry'), onClick: () => void enable() },
+        action: { label: translate('apps.retry'), onClick: () => void enable() },
       });
     } finally {
       setEnabling(false);
@@ -150,8 +150,8 @@ export function UnavailableTabPlaceholder({
         <div className="flex items-center gap-2">
           {notEnabled && (
             <Button size="sm" disabled={enabling} onClick={() => void enable()}>
-              {enabling && <Spinner className="size-3" />}
-              {translate(enabling ? 'tabs.enabling' : 'tabs.enableExtension')}
+              {enabling && <LoadingIndicator size="inline" className="size-3" />}
+              {translate(enabling ? 'tabs.enabling' : 'tabs.enableApp')}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={onClose}>

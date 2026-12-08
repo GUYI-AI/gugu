@@ -2,11 +2,15 @@ import type { TFunction } from 'i18next'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { serverDenial, messageForUser } from '@/lib/userFacingError'
-import type { Notice } from '@/lib/notices'
+import type { TransientNoticeSpec } from '@/lib/notices'
+import { folderRuleSendRefusal } from '@/lib/files/folderRuleRefusal'
 
 /** Diagnostics stay in the send log. Only recognized failures select user copy. */
 export function chatSendFailureReason(error: unknown, t: TFunction<'messaging'>): string {
   if (serverDenial(error)) return messageForUser(error)
+  // A sent file lands in the chat's folder, where a folder rule can refuse it: the server says which statement.
+  const refused = folderRuleSendRefusal(error)
+  if (refused) return refused
   if (error instanceof AttachmentsError) {
     if (error.code === 'too_large' || error.status === 413) return t('composer.failureReason.tooLarge')
     if (error.status === 401) return t('composer.failureReason.signIn')
@@ -26,7 +30,7 @@ function fileLabel(file: File, t: TFunction<'messaging'>): string {
 }
 
 /** The caller passes only uncommitted batch entries; repeated filenames remain separate files. */
-export function chatSendFailureNotice(files: File[], error: unknown, t: TFunction<'messaging'>): Notice {
+export function chatSendFailureNotice(files: File[], error: unknown, t: TFunction<'messaging'>): TransientNoticeSpec {
   const guidance = chatSendFailureReason(error, t)
   if (files.length === 0) return { tier: 'error', title: t('composer.sendFailed', { guidance }) }
   if (files.length === 1) return { tier: 'error', title: t('composer.fileSendFailed', { file: fileLabel(files[0], t), guidance }) }

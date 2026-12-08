@@ -58,6 +58,7 @@ export class BrowserTabResource implements TabResource {
     // page itself, so switching back or the next restoration cannot reload an obsolete saved URL.
     this._unsubscribePageState = events.on(browserPageEventChannel, (event) => {
       if (event.browserId !== this.browserId) return;
+      if (event.type === 'closed') { void handle.close({ force: true }); return; }
       if (!['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-stop-loading'].includes(event.type)) return;
       browserSessionStore.updateSession(this.browserId, {
         currentUrl: event.state.url,
@@ -70,9 +71,11 @@ export class BrowserTabResource implements TabResource {
     // Subscribe to open-in-new-tab requests for this browser.
     this._unsubscribeOpenInNewTab = events.on(
       browserOpenInNewTabChannel,
-      ({ sourceBrowserId, url }: { sourceBrowserId: string; url: string }) => {
+      ({ sourceBrowserId, url, browserId }: { sourceBrowserId: string; url: string; browserId?: string }) => {
         if (sourceBrowserId !== this.browserId) return;
-        handle.open('browser', { initialUrl: url }, { intent: 'newTab' });
+        // A page this one opened (browserId) stays in this tab's browser profile: it already runs in its partition.
+        const opened = browserId ? { browserId, profileId: browserSessionStore.getSession(this.browserId)?.profileId } : {};
+        handle.open('browser', { initialUrl: url, ...opened }, { intent: 'newTab' });
       }
     );
 
@@ -86,7 +89,7 @@ export class BrowserTabResource implements TabResource {
           if (!page) return;
           const touched =
             event.update.kind === 'resync' ||
-            touchesPageAssets(page, event.update.changes.map((change) => change.path), true);
+            touchesPageAssets(page, event.update.changes.map((change) => change.path));
           if (touched) browserControlsRegistry.get(this.browserId)?.adapter?.reload();
         })
       : () => {};

@@ -2,7 +2,7 @@ import { lazy, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } 
 import { useTranslation } from 'react-i18next'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
-import { refreshFailure, replica, useReplica, type Reading } from '../../lib/replica'
+import { refreshFailure, replica, useReplica } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
@@ -12,15 +12,16 @@ import { quoteSummary } from '../chat/quoteSummary'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
-import { conversationLink, groupFileLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
-import type { ChatItem, Device, MessageItem } from '@gugu/core/shared/types/chat'
+import { linkedFileReading, unreadableFileLabel } from './linkedFileReading'
+import { groupFileLink, parseGroupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
-import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices, type DeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
 import { useChatPreviewHover } from '../chatPreviewHover'
@@ -64,26 +65,22 @@ type DrawProps = {
  */
 export function LinkPill({ messageChat, ...props }: DrawProps & { accountId: string; messageChat?: string }) {
   const target = linkPillTarget(props.href)
-  if (target?.kind === 'file') return <FilePill {...props} itemId={target.itemId} version={target.version} />
+  if (target?.kind === 'file') return <FilePill {...props} itemId={target.itemId} />
   if (target?.kind === 'msg') return messageChat ? <MessagePrefixPill {...props} chatId={messageChat} prefix={target.prefix} /> : <>{props.children}</>
   if (target?.kind === 'chat') return <ChatPill {...props} chatId={target.chatId} messageId={target.messageId} />
   if (target?.kind === 'session') return <SessionPill {...props} sessionId={target.sessionId} />
   return <>{props.children}</>
 }
 
-function FilePill({ href, onClick, children, rest, itemId, version }: DrawProps & { accountId: string; itemId: string; version?: number }) {
-  const { t } = useTranslation('messaging')
-  const reading = useReplica(chatFileMetadata, [itemId, version ?? null])
-  const file = reading.state === 'value' ? reading.value : null
-  const ready = file?.status === 'ready' ? file.revision : null
-  // A failed read, or one again failing over the name read before (it stays drawn): greyed with the reason (❌ drawn as current).
-  const reason = refreshFailure(reading) ? t('attachmentView.fileUnavailable')
-    : file && file.status !== 'ready' ? t(file.status === 'gone' ? 'attachmentView.fileGone' : file.status === 'expired' ? 'attachmentView.fileExpired' : 'attachmentView.fileMissing')
-      : ready?.source === 'local' && ready.host_online === false ? t('attachmentView.holderOffline', { machine: ready.host_label ?? t('attachmentView.holderMachine') }) : null
+function FilePill({ href, onClick, children, rest, itemId }: DrawProps & { accountId: string; itemId: string }) {
+  const reading = useReplica(chatFileMetadata, [itemId])
+  const { name: read, reason } = linkedFileReading(reading.state === 'value' ? reading.value : null, refreshFailure(reading) !== null)
   // Named the way the file list names it (GroupFileName, 摩擦单 F39): the file's own name once read, the link's words before.
-  const name = ready?.file_name ?? (typeof children === 'string' ? children : null)
-  return <MentionPill href={href} file={name ?? ''} title={reason ?? ready?.file_name ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
-    {name !== null ? <GroupFileName name={name} /> : children}
+  // A bare link's words are the link itself, no name: unread, it says what it is instead of showing the id.
+  const words = typeof children === 'string' && !parseGroupFileLink(children) ? children : null
+  const name = read ?? words
+  return <MentionPill href={href} file={name ?? ''} title={reason ?? read ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
+    {name !== null ? <GroupFileName name={name} /> : reason !== null ? unreadableFileLabel() : children}
   </MentionPill>
 }
 
@@ -94,17 +91,18 @@ function FilePill({ href, onClick, children, rest, itemId, version }: DrawProps 
 function MessagePrefixPill({ href, onClick: _unresolved, children, rest, accountId, chatId, prefix }: DrawProps & { accountId: string; chatId: string; prefix: string }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const identities: Partial<typeof identitiesById> = identitiesById
   const reading = useReplica(linkedMessagePrefix, [chatId, prefix])
   const found = reading.state === 'value' ? reading.value : null
   if (found?.length === 1) {
-    const href = conversationLink(chatId, found[0]!.id)
+    const href = storedMessageLink(chatId, found[0]!.id)
     return <ChatPill href={href} onClick={(event) => { event.preventDefault(); openMessage(found[0]!) }} rest={rest} accountId={accountId} chatId={chatId} messageId={found[0]!.id}>{children}</ChatPill>
   }
   if (found?.length === 0 || reading.state === 'error') return <span title={t('linkPill.noSuchMessage', { prefix: `msg:${prefix}` })}>{children}</span>
   if (!found) return <>{children}</>
   return <SeveralPill href={href} icon={MESSAGE_MARK} title={t('linkPill.severalMessages', { count: found.length, prefix: `msg:${prefix}` })}
     label={t('linkPill.messages', { count: found.length })}
-    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identitiesById[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
+    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
 }
 
 /** Several a short id names: the same pill as one, saying how many; it opens the candidates (owner 2026-11-16: one look). */
@@ -129,8 +127,8 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
  * viewer, over the chat), since the pill names it by the file; any other message is gone to in its chat.
  */
 function openMessage(row: MessageItem): void {
-  if (row.file_item_id) followLink(groupFileLink(row.file_item_id, { version: row.file_version }), { message: row })
-  else followLink(conversationLink(row.chat_id, row.id))
+  if (row.file_item_id) followLink(groupFileLink(row.file_item_id), { message: row })
+  else followLink(storedMessageLink(row.chat_id, row.id))
 }
 
 /** A message as a pill names it: `sender: its first words`. */
@@ -148,71 +146,40 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   const joined = chats.find(row => row.id === chatId)
   const topic = useReplica(readableTopic, messageId || joined ? null : [chatId])
   const reading = useReplica(messageById, messageId ? [messageId] : null)
-  const message = { data: reading.state === 'value' ? reading.value : undefined, isError: refreshFailure(reading) !== null, isSuccess: reading.state === 'value' }
-  const { label, icon, unavailable, open } = messageId
-    ? messagePillProjection(message, chatId, children, identitiesById, onClick, t)
-    : chatPillProjection(joined, topic, children, identitiesById, onClick, t)
+  const message = () => {
+    const data = reading.state === 'value' ? reading.value : null
+    // The same checks as opening the link (useLinkNavigation): a live message in that chat.
+    const row = data && data.chat_id === chatId && !data.retracted_at ? data : null
+    const unavailable = refreshFailure(reading) !== null || (reading.state === 'value' && !row)
+    // A failed refresh keeps a previously read message's name, greyed.
+    const label = row
+      ? messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
+      : unavailable ? t('linkPill.messageUnavailable') : children
+    const open: DrawProps['onClick'] = row?.file_item_id ? (event) => { event.preventDefault(); openMessage(row) } : onClick
+    return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }
+  }
+  const chat = () => {
+    const listed = joined ?? (topic.state === 'value' ? topic.value : null)
+    if (!listed) {
+      const unavailable = topic.state !== 'unknown'
+      return { label: unavailable ? t('linkPill.chatUnavailable') : children, icon: null, unavailable, open: onClick }
+    }
+    const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
+    // A direct chat is named by the one on the other side, as the chat list names it.
+    const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
+    // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
+    const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
+    return { label, icon, unavailable: false, open: onClick }
+  }
+  const { label, icon, unavailable, open } = messageId ? message() : chat()
   // A chat the reader is in previews its last messages on hover (no native tooltip over it); a message link names its message already.
-  const previewed = messageId ? undefined : chats.find(row => row.id === chatId)
+  const previewed = messageId ? undefined : joined
   const preview = useChatPreviewHover(chatLinkPreviewCard, previewed, 'bottom')
   return <>
     <MentionPill href={href} icon={icon} title={previewed ? undefined : unavailable ? t('linkPill.unavailable') : typeof label === 'string' ? label : ''} unavailable={unavailable} onClick={open}
       rest={{ ...rest, ...preview.hover }}>{label}</MentionPill>
     {preview.card}
   </>
-}
-
-type LinkPillTranslate = ReturnType<typeof useTranslation<'messaging'>>['t']
-type LinkPillIdentities = Readonly<Record<string, DisplayIdentity>>
-
-function messagePillProjection(
-  message: { data: MessageItem | null | undefined; isError: boolean; isSuccess: boolean }, chatId: string, children: ReactNode,
-  identitiesById: LinkPillIdentities, onClick: DrawProps['onClick'], t: LinkPillTranslate,
-) {
-  let label = children
-  let open = onClick
-  // The same checks as opening the link (useLinkNavigation): a live message in that chat.
-  const row = message.data && message.data.chat_id === chatId && !message.data.retracted_at ? message.data : null
-  const unavailable = message.isError || (message.isSuccess && !row)
-  if (row) label = messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
-  if (row?.file_item_id) open = (event) => { event.preventDefault(); openMessage(row) }
-  // A read that fails over a previously read name keeps that name, greyed.
-  if (unavailable && !row) label = t('linkPill.messageUnavailable')
-  return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }
-}
-
-function chatPillProjection(
-  joined: ChatItem | undefined, topic: Reading<ChatItem | null>, children: ReactNode,
-  identitiesById: LinkPillIdentities, onClick: DrawProps['onClick'], t: LinkPillTranslate,
-) {
-  const listed = joined ?? (topic.state === 'value' ? topic.value : null)
-  if (!listed) {
-    const unavailable = topic.state !== 'unknown'
-    return { label: unavailable ? t('linkPill.chatUnavailable') : children, icon: null, unavailable, open: onClick }
-  }
-
-  // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
-  const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
-  // A direct chat is named by the one on the other side, as the chat list names it.
-  const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
-  const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
-    : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
-  return { label, icon, unavailable: false, open: onClick }
-}
-
-/** SessionPill's read of the session directory: the sessions its link names, and whether that is still being read. */
-function sessionLinkListing(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>, short: boolean, sessionId: string) {
-  const rows = directoryRows(devices, live)
-  // Only the short form is a prefix: a link names its session whole.
-  const found = (short ? idPrefixMatches(sessionId, rows, (row) => row.session.conversationId).map(([, row]) => row) : rows.filter((row) => row.session.conversationId === sessionId))
-    .map(({ deviceId, session }): SessionLinkSubject => {
-      // Where it runs, as the directory knows it: its workspace, else its project's folder on that machine.
-      const device = devices.find((row) => row.device_id === deviceId)
-      const project = device ? deviceSessionsOf(device, live).projects.find((row) => row.id === session.projectId) : undefined
-      return { id: session.conversationId, title: session.title, deviceId, deviceLabel: device?.label ?? deviceId, workspacePath: session.cwd, projectPath: project?.path }
-    })
-  // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
-  return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
 }
 
 /**
@@ -226,7 +193,19 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
   const { t } = useTranslation('messaging')
   const devices = useDirectoryDevices()
   const short = parseShortRef(href) !== null
-  const listed = useDeviceSessions((live) => sessionLinkListing(devices, live, short, sessionId))
+  const listed = useDeviceSessions((live) => {
+    const rows = directoryRows(devices, live)
+    // Only the short form is a prefix: a link names its session whole.
+    const found = (short ? idPrefixMatches(sessionId, rows, (row) => row.session.conversationId).map(([, row]) => row) : rows.filter((row) => row.session.conversationId === sessionId))
+      .map(({ deviceId, session }): SessionLinkSubject => {
+        // Where it runs, as the directory knows it: its workspace, else its project's folder on that machine.
+        const device = devices.find((row) => row.device_id === deviceId)
+        const project = device ? deviceSessionsOf(device, live).projects.find((row) => row.id === session.projectId) : undefined
+        return { id: session.conversationId, title: session.title, deviceId, deviceLabel: device?.label ?? deviceId, workspacePath: session.cwd, projectPath: project?.path }
+      })
+    // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
+    return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
+  })
   // A Ctrl/Cmd-click opens it beside what the screen view shows, as every link and row does (Markdown's besideLink).
   const open = (id: string, beside = false) => followLink({ kind: 'session', sessionId: id, ...(beside ? { beside: true as const } : {}) })
   // The one session it names shows its identity card on hover (no native tooltip over it); several have no card.

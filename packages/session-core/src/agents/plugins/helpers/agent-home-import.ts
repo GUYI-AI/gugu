@@ -3,6 +3,7 @@ import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
+import { parseEnv } from 'node:util';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomeGroupId, AgentHomeImportPath } from '../capabilities/session-bundle';
@@ -18,24 +19,24 @@ import {
 export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
-import {
-  AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
+import { AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
 export const AGENT_HOME_MARKER = '.gugu-agent-home.json';
-export const AGENT_HOME_PENDING = '.gugu-agent-home.pending.json';
 const FILE_LIMIT = 50 * 1024 * 1024;
 
 export class AgentHomeNotImported extends Error {
-  readonly code: typeof AGENT_HOME_NOT_IMPORTED | typeof AGENT_HOME_IMPORT_REQUIRED;
-  constructor(readonly providerId: string, options?: ErrorOptions & { choiceRequired?: boolean }) {
-    super(`In Settings → Subscriptions, import local configuration or sign in to ${providerId}. On a server, run gugu-server agent-home import ${providerId} to import, or use its sign-in flow if you chose Skip.`, options);
+  readonly code = AGENT_HOME_NOT_IMPORTED;
+  constructor(readonly providerId: string, options?: ErrorOptions) {
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with gugu-server agent-home import ${providerId}.`, options);
     this.name = 'AgentHomeNotImported';
-    this.code = options?.choiceRequired ? AGENT_HOME_IMPORT_REQUIRED : AGENT_HOME_NOT_IMPORTED;
   }
 }
 export type AgentHomeImportStage = 'configuration' | 'history' | 'sign-in' | 'marker';
+
+/** Gugu's copy of an item already differs from what would be imported: it is the person's, and is never replaced. */
+class ManagedConfigurationDiffers extends Error {}
 
 export class AgentHomeMigrationFailure extends Error {
   constructor(readonly stage: AgentHomeImportStage, cause: unknown) {
@@ -48,7 +49,7 @@ export type AgentHomeImportIssue = {
   path: string;
   reason:
     | 'symlink' | 'sensitive' | 'database' | 'tooLarge' | 'sourceChanged' | 'unreadable'
-    | 'excluded' | 'historyLimit';
+    | 'excluded' | 'historyLimit' | 'kept';
 };
 export type AgentHistoryImportSummary = { imported: number; skipped: number; sessionBytes: number; limitBytes: number };
 export type AgentHomeMarker = {
@@ -72,7 +73,7 @@ type Item = {
   linkTarget?: string;
   sourceFile?: string; sourceRoot?: string;
 };
-type SnapshotItem = Item & { bytes: Buffer };
+type SnapshotItem = Item & { bytes: Buffer; source?: Buffer };
 export type AgentHomeDiffState =
   | 'unchanged' | 'userChanged' | 'guguChanged' | 'bothChanged' | 'userAdded' | 'userDeleted';
 export type AgentHomeDiffEntry = { id: string; path: string; group: AgentHomeGroupId; state: AgentHomeDiffState; uncertain?: boolean; revision: string;
@@ -171,7 +172,7 @@ async function snapshot(root: string, path: string, limit = FILE_LIMIT, signal?:
     const before = await disk.lstat(path);
     if (!before.isFile()) return null;
     if (before.size > limit) throw Object.assign(new Error('Import file exceeds size limit'), { code: 'EFBIG' });
-    const handle = await disk.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await disk.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const opened = await handle.stat();
       if (opened.ino !== before.ino || opened.dev !== before.dev) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
@@ -222,245 +223,187 @@ type CollectOptions = {
   signal?: AbortSignal;
 };
 type ImportDeclarations = ReturnType<typeof importDeclarations>;
-type ImportContext = {
-  home: ResolvedAgentHome; options: CollectOptions; root: string; declarations: ImportDeclarations; seen: Set<string>;
-  items: Item[]; issues: AgentHomeImportIssue[]; directories: { path: string; mode: number }[];
-  mcpSecrets: Set<string>; mcpNames: Set<string>; projectMcpCount: number; newestMtime: number;
-};
-
 async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
+  const items: Item[] = [], issues: AgentHomeImportIssue[] = [], directories: { path: string; mode: number }[] = [];
+  const mcpSecrets = new Set<string>(), mcpNames = new Set<string>(), seen = new Set<string>();
+  let newestMtime = 0, projectMcpCount = 0;
   const declarations = importDeclarations(home, options.groups);
-  const root = options.root ?? (await realSource(home.userConfigRoot));
-  const context: ImportContext = {
-    home, options, root, declarations, seen: new Set(),
-    items: [], issues: [], directories: [], mcpSecrets: new Set(), mcpNames: new Set(), projectMcpCount: 0, newestMtime: 0,
-  };
-  const visit = (path: string, boundary: string, depth: number) => visitImportPath(context, path, boundary, depth, visit);
-  const paths = [...new Set(declarations.map((entry) => entry.path))].sort();
-  const parent = paths.some((path) => path.startsWith('../')) ? await realSource(dirname(home.userConfigRoot)) : root;
+  const root = options.root ?? await realSource(home.userConfigRoot);
+  const paths = [...new Set(declarations.map(entry => entry.path))].sort();
+  const parent = paths.some(path => path.startsWith('../')) ? await realSource(dirname(home.userConfigRoot)) : root;
   for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
-  const { items, directories, issues, newestMtime, mcpSecrets, mcpNames, projectMcpCount } = context;
   return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
-}
 
-async function visitImportPath(
-  context: ImportContext, path: string, boundary: string, depth: number,
-  visit: (path: string, boundary: string, depth: number) => Promise<void>,
-): Promise<void> {
-  const { options, home, declarations, seen, issues, directories } = context;
-  options.signal?.throwIfAborted();
-  if (seen.has(path)) return;
-  seen.add(path);
-  const full = resolve(boundary, path.startsWith('../') ? basename(path) : path);
-  if (excluded(path, home.credentialPaths)) {
-    issues.push({ path, reason: 'sensitive' }); return;
-  }
-  if (excluded(path, home.carryExclusions)) { issues.push({ path, reason: 'excluded' }); return; }
-  const stat = await readImportStat(boundary, full, path, issues);
-  if (!stat) { if (depth > 0) issues.push({ path, reason: 'sourceChanged' }); return; }
-  const selected = declarations.filter((entry) => matchesPath(path, entry.path));
-  const projectLink = stat.isSymbolicLink() && selected.some(({ spec }) => spec.keys || spec.omitKeys);
-  if (stat.isSymbolicLink() && !projectLink) return importLinkSnapshot(context, path, full, stat, selected);
-  if (stat.isDirectory()) {
-    directories.push({ path, mode: stat.mode & 0o777 });
-    const children = await disk.readdir(full).catch((error: unknown) => {
-      if (!missing(error)) {
-        issues.push(issue(path, error));
-      }
-      return [];
-    });
-    for (const name of children.sort()) await visit(`${path}/${name}`, boundary, depth + 1);
-    return;
-  }
-  if (!stat.isFile() && !projectLink) {
-    issues.push({ path, reason: 'unreadable' });
-    return;
-  }
-  return importFileSnapshots(context, { path, full, stat, selected, boundary, projectLink });
-}
-
-function readImportStat(boundary: string, full: string, path: string, issues: AgentHomeImportIssue[]): Promise<Stats | null> {
-  return (async () => {
-    await noLinks(boundary, full === boundary ? boundary : dirname(full));
-    return disk.lstat(full);
-  })().catch((error: unknown) => {
-    if (!missing(error)) {
-      issues.push(issue(path, error));
-    }
-    return null;
-  });
-}
-
-async function importLinkSnapshot(context: ImportContext, path: string, full: string, stat: Stats, selected: ImportDeclarations): Promise<void> {
-  const { home, declarations, root, options, items, issues } = context;
-  let linkSnapshots: SnapshotItem[];
-  try {
-    const linkTarget = await importedLinkTarget(
-      home,
-      full,
-      declarations.map((entry) => entry.path),
-      root
-    );
-    linkSnapshots = selected.map(({ group, spec }) => ({
-      id: itemId(path, spec),
-      path,
-      target: localPath(spec.target ?? path),
-      group,
-      spec,
-      hash: hash('symlink:' + linkTarget),
-      mode: stat.mode & 0o777,
-      count: 1,
-      mcpCount: 0,
-      linkTarget,
-      bytes: Buffer.alloc(0)
-    }));
-  } catch (error) {
+  async function visit(path: string, boundary: string, depth: number): Promise<void> {
     options.signal?.throwIfAborted();
-    if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
-    issues.push(issue(path, error));
-    return;
-  }
-  items.push(...linkSnapshots);
-  if (linkSnapshots.length) context.newestMtime = Math.max(context.newestMtime, stat.mtimeMs);
-  await options.consume?.(linkSnapshots);
-}
-
-type ImportFile = { path: string; full: string; stat: Stats; selected: ImportDeclarations; boundary: string; projectLink: boolean };
-
-async function importFileSnapshots(context: ImportContext, file: ImportFile): Promise<void> {
-  const { path, full, stat, boundary, projectLink } = file;
-  const { home, options, root, issues } = context;
-  const snapshots: SnapshotItem[] = [];
-  const { declared, wholeTree, strict } = selectImportFile(file, options);
-  try {
-    // Project linked documents into regular files so unselected fields cannot cross the import boundary.
-    const input = projectLink ? (await resolveAgentHomeImportLink(home, full, root)).resolved : full;
-    if (input === null) { issues.push({ path, reason: 'sourceChanged' }); return; }
-    const inputStat = projectLink ? await disk.lstat(input) : stat;
-    if (projectLink) {
-      const reason = linkedSourceIssue(root, input, home, inputStat);
-      if (reason) { issues.push({ path, reason }); return; }
+    if (seen.has(path)) return;
+    seen.add(path);
+    const full = resolve(boundary, path.startsWith('../') ? basename(path) : path);
+    if (excluded(path, home.credentialPaths)) {
+      issues.push({ path, reason: 'sensitive' }); return;
     }
-    if (!wholeTree && inputStat.size > FILE_LIMIT) { issues.push({ path, reason: 'tooLarge' }); return; }
-    if (wholeTree && stat.size > FILE_LIMIT) {
-      const digest = await streamImportFile(full, undefined, undefined, boundary, options.signal);
-      appendStreamedSnapshots(context.items, file, digest, snapshots);
+    if (excluded(path, home.carryExclusions)) { issues.push({ path, reason: 'excluded' }); return; }
+    let stat: Stats;
+    try {
+      await noLinks(boundary, full === boundary ? boundary : dirname(full));
+      stat = await disk.lstat(full);
+    } catch (error) {
+      if (!missing(error)) issues.push(issue(path, error));
+      if (depth > 0) issues.push({ path, reason: 'sourceChanged' });
+      return;
     }
-    const content = snapshots.length ? null : await snapshot(projectLink ? dirname(input) : boundary, input, FILE_LIMIT, options.signal);
-    if (projectLink && await disk.realpath(full) !== input) { issues.push({ path, reason: 'sourceChanged' }); return; }
-    if (!content && !snapshots.length) { issues.push({ path, reason: 'sourceChanged' }); return; }
-    recordImportContent(context, file, snapshots, content, inputStat, declared);
-  } catch (error) {
-    recordSourceReadFailure(path, error, strict, options, issues);
-  }
-  // Source failures are listed; destination writes and stale choices must fail the operation.
-  // Keep at most one bounded source file in memory; large tree assets are streamed.
-  if (snapshots.length) {
-    await options.consume?.(snapshots);
-  }
-}
-
-function recordImportContent(
-  context: ImportContext, { path, selected }: ImportFile, snapshots: SnapshotItem[],
-  content: Buffer | null, inputStat: Stats, declared: boolean,
-): void {
-  if (content) {
-    observeMcpSnapshot(context, content, path, declared);
-    appendProjectedSnapshots(context, snapshots, content, path, inputStat, selected);
-  }
-  if (snapshots.length) context.newestMtime = Math.max(context.newestMtime, inputStat.mtimeMs);
-}
-
-function selectImportFile({ path, selected, projectLink }: ImportFile, options: CollectOptions) {
-  const declared = selected.some((entry) => entry.path === path);
-  const wholeTree = !projectLink && selected.some(
-    (entry) =>
-      path.startsWith(entry.path.replace(/\/$/, '') + '/') &&
-      !entry.spec.keys &&
-      !entry.spec.omitKeys
-  );
-  const strict = selected.some((entry) => entry.path === path && options.strict?.({ group: entry.group, id: itemId(path, entry.spec) }));
-  return { declared, wholeTree, strict };
-}
-
-function linkedSourceIssue(root: string, input: string, home: ResolvedAgentHome, inputStat: Stats): AgentHomeImportIssue['reason'] | undefined {
-  const targetRel = relative(root, input).split(sep).join('/');
-  if (excluded(targetRel, home.carryExclusions)) return 'excluded';
-  if (!inputStat.isFile()) return 'unreadable';
-  return undefined;
-}
-
-function appendStreamedSnapshots(
-  items: Item[], { path, full, stat, selected, boundary }: ImportFile, digest: string, snapshots: SnapshotItem[],
-): void {
-  for (const { group, spec } of selected) {
-    const item: SnapshotItem = {
-      id: itemId(path, spec),
-      path,
-      target: localPath(spec.target ?? path),
-      group,
-      spec,
-      hash: digest,
-      mode: stat.mode & 0o777,
-      count: 1,
-      mcpCount: 0,
-      sourceFile: full, sourceRoot: boundary,
-      bytes: Buffer.alloc(0)
-    };
-    items.push(item);
-    snapshots.push(item);
-  }
-}
-
-function recordSourceReadFailure(
-  path: string, error: unknown, strict: boolean, options: CollectOptions, issues: AgentHomeImportIssue[],
-): void {
-  options.signal?.throwIfAborted();
-  if (!missing(error)) {
-    const rejected = issue(path, error);
-    if (strict && rejected.reason === 'unreadable') throw new Error(`Cannot read declared configuration file ${path}; repair the file and retry the import`);
-    issues.push(rejected);
-  }
-}
-
-function observeMcpSnapshot(context: ImportContext, content: Buffer, path: string, declared: boolean): void {
-  if (!/\.(?:json|toml)$/.test(path)) return;
-  const { mcpNames, mcpSecrets } = context;
-  try {
-    const doc = parseDocument(content, path);
-    const servers = doc.mcpServers ?? doc.mcp_servers;
-    if (object(servers)) for (const [name, server] of Object.entries(servers)) {
-      mcpNames.add(name);
-      if (object(server) && (object(server.env) || object(server.headers)
-        || (Array.isArray(server.args) && server.args.some((arg: unknown) =>
-          typeof arg === 'string' && /(?:--(?:api[-_]?key|token|secret|password)|(?:sk|key)-[a-z0-9]{12})/i.test(arg))))) mcpSecrets.add(name);
+    const selected = declarations.filter((entry) => matchesPath(path, entry.path));
+    const projectLink = stat.isSymbolicLink() && selected.some(({ spec }) => spec.keys || spec.omitKeys);
+    if (stat.isSymbolicLink() && !projectLink) return importLinkSnapshot(path, full, stat, selected);
+    if (stat.isDirectory()) {
+      directories.push({ path, mode: stat.mode & 0o777 });
+      const children = await disk.readdir(full).catch((error: unknown) => {
+        if (!missing(error)) {
+          issues.push(issue(path, error));
+        }
+        return [];
+      });
+      for (const name of children.sort()) await visit(`${path}/${name}`, boundary, depth + 1);
+      return;
     }
-    if (object(doc.projects)) for (const project of Object.values(doc.projects)) {
-      if (object(project) && object(project.mcpServers)) context.projectMcpCount += Object.keys(project.mcpServers).length;
+    if (!stat.isFile() && !projectLink) {
+      issues.push({ path, reason: 'unreadable' });
+      return;
     }
-  } catch (error) { if (declared) throw error; }
-}
+    return importFileSnapshots({ path, full, stat, selected, boundary, projectLink });
+  }
 
-function appendProjectedSnapshots(
-  { items }: ImportContext, snapshots: SnapshotItem[], content: Buffer, path: string, inputStat: Stats, selected: ImportDeclarations,
-): void {
-  for (const { group, spec } of selected) {
-    const target = localPath(spec.target ?? path);
-    const projected = project(content, spec, group);
-    let count = (!spec.keys && !spec.omitKeys) || projected.toString('utf8') !== '{}' ? 1 : 0;
-    let mcpCount = 0;
-    if (/\.(?:json|toml)$/.test(path)) {
-      try {
-        const doc = parseDocument(projected, path), servers = doc.mcpServers ?? doc.mcp_servers;
-        mcpCount = object(servers) ? Object.keys(servers).length : 0;
-        if (group === 'mcp') count = mcpCount;
-        if (group === 'hooks') count = Array.isArray(doc.hooks) ? doc.hooks.length : object(doc.hooks) ? Object.values(doc.hooks).reduce<number>((total, hooks) => total + (Array.isArray(hooks)
-          ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
-      } catch { /* Unprojected files may be arbitrary user content. */ }
+  function itemMetadata(path: string, stat: Stats, { group, spec }: ImportDeclarations[number]) {
+    return { id: itemId(path, spec), path, target: localPath(spec.target ?? path), group, spec, mode: stat.mode & 0o777 };
+  }
+
+  async function importLinkSnapshot(path: string, full: string, stat: Stats, selected: ImportDeclarations): Promise<void> {
+    let linkSnapshots: SnapshotItem[];
+    try {
+      const linkTarget = await importedLinkTarget(home, full, declarations.map(entry => entry.path), root);
+      linkSnapshots = selected.map(entry => ({
+        ...itemMetadata(path, stat, entry), hash: hash('symlink:' + linkTarget), count: 1, mcpCount: 0, linkTarget, bytes: Buffer.alloc(0),
+      }));
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
+      issues.push(issue(path, error));
+      return;
     }
-    const item: Item = { id: itemId(path, spec), path, target, group, spec, hash: hash(projected), mode: inputStat.mode & 0o777, count, mcpCount };
-    items.push(item);
-    snapshots.push({ ...item, bytes: projected });
+    items.push(...linkSnapshots);
+    if (linkSnapshots.length) newestMtime = Math.max(newestMtime, stat.mtimeMs);
+    await options.consume?.(linkSnapshots);
+  }
+
+  type ImportFile = { path: string; full: string; stat: Stats; selected: ImportDeclarations; boundary: string; projectLink: boolean };
+
+  async function importFileSnapshots(file: ImportFile): Promise<void> {
+    const { path, full, stat, boundary, projectLink } = file;
+    const snapshots: SnapshotItem[] = [];
+    const { declared, wholeTree, strict } = selectImportFile(file, options);
+    try {
+      // Project linked documents into regular files so unselected fields cannot cross the import boundary.
+      const input = projectLink ? (await resolveAgentHomeImportLink(home, full, root)).resolved : full;
+      if (input === null) { issues.push({ path, reason: 'sourceChanged' }); return; }
+      const inputStat = projectLink ? await disk.lstat(input) : stat;
+      if (projectLink) {
+        const reason = linkedSourceIssue(root, input, home, inputStat);
+        if (reason) { issues.push({ path, reason }); return; }
+      }
+      if (inputStat.size > FILE_LIMIT) {
+        if (!wholeTree) { issues.push({ path, reason: 'tooLarge' }); return; }
+        const digest = await streamImportFile(full, undefined, undefined, boundary, options.signal);
+        for (const entry of file.selected) {
+          const item = { ...itemMetadata(path, stat, entry), hash: digest, count: 1, mcpCount: 0,
+            sourceFile: full, sourceRoot: boundary, bytes: Buffer.alloc(0) };
+          items.push(item);
+          snapshots.push(item);
+        }
+      }
+      const content = snapshots.length ? null : await snapshot(projectLink ? dirname(input) : boundary, input, FILE_LIMIT, options.signal);
+      if (projectLink && await disk.realpath(full) !== input) { issues.push({ path, reason: 'sourceChanged' }); return; }
+      if (!content && !snapshots.length) { issues.push({ path, reason: 'sourceChanged' }); return; }
+      if (content) {
+        observeMcpSnapshot(content, path, declared);
+        appendProjectedSnapshots(snapshots, content, path, inputStat, file.selected);
+      }
+      if (snapshots.length) newestMtime = Math.max(newestMtime, inputStat.mtimeMs);
+    } catch (error) {
+      recordSourceReadFailure(path, error, strict, options, issues);
+    }
+    // Source failures are listed; destination writes and stale choices must fail the operation.
+    // Keep at most one bounded source file in memory; large tree assets are streamed.
+    if (snapshots.length) await options.consume?.(snapshots);
+  }
+
+  function selectImportFile({ path, selected, projectLink }: ImportFile, options: CollectOptions) {
+    const declared = selected.some((entry) => entry.path === path);
+    const wholeTree = !projectLink && selected.some(
+      (entry) =>
+        path.startsWith(entry.path.replace(/\/$/, '') + '/') &&
+        !entry.spec.keys &&
+        !entry.spec.omitKeys
+    );
+    const strict = selected.some((entry) => entry.path === path && options.strict?.({ group: entry.group, id: itemId(path, entry.spec) }));
+    return { declared, wholeTree, strict };
+  }
+
+  function linkedSourceIssue(root: string, input: string, home: ResolvedAgentHome, inputStat: Stats): AgentHomeImportIssue['reason'] | undefined {
+    const targetRel = relative(root, input).split(sep).join('/');
+    if (excluded(targetRel, home.carryExclusions)) return 'excluded';
+    if (!inputStat.isFile()) return 'unreadable';
+    return undefined;
+  }
+
+  function recordSourceReadFailure(
+    path: string, error: unknown, strict: boolean, options: CollectOptions, issues: AgentHomeImportIssue[],
+  ): void {
+    options.signal?.throwIfAborted();
+    if (!missing(error)) {
+      const rejected = issue(path, error);
+      if (strict && rejected.reason === 'unreadable') throw new Error(`Cannot read declared configuration file ${path}; repair the file and retry the import`);
+      issues.push(rejected);
+    }
+  }
+
+  function observeMcpSnapshot(content: Buffer, path: string, declared: boolean): void {
+    if (!/\.(?:json|toml)$/.test(path)) return;
+    try {
+      const doc = parseDocument(content, path);
+      const servers = doc.mcpServers ?? doc.mcp_servers;
+      if (object(servers)) for (const [name, server] of Object.entries(servers)) {
+        mcpNames.add(name);
+        if (object(server) && (object(server.env) || object(server.headers)
+          || (Array.isArray(server.args) && server.args.some((arg: unknown) =>
+            typeof arg === 'string' && /(?:--(?:api[-_]?key|token|secret|password)|(?:sk|key)-[a-z0-9]{12})/i.test(arg))))) mcpSecrets.add(name);
+      }
+      if (object(doc.projects)) for (const project of Object.values(doc.projects)) {
+        if (object(project) && object(project.mcpServers)) projectMcpCount += Object.keys(project.mcpServers).length;
+      }
+    } catch (error) { if (declared) throw error; }
+  }
+
+  function appendProjectedSnapshots(
+    snapshots: SnapshotItem[], content: Buffer, path: string, inputStat: Stats, selected: ImportDeclarations,
+  ): void {
+    for (const entry of selected) {
+      const { group, spec } = entry;
+      const projected = project(content, spec, group);
+      let count = (!spec.keys && !spec.omitKeys) || projected.toString('utf8') !== '{}' ? 1 : 0;
+      let mcpCount = 0;
+      if (/\.(?:json|toml)$/.test(path)) {
+        try {
+          const doc = parseDocument(projected, path), servers = doc.mcpServers ?? doc.mcp_servers;
+          mcpCount = object(servers) ? Object.keys(servers).length : 0;
+          if (group === 'mcp') count = mcpCount;
+          if (group === 'hooks') count = Array.isArray(doc.hooks) ? doc.hooks.length : object(doc.hooks) ? Object.values(doc.hooks).reduce<number>((total, hooks) => total + (Array.isArray(hooks)
+            ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
+        } catch { /* Unprojected files may be arbitrary user content. */ }
+      }
+      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
+      items.push(item);
+      snapshots.push({ ...item, bytes: projected, source: content });
+    }
   }
 }
 
@@ -484,44 +427,66 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
     if (!object(value) || typeof value.importedAt !== 'string' || !object(value.files) || !Array.isArray(value.groups)) {
       throw new Error('Managed configuration import record is invalid');
     }
-    return value as AgentHomeMarker;
+    const marker = value as AgentHomeMarker;
+    if (filename === AGENT_HOME_MARKER && await splitWholeFileBaselines(home, marker)) await writeMarker(home, marker);
+    return marker;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
-export function readAgentHomePending(home: ResolvedAgentHome): Promise<AgentHomeMarker | null> {
-  return readAgentHomeMarker(home, AGENT_HOME_PENDING);
+/**
+ * @@@whole-file-split - a file once imported whole (Codex `config.toml`) can later be declared as key projections (settings
+ * without `mcp_servers`, and `mcp_servers` on its own). The whole-file baseline still vouches for every projection while the
+ * source is byte-identical to it; otherwise the projections start without a baseline, so a difference is asked, never guessed.
+ * Every group the file fed counts as imported, because the whole file was.
+ */
+async function splitWholeFileBaselines(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
+  const declared = importDeclarations(home);
+  const whole = new Set(declared.filter(({ spec }) => !spec.keys && !spec.omitKeys).map(({ path }) => path));
+  const parts = declared.filter(({ path, spec }) => (spec.keys || spec.omitKeys) && !whole.has(path)
+    && marker.files[path] !== undefined && marker.files[itemId(path, spec)] === undefined);
+  if (!parts.length) return false;
+  for (const path of new Set(parts.map((part) => part.path))) {
+    let raw: Buffer | null = null;
+    try { raw = await snapshot(home.userConfigRoot, resolve(home.userConfigRoot, path)); } catch { raw = null; }
+    const unchanged = raw !== null && hash(raw) === marker.files[path];
+    for (const { group, spec } of parts.filter((part) => part.path === path)) {
+      if (unchanged) marker.files[itemId(path, spec)] = hash(project(raw!, spec, group));
+      if (!marker.groups.includes(group)) marker.groups.push(group);
+    }
+    delete marker.files[path];
+  }
+  return true;
 }
+
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
   const destination = join(home.shadowHome, filename), temporary = `${destination}.${randomUUID()}`;
   await disk.writeFile(temporary, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   try { await disk.rename(temporary, destination); }
   finally { await disk.rm(temporary, { force: true }); }
 }
+
+function linkType(source: string, target: string) {
+  return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
+}
+
 async function writeItem(
   home: ResolvedAgentHome, items: SnapshotItem[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
   guard?: (current: Buffer | null, currentHash?: string) => void,
   signal?: AbortSignal
 ): Promise<void> {
   signal?.throwIfAborted();
-  const target = join(home.configRoot, items[0]!.target);
-  await makeDirectory(home, dirname(target));
   const first = items[0]!;
+  const target = join(home.configRoot, first.target);
+  await makeDirectory(home, dirname(target));
   if (first.linkTarget !== undefined || first.sourceFile) {
     const before = await currentItemHash(home, first.target, first.spec);
     guard?.(null, before);
     if (before === first.hash) return;
     if (before && mode !== 'reimport')
-      throw new Error('Managed configuration already differs at ' + first.target);
+      throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + first.target);
     const temporary = target + '.' + randomUUID();
     try {
       if (first.linkTarget !== undefined)
-        await disk.symlink(
-          first.linkTarget,
-          temporary,
-          await disk.stat(resolve(home.userConfigRoot, first.path)).then(
-            (stat) => (stat.isDirectory() ? directoryLinkType(first.linkTarget!) : 'file'),
-            () => 'file'
-          )
-        );
+        await disk.symlink(first.linkTarget, temporary, await linkType(resolve(home.userConfigRoot, first.path), first.linkTarget));
       else await streamImportFile(first.sourceFile!, temporary, first.hash, first.sourceRoot, signal);
       if ((await currentItemHash(home, first.target, first.spec)) !== before)
         throw new Error('Managed configuration changed; retry import');
@@ -544,14 +509,16 @@ async function writeItem(
       const current = parseDocument(managed, item.spec.path);
       return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
     });
-    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
+    if (conflict) throw new ManagedConfigurationDiffers(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
     if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
   }
-  let bytes = items[0]!.bytes;
+  let bytes = first.bytes;
   if (projected) {
     // A CLI may have written defaults while it was being discovered. Add selected values
     // without removing unrelated runtime settings on the first import.
-    const current = existing ? parseDocument(existing, target) : {};
+    // An old generated overlay is replaced, as a whole file was.
+    const legacy = !!existing && mode === 'upgrade' && items.some((item) => item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8')));
+    const current = existing && !legacy ? parseDocument(existing, target) : {};
     for (const item of items) {
       const subset = parseDocument(item.bytes, item.spec.path);
       if (mode === 'reimport') {
@@ -560,15 +527,15 @@ async function writeItem(
       }
       if (object(subset)) Object.assign(current, subset);
     }
-    bytes = Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
+    // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes (comments, layout).
+    const source = first.source && parseDocument(first.source, first.spec.path);
+    bytes = source && stable(source) === stable(current) ? first.source!
+      : Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
   }
-  if (!existing) {
-    await disk.writeFile(target, bytes, { mode: items[0]!.mode, flag: 'wx' });
-    return;
-  }
-  await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
-  const temporary = `${target}.${randomUUID()}`;
-  await disk.writeFile(temporary, bytes, { mode: items[0]!.mode, flag: 'wx' });
+  if (existing) await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
+  const temporary = existing ? `${target}.${randomUUID()}` : target;
+  await disk.writeFile(temporary, bytes, { mode: first.mode, flag: 'wx' });
+  if (!existing) return;
   try {
     const current = await snapshot(home.configRoot, target);
     if (!current?.equals(existing)) throw new Error('Managed configuration changed; review the differences before importing');
@@ -620,17 +587,7 @@ export type AgentHomeDirectorySnapshot = {
 
 const resourceRelativePath = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
 
-function snapshotFileMetadata(items: readonly Item[]): AgentHomeDirectorySnapshot['files'] {
-  return items.map(({ path, hash, mode, linkTarget }) => ({
-    path: resourceRelativePath(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
-  }));
-}
-
-/**
- * An already selected resource directory, using the same whole-tree reader/writer as home migration.
- * No home marker is read or written. Callers own source selection, admission and atomic publication.
- * destination must be an empty staging directory inside the managed shadow home.
- */
+/** Snapshot a selected resource without a home marker. Pass an empty managed stage to copy it for publication. */
 export async function snapshotAgentHomeDirectory(
   home: ResolvedAgentHome,
   source: string,
@@ -683,7 +640,9 @@ export async function snapshotAgentHomeDirectory(
   }
   options.signal?.throwIfAborted();
   return {
-    files: snapshotFileMetadata(collected.items),
+    files: collected.items.map(({ path, hash, mode, linkTarget }) => ({
+      path: resourceRelativePath(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
+    })),
     directories,
     issues: collected.issues,
   };
@@ -705,7 +664,8 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
     providerId: home.providerId, userRoot: home.userConfigRoot, marker, newestMtime, sourceUpdated,
     groups: home.importGroups.map((group) => {
       const members = items.filter((item) => item.group === group.id);
-      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0) };
+      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0),
+        imported: !!marker && !marker.skipped && marker.groups.includes(group.id) };
     }),
     issues,
     mcpSecrets, mcpNames, projectMcpCount
@@ -713,11 +673,8 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
 }
 type AgentHomeImportOptions = {
   groups: ReadonlySet<AgentHomeGroupId>; now?: Date; migratedFrom?: 'shared';
-  historyPaths?: readonly string[];
-  historyIssues?: readonly AgentHomeImportIssue[];
   skip?: boolean;
-  upgradeSummary?: (issues: readonly AgentHomeImportIssue[]) => Pick<AgentHomeMarker, 'oldSessionsSkipped' | 'upgradeIssues' | 'historyImport'>;
-  prepareAfterPublish?: () => Promise<void>;
+  upgradeSummary?: (issues: readonly AgentHomeImportIssue[]) => Pick<AgentHomeMarker, 'upgradeIssues'>;
   afterCommit?: () => Promise<Pick<AgentHomeMarker, 'upgradeSignIn' | 'terminalNeedsSignIn'> | void>;
 };
 
@@ -763,25 +720,57 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
   try {
     const originalMarker = await readAgentHomeMarker(home);
     if (originalMarker && (!originalMarker.skipped || !options.groups.size)) return { marker: originalMarker, issues: [] };
-    const pendingMarker = options.prepareAfterPublish ? await readAgentHomePending(home) : null;
-    if (options.migratedFrom && !pendingMarker)
-      await checkAgentHomeImportSpace([
-        { home, groups: options.groups, historyPaths: options.historyPaths }
-      ]);
-    const apply = (target: ResolvedAgentHome) => applyAgentHomeImport(home, target, options, originalMarker, (next) => { stage = next; });
-    const result = pendingMarker ? { marker: pendingMarker, issues: pendingMarker.upgradeIssues ?? [] }
-      : options.migratedFrom ? await stageAgentHomeUpgrade(home, apply) : await apply(home);
-    stage = 'history';
-    // Native indexes contain absolute paths, so initialize only after publication at the final root.
-    await options.prepareAfterPublish?.();
+    if (options.migratedFrom) await checkAgentHomeImportSpace([{ home, groups: options.groups }]);
+    const apply = async (target: ResolvedAgentHome) => {
+      const existing = target === home ? originalMarker : await readAgentHomeMarker(target);
+      if (existing && (!existing.skipped || !options.groups.size)) return { marker: existing, issues: [] };
+      stage = 'configuration';
+      if (existing?.skipped) {
+        const { entries } = await diffAgentHome(target);
+        const conflict = entries.find((entry) => options.groups.has(entry.group) && entry.state === 'bothChanged');
+        if (conflict) throw new Error(`Managed configuration already differs at ${conflict.path}; review the differences in Settings → Subscriptions before importing`);
+      }
+      await makeDirectory(target, target.configRoot);
+      const root = options.groups.size ? await realSource(home.userConfigRoot) : home.userConfigRoot;
+      const notWritten: AgentHomeImportIssue[] = [];
+      const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
+      const { items, issues } = options.groups.size ? await collect(target, {
+        root, groups: options.groups, strict: () => true,
+        consume: async (snapshots) => {
+          for (const entries of byTarget(snapshots)) {
+            try { await writeItem(target, entries, mode); }
+            catch (error) {
+              // An OS-refused link, or an item already changed in Gugu (the harness runs in Gugu's root before any
+              // import, so a setting changed there is the person's), is skipped while the other items finish importing.
+              if (error instanceof ManagedConfigurationDiffers && mode !== 'repair') notWritten.push({ path: entries[0]!.path, reason: 'kept' });
+              else if ((error as NodeJS.ErrnoException).syscall === 'symlink') notWritten.push({ path: entries[0]!.path, reason: 'symlink' });
+              else throw error;
+            }
+          }
+        },
+      }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
+      // An item that was not written is not imported: the marker records only what landed.
+      const notLinked = new Set(notWritten.map((entry) => entry.path));
+      issues.push(...notWritten);
+      const marker: AgentHomeMarker = {
+        importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot, groups: [...options.groups],
+        files: Object.fromEntries(items.filter(item => !notLinked.has(item.path)).map(item => [item.id, item.hash])),
+        ...(options.skip ? { skipped: true } : {}),
+        ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
+        ...options.upgradeSummary?.(issues),
+      };
+      stage = 'marker';
+      await writeMarker(target, marker);
+      return { marker, issues };
+    };
+    const result = options.migratedFrom ? await stageAgentHomeUpgrade(home, apply) : await apply(home);
     stage = 'sign-in';
     // Path-scoped credentials (for example Keychain) must use the final managed home.
     const upgrade = await options.afterCommit?.();
-    if (!upgrade && !options.prepareAfterPublish) return result;
+    if (!upgrade) return result;
     stage = 'marker';
     const marker = { ...result.marker, ...upgrade };
     await writeMarker(home, marker);
-    if (options.prepareAfterPublish) await disk.rm(join(home.shadowHome, AGENT_HOME_PENDING), { force: true });
     return { ...result, marker };
   } catch (error) {
     if (options.migratedFrom) throw new AgentHomeMigrationFailure(stage, error);
@@ -789,75 +778,84 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
   }
 }
 
-async function applyAgentHomeImport(
-  home: ResolvedAgentHome, target: ResolvedAgentHome, options: AgentHomeImportOptions,
-  originalMarker: AgentHomeMarker | null, setStage: (stage: AgentHomeImportStage) => void,
-): Promise<{ marker: AgentHomeMarker; issues: AgentHomeImportIssue[] }> {
-  const existing = target === home ? originalMarker : await readAgentHomeMarker(target);
-  if (existing && (!existing.skipped || !options.groups.size)) return { marker: existing, issues: [] };
-  setStage('configuration');
-  if (existing?.skipped) {
-    const { entries } = await diffAgentHome(target);
-    const conflict = entries.find((entry) => options.groups.has(entry.group) && entry.state === 'bothChanged');
-    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.path}; review the differences in Settings → Subscriptions before importing`);
+
+/**
+ * Brings the person's own sign-in into Gugu's root as the harness declares it (`configRoot.signIn`), and says what came
+ * of it: `reference` when everything the person signed in with is now usable in Gugu, `relogin` when one of their
+ * credential stores (`credentialPaths`) was not brought, nothing when they have no sign-in to bring.
+ * - `link`: a store of theirs is linked (a trailing `/`: a directory), never copied, so a token refresh on either side
+ *   is seen by both. Only what exists in their root is linked; an empty directory the harness made in Gugu's root gives
+ *   way, anything else there is Gugu's and is kept. Their root is never written.
+ * - `keys`: named top-level keys of a JSON or dotenv file are copied when Gugu's file does not have them yet.
+ */
+export async function referenceSignIn(home: ResolvedAgentHome): Promise<'reference' | 'relogin' | undefined> {
+  // covered: a store of theirs that Gugu's root now has what it needs from; brought: something actually came over.
+  const linked = await linkSignIn(home), copied = await copySignInKeys(home);
+  const covered = [...linked, ...copied.covered];
+  const isCovered = (path: string) => covered.some((item) => path === item || path.startsWith(`${item}/`));
+  for (const path of home.credentialPaths) {
+    if (!isCovered(path) && await pathExists(join(home.userConfigRoot, localPath(path)))) return 'relogin';
   }
-  await makeDirectory(target, target.configRoot);
-  const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
-  const linkIssues: AgentHomeImportIssue[] = [];
-  const collected = options.groups.size ? await collect(target, {
-    root, groups: options.groups, strict: () => true,
-    consume: (snapshots) => importSnapshotItems(target, snapshots, options, existing, linkIssues),
-  }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
-  // A link that was not made is not imported: the marker records only what landed.
-  const notLinked = new Set(linkIssues.map((entry) => entry.path));
-  const items = collected.items.filter((item) => !notLinked.has(item.path));
-  const issues = [...collected.issues, ...linkIssues];
-  setStage('history');
-  if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
-  issues.push(...options.historyIssues ?? []);
-  const marker = agentHomeImportMarker(home, options, items, issues);
-  setStage('marker');
-  if (options.prepareAfterPublish) {
-    await writeMarker(target, marker, AGENT_HOME_PENDING);
-    if (existing?.skipped) await disk.rm(join(target.shadowHome, AGENT_HOME_MARKER), { force: true });
-  } else await writeMarker(target, marker);
-  return { marker, issues };
+  return linked.length || copied.brought ? 'reference' : undefined;
 }
 
-async function importSnapshotItems(
-  target: ResolvedAgentHome, snapshots: SnapshotItem[], options: AgentHomeImportOptions, existing: AgentHomeMarker | null,
-  linkIssues: AgentHomeImportIssue[],
-): Promise<void> {
-  for (const entries of byTarget(snapshots)) {
-    const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
-    try {
-      await writeItem(target, entries, mode);
-    } catch (error) {
-      // A link the OS will not make here (a network-path junction target, a relative symlink without the privilege)
-      // is that one item's issue, not the import's failure: everything else still lands.
-      if ((error as NodeJS.ErrnoException).syscall !== 'symlink') throw error;
-      linkIssues.push({ path: entries[0]!.path, reason: 'symlink' });
-    }
-  }
+function pathExists(path: string): Promise<boolean> {
+  return disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
 }
 
-function agentHomeImportMarker(
-  home: ResolvedAgentHome, options: AgentHomeImportOptions, items: readonly Item[], issues: readonly AgentHomeImportIssue[],
-): AgentHomeMarker {
-  return {
-    importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot,
-    groups: [...options.groups], files: Object.fromEntries(items.map((item) => [item.id, item.hash])),
-    ...(options.skip ? { skipped: true as const } : {}),
-    ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
-    ...options.upgradeSummary?.(issues)
-  };
+async function linkSignIn(home: ResolvedAgentHome): Promise<string[]> {
+  const linked: string[] = [];
+  for (const declared of home.signIn?.link ?? []) {
+    const directory = declared.endsWith('/'), path = declared.replace(/\/$/, '');
+    const from = join(home.userConfigRoot, localPath(path)), to = join(home.configRoot, localPath(path));
+    if (!await pathExists(from)) continue;
+    const existing = await disk.lstat(to).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    if (existing?.isSymbolicLink() && (await disk.readlink(to)) === from) { linked.push(path); continue; }
+    if (existing && !(directory && existing.isDirectory() && (await disk.readdir(to)).length === 0)) continue;
+    if (existing) await disk.rmdir(to);
+    await disk.mkdir(dirname(to), { recursive: true, mode: 0o700 });
+    await disk.symlink(from, to, directory ? directoryLinkType(from) : 'file');
+    linked.push(path);
+  }
+  return linked;
+}
+
+function readSignInDocument(root: string, path: string): Promise<Record<string, unknown> | null> {
+  return disk.readFile(join(root, localPath(path))).then(
+    (bytes) => basename(path).startsWith('.env') ? { ...parseEnv(bytes.toString('utf8')) } : parseDocument(bytes, path),
+    (error: unknown) => { if (missing(error)) return null; throw error; });
+}
+
+async function copySignInKeys(home: ResolvedAgentHome): Promise<{ covered: string[]; brought: boolean }> {
+  const covered: string[] = [];
+  let brought = false;
+  for (const { path, keys } of home.signIn?.keys ?? []) {
+    const source = await readSignInDocument(home.userConfigRoot, path);
+    if (!source) continue;
+    // `*_KEY` names every key ending in `_KEY`.
+    const wanted = Object.keys(source).filter((key) => source[key] !== ''
+      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+    if (!wanted.length) { covered.push(path); continue; }
+    const next = { ...await readSignInDocument(home.configRoot, path) };
+    for (const key of wanted) if (!Object.hasOwn(next, key)) next[key] = source[key];
+    const target = join(home.configRoot, localPath(path)), temporary = `${target}.gugu-${randomUUID()}`;
+    await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await disk.writeFile(temporary, basename(path).startsWith('.env')
+      ? Object.entries(next).map(([key, value]) => `${key}=${JSON.stringify(String(value))}\n`).join('')
+      : `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    await disk.rename(temporary, target);
+    brought = true;
+    // A key Gugu's file already had with another value was kept: that sign-in is not the person's.
+    if (wanted.every((key) => next[key] === source[key])) covered.push(path);
+  }
+  return { covered, brought };
 }
 
 /** Stream resumable transcripts separately from the configuration-file budget. */
 export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: readonly string[], sourceRoot?: string, signal?: AbortSignal): Promise<AgentHomeImportIssue[]> {
   const root = sourceRoot ?? (await realSource(home.userConfigRoot));
   const issues: AgentHomeImportIssue[] = [];
-  const visit = async (path: string, depth: number): Promise<void> => {
+  const visit = async (path: string): Promise<void> => {
     signal?.throwIfAborted();
     if (excluded(path, home.credentialPaths)) { issues.push({ path, reason: 'sensitive' }); return; }
     const source = join(root, localPath(path)), target = join(home.configRoot, localPath(path));
@@ -869,48 +867,36 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
         const link = await importedLinkTarget(home, source, paths, root);
         await makeDirectory(home, dirname(target));
         try {
-          await disk.symlink(
-            link,
-            target,
-            await disk.stat(source).then(
-              (stat) => (stat.isDirectory() ? directoryLinkType(link) : 'file'),
-              () => 'file'
-            )
-          );
+          await disk.symlink(link, target, await linkType(source, link));
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-          if (
-            !(await disk.lstat(target)).isSymbolicLink() ||
-            (await disk.readlink(target)) !== link
-          )
+          if (!(await disk.lstat(target)).isSymbolicLink() || (await disk.readlink(target)) !== link)
             issues.push({ path, reason: 'sourceChanged' });
         }
         return;
       }
       if (before.isDirectory()) {
-        for (const name of (await disk.readdir(source)).sort()) await visit(`${path}/${name}`, depth + 1);
+        for (const name of (await disk.readdir(source)).sort()) await visit(`${path}/${name}`);
         return;
       }
       if (!before.isFile()) {
         issues.push({ path, reason: 'unreadable' });
         return;
       }
-      const input = await disk.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const input = await disk.open(source, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const opened = await input.stat();
         if (opened.ino !== before.ino || opened.dev !== before.dev) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
         await makeDirectory(home, dirname(target));
         let output;
         try { output = await disk.open(target, 'wx', before.mode & 0o777); created = true; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            if (
-              (await disk.stat(target)).size !== before.size ||
-              (await streamImportFile(target)) !== (await streamImportFile(source))
-            )
-              issues.push({ path, reason: 'sourceChanged' });
-            return;
-          }
-          throw error; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          const sameSize = (await disk.stat(target)).size === before.size;
+          if (!sameSize || (await streamImportFile(target)) !== (await streamImportFile(source)))
+            issues.push({ path, reason: 'sourceChanged' });
+          return;
+        }
         let read = 0;
         try {
           const buffer = Buffer.alloc(64 * 1024);
@@ -919,8 +905,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
             const result = await input.read(buffer, 0, buffer.length, null);
             if (!result.bytesRead) break;
             if (read + result.bytesRead > before.size) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
-            let written = 0;
-            while (written < result.bytesRead) {
+            for (let written = 0; written < result.bytesRead;) {
               written += (await output.write(buffer, written, result.bytesRead - written, null)).bytesWritten;
             }
             read += result.bytesRead;
@@ -939,7 +924,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
       if (!missing(error)) issues.push(issue(path, error));
     }
   };
-  for (const path of paths) await visit(localPath(path), 0);
+  for (const path of paths) await visit(localPath(path));
   return issues;
 }
 export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
@@ -964,24 +949,19 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
     const base = marker.files[id];
     // A rejected source is unreadable, never proof of a deletion.
     if (!item && issues.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`))) continue;
-    const { uncertain, state } = diffEntryState(item, base, managedHash, marker);
+    const uncertain = !base && marker.legacyBaseline === true;
+    const state = diffEntryState(item?.hash, base, managedHash, uncertain);
     entries.push({ id, path, group, state, ...(uncertain ? { uncertain: true } : {}),
       revision: hash(stable({ base, user: item?.hash, managed: managedHash })) });
   }
   return { entries, issues };
 }
-function diffEntryState(
-  item: Item | undefined,
-  base: string | undefined,
-  managedHash: string | undefined,
-  marker: AgentHomeMarker,
-): { uncertain: boolean; state: AgentHomeDiffState } {
-  const uncertain = !base && marker.legacyBaseline === true;
-  const state: AgentHomeDiffState = !item ? 'userDeleted' : !base
-    ? managedHash === item.hash ? 'unchanged' : managedHash || uncertain ? 'bothChanged' : 'userAdded'
-    : item.hash === base ? managedHash === base ? 'unchanged' : 'guguChanged'
-        : managedHash === base ? 'userChanged' : managedHash === item.hash ? 'unchanged' : 'bothChanged';
-  return { uncertain, state };
+function diffEntryState(user: string | undefined, base: string | undefined, managed: string | undefined, uncertain: boolean): AgentHomeDiffState {
+  if (user === undefined) return 'userDeleted';
+  if (managed === user) return 'unchanged';
+  if (!base) return managed || uncertain ? 'bothChanged' : 'userAdded';
+  if (user === base) return 'guguChanged';
+  return managed === base ? 'userChanged' : 'bothChanged';
 }
 export async function reimportAgentHome(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -1008,15 +988,20 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
       strict: ({ id }) => allowed.has(id),
       consume: async (snapshots) => {
         for (const entries of byTarget(snapshots.filter((item) => allowed.has(item.id)))) {
-          await writeItem(home, entries, 'reimport', (current, currentHash) => verifyReimportRevisions(entries, marker, revisions, current, currentHash), signal);
+          await writeItem(home, entries, 'reimport', (current, currentHash) => {
+            for (const item of entries) {
+              const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
+              const revision = hash(stable({ base: marker.files[item.id], user: item.hash, managed }));
+              if (revisions.get(item.id) !== revision) throw new Error('Configuration changed; review the differences again before importing');
+            }
+          }, signal);
           committed.push(...entries.map(({ id, hash, group }) => ({ id, hash, group })));
         }
       }
     });
   } catch (error) {
-    // A cancelled collection may already have published complete files. Keep
-    // their existing marker baselines in step; unpublished temporary files are
-    // cleaned by writeItem. A retry can then resume without inventing conflicts.
+    // A completed write survives cancellation. Commit its marker so the retry does not treat it as a new conflict.
+    // A retry uses the marker for files that finished publishing before cancellation.
     if (signal?.aborted && committed.length) await commitMarker(committed);
     throw error;
   }
@@ -1025,18 +1010,6 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
   if (selected.length !== allowed.size) throw new Error('Configuration changed; review the differences again before importing');
   await commitMarker(selected);
   return { issues: [...diff.issues, ...issues], imported: selected.length };
-}
-
-function verifyReimportRevisions(
-  entries: readonly SnapshotItem[], marker: AgentHomeMarker, revisions: ReadonlyMap<string, string>,
-  current: Buffer | null, currentHash?: string,
-): void {
-  for (const item of entries) {
-    const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
-    if (revisions.get(item.id) !== hash(stable({ base: marker.files[item.id], user: item.hash, managed }))) {
-      throw new Error('Configuration changed; review the differences again before importing');
-    }
-  }
 }
 
 /** Migration-only edit, guarded by the same safe read and an optimistic content check. */

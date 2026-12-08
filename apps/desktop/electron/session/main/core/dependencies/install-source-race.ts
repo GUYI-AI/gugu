@@ -30,7 +30,6 @@ type Dependencies = {
   now: () => number;
 };
 
-/** The original source race stays the one owner of concurrent probes and stable ranking. */
 export type InstallSourceProbe = SourceFact & { order: number };
 
 export function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
@@ -94,33 +93,6 @@ export async function sampleInstallArchive(url: string, fetcher: InstallFetch, s
   return { bytes, elapsedMs, bytesPerSecond: bytes * 1000 / elapsedMs };
 }
 
-async function probeRegistrySource(
-  registry: string,
-  input: Input,
-  resolve: Dependencies['resolve'],
-  signal: AbortSignal,
-  transport: ReturnType<Dependencies['transport']>,
-  distributions: Map<string, MiseDistribution>,
-  now: Dependencies['now'],
-): Promise<SourceFact> {
-  let distribution: MiseDistribution | undefined;
-  try {
-    distribution = await resolve(input.target, registry, signal, process.platform, process.arch, undefined, transport.fetch);
-    signal.throwIfAborted();
-    if (input.minimumVersion && semver.valid(input.minimumVersion) && semver.lt(distribution.version, input.minimumVersion)) {
-      return { registry, version: distribution.version, status: 'older-version' };
-    }
-    distributions.set(registry, distribution);
-    if (!distribution.sampleUrl) return { registry, version: distribution.version, status: 'unmeasurable' };
-    const sample = await sampleInstallArchive(distribution.sampleUrl, transport.fetch, signal, now);
-    return { registry, version: distribution.version, status: 'measured', ...sample };
-  } catch (error) {
-    return { registry, ...(distribution ? { version: distribution.version } : {}),
-      status: error instanceof PlatformBuildMissingError ? 'missing'
-        : error instanceof UnmeasurableInstallTransport ? 'unmeasurable' : 'unknown' };
-  }
-}
-
 /** No process/UI cache. Every automatic install and update owns one selection and its cancellation. */
 export async function selectInstallSources(input: Input, dependencies: Partial<Dependencies> = {}): Promise<InstallSourceSelection> {
   input.signal?.throwIfAborted();
@@ -142,7 +114,24 @@ export async function selectInstallSources(input: Input, dependencies: Partial<D
   const distributions = new Map<string, MiseDistribution>();
   let sources: InstallSourceProbe[];
   try {
-    sources = await probeInstallSources(registries, (registry) => probeRegistrySource(registry, input, resolve, signal, transport, distributions, now));
+    sources = await probeInstallSources(registries, async (registry): Promise<SourceFact> => {
+      let distribution: MiseDistribution | undefined;
+      try {
+        distribution = await resolve(input.target, registry, signal, process.platform, process.arch, undefined, transport.fetch);
+        signal.throwIfAborted();
+        if (input.minimumVersion && semver.valid(input.minimumVersion) && semver.lt(distribution.version, input.minimumVersion)) {
+          return { registry, version: distribution.version, status: 'older-version' };
+        }
+        distributions.set(registry, distribution);
+        if (!distribution.sampleUrl) return { registry, version: distribution.version, status: 'unmeasurable' };
+        const sample = await sampleInstallArchive(distribution.sampleUrl, transport.fetch, signal, now);
+        return { registry, version: distribution.version, status: 'measured', ...sample };
+      } catch (error) {
+        return { registry, ...(distribution ? { version: distribution.version } : {}),
+          status: error instanceof PlatformBuildMissingError ? 'missing'
+            : error instanceof UnmeasurableInstallTransport ? 'unmeasurable' : 'unknown' };
+      }
+    });
   } finally {
     clearTimeout(timer);
     timeout.abort();

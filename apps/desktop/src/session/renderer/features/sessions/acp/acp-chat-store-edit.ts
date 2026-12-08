@@ -82,8 +82,9 @@ export async function sendMessageEdit(store: EditHost, itemId: string): Promise<
   const session = store.session;
   if (!await store.revertMessage(itemId, false, edit.restoreFiles === true && store.canRestoreFiles(itemId)) || store.session !== session) return;
   runInAction(() => { store.messageEdit = null; });
-  // History is already cut back: a send that fails keeps the edited words in the draft. Its comments go again with it.
-  await store.submitPrompt(edit.text, attachments, item.files, undefined, item.annotations).catch(() => store.setDraftText([edit.text, store.draftText].filter(Boolean).join('\n')));
+  // History is already cut back: a send that fails keeps the edited words in the draft. Its comments go again with it; its
+  // files are linked in its words.
+  await store.submitPrompt(edit.text, attachments, undefined, item.annotations).catch(() => store.setDraftText([edit.text, store.draftText].filter(Boolean).join('\n')));
 }
 
 /** Defaults (`restoreDraft = true`, `restoreFiles = false`) are on the store's `revertMessage`. */

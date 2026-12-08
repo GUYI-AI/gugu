@@ -43,7 +43,7 @@ describe('requiredSessionpageAgentId', () => {
 
   it('rejects a missing, blank or non-string id', () => {
     for (const value of ['', '  ', ...notStrings]) {
-      expect(() => requiredSessionpageAgentId(value)).toThrow(new Error('Agent id 无效，无法解析任务会话'))
+      expect(() => requiredSessionpageAgentId(value)).toThrow(new Error('智能体 ID 无效，无法解析任务会话'))
     }
   })
 })

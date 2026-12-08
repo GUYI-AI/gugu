@@ -1,7 +1,5 @@
-// @@@1696 统一运行态运行条：单聊/群聊共用同一「运行 token」= [头像]{名}{运行字形}；状态词只在读屏名里(owner 11-24「把 running 换成字形」)。
-// DM = 1 个 token（退化态）；群聊 = 多 token 单行，手机和桌面一样：排不下 → +N（owner 10-30：平时最多一行）。
-// 消除 DM 三跳点 vs GroupAgentStatusBar(群聊竖排文字+工具名) 双轨(两者都已删)。
-// 设计 SSOT: design/agent-running-group-1687.html（.bar/.tok/.state/.pop/.more/.ov/.otok/.opop）。
+// 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
+// @@@1696 Owner 11-24 replaced visible “running” text with a glyph; keep the state in accessible labels. Owner 10-30 chose one row, with +N for overflow.
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -38,57 +36,45 @@ interface RunningTokenBarProps {
 
 // 自包含样式（:hover 卡 + 流光 + 展开卡入场需 CSS，注入一次；同时只有一个运行条实例=DM 或群聊，不重复）。
 const STYLE = `
-.rtb-bar{position:relative;display:flex;align-items:center;gap:8px;padding:var(--spacing-sm) 0;font-size:var(--font-caption);color:var(--faint-fg);white-space:nowrap;flex-shrink:0}
+.rtb-bar{position:relative;display:flex;align-items:center;gap:8px;padding:var(--spacing-sm) 0;font-size:var(--font-caption);color:var(--muted-fg);white-space:nowrap;flex-shrink:0}
 .rtb-tok{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:default}
 .rtb-tok[data-clickable=true]{cursor:pointer}
 .rtb-tok[data-folded]{position:absolute;left:0;top:0;visibility:hidden}
-.rtb-pill{height:auto;gap:7px;padding:4px 8px;max-width:168px;min-width:0;background:var(--bg-elevated);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
+.rtb-pill{height:auto;gap:7px;padding:4px 8px;max-width:168px;min-width:0;background:var(--card);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
 .rtb-tok:focus-visible:not([data-pointer-focus]),.rtb-more:focus-visible:not([data-pointer-focus]),.rtb-otok:focus-visible:not([data-pointer-focus]){outline:none}
-.rtb-nm{color:var(--faint-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rtb-nm{color:var(--muted-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Three static 220%-wide repeats cover the original 160% → -60% sweep.
    Masks move 264% of the label width; glyphs move back by the same distance. */
-.rtb-state{flex-shrink:0;display:inline-flex;align-items:center;gap:3px;font-weight:500;color:var(--faint-fg)}
-@media(prefers-reduced-motion:reduce){.rtb-state{flex-shrink:0;display:inline-flex;align-items:center;gap:3px;font-weight:500;color:var(--faint-fg)}}
-.rtb-more{color:var(--text-tertiary);flex-shrink:0;border:0;padding:0;background:transparent;font:inherit;cursor:pointer}
-.rtb-ov{pointer-events:auto;display:flex;flex-direction:column;gap:8px;width:var(--anchor-width);max-width:var(--available-width);max-height:min(40dvh,var(--available-height));overflow-y:auto;overscroll-behavior:contain;background:var(--popover);border-radius:var(--radius-surface);box-shadow:var(--shadow-lift);padding:8px;font-size:var(--font-caption);color:var(--faint-fg)}
+.rtb-state{flex-shrink:0;display:inline-flex;align-items:center;gap:3px;font-weight:500;color:var(--muted-fg)}
+@media(prefers-reduced-motion:reduce){.rtb-state{flex-shrink:0;display:inline-flex;align-items:center;gap:3px;font-weight:500;color:var(--muted-fg)}}
+.rtb-more{color:var(--text-secondary);flex-shrink:0;border:0;padding:0;background:transparent;font:inherit;cursor:pointer}
+.rtb-ov{pointer-events:auto;display:flex;flex-direction:column;gap:8px;width:var(--anchor-width);max-width:var(--available-width);max-height:min(40dvh,var(--available-height));overflow-y:auto;overscroll-behavior:contain;background:var(--popover);border-radius:var(--radius-surface);box-shadow:var(--shadow-lift);padding:8px;font-size:var(--font-caption);color:var(--muted-fg)}
 .rtb-og{display:flex;flex-wrap:wrap;gap:8px}
-.rtb-oh{width:100%;padding:0 4px;color:var(--text-tertiary)}
+.rtb-oh{width:100%;padding:0 4px;color:var(--text-secondary)}
 .rtb-otok{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;min-width:0;max-width:100%;border:0;padding:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:default}
 .rtb-otok[data-clickable=true]{cursor:pointer}
 .rtb-tok,.rtb-otok{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 /* 运行条那一行不接指针(ChatBottomDock),只有 pill 和 +N 接。 */
 .rtb-tok,.rtb-more{pointer-events:auto}
+/* @@@card-arrival - a pill that comes into a bar already on screen fades in and settles 4px (opacity + translate only). */
+@keyframes rtb-arrive{from{opacity:0;translate:0 4px}}
+.rtb-tok[data-arriving] .rtb-pill{animation:rtb-arrive var(--dur-slow) var(--ease) both}
+@media(prefers-reduced-motion:reduce){.rtb-tok[data-arriving] .rtb-pill{animation:none}}
 `
 
-/**
- * 运行条那一行(owner 10-25:「running pill 还是在下面,但是预先留空,它的出现和消失任何情况下不改变 layout」)。
- * 在可能有 agent 跑的会话里它始终占同一个高度、完全透明:里面有没有 pill、有几个、名字多长,都不改变它的高度。
- * 单行不换行:pill 最宽 168px(.rtb-pill),名字截断;按这一行的宽度算放几个,其余进 +N。
- * +N 的浮层与这一行同宽,按「我的 / 别人的」分组,高度封顶后内部滚动。
- */
+/** 会话为运行条预留固定高度，显示和隐藏时内容不跳动。 */
+// Owner 10-25: reserve the running row so pill appearance, count and name length cannot shift the layout.
 const PILL_GAP_PX = 8
 export function RunningBarSlot({ children }: { children: ReactNode }) {
   return <div data-running-bar-slot="" className="flex h-[42px] shrink-0 items-center"><div data-running-bar-content="" className="w-full">{children}</div></div>
 }
-function useRunningTokenSessionAction(
-  token: RunningToken,
-  displayName: string,
-  dismiss: () => void,
-  onTokenOpen: RunningTokenBarProps['onTokenOpen'],
-) {
-  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
-  return onTokenOpen && session ? () => {
-    dismiss()
-    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
-  } : undefined
-}
-
 // 每条运行条一张悬停卡(产品统一的行悬浮卡,components/ui/RowHoverCard.tsx):停够才开、换 pill 即换、离开即收、移进卡不收。
 // 溢出列表里的 pill 是另一枚触发点(key 带 more: 前缀):同一个 agent 在运行条里还留着一枚折叠起来量宽度的,两枚 ❌ 同时认领一张卡。
 function RunningTokenItem({
   token,
   overflow = false,
   folded = false,
+  arriving = false,
   onTokenClick,
   card,
   previewChatId,
@@ -97,6 +83,8 @@ function RunningTokenItem({
   token: RunningToken
   overflow?: boolean
   folded?: boolean
+  /** Came into a bar that was already showing (an agent starting here and now): it fades in, ❌ the ones there at open. */
+  arriving?: boolean
   onTokenClick?: (id: string) => void
   onTokenOpen?: (target: MemberProfileChatTarget) => void
   card: RowHoverCardController
@@ -104,15 +92,23 @@ function RunningTokenItem({
 }) {
   const { t } = useTranslation('agents')
   const identity = useAvatarIdentity(token.id)
-  const displayName = useShownAgentName({ name: resolveAgentRunningDisplayName(token.name), createdAt: identity?.created_at ?? undefined })
+  const previewName = resolveAgentRunningDisplayName(token.name)
+  const displayName = useShownAgentName({ name: previewName, createdAt: identity?.created_at ?? undefined })
   const stateWord = t(`runtime.stateWord.${token.stateKey}`)
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
   const pill = useRef<HTMLButtonElement | null>(null)
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
-  const open = useRowHoverCardOpen(card, key) && previewChatId !== null
+  const open = useRowHoverCardOpen(card, key)
   const longPress = useLongPress(() => card.open(key))
-  const openSession = useRunningTokenSessionAction(token, displayName, dismiss, onTokenOpen)
+  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
+  const openSession = onTokenOpen && session ? () => {
+    dismiss()
+    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
+  } : undefined
+  const pillStyle = overflow ? { className: 'rtb-otok', avatar: 16, align: 'center' } as const
+    : { className: 'rtb-tok', avatar: 'xs', align: 'start' } as const
+  const foldedData = folded ? '' : undefined
   // 单击仍然是 @;卡只由悬停、键盘焦点或手机长按打开。
   const pressHandlers = mobile
     ? { ...longPress, onContextMenu: (event: MouseEvent) => event.preventDefault() }
@@ -125,10 +121,11 @@ function RunningTokenItem({
     <>
       <ButtonPrimitive
         ref={pill}
-        className={overflow ? 'rtb-otok' : 'rtb-tok'}
+        className={pillStyle.className}
         // A folded pill stays only to be measured: it is hidden, so its highlight would animate where nothing can show it.
-        data-folded={folded ? '' : undefined}
-        data-animation-off={folded ? '' : undefined}
+        data-folded={foldedData}
+        data-arriving={arriving || undefined}
+        data-animation-off={foldedData}
         data-clickable={onTokenClick ? 'true' : 'false'}
         data-message-preview-trigger={token.id}
         aria-label={t('runtime.viewDetails', { name: displayName, status: stateWord })}
@@ -136,14 +133,14 @@ function RunningTokenItem({
         onClick={() => onTokenClick?.(token.id)}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">
-          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={overflow ? 16 : 'xs'} isAgent />
+          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={pillStyle.avatar} isAgent />
           <span className="rtb-nm">{displayName}</span>
           <span className="rtb-state"><CLISpinner className="rtb-glyph" /></span>
         </Chip>
       </ButtonPrimitive>
       {open && previewChatId ? (
-        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={overflow ? 'center' : 'start'} label={displayName}>
-          <MessagePreviewCard chatId={previewChatId} token={token} displayName={resolveAgentRunningDisplayName(token.name)} open onOpenSession={openSession} />
+        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={displayName}>
+          <MessagePreviewCard chatId={previewChatId} token={token} displayName={previewName} open onOpenSession={openSession} />
         </RowHoverCard>
       ) : null}
     </>
@@ -239,6 +236,7 @@ export function RunningTokenBar({ tokens, onTokenClick, onTokenOpen, testId, pre
   const [card] = useState(() => new RowHoverCardController('running-agent'))
   const boxRef = useRef<HTMLDivElement | null>(null)
   const ids = tokens.map(token => token.id).join(' ')
+  const arriving = useArrivingTokens(tokens, previewChatId)
   const visible = useRowFit(boxRef, { items: '.rtb-bar > [data-message-preview-trigger]', more: '.rtb-more', gap: PILL_GAP_PX }, ids)
   const empty = tokens.length === 0
   if (empty) return null
@@ -248,10 +246,23 @@ export function RunningTokenBar({ tokens, onTokenClick, onTokenOpen, testId, pre
       <style>{STYLE}</style>
       <div className="rtb-bar">
         {tokens.map((t, i) => (
-          <RunningTokenItem key={t.id} token={t} folded={i >= visible} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
+          <RunningTokenItem key={t.id} token={t} folded={i >= visible} arriving={arriving.has(t.id)} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
         ))}
         {overflow.length > 0 && <MoreOverflow anchor={boxRef} tokens={overflow} onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />}
       </div>
     </div>
   )
+}
+
+/** --dur-slow (tokens.css): how long a pill that arrived stays marked arriving, so a re-render does not cut its fade. */
+const PILL_ARRIVAL_MS = 300
+
+/** Tokens that came after this bar first showed its chat (not the ones already running when the chat opened). */
+function useArrivingTokens(tokens: readonly RunningToken[], chatId: string | null): ReadonlySet<string> {
+  // id → when it came in (0 = there when the chat opened).
+  const seen = useRef<{ chatId: string | null; at: Map<string, number> } | null>(null)
+  if (!seen.current || seen.current.chatId !== chatId) seen.current = { chatId, at: new Map(tokens.map(token => [token.id, 0])) }
+  const now = Date.now()
+  for (const token of tokens) if (!seen.current.at.has(token.id)) seen.current.at.set(token.id, now)
+  return new Set(tokens.filter(token => now - (seen.current!.at.get(token.id) ?? 0) < PILL_ARRIVAL_MS).map(token => token.id))
 }

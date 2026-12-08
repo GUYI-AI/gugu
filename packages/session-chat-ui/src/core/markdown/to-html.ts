@@ -32,6 +32,7 @@ import {
   type MarkdownDialectOptions,
 } from '@gugu/session-shared/markdown/dialect';
 import { fileLabelParts } from '@gugu/session-shared/markdown';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import type { Nodes, Root, RootContent } from 'mdast';
@@ -59,65 +60,89 @@ function mentionLabel(mention: MdastMention): string {
   return mention.tone === 'command' ? mention.label : (mention.name ?? mention.label);
 }
 
-function mentionChip(mention: MdastMention): Element {
+/**
+ * A chat file a message links, as the host read it (`ChatSessionState.setFileReading`): its own name, and why it cannot
+ * be opened from here. Its pill is built with it, so it is measured at the width its name paints at.
+ */
+export type FileReading = { readonly name: string | null; readonly reason: string | null };
+
+/** What the transcript's file pills are built with: each link's reading, and what an unread-and-unnamed one says. */
+export type FileLinkReadings = { readonly readings: ReadonlyMap<string, FileReading>; readonly unreadable: string };
+
+function mentionChip(mention: MdastMention, files?: FileLinkReadings): Element {
   const id = mention.target ?? mention.label;
-  const text = mentionLabel(mention);
+  const read = mention.mentionKind === 'file' ? files?.readings.get(id) : undefined;
+  // Named the way the chat's pill names it: the file's own name once read, the link's words before (a bare link has none).
+  const words = mentionLabel(mention);
+  const text = read?.name ?? (read?.reason != null && (!words || words === id) ? files!.unreadable : words);
   // A file's place stays whole: the name is what gets cut when the pill is too wide (`fileLabelParts`).
   const { name, place } = mention.mentionKind === 'file' ? fileLabelParts(text) : { name: text, place: '' };
-  const span = (className: string, value: string): Element => ({ type: 'element', tagName: 'span', properties: { className: [className] }, children: [{ type: 'text', value }] });
+  const span = (className: string, value: string): Element => element('span', { className: [className] }, [{ type: 'text', value }]);
   const label = place ? [span('gg-md-mention-label', name), span('gg-md-mention-place', place)] : [span('gg-md-mention-label', name)];
-  const icon: Element = {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention-icon'],
-      dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
-      dataIconUrl: mention.iconUrl,
-      // A file's slot draws its family glyph (`FileMark`), read from the name.
-      dataIconName: mention.mentionKind === 'file' ? name : undefined,
-    },
-    children: [],
-  };
-  return {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention'],
-      dataMentionId: id,
-      dataMentionLabel: mention.label,
-      dataMentionKind: mention.mentionKind,
-      dataPaneOpener: '',
-      dataMentionEngine: mention.engine,
-      dataMentionTitle: mention.title,
-      dataMentionTone: mention.tone,
-      // The label is cut to one line: the whole of it, then where it points.
-      title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
-    },
-    children: mention.mentionKind ? [icon, ...label] : label,
-  };
+  const icon = element('span', {
+    className: ['gg-md-mention-icon'],
+    dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
+    dataIconUrl: mention.iconUrl,
+    // A file's slot draws its family glyph (`FileMark`), read from the name.
+    dataIconName: mention.mentionKind === 'file' ? name : undefined,
+  });
+  return element('span', {
+    className: ['gg-md-mention'],
+    dataMentionId: id,
+    dataMentionLabel: mention.label,
+    dataMentionKind: mention.mentionKind,
+    dataPaneOpener: '',
+    dataMentionEngine: mention.engine,
+    dataMentionTitle: mention.title,
+    dataMentionTone: mention.tone,
+    dataUnavailable: read?.reason != null ? 'true' : undefined,
+    // The label is cut to one line: the whole of it, then where it points (an unreadable file: why).
+    title: read?.reason ?? [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
+  }, mention.mentionKind ? [icon, ...label] : label);
+}
+
+/**
+ * A link to a chat's file is a file pill, as an `@[name](gugu-file://…)` mention is: a file mentioned in prose is drawn
+ * one way however it was written (the chat bubble draws it so too). Its words are the name until the host has read the
+ * file's own (`onFileLinksShown`); a bare link has no words but itself, so it is the file's mark alone until then.
+ */
+function fileLinkChip(link: Element, files?: FileLinkReadings): Element | null {
+  const href = typeof link.properties.href === 'string' ? link.properties.href : '';
+  if (!parseGroupFileLink(href)) return null;
+  const text = link.children.map((node) => node.type === 'text' ? node.value : '').join('').trim();
+  const label = text && text !== href ? text : '';
+  return mentionChip({ type: 'mention', syntax: 'at-bracket', label: label || href, name: label, target: href, mentionKind: 'file' }, files);
 }
 
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
-  return {
-    type: 'element',
-    tagName: src ? 'a' : 'span',
-    properties: { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
-    children: [{ type: 'text', value: alt }],
-  };
+  return element(src ? 'a' : 'span',
+    { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
+    [{ type: 'text', value: alt }]);
 }
 
-function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
+/**
+ * `wholeDocument`: an App page's (`documentToHtml`): its images are slots the page fills, its links stay links it routes.
+ * `linked`: the chat files the transcript's pills link are added to it, for the host to read (`HtmlBlock.fileLinks`).
+ */
+function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, files?: FileLinkReadings, linked?: Set<string>) {
   return () => (tree: HastRoot) => {
     const visit = (parent: HastRoot | Element) => {
       parent.children = parent.children.map((child) => {
         if (child.type !== 'element') return child;
         const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = mentions[index];
-        if (mention) return mentionChip(mention);
-        if (child.tagName === 'img') return imageChip(child, imageSlots);
+        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
+        const chip = mention ? mentionChip(mention, files)
+          // A transcript's file link is the file's pill; an App page routes its links itself.
+          : child.tagName === 'a' && !wholeDocument ? fileLinkChip(child, files) : null;
+        if (chip) {
+          const href = chip.properties.dataMentionId;
+          if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) linked?.add(href);
+          return chip;
+        }
+        if (child.tagName === 'img') return imageChip(child, wholeDocument);
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
         if (child.tagName !== 'table') return child;
@@ -151,7 +176,7 @@ function artifactBlock(node: RootContent, id: BlockId, source: string | undefine
 function readerText(node: Nodes | MdastMention): string {
   if (node.type === 'mention') return mentionLabel(node as MdastMention);
   if (node.type === 'break') return '\n';
-  if ('value' in node && typeof node.value === 'string') return node.value;
+  if ('value' in node) return node.value;
   if ('children' in node) return (node.children as Nodes[]).map(readerText).join('');
   return '';
 }
@@ -196,15 +221,10 @@ function transcriptHast(tree: Root) {
   });
   const hast = toHast({ type: 'root', children }, {
     handlers: {
-      ggArtifact: (_state: State, node: ArtifactNode): Element => ({
-        type: 'element',
-        tagName: ARTIFACT_TAG,
-        properties: { dataIndex: node.index },
-        children: [],
-      }),
+      ggArtifact: (_state: State, node: ArtifactNode) => element(ARTIFACT_TAG, { dataIndex: node.index }),
       mention: (_state: State, node: MdastMention): Element => {
         mentions.push(node);
-        return { type: 'element', tagName: 'span', properties: { id: `${MENTION_SLOT}${mentions.length - 1}` }, children: [] };
+        return element('span', { id: `${MENTION_SLOT}${mentions.length - 1}` });
       },
     } as never,
   }) as HastRoot;
@@ -213,9 +233,10 @@ function transcriptHast(tree: Root) {
 
 /** Split a parsed message into blocks; `nextId` hands out ids in document order. */
 /** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string, files?: FileLinkReadings): Block[] {
   const { artifacts, mentions, hast } = transcriptHast(tree);
-  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions), rehypeLinkIcons])).freeze();
+  const linked = new Set<string>();
+  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions, false, files, linked), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
   const byOffset = new Map<number, RootContent>();
@@ -255,6 +276,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
   return blocks.map((entry) => {
     if (!('group' in entry)) return { ...entry, id: nextId() } as Block;
     const group = groups[entry.group]!;
+    linked.clear();
     const clean = rehype.runSync({ type: 'root', children: group.hast } as never) as unknown as HastRoot;
     const block: HtmlBlock = {
       kind: 'html',
@@ -263,6 +285,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       text: group.md.map((node) => readerText(node)).join('\n\n'),
     };
     if (hasPendingStrong(group.md as Nodes[])) block.pendingStrong = true;
+    if (linked.size) block.fileLinks = [...linked];
     return block;
   });
 }

@@ -82,8 +82,8 @@ registerSessionpageDeliveryTarget(localSessionDeliveryTarget)
  * The offline owner is installed first, so there is no owner=0 gap. Every live claimant with a
  * synchronous release point is then cleared; an async-release claimant (app-server 类) reaches this
  * function only as its own release callback, so its entry is already gone. Ordinary delivery
- * therefore remains pending/fail-loud and cannot fall through to gugu-native ACP; the destructive
- * reaper is the only caller that removes this claimant permanently.
+ * therefore remains pending/fail-loud and cannot fall through to gugu-native ACP; identity removal
+ * (releaseAgentLocalFootprint) is the only caller that removes this claimant permanently.
  */
 export function restoreSessionpageOfflineDeliveryOwner(
   blocker: EmdashAgentRegistration,

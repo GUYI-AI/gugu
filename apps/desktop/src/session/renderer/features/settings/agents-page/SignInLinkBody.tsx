@@ -1,7 +1,7 @@
-import { useRef, type FormEvent } from 'react';
-import { Copy } from '@/lib/icons';
+import { useRef, useState, type FormEvent } from 'react';
+import { Check, ChevronLeft, Copy, ExternalLink, Link2 } from '@/lib/icons';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { copyExternalLink } from '@renderer/lib/open-web-link';
+import { copyExternalLink, openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { Button } from '@renderer/lib/ui/button';
 import { Input } from '@renderer/lib/ui/input';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -122,14 +122,133 @@ export function SignInLinkBody({
   );
 }
 
-function CodeEntry({ entry, verifying }: { entry: SignInCodeEntry; verifying: boolean }) {
+type SubscriptionAuthMode = 'code' | 'device' | 'callback';
+
+const authorizationCopy = {
+  code: { waiting: 'customModels.authorization.waitingCode', hint: 'customModels.authorization.codeHint' },
+  device: { waiting: 'customModels.authorization.waitingDevice', hint: 'customModels.authorization.deviceHint' },
+  callback: { waiting: 'customModels.authorization.waitingCallback', hint: 'customModels.authorization.callbackHint' },
+} as const;
+
+function subscriptionAuthorizationCopy(phase: SignInLinkPhase, mode: SubscriptionAuthMode, codeEntry?: SignInCodeEntry | null, filled?: boolean) {
+  const active = authorizationCopy[codeEntry?.open && codeEntry.kind === 'code' ? 'code' : mode];
+  if (phase === 'waiting' && filled) return { status: 'customModels.authorization.codeFilled', hint: active.hint } as const;
+  switch (phase) {
+    case 'failed': return { status: 'agentsPage.signInNotFinished', hint: 'customModels.authorization.incomplete' } as const;
+    case 'starting': return { status: 'customModels.authorization.preparing', hint: active.hint } as const;
+    case 'verifying': return { status: 'agentsPage.signInVerifying', hint: active.hint } as const;
+    case 'waiting': return { status: active.waiting, hint: active.hint } as const;
+  }
+}
+
+const CODE_FORM = 'subscription-authorization-code-form';
+
+export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onBack, onCancel, onRetry }: {
+  phase: SignInLinkPhase;
+  link?: string | null;
+  userCode?: string | null;
+  codeEntry?: SignInCodeEntry | null;
+  mode: SubscriptionAuthMode;
+  onClose: () => void;
+  /** Back to choosing the account (the dialog's step one). */
+  onBack?: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  const [copied, setCopied] = useState<string>();
+  const [filled, setFilled] = useState(false);
+  const [deviceCodeCopied, setDeviceCodeCopied] = useState<string>();
+  const failed = phase === 'failed';
+  const device = mode === 'device';
+  const code = pageCode(device, failed, codeEntry, filled, phase);
+  const { status, hint } = subscriptionAuthorizationCopy(phase, mode, codeEntry, code.filled);
+  const linkCopied = copied !== undefined && copied === link;
+  return <>
+    <div className="gg-settings-surface gg-plan-authorization" data-testid="subscription-authorization">
+      <div className="gg-plan-auth-header">
+        <span><Link2 aria-hidden className="size-3.5" />{translate(device ? 'customModels.authorization.verificationLink' : 'customModels.authorization.link')}</span>
+        <span className="gg-plan-auth-status" data-failed={failed || undefined} role={failed ? 'alert' : 'status'}>
+          <StatusMark failed={failed} filled={code.filled} />{translate(status)}
+        </span>
+      </div>
+      {!failed && <>
+        {link && <p className="gg-settings-surface gg-plan-auth-url" title={link} data-testid="subscription-authorization-url">{link}</p>}
+        {device && userCode && <div className="gg-settings-surface gg-plan-device-code">
+          <span><span className="text-foreground-muted">{translate('agentsPage.signInUserCode')}</span>
+            <strong className="font-mono text-base tracking-widest" data-testid="agent-sign-in-user-code">{userCode}</strong></span>
+          <Button type="button" size="sm" variant="outline" data-testid="subscription-copy-device-code"
+            onClick={async () => { if (await copyExternalLink(userCode)) setDeviceCodeCopied(userCode); }}>
+            {translate(deviceCodeCopied === userCode ? 'customModels.authorization.copied' : 'customModels.authorization.copyDeviceCode')}
+          </Button>
+        </div>}
+        <div className="gg-plan-auth-actions">
+          <Button type="button" variant="outline" disabled={!link} data-testid="agent-sign-in-copy-link" onClick={async () => {
+            if (link && await copyExternalLink(link)) setCopied(link);
+          }}>
+            {linkCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
+            {translate(linkCopied ? 'customModels.authorization.linkCopied' : 'agentsPage.signInCopyLink')}
+          </Button>
+          <Button type="button" variant={code.filled ? 'outline' : 'default'} disabled={!link} data-testid="agent-sign-in-open-page" onClick={() => { if (link) openExternalLinkInBrowser(link); }}>
+            <ExternalLink aria-hidden />{translate('customModels.authorization.openBrowser')}
+          </Button>
+        </div>
+        {!device && codeEntry && <CodeEntry entry={codeEntry} verifying={phase === 'verifying'} inline onFilled={setFilled} />}
+      </>}
+      {code.hint && <p className="gg-plan-auth-hint">{translate(hint)}</p>}
+    </div>
+    <SubscriptionAuthFooter failed={failed} continuable={code.continuable}
+      onClose={onClose} onBack={onBack} onCancel={onCancel} onRetry={onRetry} />
+  </>;
+}
+
+/**
+ * The code the page gave is entered here and sent with the footer's Continue (the two-step design, step two): then the
+ * hint steps aside, and the status says once a code is entered.
+ */
+function pageCode(device: boolean, failed: boolean, codeEntry: SignInCodeEntry | null | undefined, filled: boolean, phase: SignInLinkPhase) {
+  const open = !device && codeEntry?.open === true;
+  return { filled: open && filled, hint: !open || failed, continuable: open ? filled && phase !== 'verifying' : null };
+}
+
+/**
+ * Busy while the page's answer is awaited; a code entered waits on the person's Continue, not on the program: a still
+ * check, and the open-page button steps back so the dark one is Continue alone.
+ */
+function StatusMark({ failed, filled }: { failed: boolean; filled: boolean }) {
+  if (failed) return null;
+  return filled ? <Check aria-hidden className="size-3.5" data-testid="subscription-code-filled" /> : <LoadingIndicator size="inline" />;
+}
+
+/** `continuable`: the page's code is asked for here (null: it is not), and whether one is entered to send. */
+function SubscriptionAuthFooter({ failed, continuable, onClose, onBack, onCancel, onRetry }: {
+  failed: boolean; continuable: boolean | null; onClose: () => void; onBack?: () => void; onCancel: () => void; onRetry: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  if (failed) return <div className="gg-plan-auth-footer">
+    <span>{translate('customModels.authorization.keepOnlyCompleted')}</span>
+    <Button type="button" variant="outline" onClick={onClose}>{translate('common.close')}</Button>
+    <Button type="button" onClick={onRetry}>{translate('agentsPage.signInRetry')}</Button>
+  </div>;
+  return <div className="gg-plan-auth-footer">
+    {onBack && <Button type="button" variant="ghost" className="mr-auto" onClick={onBack} data-testid="subscription-plan-back">
+      <ChevronLeft aria-hidden />{translate('common.back')}
+    </Button>}
+    <Button type="button" variant="outline" onClick={onCancel}>{translate('common.cancel')}</Button>
+    {continuable !== null && <Button type="submit" form={CODE_FORM} disabled={!continuable} data-testid="subscription-plan-continue">
+      {translate('agentsPage.signInCodeSubmit')}
+    </Button>}
+  </div>;
+}
+
+function CodeEntry({ entry, verifying, inline, onFilled }: { entry: SignInCodeEntry; verifying: boolean; inline?: boolean; onFilled?: (filled: boolean) => void }) {
   const { translate } = useSessionMessages();
   const inputRef = useRef<HTMLInputElement>(null);
   if (!entry.open) {
     if (!entry.canReveal) return null;
     return (
       <Button variant="link" size="xs" className="h-auto justify-self-start p-0 text-xs" onClick={entry.onReveal}>
-        {translate('agentsPage.signInCodeReveal')}
+        {translate(inline ? 'customModels.authorization.revealCode' : 'agentsPage.signInCodeReveal')}
       </Button>
     );
   }
@@ -140,12 +259,14 @@ function CodeEntry({ entry, verifying }: { entry: SignInCodeEntry; verifying: bo
     if (!value || verifying) return;
     entry.onSubmit(value);
     form.reset();
+    onFilled?.(false);
   };
   // 授权码在浏览器那页里,复制过来就是一下「粘贴」;读不到剪贴板就把光标放进框里,让人自己贴。
   const paste = () => {
     navigator.clipboard.readText().then(
       (text) => {
         if (inputRef.current) inputRef.current.value = text.trim();
+        onFilled?.(!!text.trim());
         inputRef.current?.focus();
       },
       (error: unknown) => {
@@ -155,11 +276,13 @@ function CodeEntry({ entry, verifying }: { entry: SignInCodeEntry; verifying: bo
     );
   };
   return (
-    <form className="grid gap-2" onSubmit={submit} data-testid="agent-sign-in-code-form">
+    <form id={inline ? CODE_FORM : undefined} className={inline ? 'gg-plan-auth-code' : 'grid gap-2'} onSubmit={submit} data-testid="agent-sign-in-code-form">
+      {inline && <label className="gg-plan-auth-hint" htmlFor="subscription-authorization-code">{translate('agentsPage.signInCodeLabel')}</label>}
       <div className="flex items-center gap-2">
         <Input
           ref={inputRef}
-          autoFocus
+          autoFocus={!inline}
+          id={inline ? 'subscription-authorization-code' : undefined}
           name="code"
           autoComplete="off"
           type={entry.kind === 'key' ? 'password' : 'text'}
@@ -168,13 +291,14 @@ function CodeEntry({ entry, verifying }: { entry: SignInCodeEntry; verifying: bo
           disabled={verifying}
           className="font-mono"
           data-testid="agent-sign-in-code-input"
+          onInput={onFilled && ((event) => onFilled(!!event.currentTarget.value.trim()))}
         />
         <Button type="button" variant="outline" disabled={verifying} onClick={paste} data-testid="agent-sign-in-code-paste">
           {translate('agentsPage.signInCodePaste')}
         </Button>
-        <Button type="submit" variant="outline" disabled={verifying}>
+        {!inline && <Button type="submit" variant="outline" disabled={verifying}>
           {translate('agentsPage.signInCodeSubmit')}
-        </Button>
+        </Button>}
       </div>
       {entry.rejected ? (
         <p className="text-xs text-foreground-destructive" role="alert">

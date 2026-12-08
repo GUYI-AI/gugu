@@ -17,7 +17,7 @@ vi.mock('@renderer/lib/hooks/use-toast', async (importOriginal) => ({ ...await i
  *
  * **为什么必须真浏览器**:要判的是 `opacity-0` 与那几条 group 变体最终算出什么。Tailwind v4 对扫不到的
  * 类**静默丢掉整条 utility**,所以「类名写在 DOM 上」「typecheck 过了」都证明不了它真的生效 ——
- * `group-focus-within/row-actions` 这种带名字的变体尤其要实测。`:hover` 也不是能 dispatch 出来的
+ * `group-row-actions-kbd-focus` 这种自定义变体尤其要实测。`:hover` 也不是能 dispatch 出来的
  * 事件状态,由引擎按指针位置判定,所以这里量到的 1 是引擎自己算的。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -84,7 +84,6 @@ vi.mock('@renderer/lib/stores/app-state', async () => {
   sidebarStore: {
     remoteSession: () => undefined,
     // 这些行都在项目行下:置顶是会话自己的(row-pin.ts)。
-    rowOfSession: () => 'proj-1',
     // 设置 `interface.showLeftSidebarAgentNameOnHover` 的镜像(现在开的是身份卡,#6092)。这里是**开**的那一档;
     // 关掉那一档由下面单独一条用例把它翻过去判。
     agentNameOnHoverEnabled: true,
@@ -114,16 +113,16 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { SidebarSessionItem } from '@renderer/features/sidebar/sidebar-session-item'
-import { removeDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { sidebarIdentityCard } from '@renderer/features/sidebar/sidebar-identity-card'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
-installedExtensions.set(['local'], { extensions: [], invalid: [] } as never)
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement
@@ -150,11 +149,11 @@ afterEach(() => {
   sidebarIdentityCard.close(sidebarIdentityCard.activeKey ?? '')
 })
 
-function mount(): void {
+function mount(tree?: { expanded: boolean; onToggle: () => void }): void {
   root.render(
     <QueryClientProvider client={new QueryClient()}>
       <SessionLocalizationProvider>
-        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" />
+        <SidebarSessionItem projectId="proj-1" sessionId="conv-1" {...(tree ? { hasChildren: true, ...tree } : {})} />
       </SessionLocalizationProvider>
     </QueryClientProvider>
   )
@@ -267,7 +266,7 @@ it('#5642 键盘 Tab 到归档,它当场现形(不许为了 #5818 把这条弄�
   const archive = Array.from(actions.querySelectorAll('button')).at(-1)
   expect(archive, '行尾该有置顶与归档两枚钮').toBeDefined()
 
-  // 真键盘:焦点落到文档头,一路 Tab 走到归档。`:focus-within` 认的是「容器里有焦点」,
+  // 真键盘:焦点落到文档头,一路 Tab 走到归档。`group-row-actions-kbd-focus` 认的是「键盘焦点在这两枚钮上」,
   // 而这一条要证明的正是它算得出来 —— Tailwind 对生成不出来的带名变体是静默丢掉整条 utility 的。
   await userEvent.click(document.body)
   for (let i = 0; i < 8 && document.activeElement !== archive; i += 1) {
@@ -275,6 +274,71 @@ it('#5642 键盘 Tab 到归档,它当场现形(不许为了 #5818 把这条弄�
   }
   await until('Tab reaches the archive button', () => document.activeElement === archive)
   await settled(actions, 1)
+})
+
+/**
+ * A row with sub-agents draws its chevron in the face's cell (@@@face-is-the-twisty): the chevron on hover or keyboard
+ * focus, the face otherwise. Regression from the row redesign: a click left focus on the chevron (and opening the row made
+ * it the nav cursor), and both kept the chevron after the pointer left.
+ */
+function twisty(): { chevron: HTMLButtonElement; face: HTMLElement; row: HTMLElement } {
+  const row = host.querySelector<HTMLElement>('[data-session-id="conv-1"]')!
+  const chevron = row.querySelector<HTMLButtonElement>('button[aria-expanded]')
+  expect(chevron, 'a row with sub-agents has the chevron').not.toBeNull()
+  return { chevron: chevron!, face: chevron!.previousElementSibling as HTMLElement, row }
+}
+
+/** Remount with the toggled state, as the list does. */
+function treeRow(): { toggles: () => number } {
+  let expanded = false
+  let count = 0
+  const render = () => mount({ expanded, onToggle: () => { expanded = !expanded; count += 1; render() } })
+  render()
+  return { toggles: () => count }
+}
+
+it('sub-agent row: expand, collapse, pointer leaves -> the face is back, not the chevron', async () => {
+  const tree = treeRow()
+  await mounted()
+  const { chevron, face } = twisty()
+  await userEvent.hover(chevron)
+  await settled(chevron, 1)
+  await settled(face, 0)
+
+  await userEvent.click(chevron)
+  await userEvent.click(twisty().chevron)
+  expect(tree.toggles()).toBe(2)
+  expect(document.activeElement, 'the click leaves focus on the chevron: the state the owner saw').toBe(twisty().chevron)
+  await userEvent.hover(park())
+
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: the open row (nav cursor) shows its face once the pointer leaves', async () => {
+  treeRow()
+  await mounted()
+  await clickThenPark(twisty().row)
+  await settled(twisty().face, 1)
+  await settled(twisty().chevron, 0)
+})
+
+it('sub-agent row: Tab onto the row shows the chevron, Tab onto the chevron keeps it, Enter toggles', async () => {
+  const tree = treeRow()
+  await mounted()
+  await userEvent.click(document.body)
+  for (let i = 0; i < 8 && document.activeElement !== twisty().row; i += 1) await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the row', () => document.activeElement === twisty().row)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+
+  await userEvent.keyboard('{Tab}')
+  await until('Tab reaches the chevron', () => document.activeElement === twisty().chevron)
+  await settled(twisty().chevron, 1)
+  await settled(twisty().face, 0)
+  await userEvent.keyboard('{Enter}')
+  expect(tree.toggles()).toBe(1)
+  expect(shown.navigation!.viewParamsStore.session, 'Enter on the chevron only toggles, it does not open the row').toEqual({ projectId: 'proj-1', sessionId: 'task-1' })
 })
 
 it('行尾的归档:按下后指针挪了几个像素再松开,仍是一次点击,不会变成拖走这一行', async () => {
@@ -338,10 +402,10 @@ it('keeps the copyable addressing name raw while the sidebar row shows the namin
 
 /**
  * 复制出去的那一段。测试进程的语言随机器走,两种文案都算;要判的是「标签：值」这个形状与值 ——
- * 中文「Agent 名：X」,英文「Agent: X」。
+ * 中文「智能体名：X」,英文「Agent: X」。
  */
 function pairOf(text: string): [string, string] {
-  const m = /^Agent 名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
+  const m = /^智能体名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
   expect(m, `复制出去的不是「标签：值」的形状:${JSON.stringify(text)}`).not.toBeNull()
   return ['session', m![1]]
 }
@@ -594,7 +658,7 @@ it('fork 来源写父会话此刻的名字(从父会话自己的 store 读,❌ �
   expect(fork, 'fork 会话该挂 fork 图标').not.toBeNull()
   await userEvent.hover(fork!)
   await until('fork lineage tooltip renders', () => document.querySelector('[data-slot="tooltip-content"]') !== null)
-  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(fork 自|forked from) 母会话改过的名字$/)
+  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(复制自|forked from) 母会话改过的名字$/)
   await userEvent.hover(park())
   await until('tooltip closes', () => document.querySelector('[data-slot="tooltip-content"]') === null)
 

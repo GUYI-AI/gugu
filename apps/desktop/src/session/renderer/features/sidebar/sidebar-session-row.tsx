@@ -1,4 +1,4 @@
-import { Archive, Pin, PinOff } from '@/lib/icons'
+import { ChevronRight, Pin, PinOff } from '@/lib/icons'
 import React from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
@@ -18,30 +18,30 @@ import {
 } from './sidebar-primitives';
 import { sidebarRowInsetPx } from './sidebar-row-metrics';
 import { SidebarRowQuickAction } from './sidebar-row-quick-action';
-import { SidebarTwistyLane } from './sidebar-twisty';
-import type { SidebarJoin } from '@/lib/sidebarJoinedGroups';
 import { SidebarSessionTitle } from './sidebar-session-title';
-import { SidebarScheduleHoverMark, SidebarScheduleMark } from './sidebar-schedule-badge';
+import { SidebarScheduleMark, useScheduleLines } from './sidebar-schedule-badge';
 import type { SessionpageScheduleDigest } from '@gugu/session-core/session-record/contract';
-import { SidebarSessionBranchCount } from './sidebar-session-branch-view';
 import type { SessionBranchSummary } from './sidebar-session-branch';
 
 // 侧栏一行会话的**外观**。本机会话(sidebar-session-item)与别的机器上的会话
 // (#6264,sidebar-remote-conversation-item)共用这一份 —— 行长得一模一样,只有数据来源和动作落点不同。
 // ❌ 给远端另抄一份行:两份迟早分叉(行高、浮层底色、命中区这些都是 owner 逐条实机校过的)。
 
+/** One hover button of the row: its name (aria-label and tooltip), its icon, what it does. */
+type SessionRowQuickAction = { label: string; icon: React.ReactNode; onClick: () => void };
+
 type SessionRowQuickActions = {
+  /** Before 置顶: going to the group my agent from another group lives in (「其他群加入」). */
+  lead?: SessionRowQuickAction;
   isPinned: boolean;
   onSetPinned: (pinned: boolean) => void;
-  archiveLabel: string;
-  onArchive: () => void;
+  /** After 置顶: how the row ends — archive, or taking my agent from another group out of this one. */
+  end: SessionRowQuickAction;
 };
 
 type SessionRowShellProps = {
   rowRef?: React.Ref<HTMLDivElement>;
   sessionId: string;
-  /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */
-  rowVariant: 'tree' | 'section';
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -87,14 +87,11 @@ type SessionRowShellProps = {
   after?: React.ReactNode;
   /** 右键菜单的条目;没有就不出菜单。 */
   menu?: React.ReactNode;
-  /** 拼在一屏的一组里:这一行是框的哪一段(spec session-page「拼在一屏的几块是一组」)。 */
-  join?: SidebarJoin;
 };
 
 export function SessionRowShell({
   rowRef,
   sessionId,
-  rowVariant,
   depth,
   hasChildren,
   expanded,
@@ -119,23 +116,17 @@ export function SessionRowShell({
   rowProps,
   after,
   menu,
-  join,
 }: SessionRowShellProps) {
   const { translate } = useSessionMessages();
 
-  // @@@sidebar-ink-tiers (owner 2026-09-05,以 Codex 实测为准) — Codex 是三档墨色:
-  // 列表正文 #191C1F > 菜单键/项目行 #3B3E40 > 区段标题 #A8A9A9。会话标题是最深那一档,
-  // 所以这里单独抬到 text-foreground(皮肤下 = --text-primary #171717,与 #191C1F 基本重合);
-  // 行本身仍是中间档 -rest(#3C3C3C),对应 Codex 的菜单键。
-  // 🔴 严禁按「轮的归属」（谁发起的那一轮）给这一行挂点或任何未读标记，见 @@@no-turn-ownership
-  // （personal-conversation.ts）。#4307 这样做过，owner 12-01 亲手 revert（#4332）。
-  // @@@done-unread 「做完未读」= idle + 未 seen,是正交属性不是状态(spec agent-status):只用字重与
-  // 时间墨色表达,❌ 不画点。seen=0 只由回合结束那条边写出,所以这里不会把出生 / 退出的 idle 加粗。
-  // 点不开的行(#6264 机器离线)退到被动墨色 —— 列着、看得见,但一眼读得出「此刻点不动」。
-  // 这一行的状态画成什么:与聊天、手机同一个 presentAgentStatus(#6448 owner 定表)。
-  // 行尾那一格画的是定时那枚钟吗(owner 10-19 C:空闲时盖掉时间,别的状态的标志优先)。与下面那条状态链同一个次序。
-  // 只剩没送到的(不会再响)不画:那是那条定时自己的事,在输入框上方的芯片里。
-  const scheduleAtRest = showScheduleAtRest(schedule, presentation, statusUnavailable);
+  // @@@sidebar-ink-tiers: unread completion raises weight, disabled rows use passive ink.
+  // @@@no-turn-ownership: individual turn origin never marks this row unread.
+  // #4307 used turn origin for the marker. The owner reverted it on 12-01 (#4332).
+  // @@@done-unread Idle plus unseen completion uses weight and timestamp ink only. ❌ No dot:
+  // only turn completion writes unseen, so startup and exit do not look like unread work.
+  const restSchedule = scheduleForQuietRow(schedule, presentation, statusUnavailable);
+  const scheduleLines = useScheduleLines(restSchedule);
+  const mark = rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate });
   const titleClass = cn(
     'text-left',
     disabled ? 'text-foreground-passive' : 'text-foreground',
@@ -148,14 +139,12 @@ export function SessionRowShell({
         <SidebarMenuRow
           ref={rowRef}
           className="group/row flex h-8 items-center justify-between gap-1 pr-1"
-          style={{ paddingInlineStart: `${sidebarRowInsetPx(rowVariant, depth)}px` }}
+          style={{ paddingInlineStart: `${sidebarRowInsetPx(depth)}px` }}
           isActive={isActive}
           isCursor={isCursor}
           isPendingArchive={isPendingArchive}
           data-session-id={sessionId}
           data-depth={depth}
-          data-join={join?.pos}
-          data-join-on={join?.onScreen || undefined}
           data-agent-tone={presentation?.tone}
           data-disabled={disabled || undefined}
           aria-disabled={disabled || undefined}
@@ -170,43 +159,56 @@ export function SessionRowShell({
             // The per-row nextElementSibling walk that used to live here could never work: the row
             // is wrapped by ContextMenu.Trigger (so it has no sibling) and the list is virtualised
             // (so off-screen rows have no node to focus).
-            if (e.key === 'Enter') onOpen();
+            // Enter on a control inside the row (the chevron, pin, archive) is that control's, ❌ also opening the row.
+            if (e.key === 'Enter' && e.target === e.currentTarget) onOpen();
           }}
         >
-          {/* 折叠箭头的车道 —— 与项目行同一个原语、同一条车道,两条纪律都写在 sidebar-twisty.tsx。 */}
-          <SidebarTwistyLane
-            alwaysVisible={treeSummary !== undefined}
+          {/* @@@face-is-the-twisty — the face's cell is the row's only leading cell. A row with sub-agents shows its
+              chevron there while the pointer is on the row or the keyboard is on it (the row or its chevron); at rest
+              the cell is the face, so the name has the width a separate chevron lane took. ❌ Plain focus: a click leaves
+              focus on the chevron, and the face stayed a chevron after the pointer left. ❌ The nav cursor: it is the
+              open conversation, so the open row's face was a chevron for as long as it stayed open. */}
+          <LeadingCell
+            agent={agent}
+            harness={harness}
+            disabled={disabled}
             expanded={expanded}
+            onToggle={hasChildren ? onToggle : undefined}
             label={translate(expanded ? 'sidebar.collapseChildSessions' : 'sidebar.expandChildSessions')}
-            onToggle={hasChildren ? () => onToggle?.() : undefined}
           />
           <SidebarMenuAction
             aria-label={translate('sidebar.openConversation', { title })}
             className="gap-1.5 overflow-hidden"
             allowNativeDrag
           >
-            {renderLeadingIdentity(agent, harness, disabled)}
             {badges}
             <SidebarSessionTitle title={title} className={titleClass} />
           </SidebarMenuAction>
-          {treeSummary && treeSummary.total > 0 ? <SidebarSessionBranchCount summary={treeSummary} expanded={expanded} onToggle={onToggle} /> : null}
-          {/* @@@5642 这两个按钮在 Tab 序里(没有 tabIndex=-1),所以「只在 hover 时显形」= 键盘用户会停在一个
-              看不见的「归档」上、Enter 直接归档。守住它的是**焦点**那一条:Tab 到哪一枚,哪一枚当场现形,
-              按不到看不见的按钮。❌ 别改成 tabIndex=-1 了事:归档没有快捷键,那会让键盘上没有归档入口。
-              ❌ 也别再把「这一行是键盘光标 / 被选中」加回判据(#5818):点一行就会把键盘光标同步过去,
-              那等于让选中的那一行从此常驻两枚钮。显隐的完整配方与两层为什么必须一起改,见
-              sidebar-primitives 的 sidebarRowActionsSlotClass。 */}
-          {/* Only the visible time/status or action layer reserves width; the shared title observer follows it. */}
+          {/* @@@5642: action buttons appear on hover or on their own keyboard focus. Keep their separate hit targets. */}
           <span data-row-hover-actions className={sidebarRowActionsSlotClass}>
-            {/* 命中区(owner 实机:「可点击区域覆盖的不对」):
-              · 行高 32px 内直接容纳 24px 按钮,不再用上下 padding 把内容区压成 20px 后靠溢出显示;
-              · TooltipTrigger 通过 render 复用唯一按钮,避免外层 trigger button 包住可见 button 后分裂命中区;
-              · 只让 opacity 参与过渡。原来连 translate 一起过渡 → hover 后的 120ms 里整层还在左移 4px,
-                这段时间点下去落在图标最终位置右边 4px,手感就是「点不到」。位移改为 hover 即到位。
-              · 目标 20px → 24px(size-6),与项目行/任务区的同类按钮(SidebarItemMiniButton w-6 h-6)一致;
-                两个目标之间 2px → 4px,别让「置顶」和「归档」贴在一起互相抢点击。 */}
-            {renderQuickActions(quickActions, schedule, scheduleAtRest, translate)}
-            {renderRestActions({ presentation, statusUnavailable, scheduleAtRest, schedule, lastInteractedAt, doneUnread, translate })}
+            {quickActions ? <span className={sidebarRowHoverActionsClass}>
+              {mark.lines.length > 0 ? <RowMarkTip mark={mark} /> : null}
+              {quickActions.lead ? (
+                <SidebarRowQuickAction label={quickActions.lead.label} onClick={quickActions.lead.onClick}>{quickActions.lead.icon}</SidebarRowQuickAction>
+              ) : null}
+              <SidebarRowQuickAction
+                label={translate(quickActions.isPinned ? 'session.unpinTask' : 'session.pinTask')}
+                tooltip={translate(quickActions.isPinned ? 'session.unpin' : 'session.pinTask')}
+                onClick={() => quickActions.onSetPinned(!quickActions.isPinned)}
+              >
+                {quickActions.isPinned ? <PinOff /> : <Pin />}
+              </SidebarRowQuickAction>
+              <SidebarRowQuickAction label={quickActions.end.label} onClick={quickActions.end.onClick}>{quickActions.end.icon}</SidebarRowQuickAction>
+            </span> : null}
+            <span className={sidebarRowRestActionsClass}>
+              {mark.glyph ?? (lastInteractedAt ? (
+                <RelativeTime
+                  value={lastInteractedAt}
+                  className={cn('font-sans text-xs tabular-nums', doneUnread ? 'text-foreground-muted' : 'text-foreground-passive')}
+                  compact
+                />
+              ) : null)}
+            </span>
           </span>
         </SidebarMenuRow>
         {after}
@@ -218,110 +220,126 @@ export function SessionRowShell({
 
 type SessionRowTranslate = ReturnType<typeof useSessionMessages>['translate'];
 
-function renderLeadingIdentity(
-  agent: SessionRowShellProps['agent'],
-  harness: SessionRowShellProps['harness'],
-  disabled: boolean,
-) {
-  const leadingClass = cn('flex shrink-0 items-center', disabled && 'opacity-60');
-  const leadingAvatar = agent ? (
-    <span className={leadingClass} data-row-agent-avatar={agent.userId}>
-      <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={14} isAgent />
-    </span>
-  ) : null;
-  return harness ? (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          leadingAvatar ?? (
-            <span className={leadingClass}>
-              <AgentIcon id={harness.id} size={14} />
-            </span>
-          )
-        }
-      />
-      <TooltipContent className="whitespace-nowrap">{harness.name}</TooltipContent>
-    </Tooltip>
-  ) : leadingAvatar;
-}
-
-function showScheduleAtRest(
-  schedule: SessionpageScheduleDigest | null,
-  presentation: AgentStatusPresentation | null,
-  statusUnavailable: boolean,
-): boolean {
+/** The leading cell: the face (or the harness glyph), and for a row with sub-agents the chevron in the same 18px cell. */
+function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
+  agent: SessionRowShellProps['agent'];
+  harness: SessionRowShellProps['harness'];
+  disabled: boolean;
+  expanded: boolean;
+  onToggle?: () => void;
+  label: string;
+}) {
+  const swaps = 'group-hover/row:opacity-0 group-row-kbd-focus:opacity-0';
+  const shown = 'group-hover/row:opacity-100 group-row-kbd-focus:opacity-100';
+  const face = agent ? <span className="flex" data-row-agent-avatar={agent.userId}>
+    <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={ROW_FACE_PX} isAgent />
+  </span> : harness ? <AgentIcon id={harness.id} size={14} /> : null;
+  const identity = <span className={cn('flex size-full items-center justify-center', disabled && 'opacity-60', onToggle && swaps)}>{face}</span>;
   return (
-    schedule?.nextAt != null &&
-    presentationAttention(presentation) === null &&
-    !statusUnavailable &&
-    presentation?.tone !== 'running' && presentation?.tone !== 'parked'
+    <span className="relative me-1 flex size-[18px] shrink-0 items-center justify-center">
+      {harness ? <Tooltip>
+        <TooltipTrigger render={identity} />
+        <TooltipContent className="whitespace-nowrap">{harness.name}</TooltipContent>
+      </Tooltip> : identity}
+      {onToggle ? (
+        <button
+          type="button"
+          className={cn('absolute inset-0 flex items-center justify-center rounded-sm text-foreground-tertiary-passive opacity-0 hover:bg-row-hover hover:text-foreground active:bg-row-press', shown)}
+          aria-label={label}
+          aria-expanded={expanded}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => { event.stopPropagation(); onToggle(); }}
+        >
+          {/* One glyph turned 90°, not two swapped, so the turn can be animated. */}
+          <ChevronRight className={cn('size-3.5 transition-transform duration-[var(--dur-fast,120ms)] ease-out', expanded && 'rotate-90')} />
+        </button>
+      ) : null}
+    </span>
   );
 }
 
-function renderQuickActions(
-  quickActions: SessionRowQuickActions | null,
-  schedule: SessionpageScheduleDigest | null,
-  scheduleAtRest: boolean,
-  translate: SessionRowTranslate,
-) {
-  return quickActions ? (
-    <span className={sidebarRowHoverActionsClass}>
-      {/* 静止时那枚钟在下面那一格(pointer-events-none、一 hover 就淡出),悬停读不到;所以 hover 层里把它接过来,
-          排在置顶 / 归档左边,是它自己的目标:指针停在它上面出 tooltip(下次时间、标题、条数),不和两枚钮抢。 */}
-      {scheduleAtRest && schedule ? <SidebarScheduleHoverMark digest={schedule} /> : null}
-      <SidebarRowQuickAction
-        label={translate(quickActions.isPinned ? 'session.unpinTask' : 'session.pinTask')}
-        tooltip={translate(quickActions.isPinned ? 'session.unpin' : 'session.pinTask')}
-        onClick={() => quickActions.onSetPinned(!quickActions.isPinned)}
-      >
-        {quickActions.isPinned ? <PinOff /> : <Pin />}
-      </SidebarRowQuickAction>
-      <SidebarRowQuickAction label={quickActions.archiveLabel} onClick={quickActions.onArchive}>
-        <Archive />
-      </SidebarRowQuickAction>
-    </span>
-  ) : null;
+/** The face in an agent row: the same Avatar the chat list draws, at the row's 18px (the row stays 32 tall). */
+const ROW_FACE_PX = 18;
+
+function scheduleForQuietRow(schedule: SessionpageScheduleDigest | null, presentation: AgentStatusPresentation | null, unavailable: boolean) {
+  // The clock replaces time only when there is a future schedule and no status marker.
+  return schedule?.nextAt != null && presentationAttention(presentation) === null && !unavailable
+    && presentation?.tone !== 'running' && presentation?.tone !== 'parked' ? schedule : null;
 }
 
-function renderRestActions({
-  presentation, statusUnavailable, scheduleAtRest, schedule, lastInteractedAt, doneUnread, translate,
-}: Pick<SessionRowShellProps, 'presentation' | 'lastInteractedAt' | 'doneUnread'> & {
+type RowMark = { glyph: React.ReactNode | null; lines: string[] };
+
+/**
+ * @@@one-row-mark — the row's end says one thing (design review 12-06, B): it needs you (✕), else what is running (the
+ * glyph, with how many of its folded sub-agents run), else its next scheduled run (the clock); with none of them, the last
+ * time. Everything behind it — the sub-agent total, how many run, the next run, that it needs you — is the mark's
+ * tooltip, ❌ a count pill beside the name. Unfolded, each sub-agent's row draws its own mark, so the row says only its
+ * own state: ❌ the running glyph on an idle row because a sub-agent below it runs (it then read as one more running agent).
+ */
+function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines, treeSummary, expanded, doneUnread, translate }: {
+  presentation: AgentStatusPresentation | null;
   statusUnavailable: boolean;
-  scheduleAtRest: boolean;
-  schedule: SessionpageScheduleDigest | null;
+  restSchedule: SessionpageScheduleDigest | null;
+  scheduleLines: string[];
+  treeSummary: SessionBranchSummary | undefined;
+  expanded: boolean;
+  doneUnread: boolean;
   translate: SessionRowTranslate;
-}) {
+}): RowMark {
+  const attention = presentationAttention(presentation);
+  const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
+  const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
+  const folded = foldedRunning(treeSummary, expanded);
+  const runningPresentation = selfRuns ? presentation : folded?.presentation ?? null;
+  const lines: string[] = [];
+  if (attention && presentation) lines.push(translate(`agentStatus.${presentation.label}`));
+  const total = treeSummary?.total ?? 0;
+  if (total > 0) lines.push(running > 0
+    ? translate('sidebar.sessionBranchSummary', { count: total, running })
+    : translate('sidebar.sessionBranchCount', { count: total }));
+  lines.push(...scheduleLines);
+  let glyph: React.ReactNode | null = null;
+  if (attention && presentation) {
+    glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
+  } else if (runningPresentation) {
+    // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
+    glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>
+      <AgentStatusGlyph presentation={runningPresentation} label={translate(`agentStatus.${runningPresentation.label}`)} />
+      {folded ? <span>{folded.count}</span> : null}
+    </span>;
+  } else if (statusUnavailable) {
+    const label = translate('sidebar.statusUnavailable');
+    glyph = <span className="flex size-5 items-center justify-center"><span className="size-2 rounded-full border border-foreground-passive" aria-label={label} title={label} data-status-unavailable /></span>;
+    lines.unshift(label);
+  } else if (restSchedule) {
+    glyph = <SidebarScheduleMark digest={restSchedule} emphasized={doneUnread} />;
+  }
+  return { glyph, lines };
+}
+
+/** The running sub-agents the row's mark stands for: only while it is folded, when their own rows are hidden. */
+function foldedRunning(summary: SessionBranchSummary | undefined, expanded: boolean): { count: number; presentation: AgentStatusPresentation } | null {
+  const active = summary?.active ?? [];
+  const [first] = active;
+  if (expanded || !first) return null;
+  return { count: active.reduce((sum, state) => sum + state.count, 0), presentation: first.presentation };
+}
+
+/**
+ * The mark again in the hover layer, where the pointer is when it rests on the row's end (the resting mark gives its
+ * place to pin / archive there): it carries the tooltip. Not a button — nothing to do on it.
+ */
+function RowMarkTip({ mark }: { mark: RowMark }) {
   return (
-    <span className={sidebarRowRestActionsClass}>
-      {presentation && presentationAttention(presentation) ? (
-        <span className="flex size-5 items-center justify-center">
-          <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
-        </span>
-      ) : statusUnavailable ? (
-        <span className="flex size-5 items-center justify-center">
-          <span
-            className="size-2 rounded-full border border-foreground-passive"
-            aria-label={translate('sidebar.statusUnavailable')}
-            title={translate('sidebar.statusUnavailable')}
-            data-status-unavailable
-          />
-        </span>
-      ) : presentation && (presentation.tone === 'running' || presentation.tone === 'parked') ? (
-        <span className="flex size-5 items-center justify-center">
-          <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
-        </span>
-      ) : scheduleAtRest && schedule ? (
-        <SidebarScheduleMark digest={schedule} emphasized={doneUnread} />
-      ) : lastInteractedAt ? (
-        <RelativeTime
-          value={lastInteractedAt}
-          className={cn(
-            'font-sans text-xs tabular-nums',
-            doneUnread ? 'text-foreground-muted' : 'text-foreground-passive',
-          )}
-          compact
-        />
-      ) : null}
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span aria-hidden data-row-mark-tip="" className="flex h-6 min-w-6 items-center justify-center rounded-sm text-foreground-tertiary-passive">
+            {mark.glyph ?? null}
+          </span>
+        }
+      />
+      <TooltipContent className="max-w-80 whitespace-pre-line" data-testid="sidebar-row-mark-tooltip">{mark.lines.join('\n')}</TooltipContent>
+    </Tooltip>
   );
 }

@@ -11,6 +11,7 @@ import { recentTokenRefreshFrom, TOKEN_CACHE_VERSION } from './token-cache-versi
 import { canonicalizeCodexForks } from './token-forks';
 import type { NativeHome } from '@gugu/session-core/agents/plugins';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
 
 export type CachedLogFileRow = { path: string; size: number; mtimeMs: number; data: string };
 
@@ -36,26 +37,14 @@ export type TokenScanStats = {
  */
 export function configRootsFor(
   nativeHome: NativeHome,
-  agentHome: { root: string; env: Record<string, string> },
-  processEnv: NodeJS.ProcessEnv = process.env
+  agentHome: { root: string; env: Record<string, string> }
 ): string[] {
+  const processEnv = process.env;
   const roots = [
     agentHome.env[nativeHome.envVar],
     ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),
   ].filter((root): root is string => typeof root === 'string' && root.trim().length > 0);
   return [...new Set(roots)];
-}
-
-async function mapWithConcurrency<T>(items: readonly T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const item = items[next];
-      next += 1;
-      await run(item);
-    }
-  });
-  await Promise.all(workers);
 }
 
 /**

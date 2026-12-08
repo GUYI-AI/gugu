@@ -64,7 +64,7 @@ describe('creation turns: one row per creation entry, however often it is reache
     expect(rows('task')).toEqual({ pending: [{ id: 'task:creation:0' }], messages: [{ id: 'task:creation:0', content: FIRST }] });
   });
 
-  it('a session made elsewhere (another machine, the phone, a task card, an automation): its launch admits once, a replay adds nothing', async () => {
+  it('a session made elsewhere (another machine, the phone, an Agent card, an automation): its launch admits once, a replay adds nothing', async () => {
     insertSession('remote', { initialQueue: [{ text: FIRST, origin: 'manual' }], startupOrigin: 'session-page', taskChatId: 'chat', initialMessageId: 'card-1' });
     const launch = () => launchCreatedSession({ sessionId: 'remote', projectId: 'p', runtime: 'acp', launchWorkspace: () => mocks.provision('remote') });
     await expect(launch()).resolves.toEqual({ ok: true });
@@ -87,32 +87,5 @@ describe('creation turns: one row per creation entry, however often it is reache
     admitCreationTurns(await session('empty'));
     expect(rows('empty')).toEqual({ pending: [], messages: [] });
     expect(mocks.started).toEqual(['empty']);
-  });
-  it('#2558 files still being placed: the turn is queued at creation, an engine session id written meanwhile cannot drop it', async () => {
-    const files = [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
-    insertSession('files', { initialQueue: [{ text: FIRST, origin: 'manual', files }] });
-    mocks.create.mockResolvedValueOnce({ success: true, data: {} });
-    const { createAndProvision, sessionCreateController } = await import('./create-controller');
-    const { firstTurnPlacement } = await import('./first-turn-placement');
-    await createAndProvision({ projectId: 'p', sessionConfig: { initialSession: { id: 'files' } } } as never, { placingFiles: true, sender: 1_000_001 });
-    const queued = { pending: [{ id: 'files:creation:0' }], messages: [{ id: 'files:creation:0', content: FIRST }] };
-    expect(rows('files'), 'queued before any file landed: the page draws it, its queueing starts the agent').toEqual(queued);
-    const message = fixture.sqlite.prepare("SELECT metadata FROM messages WHERE session_id = 'files'").get() as { metadata: string };
-    expect(JSON.parse(message.metadata).delivery.files).toEqual(files);
-
-    // The agent starts and reports its engine session before the files land (the reproduced order).
-    fixture.sqlite.prepare("UPDATE sessions SET provider_session_id = 'engine-1' WHERE id = 'files'").run();
-    let dispatched = false;
-    const placing = firstTurnPlacement('files', new AbortController().signal);
-    expect(placing).not.toBeNull();
-    void placing!.then(() => { dispatched = true; });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(dispatched, 'its dispatch waits for the placement').toBe(false);
-
-    // The page says placement settled: the dispatch goes on; the turn is still the one queued row, never dropped or doubled.
-    await sessionCreateController.admitFirstMessages('files');
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(dispatched).toBe(true);
-    expect(rows('files')).toEqual(queued);
   });
 });

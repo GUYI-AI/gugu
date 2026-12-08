@@ -3,20 +3,14 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { PersonalConversationHiding } from '@/lib/hideListedConversation'
-import type { showConversationHideNotice } from '@/lib/conversationHideNotice'
 
 const mocks = vi.hoisted(() => ({
   markRead: vi.fn(),
-  clearConversation: vi.fn(),
-  undoHide: vi.fn(),
-  notice: vi.fn<typeof showConversationHideNotice>(),
   archive: vi.fn(async () => true),
   removeOwnedAgent: vi.fn(),
   updateAgentProfile: vi.fn(),
   showModal: vi.fn(),
   toast: vi.fn(),
-  boundary: new AbortController().signal,
   chats: [] as ChatItem[],
   identities: {} as Record<string, { type: string; id: string; owner_user_id?: string; display_name: string }>,
 }))
@@ -24,7 +18,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/store/chatContext', () => ({
   useChatStore: () => ({
     chats: mocks.chats, identitiesById: mocks.identities,
-    clearConversation: mocks.clearConversation, undoConversationHide: mocks.undoHide,
   }),
 }))
 vi.mock('@/store/contactsContext', () => ({
@@ -33,11 +26,9 @@ vi.mock('@/store/contactsContext', () => ({
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: mocks.toast }) }))
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => mocks.markRead }))
-vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryRows: () => [], useDirectoryDevices: () => [], useLiveDeviceSessions: () => [],
 }))
-vi.mock('@/lib/authSessionLoss', () => ({ currentAuthSessionSignal: () => mocks.boundary }))
-vi.mock('@/lib/conversationHideNotice', () => ({ showConversationHideNotice: mocks.notice }))
 vi.mock('@/lib/archiveOwnedAgent', () => ({ confirmOwnedAgentArchive: mocks.archive }))
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }))
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -54,6 +45,7 @@ vi.mock('@/components/ui/Menu', () => ({
 }))
 
 const { ChatRowContextMenu } = await import('@/components/chat/ChatRowContextMenu')
+const { installOwnedAgentEntry } = await import('@/lib/agents/ownedAgentConversation')
 
 function chat(overrides: Partial<ChatItem> = {}): ChatItem {
   return {
@@ -64,8 +56,10 @@ function chat(overrides: Partial<ChatItem> = {}): ChatItem {
 }
 
 let root: Root
+let uninstall: () => void = () => {}
+let retiredAssistantId: string | null = null
 let container: HTMLDivElement
-const onHide = vi.fn<() => Promise<PersonalConversationHiding | undefined>>()
+const onHide = vi.fn<() => void>()
 const close = vi.fn()
 
 beforeEach(() => {
@@ -73,12 +67,16 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
+  retiredAssistantId = null
+  // The owned agent entry, as the shell installs it: an agent of mine that is not the retired assistant.
+  uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== retiredAssistantId && mocks.identities[id]?.owner_user_id === 'owner' })
   onHide.mockReset()
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
 })
 
 afterEach(() => {
+  uninstall()
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -103,24 +101,16 @@ it('offers mark read for an unread descendant of the selected conversation', asy
   expect(mocks.markRead).toHaveBeenCalledExactlyOnceWith(row.id)
 })
 
-it('keeps personal hiding separate from clearing or archiving and retains its scoped undo receipt', async () => {
+it('hides the row on this device without archiving, and offers no delete', async () => {
   const row = chat()
-  const receipt: PersonalConversationHiding = {
-    chat_id: row.id, hidden_at: '2026-01-01T00:00:00Z', operation_id: 'operation', account_revision: '1',
-  }
-  onHide.mockResolvedValue(receipt)
   await render(row)
+  expect(button('delete-chat')).toBeNull()
   await act(async () => button('hide-chat')!.click())
   expect(onHide).toHaveBeenCalledOnce()
-  expect(mocks.clearConversation).not.toHaveBeenCalled()
   expect(mocks.archive).not.toHaveBeenCalled()
-  const notice = mocks.notice.mock.calls[0]?.[0]
-  expect(notice).toMatchObject({ accountId: 'owner', name: row.name, receipt, boundary: mocks.boundary })
-  await notice?.undo()
-  expect(mocks.undoHide).toHaveBeenCalledExactlyOnceWith(row.id, receipt.operation_id)
 })
 
-it('offers rename and confirmed archive for its owned agent without offering conversation clearing', async () => {
+it('offers rename and confirmed archive for its owned agent', async () => {
   const row = chat({ kind: 'dm', peer_user_id: 'agent' })
   mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
   await render(row)
@@ -130,4 +120,16 @@ it('offers rename and confirmed archive for its owned agent without offering con
   await act(async () => button('archive')!.click())
   expect(mocks.archive).toHaveBeenCalledExactlyOnceWith('agent', 'Fixture Agent', mocks.removeOwnedAgent)
   expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('toast.deletedAgent', 'success')
+})
+
+// gugu-dev#2318: the retired assistant's chat stays an archive to open and read; only renaming and archiving the agent go.
+it('offers no rename or archive for the retired assistant, and keeps the rest of the menu', async () => {
+  const row = chat({ kind: 'dm', peer_user_id: 'assistant' })
+  mocks.identities.assistant = { type: 'agent', id: 'assistant', owner_user_id: 'owner', display_name: 'Fixture Assistant' }
+  retiredAssistantId = 'assistant'
+  await render(row)
+  expect(button('rename-agent')).toBeNull()
+  expect(button('archive')).toBeNull()
+  expect(button('pin')).not.toBeNull()
+  expect(button('hide-chat')).not.toBeNull()
 })

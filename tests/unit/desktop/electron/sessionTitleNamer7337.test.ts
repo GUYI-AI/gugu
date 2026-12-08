@@ -6,11 +6,12 @@ const issuePlatformModelAccess = vi.fn()
 const revokePlatformModelAccess = vi.fn(async (..._args: unknown[]) => undefined)
 const fetchMock = vi.fn()
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+let failureReason = 'membership-required'
 
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({
   issuePlatformModelAccess: (...args: unknown[]) => issuePlatformModelAccess(...args),
   revokePlatformModelAccess: (...args: unknown[]) => revokePlatformModelAccess(...args),
-  modelAccessFailureReason: () => 'membership-required',
+  modelAccessFailureReason: () => failureReason,
 }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({
   createLogger: () => log,
@@ -55,6 +56,7 @@ beforeEach(() => {
   model = 'glm-5.3-flash'
   instructions = ''
   signedIn = true
+  failureReason = 'membership-required'
   Object.values(log).forEach(method => method.mockClear())
   applyTitle.mockReset().mockResolvedValue(true)
   awaitAgentIdentity.mockReset().mockResolvedValue(undefined)
@@ -200,7 +202,7 @@ describe('起名', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
   })
 
-  it('签不出票(没积分 / 没登录)、模型要会员、网关 402/403:安静地留着当前标题', async () => {
+  it('签不出票(要会员)、模型要会员、网关 402/403:安静地留着当前标题', async () => {
     issuePlatformModelAccess.mockRejectedValueOnce(new Error('insufficient credits'))
     let n = namer()
     n.sessionCreated({ id: 'a' })
@@ -227,6 +229,17 @@ describe('起名', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(3)
   })
 
+  it('起名的模型签不出票(下架、不在 Chat Completions 上):是故障,记 warn,不当成「不给」', async () => {
+    // 2026-12-05 测试库:glm-5.3-flash 被停用,签票回 409 model_unavailable,每一条新会话都起名失败却只记了 info。
+    failureReason = 'model-unavailable'
+    issuePlatformModelAccess.mockRejectedValueOnce(new Error('model route is unavailable'))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('failed')
+    expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', reason: 'model-unavailable' }), 'session title: could not get a platform ticket, keeping the current title')
+    expect(applyTitle).not.toHaveBeenCalled()
+  })
+
   it('别的 4xx / 5xx 是真故障,不当成「不给」', async () => {
     fetchMock.mockResolvedValueOnce(reply(400, { error: { message: 'bad request', code: 'invalid_value' } }))
     const n = namer()
@@ -240,6 +253,23 @@ describe('起名', () => {
     n.sessionCreated({ id: 's1' })
     await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('unusable')
     expect(applyTitle).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Payment webhook retries', 'named'],
+    ['CSV export quoted commas in fields', 'named'], // 34 wide
+    ['Payment webhook retry double charge flow', 'named'], // 40 wide
+    ['Payment webhook retry double charge fixes', 'unusable'], // 41 wide
+    ['登录跳转', 'named'],
+    ['登录页反复跳回自己的问题排查与修复方案', 'named'], // 19 字 = 38 wide
+    ['登录页反复跳回自己的问题排查与修复方案说明', 'unusable'], // 21 字 = 42 wide
+  ])('起出来的名按显示宽度量(汉字 2、其余 1,上限 40):%j → %s,❌ 截成半句', async (title, outcome) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: JSON.stringify({ title }) } }] }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe(outcome)
+    if (outcome === 'named') expect(applyTitle).toHaveBeenCalledWith('s1', title)
+    else expect(applyTitle).not.toHaveBeenCalled()
   })
 
   it('5 秒预算到了还没回:放弃,票结掉,标题不动', async () => {

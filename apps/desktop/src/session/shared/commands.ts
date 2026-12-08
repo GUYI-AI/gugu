@@ -67,24 +67,16 @@ export const COMMANDS = defineCommands({
   'app.library': {
     whenSessionPageHidden: 'reveal',
     label: 'Open Marketplace',
-    labelKey: 'extensions.tabMarket',
+    labelKey: 'apps.tabMarket',
     description: 'Open the Marketplace',
     iconKey: 'library',
     category: 'Apps',
-  },
-  'app.newProject': {
-    whenSessionPageHidden: 'reveal',
-    label: 'New Project',
-    labelKey: 'sidebar.addProject',
-    description: 'Add a new local or SSH project',
-    iconKey: 'folder-plus',
-    category: 'Create',
   },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
     label: 'New Agent',
     labelKey: 'sidebar.newTask',
-    description: 'Create a new agent in this project',
+    description: 'Create a new agent in this group',
     iconKey: 'bolt',
     defaultHotkey: 'Mod+N',
     category: 'Create',
@@ -355,7 +347,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+K',
     label: 'Quick Switcher',
-    description: 'Switch between agents, groups, projects, and contacts',
+    description: 'Switch between agents, groups, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {
@@ -364,6 +356,15 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+Shift+F',
     label: 'Search Messages',
     description: 'Search what was said in every chat and agent',
+    category: 'Navigation',
+  },
+  // The panel's host answers this one: openGlobalSearch / reopenGlobalSearch show it with the scope they set.
+  'app.searchPanel': {
+    whenSessionPageHidden: 'reveal',
+    hideFromSettings: true,
+    hideFromPalette: true,
+    label: 'Show Search Panel',
+    description: 'Show the search panel with the search it holds',
     category: 'Navigation',
   },
   'app.toggleLeftSidebar': {
@@ -478,8 +479,8 @@ export const COMMANDS = defineCommands({
   },
   'session.projectHome': {
     defaultHotkey: 'ArrowLeft',
-    label: 'Project Home',
-    description: "Jump to the parent project's home, where a new agent is started",
+    label: 'New Agent Page',
+    description: 'Jump to the page where a new agent is started',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,

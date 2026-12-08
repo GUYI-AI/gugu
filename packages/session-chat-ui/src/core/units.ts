@@ -95,6 +95,8 @@ export type RenderUnit<D = unknown> = {
   folds?: readonly FoldGate[];
   /** Flat children keep the original renderers/virtualization behind one activity header. */
   activityFold?: string;
+  /** A row of the exchange that stays on screen while it is folded (a reply's outputs to the viewer): not behind its gate. */
+  activityPinned?: true;
   activityEvent?: AgentActivityEvent;
   activityGroup?: AgentActivityGroup;
 };
@@ -139,7 +141,10 @@ export type SegmentCtx = {
   chatName?: import('../chat-context').ChatContext['chatName'];
   chatKind?: import('../chat-context').ChatContext['chatKind'];
   viewerId?: string;
+  nativePublicationFailures?: ReadonlySet<string>;
   deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined;
+  /** A chat-folder file's pixel size, once its host has read it (`ChatState.session.setFolderFileSizes`). */
+  folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
@@ -253,11 +258,6 @@ export function defineUnit<D, V extends Record<string, number> = {}>(
   def: UnitDef<D, V>
 ): UnitDef<D, V> {
   return def;
-}
-
-/** Identity factory for ItemSegmenter — enables TypeScript inference. */
-export function defineSegmenter(seg: ItemSegmenter): ItemSegmenter {
-  return seg;
 }
 
 // ── unit() helper ─────────────────────────────────────────────────────────────

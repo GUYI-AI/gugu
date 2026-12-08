@@ -9,9 +9,9 @@
 // 它们说的是「这几格怎么搭配」,不是「这一格是什么」。
 import { z } from 'zod';
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
-import { EXTENSION_STEP_SCHEMA } from './extension-check';
+import { APP_STEP_SCHEMA } from './extension-check';
 import { variantNameSchema } from './variants';
-import { EXTENSION_TEMPLATES } from './templates';
+import { APP_TEMPLATES } from './templates';
 
 /**
  * S1 (create under 500 tokens) The rest of manifest.json as the agent writes it: its own tabs, background, programs,
@@ -33,7 +33,7 @@ export const APP_CREATE_ARGS = {
   name: z.string().min(1).optional(),
   version: z.string().min(1).optional(),
   // F11 A ready-made App (its tab, page and files), or your own tabs in `manifest` — one of the two.
-  template: z.enum(EXTENSION_TEMPLATES).optional(),
+  template: z.enum(APP_TEMPLATES).optional(),
   // F40 Every file but manifest.json, pages included, written in this call; over a template's own.
   files: z.record(z.string().min(1), z.string()).optional(),
   // The App's claim: its first tab's opensFiles, by context (F110: say which — a session's files or a chat's).
@@ -50,14 +50,14 @@ export const APP_PACK_ARGS = {
 
 /**
  * F102 The chat's data file: a file on this computer put in the chat ({file_path}, as file_put puts it — its name is its
- * format, the App's file type included) or a file already in the chat ({item_id}), opened as it is.
+ * format, the App's file type included) or a file already in the chat ({file}, its link), opened as it is.
  */
-export const appInstallDataSchema = z.object({
+const appInstallDataSchema = z.object({
   file_path: z.string().min(1).describe('A file on this computer, named with the App\'s file type (poll.vote.json); a .json App: an object — text people type in together as {"$text": ""}.').optional(),
-  file_name: z.string().min(1).describe('The name it goes in under, if not the file\'s own.').optional(),
-  item_id: z.string().min(1).describe('Instead: a file already in the chat, opened as it is (claimed by its name or suffix), never copied.').optional(),
-}).strict().refine((data) => (data.item_id === undefined) !== (data.file_path === undefined), {
-  message: 'data is {file_path} for a new file, or {item_id} for one already in the chat',
+  file_name: z.string().min(1).describe('The name it goes in under, if not the file\'s own; an App that names its chat file goes in under that name.').optional(),
+  file: z.string().min(1).describe('Instead: a file already in the chat, its gugu-file:// link, opened as it is (claimed by its name or suffix), never copied.').optional(),
+}).strict().refine((data) => (data.file === undefined) !== (data.file_path === undefined), {
+  message: 'data is {file_path} for a new file, or {file} for one already in the chat',
 }).refine((data) => data.file_name === undefined || data.file_path !== undefined, {
   message: 'data.file_name names the file_path it goes with',
 }).describe('The chat\'s data file; one already there under that name is kept.');
@@ -65,8 +65,9 @@ export const appInstallDataSchema = z.object({
 export const APP_INSTALL_ARGS = {
   variant: variantNameSchema.describe('With market: switch this installed App to a named variant (upstream is the original).').optional(),
   source_dir: z.string().min(1).describe('The App\'s folder, as app_create returned it.').optional(),
-  // #6646 The host reads the message as this agent and installs it as `install_attachment`; it never reaches the plain install.
-  source_message_id: z.string().min(1).describe('Instead: the chat message (msg:…) whose .guguext to install.').optional(),
+  // #6646 The host reads the file and the message that sent it as this agent and installs it as `install_attachment`; it
+  // never reaches the plain install.
+  file: z.string().min(1).describe('Instead: a chat\'s .guguext, by its file link (gugu-file://<item_id>, or a whisper\'s gugu-chat://<chat_id>/<message_id>).').optional(),
   // App 市场方案 10-07: an App from the market, by its id or a name its card shows.
   market: z.string().min(1).describe('Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.').optional(),
   // 5-minute game rounds 2-3 (10-29): an App installed on this computer — made in another chat, from the market or a card —
@@ -83,15 +84,15 @@ export const APP_INSTALL_ARGS = {
 export const APP_CHECK_ARGS = {
   // F14 (L7-b) The tab_kind app_install / app_search hand back: one value names the App and its tab.
   tab_kind: z.string().min(1).describe('"<id>.<tab>" from app_install/app_search; inferred for a widget message, otherwise required.').optional(),
-  message_id: z.string().min(1).describe('A widget message (msg:…) you can read; checks that card with its original data. Instead of item_id/chat_id/file_path.').optional(),
+  message_id: z.string().min(1).describe('A widget message (msg:…) you can read; checks that card with its original data. Instead of file/chat_id/file_path.').optional(),
   widget_id: z.string().min(1).describe('Instead of message_id: the registered widget identity.').optional(),
-  // F5 The host already read chat_id / item_id as this agent (acp-engine-utils withMessageAttachment).
-  item_id: z.string().min(1).describe('A chat\'s file (workspace__list) the tab opens: it runs opened on that file, in that file\'s chat. An App of chat files wants it.').optional(),
-  chat_id: z.string().min(1).describe('Only without item_id: a chat you are in, and the tab runs as it does in that chat\'s side panel. With item_id it must be that file\'s chat.').optional(),
+  // F5 The host already read chat_id / file as this agent (app-tool-host withMessageAttachment).
+  file: z.string().min(1).describe('A chat\'s file the tab opens, its gugu-file:// link (workspace__list): it runs opened on that file, in that file\'s chat. An App of chat files wants it.').optional(),
+  chat_id: z.string().min(1).describe('Only without file: a chat you are in, and the tab runs as it does in that chat\'s side panel. With file it must be that file\'s chat.').optional(),
   // F94 In a session: a file of the caller's working copy, the page opened on it as a session tab claiming it would be.
   file_path: z.string().min(1).describe('Instead, in a session: a file of your working copy the tab opens, as opening it there would.').optional(),
   // Owner 10-12: what to click, fill, call and wait for once it settled; at a phone's width with touch (`phone`).
-  steps: z.array(EXTENSION_STEP_SCHEMA).min(1).max(30).describe('Once it settled, in order, as a person would: {"click":{role,name}}, {"fill":{role,name},"text"}, {"press":"Enter"} (or Escape, Tab, Backspace, an arrow: on what has the focus), {"waitFor":{role,name} or {text}} (up to 5 s); "look": true adds a picture after that step. Name a control by its role and name as the snapshot says them; several alike: add "within": {role,name} or {role,text}. One match or the step fails, listing candidates; the first failure stops the rest. Up to 15 s in all.').optional(),
+  steps: z.array(APP_STEP_SCHEMA).min(1).max(30).describe('Once it settled, in order, as a person would: {"click":{role,name}}, {"fill":{role,name},"text"}, {"press":"Enter"} (or Escape, Tab, Backspace, an arrow: on what has the focus), {"waitFor":{role,name} or {text}} (up to 5 s); "look": true adds a picture after that step. Name a control by its role and name as the snapshot says them; several alike: add "within": {role,name} or {role,text}. One match or the step fails, listing candidates; the first failure stops the rest. Up to 15 s in all.').optional(),
   phone: z.boolean().describe('With steps: run them at a phone\'s width, tapping instead of clicking.').optional(),
   look: z.boolean().describe('Include pictures (default true).').optional(),
   // Owner 10-13: go on with the page an earlier check of this session kept, where it was left.
@@ -99,10 +100,10 @@ export const APP_CHECK_ARGS = {
 };
 
 /** Public targets only; the host resolves a widget's chat and binding after checking its message. */
-export function appCheckTargetError(args: { tab_kind?: unknown; message_id?: unknown; widget_id?: unknown; item_id?: unknown; chat_id?: unknown; file_path?: unknown }): string | null {
+export function appCheckTargetError(args: { tab_kind?: unknown; message_id?: unknown; widget_id?: unknown; file?: unknown; chat_id?: unknown; file_path?: unknown }): string | null {
   const widget = args.message_id !== undefined || args.widget_id !== undefined;
   if (args.message_id !== undefined && args.widget_id !== undefined) return 'app_check: pass message_id or widget_id, not both';
-  if (widget && [args.item_id, args.chat_id, args.file_path].some((value) => value !== undefined)) return 'app_check: a widget message cannot be combined with item_id, chat_id or file_path';
+  if (widget && [args.file, args.chat_id, args.file_path].some((value) => value !== undefined)) return 'app_check: a widget message cannot be combined with file, chat_id or file_path';
   if (!widget && args.tab_kind === undefined) return 'app_check: tab_kind is required without a widget message';
   return null;
 }

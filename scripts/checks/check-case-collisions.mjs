@@ -87,6 +87,6 @@ function main() {
 }
 
 // 入口判定用 fileURLToPath,❌ 拼 `file://` + 路径 —— 路径里有空格/中文时拼出来的不是合法 URL
-// (仓库有 check-file-url-paths 闸盯着这一点,我这道闸自己先被它抓了一次)。
+// (仓库有 source-ast 闸盯着这一点,我这道闸自己先被它抓了一次)。
 const entry = process.argv[1]
 if (entry && fileURLToPath(import.meta.url) === resolve(entry)) main()

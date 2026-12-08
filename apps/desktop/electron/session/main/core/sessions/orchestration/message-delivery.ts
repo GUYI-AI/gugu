@@ -1,6 +1,5 @@
 import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { SessionArchivedError } from '@gugu/core/shared/sessionArchival';
-import { withSessionAttachments } from '@gugu/core/cloud/sessionAttachments';
 import { sessionDirectMessageId } from '../session-direct-identity';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
@@ -193,16 +192,6 @@ function directDeliveryFailure(
   };
 }
 
-function prepareDirectMessageText(action: Extract<SessionAction, { action: 'message' }>): string {
-  if (!action.text.trim()) throw new Error('message text is required');
-  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments);
-  if (!text) throw new Error('message text is required');
-  if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
-    throw new Error('message requires at least one session target');
-  }
-  return text;
-}
-
 export async function sendSessionMessage(
   /** 本机发起方的会话 id;发起方在别的机器上时为 null(它不在本机的行里)。 */
   callerSessionId: string | null,
@@ -214,7 +203,12 @@ export async function sendSessionMessage(
   signal?: AbortSignal,
 ): Promise<{ recipients: SessionDirectRecipientResult[] }> {
   signal?.throwIfAborted();
-  const text = prepareDirectMessageText(action);
+  if (!action.text.trim()) throw new Error('message text is required');
+  const text = withActivitySource(action.text.trim(), action.source_link);
+  if (!text) throw new Error('message text is required');
+  if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
+    throw new Error('message requires at least one session target');
+  }
   const { targets, plan } = checkedMessage(action, keyScope, rows, callerSessionId);
   const recipients: SessionDirectRecipientResult[] = [];
   for (const target of targets) {

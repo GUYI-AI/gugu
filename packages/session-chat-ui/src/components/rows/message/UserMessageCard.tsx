@@ -236,12 +236,12 @@ function useUserMessageDimensions(
 function useUserMessageCard(props: UserMessageCardProps) {
   const translate = useChatTranslator();
   const commands = useCommands();
-  const refs = useUserMessageTextMount(props, commands, () => hasBubble());
   const turn = useUserMessageTurn(props, commands);
   const geometry = useUserMessageGeometry(props);
+  const content = useUserMessageContent(props, geometry);
   /** Whether the bubble is drawn, including while the row waits for its first measurement. */
   const hasBubble = () => Boolean(!geometry.mCtx() || content.stack() || content.sent() || props.data.streaming);
-  const content = useUserMessageContent(props, geometry);
+  const refs = useUserMessageTextMount(props, commands, hasBubble);
   const editor = useUserMessageEditor(props, commands, geometry);
   const dimensions = useUserMessageDimensions(props, geometry, content, editor);
   return { ...refs, ...turn, ...geometry, ...content, ...editor, ...dimensions, commands, translate, hasBubble };
@@ -463,11 +463,12 @@ function AttachmentChip(props: AttachmentChipProps) {
   const translate = useChatTranslator();
   const isImage = () => props.attachment.kind !== 'file';
   const box = () => fileRowBox({ kind: 'image', size: props.attachment.imageDimensions }, props.available);
+  const held = () => (isImage() && !props.attachment.dataUrl ? commands().heldAttachment?.(props.attachment) ?? null : null);
   const [resolvedDataUrl] = createResource(
-    () => (!isImage() || props.attachment.dataUrl ? null : props.attachment.id),
+    () => (!isImage() || props.attachment.dataUrl || held() ? null : props.attachment.id),
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
-  const dataUrl = () => props.attachment.dataUrl ?? resolvedDataUrl() ?? undefined;
+  const dataUrl = () => props.attachment.dataUrl ?? held() ?? resolvedDataUrl() ?? undefined;
   // 第二行只写扩展名(CSV、MD),没有扩展名就不画;类型文案归群聊卡片那套,❌ 这里再抄一份。
   const extension = () => /\.([^./]+)$/.exec(props.attachment.name)?.[1].toUpperCase();
 
@@ -492,10 +493,12 @@ function AttachmentChip(props: AttachmentChipProps) {
         when={isImage() && dataUrl()}
         fallback={<>
           {/* 图片读不回来时给「图裂了」那个字形,❌ 不要跟文件用同一个 —— 那会把
-              「这张图没读到」说成「这是个文件」。 */}
-          <span class="gg-file-row-icon">
-            <FileMark name={props.attachment.name} off={isImage()} />
-          </span>
+              「这张图没读到」说成「这是个文件」。还在读的图只是空框:读着 ≠ 读不回来。 */}
+          <Show when={!(isImage() && resolvedDataUrl.loading)}>
+            <span class="gg-file-row-icon">
+              <FileMark name={props.attachment.name} off={isImage()} />
+            </span>
+          </Show>
           <Show when={!isImage()}>
             <span class="gg-file-row-text">
               <span class="gg-file-row-name">{props.attachment.name}</span>
@@ -509,6 +512,3 @@ function AttachmentChip(props: AttachmentChipProps) {
     </button>
   );
 }
-
-export { userInnerWidth };
-export type { MessageVars };

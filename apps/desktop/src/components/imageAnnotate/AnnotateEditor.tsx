@@ -70,7 +70,11 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
     onDelete={id => { editor.save(deleteShape(editor.history.present, id)); editor.setSelected(null) }} />
   return <div ref={root} className="ia-editor" data-mobile={mobile || undefined} tabIndex={-1} aria-label={t('title')} aria-busy={actions.busy}
     onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation() }}>
-    <header className="ia-header"><Button onClick={onCancel} disabled={actions.busy}>{t('cancel')}</Button><h2>{t('title')}</h2><AnnotateDoneMenu actions={actions} mobile={mobile} /></header>
+    {/* @@@one-row - on the desktop the tools are the window's top row, as the viewer's bar they replace, and Done ends it; as in
+        WeChat's editor there is no Cancel: Esc leaves (ImagePreviewProvider @@@viewer-window). */}
+    <header className="ia-header">{mobile
+      ? <><Button onClick={onCancel} disabled={actions.busy}>{t('cancel')}</Button><h2>{t('title')}</h2><AnnotateDoneMenu actions={actions} mobile /></>
+      : <><AnnotateToolbar editor={editor} /><div className="ia-header-end"><AnnotateDoneMenu actions={actions} mobile={false} /></div></>}</header>
     {renderError || actions.error ? <p role="alert" className="ia-error">{renderError ?? actions.error}</p> : null}
     <div className="ia-workspace">
       <div ref={editor.stage} className="ia-stage" data-tool={editor.tool} onPointerDown={editor.onPointerDown} onPointerMove={editor.onPointerMove}
@@ -89,7 +93,7 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
       {!mobile ? notes : null}
     </div>
     {mobile ? notes : null}
-    <AnnotateToolbar editor={editor} />
-    <p className="ia-hint">{mobile ? t('touchHint') : t('keyboardHint').split(';').map(hint => <span key={hint} className="ia-shortcut">{hint}</span>)}<span className="ia-sr-only">{annotateCaption(editor.doc, '', true)}</span></p>
+    {mobile ? <><AnnotateToolbar editor={editor} /><p className="ia-hint">{t('touchHint')}</p></> : null}
+    <span className="ia-sr-only">{annotateCaption(editor.doc, '', true)}</span>
   </div>
 }

@@ -8,7 +8,7 @@ import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContex
 import {
   removeDeviceSessions,
   updateDeviceSessions,
-} from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness, device, renderWithAppProviders } from '../../../support/testHarness'
 
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))
@@ -68,12 +68,12 @@ it('ignores cached, offline and failed host snapshots while still reporting an a
   updateDeviceSessions('test-loading', { cached: true, loading: true, sessions: [] })
 
   await renderWithAppProviders(harness, <DevicesContext.Provider value={devices}><Probe /></DevicesContext.Provider>)
-  expect(result.rows.map(row => row.session.conversationId)).toEqual(['approval', 'unread-error', 'handled'])
-  expect(result.rows.at(-1)?.handled?.itemId).toBe('ask')
-  expect(result.count).toBe(2)
-  expect(result.loading).toBe(true)
+  expect(result.rows.map(row => row.session.conversationId).sort()).toEqual(['approval', 'handled', 'unread-error'])
+  expect(result.rows.find(row => row.session.conversationId === 'handled')?.handled?.itemId).toBe('ask')
+  // Only a list read live this time can say a session is over: not a cached copy, a failed read, or one still loading.
+  expect([...result.fresh]).toEqual(['test-live'])
 
   await act(async () => updateDeviceSessions('test-loading', { cached: false, loading: false }))
-  expect(result.loading).toBe(false)
+  expect([...result.fresh].sort()).toEqual(['test-live', 'test-loading'])
   expect(result.rows.every(row => row.deviceId === 'test-live')).toBe(true)
 })

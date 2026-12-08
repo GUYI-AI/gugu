@@ -1,7 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
-import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
-import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from './im-messages'
+import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite, MessageKey } from './im-messages'
 
 // @@@client-state-model - one IM message storage contract. Every rule about which rows exist, which sequence
 // ranges are verified contiguous and how a stored row merges with an arrival lives here, once. A platform supplies
@@ -16,7 +15,6 @@ export type ChatAccessRow = {
   archived: boolean
   membershipRevision: string | null
   chatRevision: string | null
-  historyClearedAt: string | null
   /** My own view of the conversation's version (open_chat's view_v) the stored rows were read at; null: none yet. */
   viewV: number | null
 }
@@ -76,7 +74,6 @@ function requireLimit(limit: number): void {
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
 function storedForm(message: MessageItem): MessageItem {
   const value = { ...message } as Record<string, unknown>
-  delete value.image_dimensions
   for (const key of Object.keys(value)) if (key.startsWith('local_send_') || value[key] === undefined) delete value[key]
   return value as unknown as MessageItem
 }
@@ -151,14 +148,17 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq, ev })
   }
 
+  function updateRangeEvents(chatId: string, root: string, matches: (range: SeqRange) => boolean, ev: number): void {
+    const ranges = store.ranges(chatId, root)
+    if (ranges.some(matches)) store.setRanges(chatId, root, ranges.map(range => matches(range) ? { ...range, ev } : range))
+  }
+
   /** What changed in this span since each range's own number was read and applied: the range is as of `span.ev`. */
   function verify(span: ImMessageRange): void {
     requireId(span.chatId)
     if (!Number.isSafeInteger(span.ev) || span.ev < 0) throw new Error('Invalid message coverage event number')
-    const root = span.threadRootId ?? ''
-    const ranges = store.ranges(span.chatId, root)
-    const inside = (range: SeqRange) => range.fromSeq >= span.fromSeq && range.toSeq <= span.toSeq && range.ev < span.ev
-    if (ranges.some(inside)) store.setRanges(span.chatId, root, ranges.map(range => inside(range) ? { ...range, ev: span.ev } : range))
+    updateRangeEvents(span.chatId, span.threadRootId ?? '',
+      range => range.fromSeq >= span.fromSeq && range.toSeq <= span.toSeq && range.ev < span.ev, span.ev)
   }
 
   /** The conversation's events (from, to] all applied: what was as of `from` is now as of `to`. */
@@ -168,29 +168,15 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       throw new Error('Invalid conversation event span')
     }
     for (const root of store.rangeRoots(channel.chatId)) {
-      const ranges = store.ranges(channel.chatId, root)
-      if (ranges.some(range => range.ev === channel.from)) {
-        store.setRanges(channel.chatId, root, ranges.map(range => range.ev === channel.from ? { ...range, ev: channel.to } : range))
-      }
+      updateRangeEvents(channel.chatId, root, range => range.ev === channel.from, channel.to)
     }
-  }
-
-  function historyCleared(message: MessageItem): boolean {
-    const seen = new Set<string>()
-    for (let chatId: string | null = message.chat_id; chatId && !seen.has(chatId);) {
-      seen.add(chatId)
-      const access = store.access(chatId)
-      if (access?.historyClearedAt && !historyMessageVisible(message.created_at, access.historyClearedAt)) return true
-      chatId = access?.sourceChatId ?? null
-    }
-    return false
   }
 
   function put(message: MessageItem, revision?: string, ev?: number): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
-    if (message.seq < 1 || store.tombstoned(message.chat_id, message.id) || historyCleared(message)) return []
+    if (message.seq < 1 || store.tombstoned(message.chat_id, message.id)) return []
     const old = store.row(message.id)
     // A row that comes with my agent's name (a read of my own message) gives it to the overlay (@@@mine-overlay); so
     // does a row stored with it inline before overlays existed.
@@ -233,14 +219,6 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     return { type: 'deleteChat', chatId }
   }
 
-  function descendants(chatId: string): string[] {
-    const found = [chatId]
-    for (let index = 0; index < found.length; index++) {
-      for (const child of store.accessChildren(found[index]!)) if (!found.includes(child.chatId)) found.push(child.chatId)
-    }
-    return found
-  }
-
   /** Permission facts decide which histories may stay on disk, including observer topics absent from the chat list. */
   function applyAccess(access: ImChatAccess, revision?: string): ImMessageWrite[] {
     requireId(access.chatId)
@@ -256,14 +234,14 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const revoked = (membership && access.membershipRevoked) || (old?.ownMember === true && member === false)
       ? true : member === true ? false : old?.membershipRevoked ?? false
     const archived = !chat || access.archived === undefined ? old?.archived ?? false : access.archived
-    // @@@view-v - my private view changed (I hid messages for myself, cleared, deleted the conversation) since the rows
+    // @@@view-v - my private view changed (I hid messages for myself) since the rows
     // were stored: they may show what I no longer see, so they and their coverage go, and the conversation opens anew.
     const viewChanged = access.viewV !== undefined && access.viewV !== (old?.viewV ?? null)
     if (access.viewV !== undefined && (!Number.isSafeInteger(access.viewV) || access.viewV < 0)) throw new Error('Invalid conversation view version')
     store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked, archived,
-      membershipRevision: membership ? stamp ?? old?.membershipRevision ?? null : old?.membershipRevision ?? null,
-      chatRevision: chat ? stamp ?? old?.chatRevision ?? null : old?.chatRevision ?? null,
-      historyClearedAt: old?.historyClearedAt ?? null, viewV: access.viewV ?? old?.viewV ?? null })
+      membershipRevision: (membership ? stamp : undefined) ?? old?.membershipRevision ?? null,
+      chatRevision: (chat ? stamp : undefined) ?? old?.chatRevision ?? null,
+      viewV: access.viewV ?? old?.viewV ?? null })
     // Observer reads do not receive every revision. Joining starts a new coverage baseline.
     if (membership && member === true && old?.ownMember !== true) store.dropRanges(access.chatId)
     const applied: ImMessageWrite[] = []
@@ -271,18 +249,6 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       for (const stored of store.createdAt(access.chatId)) applied.push({ type: 'delete', chatId: access.chatId, id: stored.id })
       dropRows(access.chatId)
       store.dropRanges(access.chatId)
-    }
-    if (access.clearedAt && (!old?.historyClearedAt || historyTime(access.clearedAt) > historyTime(old.historyClearedAt))) {
-      for (const chatId of descendants(access.chatId)) {
-        const row = store.access(chatId)
-        const cutoff = row?.historyClearedAt && historyTime(row.historyClearedAt) > historyTime(access.clearedAt)
-          ? row.historyClearedAt : access.clearedAt
-        if (row) store.putAccess({ ...row, historyClearedAt: cutoff })
-        const hidden = store.createdAt(chatId).filter(stored => !historyMessageVisible(stored.createdAt, cutoff)).map(stored => stored.id)
-        dropRows(chatId, hidden)
-        for (const id of hidden) applied.push({ type: 'delete', chatId, id })
-        store.dropRanges(chatId)
-      }
     }
     if (archived || revoked || (member === false && source && departed(source))) applied.push(removeChat(access.chatId))
     else if (member === true || (member === false && source && !departed(source))) store.clearDeparture(access.chatId)
@@ -374,12 +340,15 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     // stored. Whether that end is the conversation's tail is the reader's call, by the number it holds (@@@range-ev).
     const reachesEnd = !!range && (newer ? ranges.every(other => other.fromSeq <= range.fromSeq) : range.fromSeq === 1)
     const covered = !!range && (rows.length === options.limit || reachesEnd)
-    return { rows: folded(rows), covered, ev: covered && range ? range.ev : null }
+    return { rows: folded(rows), covered, ev: covered ? range.ev : null }
   }
 
   return {
     ingest,
     page,
+    hiddenIds(messages: readonly MessageKey[]): string[] {
+      return messages.filter(row => store.tombstoned(row.chat_id, row.id)).map(row => row.id)
+    },
     windows(chatIds: readonly string[], limit: number): MessageItem[] {
       requireLimit(limit)
       chatIds.forEach(requireId)
@@ -407,12 +376,8 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
   source: (chatId: string) => string | null): Set<string> {
   const chats = new Set<string>()
   const visit = (write: ImMessageWrite) => {
-    if (write.type === 'put') chats.add(write.message.chat_id)
-    else if (write.type === 'chatAccess') {
-      chats.add(write.access.chatId)
-      if (write.access.sourceChatId) chats.add(write.access.sourceChatId)
-    }
-    else chats.add(write.chatId)
+    chats.add(writtenChat(write))
+    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
   }
   for (const write of batch.writes) visit(write)
   for (const page of batch.revisions) for (const write of page.writes) visit(write)

@@ -19,8 +19,9 @@ type Store = NonNullable<Parameters<typeof useSessionMessageQuotes>[0]>;
 type Actions = Parameters<typeof useSessionMessageQuotes>[2];
 type Target = Parameters<ReturnType<typeof useSessionMessageQuotes>['onMessageTextMount']>[0];
 
-const file = { itemId: 'folder-file', version: 2, name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 128 };
-const message: ChatMessage = { kind: 'message', id: 'source-item', role: 'user', text: 'Original message', files: [file] };
+const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt' };
+// The person's words with a folder file linked after them (`fileLinkLines`).
+const message: ChatMessage = { kind: 'message', id: 'source-item', role: 'user', text: `Original message\n\n[notes.txt](gugu-file://${file.itemId})` };
 const editorMethods: Pick<PromptEditorRef, 'focus'> = { focus: vi.fn() };
 function store(sessionId: string): Store {
   return { sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
@@ -87,8 +88,8 @@ it('quotes a whole message with its folder file and leaves existing draft text t
 
   expect(getSessionQuote(current)).toMatchObject({
     source: { kind: 'session', sessionId: 'task', itemId: message.id },
-    sender: 'Person', text: message.text,
-    files: [{ fileName: file.name, source: { kind: 'item', itemId: file.itemId, version: file.version } }],
+    sender: 'Person', text: 'Original message',
+    files: [{ fileName: file.name, source: { kind: 'item', itemId: file.itemId } }],
   });
   expect(current.setDraftText).not.toHaveBeenCalled();
   expect(editorMethods.focus).toHaveBeenCalledExactlyOnceWith('end');

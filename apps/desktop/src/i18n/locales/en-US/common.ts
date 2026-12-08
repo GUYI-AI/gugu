@@ -13,17 +13,7 @@ export default {
   "agentName": {
     "naming": "Generating name…"
   },
-  "needsYou": {
-    "title": "Needs you",
-    "waitingTasks": "Agents waiting for you",
-    "count": "Needs you · {{count}}",
-    "loading": "Reading the request…",
-    "sourceTask": "From agent · {{title}}"
-  },
   "actions": {
-    "copiedAgentId": "Agent ID copied",
-    "copiedGuguNumber": "Gugu ID copied",
-    "copiedLink": "Link copied",
     "copy": "Copy",
     "copyFailed": "Could not copy"
   },
@@ -78,6 +68,7 @@ export default {
     "removed": "Removed",
     "pending": "Confirming",
     "starting": "Starting",
+    "resuming": "Resuming",
     "none": "Status unavailable"
   },
   "agentShare": {
@@ -92,26 +83,14 @@ export default {
     "makePublic": "Make public",
     "makingPublic": "Making public…",
     "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public",
-    "title": "Share Agent"
-  },
-  "brand": {
-    "documentTitle": "Gugu"
+    "makePublicFailed": "Could not make the agent public"
   },
   "dialog": {
     "close": "Close dialog",
     "label": "Dialog"
   },
   "errors": {
-    "offline": "Could not connect. Check your network and try again.",
-    "operationFailed": "The operation failed. Try again later.",
-    "permissionDenied": "You do not have permission to do this."
-  },
-  "locale": {
-    "enUS": "English",
-    "label": "Language",
-    "system": "System default",
-    "zhCN": "简体中文"
+    "offline": "Could not connect. Check your network and try again."
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",
@@ -130,7 +109,7 @@ export default {
     "next": "Next notice",
     "position": "Notice {{index}} of {{total}}",
     "later": "Later",
-    "clear": "Clear this notice"
+    "close": "Close"
   },
   "toast": {
     "dismiss": "Dismiss"

@@ -16,7 +16,7 @@ import type { FoldGate, RenderUnit } from '@session-chat/core/units';
 import type { ChatDiff, ChatExecute, ChatFileOpToolCall, ChatItem, ChatMessage } from '@session-chat/model';
 import type { ChatSubagentToolCall, ChatThinking, ChatToolCall, TurnOutcomeItem } from '@session-chat/model';
 import type { ChatState } from '@session-chat/state/chat-state';
-import { flattenTier, trailingDayKey, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
+import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
 
 export type ChatFindStatus = { currentIndex: number; total: number };
@@ -56,8 +56,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       }
       case 'file-op': {
         const op = item as ChatFileOpToolCall;
-        const paths = op.ops.map((o) => o.path).join('\n');
-        return [...part(paths, op.ops.length > 1 ? behind(outer, op.id) : outer), ...payload(op, outer)];
+        return [...part(op.ops.map((entry) => entry.path).join('\n'), op.ops.length > 1 ? behind(outer, op.id) : outer), ...payload(op, outer)];
       }
       case 'diff': {
         const diff = item as ChatDiff;
@@ -166,8 +165,7 @@ export function createChatFind(deps: {
     const { committedTurns, activeTurnSnapshot: live } = state.transcript.state;
     const ctx = (active: boolean) => ({ ...segmentCtxFor(deps.context, state, caches, active), revealAllFolds: true });
     const head = flattenTier(committedTurns, ctx(false), SEGMENTERS, UNIT_REGISTRY);
-    const dayKey = trailingDayKey(committedTurns, undefined, ctx(false).latestTurnId);
-    const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, dayKey) : [];
+    const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, announcedDayKey(head)) : [];
     return { units: [...head, ...tail], caches };
   };
 
@@ -249,9 +247,9 @@ export function createChatFind(deps: {
     cancelAnimationFrame(frame);
     current = index;
     const m = matches[index];
-    if (m) reveal(m);
-    else show(null);
-    return m ? { currentIndex: index + 1, total: matches.length } : EMPTY;
+    if (!m) { show(null); return EMPTY; }
+    reveal(m);
+    return { currentIndex: index + 1, total: matches.length };
   };
 
   const find = (next: string): ChatFindStatus => {

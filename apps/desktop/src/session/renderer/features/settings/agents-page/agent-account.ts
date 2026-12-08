@@ -5,7 +5,6 @@ import {
   type AgentPayload,
   type DependencyStatus,
 } from '@shared/core/agents/agent-payload';
-import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 
 type AuthMethod = Extract<AgentCapabilities['auth'], { kind: 'supported' }>['methods'][number];
 
@@ -29,50 +28,19 @@ type SignInMethod = Extract<AuthMethod, { kind: 'cli-login' | 'acp-authenticate'
  * ⚠️ 声明了好几种时取**声明顺序里的第一个** —— 插件把它最推荐的那种写在前面。几种都是同一家的不同账号体系
  *    (CodeBuddy 国际版 / 中国版)时由用户挑,挑的那一步在登录弹窗里(`AgentSignInModal`),读的是下面那份全集。
  */
-export function resolveSignInMethod(
-  capabilities: AgentCapabilities | null | undefined,
-  /** 哪个程序的登录(#6335)。缺席 = 主程序;给了 = 那个伴随程序在 `auth.programs` 里自己声明的那份。 */
-  program?: string
-): SignInMethod | null {
-  return resolveSignInMethods(capabilities, program)[0] ?? null;
+export function resolveSignInMethod(capabilities: AgentCapabilities | null | undefined): SignInMethod | null {
+  return resolveSignInMethods(capabilities)[0] ?? null;
 }
 
-/** 这个程序能在咕咕里发起的**全部**登录方法,按声明顺序。 */
-export function resolveSignInMethods(
-  capabilities: AgentCapabilities | null | undefined,
-  program?: string
-): SignInMethod[] {
+/** 这一家能在咕咕里发起的**全部**登录方法,按声明顺序。 */
+export function resolveSignInMethods(capabilities: AgentCapabilities | null | undefined): SignInMethod[] {
   // `auth?.` 而不是 `auth.` —— payload 里这一格总在,但调用点拿到的可能是一份**部分**
   // capabilities(测试夹具、以及 providerError 时被刻意打成 null 的那条路)。少了这个 `?`
   // 整个 composer 会在渲染里摔掉。
   if (capabilities?.auth?.kind !== 'supported') return [];
-  const methods =
-    program === undefined ? capabilities.auth.methods : capabilities.auth.programs?.[program]?.methods;
-  return (methods ?? []).filter(
+  return capabilities.auth.methods.filter(
     (m): m is SignInMethod => m.kind === 'cli-login' || m.kind === 'acp-authenticate'
   );
-}
-
-/**
- * 「在这条腿上登录」登的是哪个程序、用哪个方法(#6335)。
- *
- * 一家的两条腿可以是两个程序(Antigravity:聊天面板 `agy_acp_server`、终端 `agy`),两者不共享登录 ——
- * 终端腿要问的是 `agy` 的登录,❌ 不是聊天面板那个的,反之亦然。
- *
- *  · 这条腿被某个伴随程序认领(`programs` 里除第一行外,`legs` 含它)⇒ 那个程序;它没在
- *    `auth.programs` 里声明自己的登录 ⇒ `null`(那条腿没有能在咕咕里发起的登录)。
- *  · 否则是主程序 ⇒ `program: undefined` + 顶层方法(没有伴随程序的家全走这条,与从前逐字节一致)。
- */
-type SignInTarget = { program: string | undefined; method: SignInMethod };
-
-export function resolveSignInTarget(
-  agent: Pick<AgentPayload, 'capabilities' | 'programs'> | null | undefined,
-  leg: SessionpageLeg
-): SignInTarget | null {
-  const companion = agent?.programs?.slice(1).find((program) => program.legs.includes(leg));
-  const program = companion?.dependencyId;
-  const method = resolveSignInMethod(agent?.capabilities, program);
-  return method ? { program, method } : null;
 }
 
 /**
@@ -84,20 +52,7 @@ export function resolveSignInTarget(
  */
 type AccountStatus = 'signed-in' | 'signed-out' | 'expired' | 'unknown' | 'checking';
 
-/**
- * 资源库那一行的状态 —— 比单个程序多一态 `partial`(#6335):一家几个程序、有的登了有的没登。
- * 那时既不能说「已登录」(没登的那条腿一起会话就要登录),也不能说「未登录」(已经登上的那部分是真的)。
- */
-export type MergedAccountStatus = AccountStatus | 'partial';
-
 export type AccountRow = {
-  /** 登哪个程序(#6335);缺席 = 主程序。 */
-  program?: string;
-  /**
-   * 这个程序服务哪几条腿。只有一家分成几个程序时才给(界面据此给每一行标上「通用 / 编程」);
-   * 单程序的家是 null —— 一行就是这一家,❌ 不多挂一个标签。
-   */
-  legs: SessionpageLeg[] | null;
   method: SignInMethod;
   status: AccountStatus;
   /** harness 自报的账号标识。不是每家都给,给不出就是 null,❌ 不编一个。 */
@@ -108,32 +63,17 @@ export type AccountRow = {
   canSignIn: boolean;
 };
 
-/**
- * 这一家有哪几个**能在咕咕里登录**的程序(#6335)—— 资源库那一行把它们合成一份(`mergeAccountRows`)。
- *
- * 单程序的家:至多一个,与从前一致。几个程序的家(`programs` 在场):按程序逐个,主程序在前,
- * 各带它服务的腿;哪个程序没声明登录就不算在内。每个程序的「装没装」看它自己那一份。
- */
+/** 这一家能在咕咕里登录的那一份:方法,与这一家装没装(没装就登不了)。 */
 type AccountTarget = {
-  program: string | undefined;
   method: SignInMethod;
-  legs: SessionpageLeg[] | null;
   installStatus: DependencyStatus | undefined;
 };
 
-export function resolveAccountTargets(
-  agent: Pick<AgentPayload, 'capabilities' | 'programs' | 'status'>
-): AccountTarget[] {
-  const programs = agent.programs;
-  if (!programs || programs.length < 2) {
-    const method = resolveSignInMethod(agent.capabilities);
-    return method ? [{ program: undefined, method, legs: null, installStatus: agent.status }] : [];
-  }
-  return programs.flatMap((entry, index) => {
-    const program = index === 0 ? undefined : entry.dependencyId;
-    const method = resolveSignInMethod(agent.capabilities, program);
-    return method ? [{ program, method, legs: entry.legs, installStatus: entry.status }] : [];
-  });
+export function resolveAccountTarget(
+  agent: Pick<AgentPayload, 'capabilities' | 'status'>
+): AccountTarget | null {
+  const method = resolveSignInMethod(agent.capabilities);
+  return method ? { method, installStatus: agent.status } : null;
 }
 
 /**
@@ -144,7 +84,7 @@ export function resolveAccountTargets(
  * 两样都没有 ⇒ false:❌ 摆一颗点了登不上的按钮。
  */
 export function agentOffersConnections(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
+  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
 ): boolean {
   return agentAccessMethods(agent).length > 0;
 }
@@ -155,19 +95,19 @@ export function agentOffersConnections(
  * opens the sign-in itself.
  */
 export function agentSignsInOnly(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
+  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
 ): boolean {
-  return !!agent && agentAccountForm(agent) === null && resolveAccountTargets(agent).length > 0;
+  return !!agent && agentAccountForm(agent) === null && resolveAccountTarget(agent) !== null;
 }
 
 /** The ways the connection panel offers, in its order; empty = no panel. */
-export function agentAccessMethods(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
+function agentAccessMethods(
+  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
 ): Array<'account' | 'api-key'> {
   if (!agent) return [];
   const form = agentAccountForm(agent);
   const methods: Array<'account' | 'api-key'> = [];
-  if (form?.accounts || resolveAccountTargets(agent).length > 0) methods.push('account');
+  if (form?.accounts || resolveAccountTarget(agent)) methods.push('account');
   if (form?.vendorKey) methods.push('api-key');
   return methods;
 }
@@ -176,8 +116,7 @@ export function accountRowOf(
   target: AccountTarget,
   auth: AuthStatusModelState | null | undefined
 ): AccountRow {
-  const { program, method, legs } = target;
-  const base = { ...(program === undefined ? {} : { program }), legs, method };
+  const base = { method: target.method };
   const canSignIn = target.installStatus === 'available';
   const status = auth?.status;
   if (!status) return { ...base, status: 'checking', account: null, message: null, canSignIn };
@@ -196,67 +135,6 @@ export function accountRowOf(
     case 'unknown':
       return { ...base, status: 'unknown', account: null, message: status.message ?? null, canSignIn };
   }
-}
-
-/**
- * 资源库「账号」那**一行**(#6335:owner 定 —— 一家一行、一颗按钮,❌ 每个程序一行)。
- *
- * 合并规则(各程序的读数 → 一份):
- *  · 任何一个还没读到 ⇒ `checking`(❌ 拿半份读数先下结论);
- *  · 有没登的:别的都登了 ⇒ `partial`(「还差一步」),一个都没登 ⇒ `signed-out`;
- *  · 没有没登的、但有判不出的 ⇒ `unknown`(❌ 把判不出当成登了);
- *  · 全登了 ⇒ `signed-in`。
- * 顺序有讲究:「明确没登」比「判不出」更可行动 —— 有一个明确没登,按钮就该叫人去登。
- *
- * `steps` = 点一下依次要跑的登录:还没登上的那几个(没登的 + 判不出的,按声明顺序);全都登了就
- * 全部重登(「重新登录」)。按钮能不能点看**要跑的那几个**是不是都装好了。
- * 单程序的家:结果与那一个程序的 `accountRowOf` 逐字段一致,只多一个 `steps`(就是它自己)。
- *
- * 几个程序时各程序自己的原话(`message`)不往上带:那些话按程序说(「钥匙串里没有 agy 的…」),
- * 放在合并后的一行里是用户看不懂的内部词;说明文字由界面按合并状态自己给。
- */
-export type MergedAccountRow = {
-  status: MergedAccountStatus;
-  account: string | null;
-  message: string | null;
-  canSignIn: boolean;
-  /** 要跑的那几步里第一个没装好的 —— 界面据此说「先装」(协议登录与命令行登录说法不同)。 */
-  blockedBy: AccountRow | null;
-  /** 还没登上的那几个服务哪些腿(`partial` 时界面据此说「编程模式还要再登录一次」)。 */
-  pendingLegs: SessionpageLeg[];
-  steps: AccountRow[];
-};
-
-export function mergeAccountRows(rows: AccountRow[]): MergedAccountRow | null {
-  if (rows.length === 0) return null;
-  const single = rows.length === 1 ? rows[0]! : null;
-  const signedIn = rows.filter((row) => row.status === 'signed-in');
-  // 「登录已失效」(#6264)也是没登上:要跑它、按钮叫人去登;全是失效的那种才说「已失效」。
-  const signedOut = rows.filter((row) => row.status === 'signed-out' || row.status === 'expired');
-  const unknown = rows.filter((row) => row.status === 'unknown');
-  const status: MergedAccountStatus = rows.some((row) => row.status === 'checking')
-    ? 'checking'
-    : signedOut.length > 0
-      ? signedIn.length > 0
-        ? 'partial'
-        : signedOut.every((row) => row.status === 'expired')
-          ? 'expired'
-          : 'signed-out'
-      : unknown.length > 0
-        ? 'unknown'
-        : 'signed-in';
-  const pending = rows.filter((row) => row.status !== 'signed-in');
-  const steps = status === 'signed-in' || pending.length === 0 ? rows : pending;
-  const blockedBy = steps.find((row) => !row.canSignIn) ?? null;
-  return {
-    status,
-    account: single?.account ?? null,
-    message: single?.message ?? null,
-    canSignIn: blockedBy === null,
-    blockedBy,
-    pendingLegs: status === 'partial' ? [...new Set(pending.flatMap((row) => row.legs ?? []))] : [],
-    steps,
-  };
 }
 
 /**

@@ -2,6 +2,7 @@
 // 验:attributedBody 解码(真 NSArchiver 产出的字节)、两种时间单位、会话 / 搜索 / 未读的 SQL、没给完全磁盘访问权限的报法、
 // 连接要两样权限都通、发送的确认问句 / 发后查投递结果 / 文件只认连上的位置且「信息」读不到的先拷进「图片」。
 import { execFileSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -52,7 +53,8 @@ let db: string
 const realHome = process.env.HOME
 
 function sql(statement: string) {
-  execFileSync('/usr/bin/sqlite3', [db, statement], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const connection = new DatabaseSync(db)
+  try { connection.exec(statement) } finally { connection.close() }
 }
 
 function insertMessage(m: { id: number; chat: number; handle: number; text?: string | null; blob?: string; date: string; fromMe?: boolean; read?: boolean; sent?: boolean; error?: number; att?: boolean; itemType?: number; amt?: number }) {
@@ -99,7 +101,12 @@ const realExec: Exec = async (file, args) => (file === '/usr/bin/sqlite3' ? exec
 
 function setup(jxaImpl: Jxa = async () => ({ sent: true }), execImpl: Exec = realExec) {
   const store = createDeviceActionGrantsStore(path.join(dir, 'grants.json'))
-  const jxa = vi.fn(jxaImpl)
+  const sent = Promise.withResolvers<void>()
+  const jxa = vi.fn<Jxa>(async (...args) => {
+    const result = await jxaImpl(...args)
+    sent.resolve()
+    return result
+  })
   const exec = vi.fn(execImpl)
   const deps: FamilyDeps = {
     platform: 'darwin',
@@ -117,7 +124,16 @@ function setup(jxaImpl: Jxa = async () => ({ sent: true }), execImpl: Exec = rea
   }
   const da = createDeviceActionsProvider({ store, families: [createMessagesFamily()], deps })
   store.setGroup('messages', true)
-  return { da, store, jxa, exec }
+  async function finishSend<T>(run: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const result = run()
+      await Promise.race([sent.promise, result])
+      await vi.runAllTimersAsync()
+      return await result
+    } finally { vi.useRealTimers() }
+  }
+  return { da, store, jxa, exec, finishSend }
 }
 
 const ctx = () => ({ callId: 'c', signal: new AbortController().signal, note: () => undefined })
@@ -263,26 +279,26 @@ describe('信息 imessage.*', () => {
       return { sent: true }
     }
     const good = setup(writes(0))
-    const r = await good.da.provider.run('imessage.send', { to: '+86 138 0000 1234', text: '到了吗', confirmed: true }, ctx())
+    const r = await good.finishSend(() => good.da.provider.run('imessage.send', { to: '+86 138 0000 1234', text: '到了吗', confirmed: true }, ctx()))
     expect(r).toMatchObject({ ok: true, data: { to: '+86 138 0000 1234', status: 'sent' } })
     expect(good.jxa.mock.calls[0]![1]).toEqual({ to: '+86 138 0000 1234', chatId: undefined, text: '到了吗', files: [] })
     expect(good.jxa.mock.calls[0]![2]).toMatchObject({ app: '信息' })
 
     const bad = setup(writes(22))
-    const r2 = await bad.da.provider.run('imessage.send', { to: '+8613800001234', text: '在吗', confirmed: true }, ctx())
+    const r2 = await bad.finishSend(() => bad.da.provider.run('imessage.send', { to: '+8613800001234', text: '在吗', confirmed: true }, ctx()))
     expect(r2).toMatchObject({ ok: false, code: 'execution_failed', message: expect.stringContaining('not reachable over iMessage') })
   })
 
   it('已经发出去、但发后读不了库(权限被收回)→ 仍回 ok + unconfirmed 并叮嘱别重发,❌ 报成失败', async () => {
-    const { da, jxa } = setup(async () => ({ sent: true }), FDA_DENIED)
-    const r = await da.provider.run('imessage.send', { to: 'alice@example.com', text: 'hi', confirmed: true }, ctx())
+    const { da, jxa, finishSend } = setup(async () => ({ sent: true }), FDA_DENIED)
+    const r = await finishSend(() => da.provider.run('imessage.send', { to: 'alice@example.com', text: 'hi', confirmed: true }, ctx()))
     expect(r).toMatchObject({ ok: true, data: { status: 'unconfirmed', note: expect.stringContaining('Do not send it again') } })
     expect(jxa).toHaveBeenCalledTimes(1)
     expect(da.blocked('messages')).toBeNull()
   })
 
   it('发到群:chat111 这种标识先换成 chat_id;发文件只认连上的位置,桌面上的先拷进「图片」再发,旧拷贝清掉', async () => {
-    const { da, store, jxa } = setup(async (_s, input) => {
+    const { da, store, jxa, finishSend } = setup(async (_s, input) => {
       const files = (input as { files: string[] }).files
       files.forEach((_f, i) => insertMessage({ id: 60 + i, chat: 2, handle: 0, text: null, date: nsAgo(0), fromMe: true, sent: true, att: true }))
       return { sent: true }
@@ -297,7 +313,7 @@ describe('信息 imessage.*', () => {
     const stale = path.join(pictures, 'gugu_imsg_old_x.pdf')
     fs.writeFileSync(stale, 'old')
     fs.utimesSync(stale, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000))
-    const r = await da.provider.run('imessage.send_file', args, ctx())
+    const r = await finishSend(() => da.provider.run('imessage.send_file', args, ctx()))
     expect(r).toMatchObject({ ok: true, data: { status: 'sent', files: ['合同.pdf', '照片.jpg'] } })
     const input = jxa.mock.calls[0]![1] as { chatId: string; files: string[] }
     expect(input.chatId).toBe('iMessage;+;chat111')

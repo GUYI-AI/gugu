@@ -48,9 +48,7 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
   const run = async () => {
     if (signal.aborted || stopped) return
     try {
-      const full = forced
-      forced = false
-      if (full) { last = Date.now(); await sync.refresh() }
+      if (forced) { forced = false; last = Date.now(); await sync.refresh() }
       await claimVaultRequests(sync, host, seen)
     } catch { /* offline or not signed in: the next hint retries */ }
     finally { const left = vaultPauseEnd(sync, seen); if (left !== undefined) schedule(left) }
@@ -70,8 +68,8 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
   const pull = () => { forced = true; schedule(0) }
   const hearing = host.changes(pull).catch(() => undefined)
   const away = host.atMachine(() => schedule(0))
-  const unhear = () => { away(); void hearing.then(stop => stop?.()) }
-  signal.addEventListener('abort', () => { stopped = true; clearTimeout(timer); unhear() }, { once: true })
+  const stopPulling = () => { stopped = true; clearTimeout(timer); away(); void hearing.then(stop => stop?.()) }
+  signal.addEventListener('abort', stopPulling, { once: true })
   pull()
   return {
     /** The settings page or a prompt asked: pull soon, at most every 10 seconds. */
@@ -79,6 +77,6 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
     /** A local save: the first one creates the vault, so pull now. */
     now: pull,
     /** Abort the account first, then wait for any in-flight sync file writes. */
-    stop: async () => { stopped = true; clearTimeout(timer); unhear(); await flight },
+    stop: async () => { stopPulling(); await flight },
   }
 }

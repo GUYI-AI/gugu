@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   showModal: vi.fn(),
-  revealLiveWindow: vi.fn(),
   openWithDefaults: {} as Record<string, string>,
   activePaneOpen: vi.fn(),
   fileExists: vi.fn(),
@@ -24,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   registeredKinds: new Set<string>(),
   /** The kinds of the tabs already open in the session's panes. */
   openKinds: [] as string[],
-  registerInstalledExtensionTabs: vi.fn(),
+  registerInstalledAppTabs: vi.fn(),
   statExternalFile: vi.fn(),
   toastError: vi.fn(),
   sessionFilePlace: vi.fn(),
@@ -35,10 +34,9 @@ const mocks = vi.hoisted(() => ({
     contributes: { tabs: Array<{ name: string; title: string; opensFiles?: { session?: string[]; group?: string[] } }> };
   }>,
 }));
-vi.mock('../../live-window/reveal-live-window', () => ({ revealLiveWindow: mocks.revealLiveWindow }));
 
-vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({
-  registerInstalledExtensionTabs: mocks.registerInstalledExtensionTabs,
+vi.mock('@renderer/features/apps/register-app-tabs', () => ({
+  registerInstalledAppTabs: mocks.registerInstalledAppTabs,
 }));
 
 vi.mock('sonner', () => ({
@@ -73,7 +71,7 @@ vi.mock('./workspace-registry', () => ({
   workspaceRegistry: { get: mocks.workspaceGet },
 }));
 
-vi.mock('@renderer/features/extensions/installed-extensions', () => {
+vi.mock('@renderer/features/apps/installed-apps', () => {
   const apps = {
     get manifests() {
       return mocks.installedManifests;
@@ -109,7 +107,7 @@ const {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } = await import('./open-file-in-file-editor');
-const { openHostRequestedExtensionInSessionWhenReady } = await import('../../extensions/open-session-tab');
+const { openHostRequestedAppInSessionWhenReady } = await import('../../apps/open-session-tab');
 const { followRendererSession, queryClient } = await import('@/lib/replica');
 
 describe('task file preview routing', () => {
@@ -144,13 +142,12 @@ describe('task file preview routing', () => {
     queryClient.clear();
     followRendererSession('SIGNED_IN', 'tester');
     mocks.showModal.mockReset();
-    mocks.revealLiveWindow.mockReset().mockResolvedValue(undefined);
     mocks.showPage.mockReset();
     mocks.installedManifests.length = 0;
     mocks.openWithDefaults = {};
     mocks.registeredKinds.clear();
     mocks.openKinds.length = 0;
-    mocks.registerInstalledExtensionTabs.mockReset();
+    mocks.registerInstalledAppTabs.mockReset();
     const viewModel = {
       activePane: {
         open: mocks.activePaneOpen,
@@ -253,18 +250,35 @@ describe('task file preview routing', () => {
       expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
     });
 
-    it('a tab asked for, an App that claims it, an agent\'s open: a tab, as before', async () => {
-      await openFileInSessionEditor('project-1', 'session-1', 'shots/a.png', { intent: 'newTab' });
-      expect(mocks.paneLayoutOpen).toHaveBeenLastCalledWith('file-view', { path: '/repo/shots/a.png' }, expect.objectContaining({ intent: 'newTab' }));
+    it('a tab asked for (「在新标签页打开」, 「在旁边打开」): the viewer too, never a tab', async () => {
+      for (const intent of ['newTab', 'beside'] as const) await openFileInSessionEditor('project-1', 'session-1', 'shots/a.png', { intent });
+      expect(viewer.open).toHaveBeenCalledTimes(2);
+      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
+    });
+
+    it('an App that claims it: its tab, as before', async () => {
       mocks.installedManifests.push({ id: 'paint', defaultLocale: 'en', contributes: { tabs: [{ name: 'edit', title: 'Paint', opensFiles: { session: ['.png'] } }] } });
       await openFileInSessionEditor('project-1', 'session-1', 'shots/a.png');
       expect(mocks.paneLayoutOpen).toHaveBeenLastCalledWith('paint.edit', { filePath: '/repo/shots/a.png' }, expect.anything());
       mocks.installedManifests.length = 0;
+      expect(viewer.open).not.toHaveBeenCalled();
+    });
+
+    it("an agent's open (open_in_tab): a tab beside the conversation that draws it, not the viewer", async () => {
       const onResult = vi.fn();
-      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: 'shots/a.png', external: false, intent: 'navigate', onResult });
+      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: '/repo/shots/a.png', external: false, intent: 'navigate', onResult });
       await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, openedWith: null }));
-      expect(mocks.paneLayoutOpen).toHaveBeenLastCalledWith('file-view', { path: 'shots/a.png' }, expect.objectContaining({ activate: false }));
       dispose();
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('file-view', { path: '/repo/shots/a.png' }, { from: null, intent: 'beside', activate: false });
+      expect(viewer.open).not.toHaveBeenCalled();
+    });
+
+    it("an agent's open outside the working copy: the outside file's tab, not the viewer", async () => {
+      const onResult = vi.fn();
+      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: '/Volumes/SSD/photo.jpg', external: true, intent: 'navigate', onResult });
+      await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, openedWith: null }));
+      dispose();
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('file-view', { path: '/Volumes/SSD/photo.jpg', external: true }, { from: null, intent: 'beside', activate: false });
       expect(viewer.open).not.toHaveBeenCalled();
     });
   });
@@ -651,12 +665,23 @@ describe('task file preview routing', () => {
     const onResult = vi.fn();
     const dispose = openHostRequestedBrowserInSessionWhenReady({
       projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
-      acquire: { browserId: 'original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
+      acquire: { tabId: 't-original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
     });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, browserId: 'original', created: false }));
     expect(mocks.showPage).not.toHaveBeenCalled();
     expect(mocks.ensurePage).toHaveBeenCalledWith({ browserId: 'original', partition: 'persist:original', url: original.currentUrl });
     dispose();
+
+    // A tab this session does not have (another conversation's) is refused, never replaced by one it does have.
+    mocks.ensurePage.mockClear();
+    const refused = vi.fn();
+    const disposeRefused = openHostRequestedBrowserInSessionWhenReady({
+      projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
+      acquire: { tabId: 't-elsewhere', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult: refused,
+    });
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('no browser tab t-elsewhere') }));
+    expect(mocks.ensurePage).not.toHaveBeenCalled();
+    disposeRefused();
   });
 
   it('#7323 a non-navigation reconnect with no persisted page fails without making a blank tab', async () => {
@@ -783,7 +808,7 @@ describe('task file preview routing', () => {
   it('opens an extension tab through the pane layout, which is what takes a runtime kind', async () => {
     mocks.registeredKinds.add('notes.board');
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'notes.board',
@@ -799,10 +824,10 @@ describe('task file preview routing', () => {
     dispose();
   });
 
-  it('routes an automatic Computer Use preview into its admitted live picture without a duplicate App pane', async () => {
+  it('#7317 opens a tab the host brings up on its own only where the task has none; one already there is left alone', async () => {
     mocks.registeredKinds.add('computer-use.preview');
     const open = (onResult: (result: { success: boolean }) => void) =>
-      openHostRequestedExtensionInSessionWhenReady({
+      openHostRequestedAppInSessionWhenReady({
         projectId: 'project-1',
         sessionId: 'session-1',
         tabKind: 'computer-use.preview',
@@ -813,8 +838,8 @@ describe('task file preview routing', () => {
     const first = vi.fn();
     const disposeFirst = open(first);
     await vi.waitFor(() => expect(first).toHaveBeenCalledWith({ success: true }));
-    expect(mocks.revealLiveWindow).toHaveBeenCalledWith('project-1', 'session-1', 'computer');
-    expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
+    // Beside the conversation, and the tab the person is looking at stays in front.
+    expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('computer-use.preview', {}, { from: null, intent: 'beside', activate: false });
 
     mocks.paneLayoutOpen.mockClear();
     mocks.openKinds.push('computer-use.preview');
@@ -825,24 +850,16 @@ describe('task file preview routing', () => {
     disposeFirst();
     disposeAgain();
   });
-  it('does not acknowledge or open a legacy preview when the live source is refused', async () => {
-    mocks.revealLiveWindow.mockRejectedValue(new Error('source refused'));
-    const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1',
-      tabKind: 'computer-use.preview', intent: 'newTab', ifAbsent: true, onResult });
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: 'source refused' }));
-    expect(mocks.paneLayoutOpen).not.toHaveBeenCalled(); dispose();
-  });
 
   it('registers newly installed extension tabs before opening one', async () => {
     // agent 那条安装路整个发生在主进程里,渲染层压根没听说过这次安装(设置页那条会自己补
     // 登记)。所以「装上、马上打开」必须由这里补一次登记,否则刚装的扩展开不出来。
-    mocks.registerInstalledExtensionTabs.mockImplementation(() => {
+    mocks.registerInstalledAppTabs.mockImplementation(() => {
       mocks.registeredKinds.add('fresh.panel');
       return Promise.resolve();
     });
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'fresh.panel',
@@ -851,7 +868,7 @@ describe('task file preview routing', () => {
     });
 
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true }));
-    expect(mocks.registerInstalledExtensionTabs).toHaveBeenCalledTimes(1);
+    expect(mocks.registerInstalledAppTabs).toHaveBeenCalledTimes(1);
     expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('fresh.panel', {}, { from: null, intent: 'beside', activate: false });
     dispose();
   });
@@ -860,7 +877,7 @@ describe('task file preview routing', () => {
     // `paneLayout.open` 对不认识的 kind 只 console.warn 就返回,不抛 —— 照原样往下走,宿主
     // 会收到「开好了」而屏幕上什么都没有。这条钉住的就是那个假绿。
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'never-installed.panel',

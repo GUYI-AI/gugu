@@ -84,9 +84,17 @@ export type ChatSessionState = {
   setPermissions(permissions: readonly AcpPermissionRequest[]): void;
   setPlan(plan: SessionPlans | null): void;
   setPendingPrompt(prompt: PendingPrompt | null): void;
+  setNativePublicationFailures(ids: readonly string[]): void;
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
+  /**
+   * The host's one word for whether the turn it draws next is still starting, and at which phase: its agent's lifecycle
+   * is not working yet. The live line reads it once no input copy carries the phase (the turn holds the input), as the
+   * host's composer reads the same value (gugu-dev#2316). null when it is not starting; a host that never says leaves it
+   * null.
+   */
+  setTurnStarting(starting: PendingPrompt['starting'] | null): void;
   /** 写这条会话此刻的状态；null = 没有条件要说。 */
   setCondition(condition: SessionCondition | null): void;
   /**
@@ -97,16 +105,21 @@ export type ChatSessionState = {
   setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
+  /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
+  setFileReading(href: string, reading: FileReading): void;
 };
 
 /** A MessageBody as the host drew it, in px. */
 export type BodySize = { width: number; height: number };
+export type { FileReading } from '../core/markdown/to-html';
+import type { FileReading } from '../core/markdown/to-html';
 
 export type ChatSessionSnapshot = {
   readonly permissions: readonly AcpPermissionRequest[];
   readonly plan: SessionPlans | null;
   readonly pendingToolCallIds: Set<string>;
   readonly pendingPrompt: PendingPrompt | null;
+  readonly nativePublicationFailures?: ReadonlySet<string>;
   readonly pendingMessages: readonly PendingPrompt[];
   /**
    * 会话还在忙(#4981):在流式、agent 自发的 cycle 没收口、或还有后台子智能体在跑。
@@ -114,6 +127,8 @@ export type ChatSessionSnapshot = {
    * 「跑完了没」—— 跑完之前没有哪一段算最终回复,也就没有哪一段该有复制按钮。
    */
   readonly generating: boolean;
+  /** See `setTurnStarting`. */
+  readonly turnStarting: PendingPrompt['starting'] | null;
   /**
    * 这条会话此刻的状态（引擎没装 / 要登录 / 连接断了 …），没有就是 null。
    * 由宿主写；转录把它画成列表末尾的一行。❌ 它不是历史，见 `SessionConditionItem` 抬头。
@@ -124,6 +139,8 @@ export type ChatSessionSnapshot = {
   readonly deliveredMessages?: ReadonlyMap<string, DeliveryMessagePresentation>;
   /** Last drawn size of a sent message's slot; kept with the conversation so a remounted view measures it at once. */
   bodySize(messageId: string): BodySize | undefined;
+  /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
+  readonly fileReadings: ReadonlyMap<string, FileReading>;
   terminalSnapshot(terminalId: string): TerminalState | null;
 };
 
@@ -136,7 +153,11 @@ type LiveReadable<T> = {
 };
 
 export type ConnectSessionSource = {
-  activeTurn: LiveReadable<TranscriptTurn | null>;
+  /**
+   * The running turn, when the caller draws it from this live source. A caller that draws the whole transcript from
+   * elsewhere (the session page from its timeline) leaves it out and sets `transcript.activeTurn` itself.
+   */
+  activeTurn?: LiveReadable<TranscriptTurn | null>;
   plan: LiveReadable<SessionPlans | null>;
   sessionState: LiveReadable<{
     pendingPermissions: readonly AcpPermissionRequest[];
@@ -244,8 +265,9 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
 
   createRoot((dispose) => {
     disposeRoot = dispose;
-    transcript = createTranscript();
-    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri);
+    transcript = createTranscript(ctx.folderFileSize);
+    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri,
+      () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);
@@ -305,7 +327,7 @@ export type BackgroundTasks = {
   readonly subagents: readonly SubagentRosterEntry[];
 };
 
-export const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
+const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
 
 /** 画出来会不会不一样:条目、名字、子智能体的起点与走到第几步、能不能停。 */
 function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
@@ -322,11 +344,16 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [deliveredMessages, setDeliveredMessages] = createSignal<ReadonlyMap<string, DeliveryMessagePresentation>>(new Map());
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
+  const [fileReadings, setFileReadings] = createSignal<ReadonlyMap<string, FileReading>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
+  const [nativePublicationFailures, setNativePublicationFailures] = createSignal<ReadonlySet<string>>(new Set(), {
+    equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
+  });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
+  const [turnStarting, setTurnStarting] = createSignal<PendingPrompt['starting'] | null>(null);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
   // 宿主每来一条消息都会重算一遍花名册;内容没变就别惊动转录(那会重排最后一档)。
   const [backgroundTasks, setBackgroundTasks] = createSignal<BackgroundTasks>(NO_BACKGROUND_TASKS, {
@@ -361,11 +388,14 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get generating() {
       return generating();
     },
+    get turnStarting() { return turnStarting(); },
     get condition() {
       return condition();
     },
+    get nativePublicationFailures() { return nativePublicationFailures(); },
     get deliveredMessages() { return deliveredMessages(); },
     bodySize: (messageId) => bodySizes().get(messageId),
+    get fileReadings() { return fileReadings(); },
     get backgroundTasks() {
       return backgroundTasks();
     },
@@ -380,7 +410,9 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPlan,
     setPendingPrompt,
     setPendingMessages,
+    setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
     setGenerating,
+    setTurnStarting,
     setCondition,
     setBackgroundTasks,
     setDeliveredMessages,
@@ -388,6 +420,11 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       const known = bodySizes().get(messageId);
       if (known && known.width === size.width && known.height === size.height) return;
       setBodySizes(new Map(bodySizes()).set(messageId, size));
+    },
+    setFileReading: (href, reading) => {
+      const known = fileReadings().get(href);
+      if (known && known.name === reading.name && known.reason === reading.reason) return;
+      setFileReadings(new Map(fileReadings()).set(href, reading));
     },
     setTerminals: (next) => setTerminals(new Map(next.map(terminal => [terminal.terminalId, terminal]))),
   };
@@ -420,7 +457,8 @@ export function connectSession(
   source: ConnectSessionSource,
   options: ConnectSessionOptions
 ): () => void {
-  let activeTurnId = source.activeTurn.getSnapshot()?.id ?? null;
+  const liveTurn = source.activeTurn;
+  let activeTurnId = liveTurn?.getSnapshot()?.id ?? null;
 
   const syncSessionState = (): void => {
     const snapshot = source.sessionState.getSnapshot();
@@ -436,7 +474,8 @@ export function connectSession(
   // are a single Solid batch. Two writes let every row observe the turn without its input in between, so
   // the input's row is unmounted and mounted again with new DOM nodes.
   const syncActiveTurn = (): void => batch(() => {
-    const turn = source.activeTurn.getSnapshot() ?? null;
+    if (!liveTurn) return;
+    const turn = liveTurn.getSnapshot() ?? null;
     syncConnectedTurn(state, activeTurnId, turn, options);
     activeTurnId = turn?.id ?? null;
   });
@@ -453,7 +492,7 @@ export function connectSession(
   const unsubs = [
     source.sessionState.subscribe(syncSessionState),
     source.plan.subscribe(syncPlan),
-    source.activeTurn.subscribe(syncActiveTurn),
+    ...(liveTurn ? [liveTurn.subscribe(syncActiveTurn)] : []),
     ...(source.terminals ? [source.terminals.subscribe(syncTerminals)] : []),
   ];
   return () => {

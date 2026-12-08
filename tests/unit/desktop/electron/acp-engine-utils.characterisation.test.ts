@@ -81,24 +81,21 @@ describe('desktop social MCP bridge', () => {
 
   it('binds optional callbacks to the current token and keeps extension dispatch unchanged', async () => {
     const fixture = bridgeFixture()
-    const readDocument = vi.fn(async () => ({ text: 'fixture', updatedAt: null }))
     const runHostAction = vi.fn(async () => ({ host: true }))
     const runSessionAction = vi.fn(async () => ({ session: true }))
-    const runExtensionAction = vi.fn(async () => ({ extension: true }))
-    await fixture.build({ readDocument, runHostAction, runSessionAction, runExtensionAction })
+    const runAppAction = vi.fn(async () => ({ extension: true }))
+    await fixture.build({ runHostAction, runSessionAction, runAppAction })
     const { signal } = new AbortController()
     const refreshed = { ...ownerAuth, accessToken: 'refreshed-token' }
     fixture.getAuth.mockResolvedValue(refreshed)
     const granted = fixture.socialContext()
 
     await expect(granted.getAccessToken(signal)).resolves.toBe('refreshed-token')
-    await expect(granted.readDocument?.('doc', 'actor')).resolves.toEqual({ text: 'fixture', updatedAt: null })
-    expect(readDocument).toHaveBeenCalledWith('doc', 'refreshed-token', 'actor')
     await expect(granted.runHostAction?.({ action: 'read' }, signal)).resolves.toEqual({ host: true })
     expect(runHostAction).toHaveBeenCalledWith({ action: 'read' }, refreshed, signal)
     await expect(granted.runSessionAction?.({ action: 'list' }, signal)).resolves.toEqual({ session: true })
     expect(runSessionAction).toHaveBeenCalledWith({ action: 'list' }, refreshed, signal)
-    expect(granted.runExtensionAction).toBe(runExtensionAction)
+    expect(granted.runAppAction).toBe(runAppAction)
     await granted.attachments?.drop('fixture-message')
     expect(fixture.deps.attachments.drop).toHaveBeenCalledWith('fixture-message')
   })
@@ -169,6 +166,35 @@ describe('desktop MCP tool registration', () => {
         expect(result.isError).toBe(true)
         expect(currentRun).not.toHaveBeenCalled()
       }
+    } finally {
+      await client.close()
+      await host.dispose()
+    }
+  })
+})
+
+describe('media tools: tools/list and the catalog say the same', () => {
+  it.each([false, true])('generate_image is native in catalog_list exactly when tools/list serves it (available %s)', async (available) => {
+    const fixture = bridgeFixture()
+    const image = { available: () => available, models: vi.fn(), run: vi.fn() }
+    await fixture.build({ generateImage: image as unknown as BuildSocialBridgeDeps['generateImage'] })
+    const host = createDesktopGuguMcpHost()
+    const client = new Client({ name: 'fixture', version: '1.0.0' })
+    try {
+      await host.start()
+      const grant = await host.grant('media-key', fixture.socialContext())
+      await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+        requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+      }))
+      const listed = (await client.listTools()).tools.map(({ name }) => name).includes('generate_image')
+      const found = await client.callTool({ name: 'catalog_list', arguments: { name: 'generate_image picture' } })
+      const native = JSON.stringify(found.content).includes('generate_image(')
+      const called = await client.callTool({ name: 'catalog_call', arguments: { tool: 'generate_image', args: { prompt: 'x' } } })
+      const callDirectly = JSON.stringify(called.content).includes('call it directly')
+
+      expect(listed).toBe(available)
+      expect(native).toBe(available)
+      expect(callDirectly).toBe(available)
     } finally {
       await client.close()
       await host.dispose()

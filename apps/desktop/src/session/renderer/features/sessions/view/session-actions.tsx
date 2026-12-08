@@ -10,7 +10,7 @@ import { useNavigate } from '@renderer/lib/layout/navigation-actions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { valueOf } from '@/lib/replica';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { menuTableIcon, menuTableLabel } from '@/components/menuTablePresentation';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
@@ -27,7 +27,7 @@ import { LegacyDmHistoryDialog } from '@/components/legacy-dm-history/LegacyDmHi
 import { useLegacyDmHistoryEntry } from '@/components/legacy-dm-history/useLegacyDmHistoryEntry';
 
 /**
- * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/shared/session-menu.ts 那一张(与侧栏行、聊天列表里我的
+ * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/renderer/lib/session-menu.ts 那一张(与侧栏行、聊天列表里我的
  * agent 那一行、手机会话菜单同一张),这里只接上页签能跑的处理。
  *
  * 它们原来在聊天栏标题行的「⋯」里;会话的名字搬到它自己的页签上之后,这些动作跟着名字走:那枚页签的右键
@@ -94,7 +94,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       commandsFor(sessionId, rename, legacyHistory) {
         const session = sessionRegistry.get(pageSessionId)?.sessions.get(sessionId);
         if (!session) return [];
-        const pin = rowPinOf(projectId, sessionId, {
+        const pin = rowPinOf(sessionId, {
           pinned: session.data.isPinned === true,
           setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
         });
@@ -104,7 +104,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           pin: () => pin.setPinned(!pin.pinned),
           'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
           rename,
-          archive: () => requestArchiveSession({ projectId, sessionId }),
+          archive: () => requestArchiveSession({ sessionId }),
           fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),

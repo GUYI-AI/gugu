@@ -30,7 +30,7 @@ export function seedCacheDirectory(source, target, { warn = console.warn } = {})
 
 function main() {
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd()
-  if (process.env.PNPM_CACHE_HIT !== 'true') {
+  if (process.env.PNPM_LOCAL_CACHE_WANTED !== 'false' && process.env.PNPM_CACHE_HIT !== 'true') {
     try {
       const previous = execFileSync('pnpm', ['store', 'path', '--silent'], { encoding: 'utf8' }).trim()
       const next = execFileSync('pnpm', ['store', 'path', '--silent', '--store-dir', resolve(root, '.ci-cache/pnpm')], { encoding: 'utf8' }).trim()

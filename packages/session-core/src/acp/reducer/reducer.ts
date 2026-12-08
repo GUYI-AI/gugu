@@ -131,7 +131,8 @@ function nextTurnIndex(t: TranscriptSlice, base = 0): number {
 
 /** After the last committed turn; with none held, at the index base (a read that starts at a later turn of a record). */
 function nextTurnSeq(t: TranscriptSlice, base = 0): number {
-  return t.committed.at(-1)?.seq !== undefined ? t.committed.at(-1)!.seq + 1 : base;
+  const lastSeq = t.committed.at(-1)?.seq;
+  return lastSeq === undefined ? base : lastSeq + 1;
 }
 
 /**
@@ -1153,20 +1154,10 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
       return { ...s, config, pendingModeId: null };
     }
     case 'commands': {
-      const availableCommands = event.commands.map((c) => {
-        const raw = c as unknown as {
-          name: string;
-          description: string;
-          input?: { hint?: string };
-        };
-        const cmd: SessionCommand = {
-          name: raw.name,
-          description: raw.description,
-          source: 'provider-command',
-        };
-        if (raw.input?.hint) cmd.inputHint = raw.input.hint;
-        return cmd;
-      });
+      const availableCommands = event.commands.map(({ name, description, input }): SessionCommand => ({
+        name, description, source: 'provider-command',
+        ...(input?.hint ? { inputHint: input.hint } : {}),
+      }));
       return { ...s, config: { ...s.config, availableCommands } };
     }
     default:
@@ -1306,6 +1297,10 @@ function patchBackgroundCommandOutsideActiveTurn(
   // 里面,会先**尽力而为**地发 `stopped`,紧接着由 task_notification 纠正成 completed/failed
   // (async-tasks.js `backgroundTasksChanged` 注释原话)。所以顺序应用、后到的赢,❌ 别把第一条
   // `stopped` 当定论去做不可逆的事。
+  //
+  // 派生的「跑完了」一行同理是**已落定那一轮的尾巴**(`tail`):没有活跃轮时 ❌ 别为它懒开一轮 ——
+  // 懒开的轮只有 agent 再报一次结束才收得掉,Codex 不因命令跑完而醒,那一轮就一直「执行中」。
+  // 醒来的 agent(Claude)另开一轮,页面照 #2587 接到上一轮后面(conversation-segments `continuesPreviousTurn`)。
   if (
     resolvedEvent.kind === 'tool_update' &&
     (resolvedEvent.backgroundTaskDone !== undefined || resolvedEvent.backgroundTaskId !== undefined) &&
@@ -1320,13 +1315,13 @@ function patchBackgroundCommandOutsideActiveTurn(
     if (stepPatch !== null) {
       const patched: ParserState = { ...s, transcript: t, segment, agents: stepPatch, plan };
       const done = backgroundCommandDone(resolvedEvent, t, agents);
-      return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
+      return done ? reduce(patched, { kind: 'tail', event: done, at: input.at }, deps) : patched;
     }
     const committed = patchToolCallInTurns(t.committed, resolvedEvent);
     if (committed !== null) {
       const patched: ParserState = { ...s, transcript: { ...t, committed }, segment, agents, plan };
       const done = backgroundCommandDone(resolvedEvent, t, agents);
-      return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
+      return done ? reduce(patched, { kind: 'tail', event: done, at: input.at }, deps) : patched;
     }
   }
   return undefined;

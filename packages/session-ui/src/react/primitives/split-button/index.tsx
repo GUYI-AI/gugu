@@ -13,6 +13,7 @@
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
 import { controlVariants, type ControlVariantProps } from '@session-ui/styles/recipes/control';
 import { cx } from '@session-ui/styles/utilities/cx';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { ChevronDownIcon } from '../../../icons'
 import { Button, type ButtonProps } from '../button';
 import * as styles from './split-button.css';
@@ -107,7 +108,7 @@ export function SplitButton({
               title={option.label}
               onClick={() => handleMenuSelect(option)}
             >
-              <span className={styles.splitButtonMenuLabel}>{option.label}</span>
+              <span className={cx(menu.menuRowLabel, styles.splitButtonMenuLabel)}>{option.label}</span>
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>

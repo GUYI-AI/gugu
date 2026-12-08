@@ -7,7 +7,7 @@
   {
     "rule": "cast-any",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
-    "count": 6
+    "count": 5
   },
   {
     "rule": "cast-any",
@@ -71,6 +71,11 @@
   },
   {
     "rule": "complexity",
+    "file": "apps/desktop/electron/app-session-mcp.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
     "file": "apps/desktop/electron/device-actions/families/calendar.ts",
     "count": 1
   },
@@ -92,11 +97,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/device-actions/families/system.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/extension-session-mcp.ts",
     "count": 1
   },
   {
@@ -162,11 +162,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/password-vault/service.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/password-vault/sync.ts",
     "count": 1
   },
   {
@@ -277,7 +272,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/agent-hooks/presence-interrupt.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -326,17 +321,32 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/agents/qwen-upgrade-sign-in.ts",
+    "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/app-market-install.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/app-session-app-pages.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/session-file-payloads.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/automations/actions/deliverToAgent.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/automations/actions/sessionCreate.ts",
     "count": 1
   },
   {
@@ -371,41 +381,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/connectors.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/skills.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-market-install.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-session-app-pages.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/projection-remote-host.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/session-file-payloads.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/test-support/projection-media-electron.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/integrations/integration-credential-store.ts",
     "count": 1
   },
@@ -417,11 +392,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/projects/operations/assistant-project-cleanup.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/projects/project-agent-actions.ts",
     "count": 1
   },
   {
@@ -471,22 +441,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/creation-attachment-host.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/creation-attachment-recovery.ts",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/turn-files.ts",
     "count": 1
   },
   {
@@ -576,11 +531,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/sessionpage/sessionpage-project-group-binding.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/sessionpage/transcript-prefix-metadata.ts",
     "count": 1
   },
@@ -597,7 +547,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
-    "count": 3
+    "count": 2
   },
   {
     "rule": "complexity",
@@ -661,6 +611,11 @@
   },
   {
     "rule": "complexity",
+    "file": "apps/desktop/src/components/appBundle/AppBundleCard.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
     "file": "apps/desktop/src/components/appSlot/GroupTabContent.tsx",
     "count": 1
   },
@@ -717,16 +672,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/chat/DispatchSheet.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/GroupWebhookPages.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/hover-owner.ts",
     "count": 1
   },
   {
@@ -811,11 +756,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/contacts/contactsByDevice.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/contacts/JoinGroupById.tsx",
     "count": 1
   },
@@ -826,22 +766,12 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/extensionBundle/ExtensionBundleCard.tsx",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/needsYou/NeedsYouSessionRow.tsx",
+    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
     "count": 1
   },
   {
@@ -877,11 +807,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/session-watch/CreateTarget.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/session-watch/phone-send-queue-host.ts",
     "count": 1
   },
   {
@@ -996,11 +921,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/lib/billing/v2/active.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/chat.ts",
     "count": 1
   },
@@ -1026,22 +946,12 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/lib/people/referrals.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/replica.ts",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/src/lib/session/projectTurnFailureMessages.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/lib/session/sessionSendQueueHost.ts",
     "count": 1
   },
   {
@@ -1116,6 +1026,31 @@
   },
   {
     "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-settings-page.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-view-layer.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledItems.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledSkills.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/panel/app-version-history.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/automations/components/AutomationDeviceGroup.tsx",
     "count": 1
   },
@@ -1156,52 +1091,12 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/command-palette/go-to.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/app-settings-page.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extension-view-layer.tsx",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledItems.tsx",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledManager.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledSkills.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/panel/app-version-history.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/live-window/model.ts",
     "count": 2
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/live-window/transport.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx",
     "count": 1
   },
   {
@@ -1227,7 +1122,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-composer-for-store.tsx",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1281,22 +1176,12 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/session-dispatch-composer.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/sessions-panel.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/view/session-machine-status.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSignInModal.tsx",
     "count": 1
   },
   {
@@ -1311,7 +1196,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/components/ExtensionsSettingsCard.tsx",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/AppsSettingsCard.tsx",
     "count": 1
   },
   {
@@ -1322,11 +1207,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/settings/components/resource-timeline.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/subscriptions/connection-status.tsx",
     "count": 1
   },
   {
@@ -1392,7 +1272,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/lib/pty/pty-input-buffer.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1427,11 +1307,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/shared/extensions/projection-protocol.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/shared/extensions/session-app-page-files.ts",
     "count": 1
   },
   {
@@ -1526,11 +1401,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRpcProtocol.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/deviceRuntime.ts",
     "count": 1
   },
@@ -1556,17 +1426,7 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/shared/ui/agentCreateDefaultsModels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/shared/ui/messageListModels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/core/src/shared/ui/taskCardModels.ts",
     "count": 1
   },
   {
@@ -1586,17 +1446,7 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/session-chat-ui/src/state/conversation-messages.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-chat-ui/src/state/conversation-segments.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-chat-ui/src/state/flatten.ts",
     "count": 1
   },
   {
@@ -1652,11 +1502,6 @@
   {
     "rule": "complexity",
     "file": "packages/session-core/src/session-record/sources/copilot-events.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-plugins/src/agents/impl/antigravity/stop-hooks.ts",
     "count": 1
   },
   {
@@ -1806,18 +1651,13 @@
   },
   {
     "rule": "complexity",
-    "file": "tests/unit/desktop/lib/teamProvisionSaga.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "tests/unit/desktop/mcp/guguGuide6614.test.ts",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "explicit-any",
@@ -1961,27 +1801,27 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/automations/actions/sessionCreate.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/app-files-working-copy-stream.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/consent-in-session.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-agent-actions.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-actions.test.ts",
     "count": 35
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-agent-control.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-control.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/app-files-working-copy-stream.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/consent-in-session.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/automations/actions/sessionCreate.test.ts",
     "count": 1
   },
   {
@@ -2017,7 +1857,7 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
-    "count": 6
+    "count": 4
   },
   {
     "rule": "test-tmp-path",
@@ -2031,22 +1871,22 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/app-file-watches-elsewhere.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-file-watches-elsewhere.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extension-install-consent.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-install-consent.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extensions-host.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/apps-host.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/use-session-host-ask.test.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/use-session-host-ask.test.tsx",
     "count": 1
   },
   {
@@ -2081,18 +1921,13 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/settings/components/extensions-folder-install.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/apps-folder-install.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/src/session/renderer/lib/editor/workspace-resource-path.test.ts",
     "count": 5
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/localization/locale-store.test.ts",
-    "count": 2
   },
   {
     "rule": "test-tmp-path",
@@ -2171,6 +2006,11 @@
   },
   {
     "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/appSessionInjection6387.test.ts",
+    "count": 9
+  },
+  {
+    "rule": "test-tmp-path",
     "file": "tests/unit/desktop/electron/capabilityBundle.characterisation.test.ts",
     "count": 1
   },
@@ -2193,11 +2033,6 @@
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/electron/codexPtyModelEffort.test.ts",
     "count": 26
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/electron/extensionSessionInjection6387.test.ts",
-    "count": 9
   },
   {
     "rule": "test-tmp-path",
@@ -2226,7 +2061,7 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/electron/serverExtensionBackground.test.ts",
+    "file": "tests/unit/desktop/electron/serverAppBackground.test.ts",
     "count": 1
   },
   {
@@ -2256,18 +2091,8 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/lib/sessionAttachmentPlacement.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguHtmlPreviewTool.test.ts",
     "count": 2
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
-    "count": 1
   },
   {
     "rule": "test-tmp-path",
@@ -2283,11 +2108,6 @@
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguSessionMcp.test.ts",
     "count": 7
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguWebhookTools.test.ts",
-    "count": 1
   },
   {
     "rule": "test-tmp-path",

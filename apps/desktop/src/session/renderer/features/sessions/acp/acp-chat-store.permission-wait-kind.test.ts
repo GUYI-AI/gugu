@@ -7,7 +7,7 @@
  */
 import { autorun, observable, runInAction } from 'mobx';
 import { describe, expect, it, vi } from 'vitest';
-import { installAcpChatStoreHost } from './acp-chat-store.test-host';
+import { host, installAcpChatStoreHost } from './acp-chat-store.test-host';
 
 vi.mock('@renderer/lib/acp/runtime-client', () => ({
   getAcpRuntimeClient: async () => ({}),
@@ -49,7 +49,7 @@ describe('permission band title', () => {
     const toolCall = {
       kind: 'mcp-tool-call',
       title: 'mcp__plugin_gugu-product_gugu__catalog_call',
-      server: 'plugin_gugu-product_gugu',
+      server: 'gugu',
       tool: 'catalog_call',
       rawInput: JSON.stringify({ tool: 'dice__roll', args: {} }),
     };
@@ -58,7 +58,7 @@ describe('permission band title', () => {
         current: () => ({ pendingPermissions: [{ requestId: 'r1', toolCall, options: [{ optionId: 'a', name: 'Allow', kind: 'allow_once' }] }] }),
       },
     } as never;
-    expect(store.permissionQueue[0]?.title).toBe('plugin_gugu-product_gugu, dice__roll');
+    expect(store.permissionQueue[0]?.title).toBe('gugu, dice__roll');
   });
 });
 
@@ -104,16 +104,17 @@ describe('permission band labels', () => {
 // request that lands before its tool row would otherwise leave nothing to answer it with. The session's live models are mobx
 // stores (session-wire's createImmutableMobxStore) and the composer is a mobx observer — an autorun stands in for it.
 describe('plan review band', () => {
-  it('stays while the request is ahead of its tool row, and goes the moment the row lands', () => {
+  it('stays while the request is ahead of its tool row, and goes the moment the row lands', async () => {
     const store = new AcpChatStore('conv-plan-band', 'proj-1');
     const toolCall = { kind: 'unknown-tool-call', id: 't1:tool:toolu_1', toolCallId: 'toolu_1', toolName: 'ExitPlanMode', title: 'Approve Plan', status: 'running' };
     const options = [{ optionId: 'exit-plan-default', name: 'Yes', kind: 'allow_once' }, { optionId: 'reject', name: 'No', kind: 'reject_once' }];
     const sessionState = observable.box<{ pendingPermissions: unknown[] }>({ pendingPermissions: [] }, { deep: false });
-    const activeTurn = observable.box<unknown>({ id: 't1', seq: 1, initiator: 'user', items: [] }, { deep: false });
-    store.session = {
-      sessionState: { current: () => sessionState.get() },
-      activeTurn: { current: () => activeTurn.get() },
-    } as never;
+    const runtime = { lifecycle: 'working' as const, activeTurnId: 't1', generating: true, backgroundCommandTaskIds: [], backgroundAgentCount: 0 };
+    // The running turn reaches the page on its timeline, named by the runtime's reading.
+    host.show([{ id: 't1', seq: 1, initiator: 'user', items: [] }], runtime);
+    const opening = store as unknown as { _historyGeneration: number; _openHistory(generation: number): Promise<void> };
+    await opening._openHistory(opening._historyGeneration);
+    store.session = { sessionState: { current: () => sessionState.get() } } as never;
     let band: string | null = null;
     const stop = autorun(() => {
       band = toComposerPermission(store.permissionQueue[0], (key) => key, (id) => store.hasActiveToolCall(id))?.requestId ?? null;
@@ -121,10 +122,11 @@ describe('plan review band', () => {
     runInAction(() => sessionState.set({ pendingPermissions: [{ requestId: 'plan', toolCall, options }] }));
     expect(store.permissionQueue[0]?.waitKind).toBe('plan');
     expect(band).toBe('plan');
-    // The row lands in the session's turn and, as connectSession does, in the chat view's transcript (a Solid store).
-    runInAction(() => activeTurn.set({ id: 't1', seq: 1, initiator: 'user', items: [toolCall] }));
-    store.chatState.transcript.activeTurn.set({ id: 't1', seq: 1, initiator: 'user', items: [toolCall] } as never);
+    // The row lands in the running turn on the timeline.
+    host.show([{ id: 't1', seq: 1, initiator: 'user', items: [toolCall] } as never], runtime);
     expect(band, 'the card is in the turn: the band must go without waiting for another change').toBeNull();
     stop();
+    (store as unknown as { session: unknown }).session = null;
+    store.dispose();
   });
 });

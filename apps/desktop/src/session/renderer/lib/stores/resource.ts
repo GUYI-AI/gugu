@@ -32,7 +32,7 @@ type ResourceStrategy<T, TEventData = void> =
       debounceMs?: number;
     };
 
-export interface ResourceContext<T> {
+interface ResourceContext<T> {
   readonly data: T | null;
   /** Trigger a fresh fetch (debounced/deduped). */
   reload(): void;

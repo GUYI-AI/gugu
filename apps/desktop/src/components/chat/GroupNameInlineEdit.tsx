@@ -1,26 +1,11 @@
 import { GroupRenameContext } from './use-chat-commands'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { Pencil } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { InlineNameInput } from '../ui/InlineNameInput'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-
-interface GroupNameInlineEditProps {
-  name: string | null
-  canEdit: boolean
-  onCommit: (next: string) => Promise<void>
-  /** 话题复用这个控件,但文案要说「话题」而不是「群名」(spec:界面文案中文写「话题」)。 */
-  labels?: { editHint: string; placeholder: string }
-  /** 在群自己的设置页里显示全名(换行);页头这类单行位置照旧截断。 */
-  wrap?: boolean
-  /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
-  hero?: boolean
-  /** Folder fronts reserve one line for the name, pencil and alias. */
-  card?: boolean
-}
 
 // @@@2070 群名就地编辑:默认显示为文字;canEdit(manager)点名字旁的编辑钮或双击 → 变输入框(回车/失焦确认、Esc 取消)。
 // 编辑钮是触屏上唯一的入口:双击与 title 提示在手机上都不成立。
@@ -34,32 +19,49 @@ export function GroupNameInlineEdit({
   wrap = false,
   hero = false,
   card = false,
-}: GroupNameInlineEditProps) {
+}: {
+  name: string | null
+  canEdit: boolean
+  onCommit: (next: string) => Promise<void>
+  /** 话题复用这个控件,但文案要说「话题」而不是「群名」(spec:界面文案中文写「话题」)。 */
+  labels?: { editHint: string; placeholder: string }
+  /** 在群自己的设置页里显示全名(换行);页头这类单行位置照旧截断。 */
+  wrap?: boolean
+  /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
+  hero?: boolean
+  /** Folder fronts reserve one line for the name, pencil and alias. */
+  card?: boolean
+}) {
   const { t } = useTranslation('messaging')
   const [editing, setEditing] = useState(false)
 
-  useRequestedGroupRename(name, canEdit, setEditing)
+  const request = useContext(GroupRenameContext)?.request
+  const handledRequest = useRef(0)
+  useEffect(() => {
+    if (request && request !== handledRequest.current && canEdit && name !== null) {
+      handledRequest.current = request
+      setEditing(true)
+    }
+  }, [request, canEdit, name])
 
-  if (name === null) {
-    return (
-      <div
-        data-testid="group-name-display"
-        aria-busy="true"
-        style={{
-          fontSize: 'var(--font-heading)',
-          fontWeight: 600,
-          color: 'var(--text-secondary)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          cursor: 'default',
-          userSelect: 'none',
-        }}
-      >
-        {t('group.nameLoading')}
-      </div>
-    )
-  }
+  if (name === null) return (
+    <div
+      data-testid="group-name-display"
+      aria-busy="true"
+      style={{
+        fontSize: 'var(--font-heading)',
+        fontWeight: 600,
+        color: 'var(--text-secondary)',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        cursor: 'default',
+        userSelect: 'none',
+      }}
+    >
+      {t('group.nameLoading')}
+    </div>
+  )
 
   const editor = canEdit && editing ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={() => setEditing(false)}
@@ -67,35 +69,8 @@ export function GroupNameInlineEdit({
       className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[22px] ${card ? 'text-left' : 'text-center'}` : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
-  if (hero || card) return renderGroupNameHero({ editor, card, name, canEdit, labels, startEditing, t })
-  if (editor) return editor
-  return renderGroupNameDisplay({ name, canEdit, wrap, labels, startEditing, t })
-}
-
-function useRequestedGroupRename(name: string | null, canEdit: boolean, setEditing: (editing: boolean) => void) {
-  const renameCommand = useContext(GroupRenameContext)
-  const handledRequest = useRef(0)
-  useEffect(() => {
-    if (renameCommand?.request && renameCommand.request !== handledRequest.current && canEdit && name !== null) {
-      handledRequest.current = renameCommand.request
-      setEditing(true)
-    }
-  }, [renameCommand?.request, canEdit, name, setEditing])
-}
-
-function renderGroupNameHero({
-  editor, card, name, canEdit, labels, startEditing, t,
-}: {
-  editor: ReactNode
-  card: boolean
-  name: string
-  canEdit: boolean
-  labels: GroupNameInlineEditProps['labels']
-  startEditing: () => void
-  t: TFunction<'messaging'>
-}) {
   const canStartEditing = canEdit && !editor
-  return (
+  const renderHero = () => (
     <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
@@ -103,36 +78,16 @@ function renderGroupNameHero({
         className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
         <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
-          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name ?? undefined : undefined}>{resolveOrLoud(name, 'group details title')}</span>
+          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
           {editor}
         </div>
-        {renderGroupNamePencil(canEdit, editor, labels, startEditing, t)}
+        {canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
+          onClick={(event) => { event.stopPropagation(); startEditing() }} className={`flex shrink-0 text-[var(--faint-fg)] ${editor ? 'invisible' : ''}`}><Pencil size={13} /></ButtonPrimitive> : null}
       </div>
     </div>
   )
-}
-
-function renderGroupNamePencil(
-  canEdit: boolean,
-  editor: ReactNode,
-  labels: GroupNameInlineEditProps['labels'],
-  startEditing: () => void,
-  t: TFunction<'messaging'>,
-) {
-  return canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
-    onClick={(event) => { event.stopPropagation(); startEditing() }} className={`flex shrink-0 text-[var(--faint-fg)] ${editor ? 'invisible' : ''}`}><Pencil size={13} /></ButtonPrimitive> : null
-}
-
-function renderGroupNameDisplay({
-  name, canEdit, wrap, labels, startEditing, t,
-}: {
-  name: string
-  canEdit: boolean
-  wrap: boolean
-  labels: GroupNameInlineEditProps['labels']
-  startEditing: () => void
-  t: TFunction<'messaging'>
-}) {
+  if (hero || card) return renderHero()
+  if (editor) return editor
   return (
     <div className="flex min-w-0 items-center gap-1">
       <div
@@ -141,7 +96,7 @@ function renderGroupNameDisplay({
         style={{
           fontSize: 'var(--font-heading)',
           fontWeight: 600,
-          color: 'var(--text-primary)',
+          color: 'var(--fg)',
           ...(wrap ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           minWidth: 0,
           cursor: canEdit ? 'text' : 'default',

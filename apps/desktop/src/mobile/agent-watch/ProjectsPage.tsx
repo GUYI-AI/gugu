@@ -1,5 +1,4 @@
 import { observer } from 'mobx-react-lite'
-import { nameTwinIds } from '@/session/renderer/features/projects/name-twins'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -11,15 +10,14 @@ import { SectionLabel } from '@/components/ui/SectionLabel'
 import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
 import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
-import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
 import { type SessionMenuTarget, SessionActions, SessionRow } from '../../components/session-watch/SessionsPage'
-import { cloudComputerGroupIds, locateSession, projectSectionKey, sectionProjects, sessionSections, type SessionNode, type SessionSection } from './session-sections'
+import { cloudComputerGroupIds, locateSession, projectSectionKey, sessionSections, type SessionNode, type SessionSection } from './session-sections'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { directoryMachines, visibleMachines } from '../../components/session-watch/machine-list'
 import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
@@ -27,7 +25,7 @@ import { platform } from '@/platform'
 import '../../components/session-watch/session-flow-catalog'
 import { takeLegacyInterface, useInterface } from '@/lib/viewStateTable'
 
-// 折叠与「展开显示」只是本机的阅读偏好。键是格(`project|项目群`,没绑群的 `机器|项目`)与父会话 id,全局唯一,所以一份就够。
+// 折叠与「展开显示」只是本机的阅读偏好。键是格(`机器|项目`)与父会话 id,全局唯一,所以一份就够。
 const COLLAPSED_KEY = 'gugu.agent-watch.collapsed.projects'
 const MORE_KEY = 'gugu.agent-watch.more.projects'
 
@@ -112,15 +110,9 @@ export const ProjectsPage = observer(function ProjectsPage({
   const deviceOf = useMemo(() => new Map(devices.map((device) => [device.device_id, device])), [devices])
   const rows = useMemo(() => directoryRows(devices, live), [devices, live])
   const groupIds = useMemo(() => cloudComputerGroupIds(rows, homeIds), [rows, homeIds])
-  // 一个本地项目属于账号上哪个项目,只读 accountProjectsStore(桌面侧栏同一份):同一个项目的各台机器并成一格,格名 = 项目名。
-  const accountList = accountProjectsStore.projects
   const sectionMachines = useMemo(
-    () => machines.map((device) => ({
-      deviceId: device.device_id,
-      projects: sectionProjects(device.device_id, deviceSessionsOf(device, live).projects, accountProjectsStore),
-    })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- projectOfLocal reads accountList (the store's list)
-    [machines, live, accountList],
+    () => machines.map((device) => ({ deviceId: device.device_id, projects: deviceSessionsOf(device, live).projects })),
+    [machines, live],
   )
   const online = useCallback((deviceId: string) => {
     const device = deviceOf.get(deviceId)
@@ -188,25 +180,23 @@ export const ProjectsPage = observer(function ProjectsPage({
     const device = deviceOf.get(deviceId)
     return device && !isHome(device) ? projectOf(deviceId, projectId)?.name : undefined
   }
-  const sectionKeyOf = (deviceId: string, projectId: string): string =>
-    projectSectionKey(deviceId, projectId, projectOf(deviceId, projectId)?.chatId)
   const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: cloudName })
   const manyMachines = machines.length > 1
-  const twins = nameTwinIds(sections.flatMap((section) => (section.project ? [{ id: section.key, name: section.project.name }] : [])))
+  // 同名的项目格(两台机器上各有一个「Repo」):页头带上路径区分;不同名不带。
+  const sectionNames = sections.flatMap((section) => (section.project ? [section.project.name] : []))
+  const twin = (name: string) => sectionNames.indexOf(name) !== sectionNames.lastIndexOf(name)
   /**
-   * 行上的标记。只在跨机器的项目格里标机器(那一格的页头说不出是哪台);一台机器的格不标(owner 10-28)。
+   * 行上的标记。一台机器的项目格不标机器(owner 10-28)。
    * 分区页头已经说了项目的格里不重复;置顶那格标自己的项目;挂在父会话下的行与父会话不在同一个项目里时标项目。
    */
   const tagsOf = (node: SessionNode, section: SessionSection, parent?: { deviceId: string; projectId: string }): string[] => {
     const { deviceId } = node.item
     const { projectId, conversationId } = node.item.session
     if (parent) {
-      const project = sectionKeyOf(deviceId, projectId) !== sectionKeyOf(parent.deviceId, parent.projectId) ? projectName(deviceId, projectId) : undefined
+      const project = projectSectionKey(deviceId, projectId) !== projectSectionKey(parent.deviceId, parent.projectId) ? projectName(deviceId, projectId) : undefined
       return project ? [project] : []
     }
     const tags: string[] = []
-    const rowDevice = deviceOf.get(deviceId)
-    if (section.project && section.deviceId === null && rowDevice) tags.push(machineLabel(rowDevice))
     if (groupIds.has(conversationId)) tags.push(launchedBy)
     if (section.pinned) {
       const project = projectName(deviceId, projectId)
@@ -325,8 +315,7 @@ export const ProjectsPage = observer(function ProjectsPage({
 
       {sections.map((section) => {
         const { key } = section
-        // 同名的项目格(两台机器上各有一个「Repo」)带上路径区分,与桌面侧栏同一个判据;不同名不带。
-        const twinPath = section.project && twins.has(key) ? section.project.path : null
+        const twinPath = section.project && twin(section.project.name) ? section.project.path : null
         const isCollapsed = collapsed.has(key)
         const machine = section.deviceId ? deviceOf.get(section.deviceId) : undefined
         const heading = section.pinned

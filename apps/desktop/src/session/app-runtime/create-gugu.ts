@@ -10,21 +10,23 @@ import { cloudPart, dispatchPart, navigationPart, readersPart, viewsPart } from 
  * is not there: a program has no editor and no clipboard, and its host refuses what needs a person's gesture.
  */
 
-export type FilesModule = typeof import('./files-entry');
-export type CodemirrorModule = typeof import('./codemirror-entry');
-export type MarkdownModule = typeof import('./markdown-entry');
+type FilesModule = typeof import('./files-entry');
+type CodemirrorModule = typeof import('./codemirror-entry');
+type MarkdownModule = typeof import('./markdown-entry');
 
 export function createGugu(
   raw: GuguHost & Record<string, unknown>,
   load: { files(): Promise<FilesModule>; codemirror?(): Promise<CodemirrorModule>; markdown?(): Promise<MarkdownModule> },
 ): Readonly<Record<string, unknown>> {
-  // Every request verb and every `appFiles` call rejects with a coded Error (see `coded`);
-  // subscriptions (`on…`) and `apiVersion` pass through as they are.
+  // Every request verb, top-level or in a group (`appFiles`, `pages`, `surfaces`, `projection` …), rejects with a coded
+  // Error (see `coded`); subscriptions (`on…`) and `apiVersion` pass through as they are.
   const verbs = new Set(Object.keys(BRIDGE_VERBS));
-  const appFiles = Object.fromEntries(
-    Object.entries(raw.appFiles).map(([key, fn]) => [key, coded(fn as (...args: never[]) => unknown)]),
-  ) as unknown as GuguHost['appFiles'];
-  const host = { ...raw, reportError: coded(raw.reportError), appFiles } as GuguHost;
+  const host = { ...raw, reportError: coded(raw.reportError) } as GuguHost & Record<string, unknown>;
+  for (const [key, group] of Object.entries(raw)) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+    host[key] = Object.fromEntries(Object.entries(group).map(([member, fn]) =>
+      [member, typeof fn === 'function' ? coded(fn as (...args: never[]) => unknown) : fn]));
+  }
   /** Loaded with the first files verb: `bind.text` takes a file already open, so the module is here by then. */
   let filesModule: FilesModule | null = null;
   const loadFiles = () =>
@@ -39,11 +41,11 @@ export function createGugu(
   // `gugu.files` is built in create-gugu-files.ts; the other areas' members in create-gugu-parts.ts, assigned below in turn.
   const files = filesApi(host, raw, loadFiles, selectionMenu);
 
-  // Every v1 member; `appFiles`, `chats`, `checkPage`, `clipboard`, `messages`, `projects`, `theme` and `onFilesChanged` (it is
+  // Every v1 member; `appFiles`, `chats`, `checkPage`, `clipboard`, `messages`, `theme` and `onFilesChanged` (it is
   // `files.onChanged`) are host halves.
   const api: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (['navigationGo', 'navigationClaimBack', 'onBack', 'appFiles', 'chats', 'checkPage', 'clipboard', 'bindings', 'messages', 'prompts', 'credentials', 'cloud', 'framed', 'program', 'projects', 'sessions', 'theme', 'onFilesChanged', 'onDownloadProgress', 'onCloudHeard', 'onSchedulesChanged', 'modal', 'onModalFocus', 'projection', 'onProjection', 'onProjectionSource', 'pages', 'onTaskPage', 'surfaces', 'onSurface', 'projectionMedia'].includes(key)) continue;
+    if (['navigationGo', 'navigationClaimBack', 'onBack', 'appFiles', 'chats', 'checkPage', 'clipboard', 'bindings', 'messages', 'prompts', 'credentials', 'cloud', 'framed', 'program', 'sessions', 'theme', 'onFilesChanged', 'onDownloadProgress', 'onCloudHeard', 'onSchedulesChanged', 'modal', 'onModalFocus', 'projection', 'onProjection', 'onProjectionSource', 'pages', 'onTaskPage', 'surfaces', 'onSurface', 'projectionMedia'].includes(key)) continue;
     api[key] = typeof value === 'function' && verbs.has(key) ? coded(value as (...args: never[]) => unknown) : value;
   }
   api.files = files;

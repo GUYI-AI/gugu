@@ -10,10 +10,10 @@ function setup() {
   const killEnginesOnCrash = vi.fn()
   const exit = vi.fn()
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.lastIndexOf('}).catch(createStartupFailureHandler({')
+  const start = source.lastIndexOf('.catch(createStartupFailureHandler({')
   const end = source.indexOf('\n}))', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop startup error handler')
-  const handler = runInNewContext(`(${source.slice(start + '}).catch('.length, end + 3)})`, {
+  const handler = runInNewContext(`(${source.slice(start + '.catch('.length, end + 3)})`, {
     createStartupFailureHandler, createLogger, contentsRequested, killEnginesOnCrash, process: { exit },
   }) as (error: Error) => void
   return { handler, logger, createLogger, contentsRequested, killEnginesOnCrash, exit }

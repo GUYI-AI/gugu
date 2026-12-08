@@ -7,6 +7,7 @@ import { i18n } from '@/i18n';
 import { openImRepository } from '@/lib/imRepository';
 import { createMemoryLocalSyncDb } from '@/lib/localSyncDb';
 import '@/i18n/registerContactsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -28,7 +29,7 @@ const tier = (element: Element) => {
   return [Number.parseFloat(style.fontSize), Number.parseFloat(style.lineHeight)];
 };
 const textElement = (root: ParentNode, text: string) => {
-  const element = [...root.querySelectorAll<HTMLElement>('div, span, button')].findLast((item) => item.textContent === text);
+  const element = [...root.querySelectorAll<HTMLElement>('div, span, button, h3, p')].findLast((item) => item.textContent === text);
   if (!element) throw new Error(`Missing rendered text: ${text}`);
   return element;
 };
@@ -151,32 +152,34 @@ describe('share and invite surfaces use the approved roles without changing acti
     await until('the sharing sheet finished entering', () => dialog.getAnimations({ subtree: true }).every((animation) => animation.playState === 'finished'));
     const invite = textElement(dialog, t('inviteAgent.invite')) as HTMLButtonElement;
     expect(invite.disabled).toBe(true);
-    expect(tier(textElement(dialog, t('inviteAgent.title', { name: agent.display_name })))).toEqual([16, 24]);
+    expect(tier(textElement(dialog, t('inviteAgent.title', { name: agent.display_name })))[0]).toBe(20); // ChatPickSheet's heading, as forwarding's
     expect(tier(textElement(dialog, alice.email!))).toEqual([14, 20]); // ListRow subtitle: body size, muted colour
     // Avatar loading/failure changes the row's accessible-name prefix. Keep the
     // real browser click tied to its stable email instead of a captured full name.
-    await page.getByRole('button', { name: /alice@example\.com/ }).click();
-    await page.getByRole('button', { name: /bob@example\.com/ }).click();
+    await page.getByRole('option', { name: /alice@example\.com/ }).click();
+    await page.getByRole('option', { name: /bob@example\.com/ }).click();
     const search = dialog.querySelector<HTMLInputElement>('input')!;
     await userEvent.fill(search, 'bob@example.com');
-    expect(dialog.querySelectorAll('[data-share-contact]')).toHaveLength(1);
-    expect(dialog.querySelector('[data-share-contact="bob"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.querySelectorAll('[data-pick-row]')).toHaveLength(1);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
     await userEvent.fill(search, '');
     expect(textElement(dialog, t('inviteAgent.selectedCount', { count: 2 }))).toBeTruthy();
     await userEvent.click(invite);
     await until('sharing is in flight', () => invite.disabled);
     expect(invite.textContent).toBe(t('inviteAgent.processing'));
-    expect((dialog.querySelector(`[aria-label="${t('common.close')}"]`) as HTMLButtonElement).disabled).toBe(true);
+    (dialog.querySelector(`[aria-label="${i18n.t('common.close', { ns: 'messaging' })}"]`) as HTMLButtonElement).click();
+    expect(onClose).not.toHaveBeenCalled();
     expect(shareAgentWithFriends).toHaveBeenCalledWith(agent.id, ['alice', 'bob'], expect.any(String));
     await act(async () => outcomes.resolve([
       { friendUserId: 'alice', status: 'pending' },
       { friendUserId: 'bob', status: 'failed', error: new Error('Network request failed') },
     ]));
-    await until('only the failed friend remains selected', () => dialog.querySelectorAll('[data-share-contact][aria-pressed="true"]').length === 1 && !invite.disabled);
-    expect(dialog.querySelector('[data-share-contact="bob"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(dialog.querySelector('[data-share-contact="alice"]')?.getAttribute('aria-pressed')).toBe('false');
-    const error = [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.includes(t('inviteAgent.failedFor', { names: bob.display_name })))!;
-    expect(tier(error)).toEqual([14, 20]);
+    await until('only the failed friend remains selected', () => dialog.querySelectorAll('[data-pick-row][aria-selected="true"]').length === 1 && !invite.disabled);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(dialog.querySelector('[data-pick-row="alice"]')?.getAttribute('aria-selected')).toBe('false');
+    const error = dialog.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(error.textContent).toContain(t('inviteAgent.failedFor', { names: bob.display_name }));
+    expect(getComputedStyle(error).whiteSpace).not.toBe('nowrap'); // the whole sentence is read: who refused, who failed
     expect(onClose).not.toHaveBeenCalled();
     vi.mocked(shareAgentWithFriends).mockResolvedValueOnce([{ friendUserId: 'bob', status: 'pending' }]);
     await userEvent.click(invite);
@@ -214,7 +217,7 @@ describe('share and invite surfaces use the approved roles without changing acti
     await until('the group is drawn', () => dialog.textContent?.includes(group.name) === true);
     expect(dialog.querySelector('[data-refresh-failed]')).toBeNull();
     lookup.mockRejectedValue(new Error('lookup_public_group failed'));
-    const { publicGroupInvite } = await import('@/lib/publicGroupInvite');
+    const { publicGroupInvite } = await import('@/lib/groups/publicGroupInvite');
     await act(async () => { await publicGroupInvite.refresh(7334).catch(() => undefined); });
     await until('the failed lookup again is said', () => !!dialog.querySelector('[data-refresh-failed]'));
     expect(dialog.textContent).toContain(group.name);

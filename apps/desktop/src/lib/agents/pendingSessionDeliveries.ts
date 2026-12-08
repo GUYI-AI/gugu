@@ -1,87 +1,70 @@
 import { pendingInputPosition, pendingPromptLanded, pendingPromptNativeEcho, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
-import { lifeHoldIsFailure } from '@/session/shared/core/sessions/session-life'
+import { lifeHoldIsFailure, type LifeView } from '@/session/shared/core/sessions/session-life'
 import { sessionInputBaseline } from '../pendingSessionInput'
 import { messageForUser } from '../userFacingError'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
-
-// Existing-session human sends also use session-direct; only envelopes identify an agent delivery.
-export function isTranscriptDelivery(input: Pick<LifeView['pending']['items'][number], 'kind' | 'state' | 'text'>): boolean {
-  return input.kind === 'inbox-batch' || input.kind === 'session-direct'
-}
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
 export function settledHostRow(view: LifeView | null | undefined, messageId: string): boolean {
   return !!view?.pending.items.some(row => row.messageId === messageId && row.discardable && (row.state === 'failed' || row.state === 'unknown'))
 }
 
-type DeliveryRow = LifeView['pending']['items'][number]
-type DeliveryReceipt = NonNullable<PendingPrompt['delivery']>
-
-function hostDeliveryPrompt(id: string, row: DeliveryRow, turns: readonly TranscriptTurn[]): PendingPrompt {
-  return {
-    id, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
-    hostSequence: row.seq, baselineMessageIds: sessionInputBaseline(turns).baseline,
-    afterTurnId: turns.at(-1)?.id, held: true, position: pendingInputPosition(turns.at(-1)),
-  }
+function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, view: LifeView,
+  prior: PendingPrompt | undefined, stopped: boolean): NonNullable<PendingPrompt['delivery']> {
+  if (row?.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
+    error: row.failure ? messageForUser(row.failure) : undefined }
+  const failedStart = lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
+  if (row?.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row.resendable === true,
+    error: messageForUser(row.failure ?? view.failure?.message ?? '') }
+  // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
+  if (!row || row.state === 'accepted') return { state: 'accepted' }
+  return stopped ? { state: 'accepted' } : { state: 'receiving' }
 }
 
-function deliveryFailure(row: DeliveryRow | undefined, view: LifeView, failedStart: boolean): DeliveryReceipt | undefined {
-  if (row?.state === 'unknown') {
-    return { state: 'unknown', retryable: row.resendable === true, error: row.failure ? messageForUser(row.failure) : undefined }
-  }
-  if (row?.state === 'failed' || failedStart) {
-    return { state: 'failed', retryable: failedStart || row?.resendable === true, error: messageForUser(row?.failure ?? view.failure?.message ?? '') }
-  }
+/** Sent while the agent worked and not in the conversation yet: the queue above the composer draws it. The host sends it
+ * once the turn before it has ended; a phone page (`tail`: its last turn) may still draw that turn running, and the message
+ * stays in its queue until the page has the end, or it would land under the running turn and be pushed down a row when
+ * the turn's end arrives (#2367). An inserted message belongs in the running turn and never waits for its end. */
+export function waitingInQueue(row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
+  if (row.waits !== true) return false
+  if (row.state === 'queued') return true
+  return row.state === 'dispatching' && !row.inserted && !!tail && !tail.outcome
+    && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
 }
 
-function deliveryReceipt(row: DeliveryRow | undefined, view: LifeView, prior: PendingPrompt | undefined,
-  failedStart: boolean, stopped: boolean): DeliveryReceipt {
-  const failure = deliveryFailure(row, view, failedStart)
-  if (failure) return failure
-  return row?.state === 'accepted' || (!row && view) ? { state: 'receiving' }
-    : stopped ? { state: 'accepted' }
-    : prior?.delivery?.state === 'accepted' ? prior.delivery : { state: 'receiving' }
+/** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
+function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
+  return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
 }
 
-function keepDeliveryWithoutHost(input: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
-  return (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
-    || (!input.nativeEcho && !pendingPromptLanded(input, turns))
-}
-
-function settledDeliveryLeftHost(prior: PendingPrompt | undefined, row: DeliveryRow | undefined): boolean {
-  return (prior?.delivery?.state === 'unknown' || prior?.delivery?.state === 'failed') && !row
-}
-
-function hiddenByNativeEcho(input: PendingPrompt, stopped: boolean, delivery: DeliveryReceipt): boolean {
-  return !stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && !!input.nativeEcho
-}
-
-/** The receiver's host queue and native transcript share one incoming-delivery projection on every surface. */
+/** Every row the host holds, typed or delivered, has this one projection on every surface: the sender's copy gives it up once
+ * the host holds it (`projectSessionPendingInput`). A message waiting in the queue above the composer is drawn there until it goes. */
 export function projectSessionPendingDeliveries(previous: readonly PendingPrompt[], view: LifeView | null,
-  turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting']): PendingPrompt[] {
-  if (!view) return previous.filter(input => keepDeliveryWithoutHost(input, turns))
-  const rows = view.pending.items.filter(isTranscriptDelivery)
+  turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
+  if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
+    || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
+  const rows = view.pending.items.filter(row => !waitingInQueue(row))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
+  const tail = turns.at(-1)
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)
     const row = rows.find(input => input.messageId === id)
-    if (!prior && !row) return []
-    // A settled input left the host: it was discarded, or its unknown outcome was settled from durable history.
-    if (settledDeliveryLeftHost(prior, row)) return []
-    const input = prior ?? hostDeliveryPrompt(id, row!, turns)
-    const failedStart = lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
+    // Discarded/settled host rows leave the projection; new rows need a prompt to track their echo.
+    if (!row && (!prior || prior.delivery?.state === 'unknown' || prior.delivery?.state === 'failed')) return []
+    const input: PendingPrompt = prior ?? { id, text: row!.text, sentAt: row!.sentAt, received: readDeliveryEnvelope(row!.text) !== null,
+      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true, position: pendingInputPosition(tail),
+      ...(row!.annotations?.length ? { annotations: row!.annotations } : {}) }
     const stopped = view.hold === 'user-stop' && row?.state === 'queued'
-    const delivery = deliveryReceipt(row, view, prior, failedStart, stopped)
-    const next = { ...input, starting, stopped, delivery, nativeEcho: pendingPromptNativeEcho(input, turns) }
-    return hiddenByNativeEcho(next, stopped, delivery) ? [] : [next]
-  }).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
+    const delivery = deliveryReceipt(row, view, prior, stopped)
+    const nativeEcho = pendingPromptNativeEcho(input, turns)
+    if (!stopped && (delivery.state === 'accepted' || delivery.state === 'receiving') && nativeEcho) return []
+    return [{ ...input, starting, stopped, delivery, nativeEcho }]
+  }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 
 /** Unknown receipts may already belong to an older page. Resolve those pages before publishing a tail bubble. */
 const PENDING_DELIVERY_HISTORY_BUDGET = { pages: 6, bytes: 768 * 1024, milliseconds: 1500 } as const
-
 /** `readOlder` gives the page before the oldest one read so far, and whether anything lies before that. */
 export async function loadPendingDeliveryHistory(newest: readonly TranscriptTurn[], hasOlder: boolean,
   inputs: readonly PendingPrompt[], readOlder: () => Promise<{ turns: TranscriptTurn[]; hasOlder: boolean }>, alive: () => boolean,
@@ -102,12 +85,10 @@ export async function loadPendingDeliveryHistory(newest: readonly TranscriptTurn
     pages++
     if (!alive()) { reason = 'disposed'; break }
     if (!page) { reason = 'timeout'; break }
-    const size = new TextEncoder().encode(JSON.stringify(page.turns)).byteLength
-    bytes += size
+    bytes += new TextEncoder().encode(JSON.stringify(page.turns)).byteLength
     if (bytes > budget.bytes) { reason = 'bytes'; break }
     turns = [...page.turns, ...turns]
     more = page.hasOlder
   }
-  if (!more) reason = 'end'
-  return { turns, hasOlder: more, pages, bytes, reason, milliseconds: Date.now() - started }
+  return { turns, hasOlder: more, pages, bytes, reason: more ? reason : 'end' as const, milliseconds: Date.now() - started }
 }

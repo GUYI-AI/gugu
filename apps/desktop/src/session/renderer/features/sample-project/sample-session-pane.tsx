@@ -1,4 +1,4 @@
-import { TaskCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
+import { AgentCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
 import { Markdown } from '@/components/markdown/Markdown';
 import { IconButton } from '@/components/ui/IconButton';
@@ -8,7 +8,7 @@ import type { SampleProjectContent, SampleStep } from './content/types';
 import { SAMPLE_AGENT_SEED, sampleFileBytes } from './sample-project-transcript';
 
 /**
- * 点示例里那张任务卡(或内层侧栏里那个智能体):整块换成它,和项目里点开一个智能体同一个样子(#2548),× 回到对话。写的是这一趟真做过的:原话、交给谁、做完了,
+ * 点示例里那张 Agent 卡(或内层侧栏里那个智能体):整块换成它,和项目里点开一个智能体同一个样子(#2548),× 回到对话。写的是这一趟真做过的:原话、交给谁、做完了,
  * 它做了哪几步(固化时从那次会话里取的,取不到的就不写),交付了哪些文件(点了看)。
  */
 export function SampleSessionPane({ content, onOpenFile, onClose }: { content: SampleProjectContent; onOpenFile: (fileId: string) => void; onClose: () => void }) {
@@ -21,27 +21,26 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
   return (
     <aside
       data-sample-task-pane=""
-      style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg-primary)' }}
+      style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg)' }}
     >
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-        <strong style={{ color: 'var(--text-primary)', fontSize: 'var(--font-title)' }}>{translate('projects.sample.taskDetail')}</strong>
+        <strong style={{ color: 'var(--fg)', fontSize: 'var(--font-title)' }}>{translate('projects.sample.taskDetail')}</strong>
         <IconButton size="md" aria-label={close} title={close} onClick={onClose}><X size={18} /></IconButton>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] py-4">
-        {session ? <p className="m-0 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
-        <TaskCardHandedTo
+        {session ? <p className="m-0 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
+        <AgentCardHandedTo
           agentName={content.agent.name}
-          agentAvatar={null}
           agentUserId={SAMPLE_AGENT_SEED}
           note={`${translate('projects.sample.taskDone')} ${content.task.startedAt}–${content.task.endedAt}`}
           mark={<SessionStatusMark status="idle" />}
         />
         {content.task.steps.length > 0 ? (
           <section className="flex flex-col gap-2">
-            <h3 className="m-0 text-xs font-medium text-[var(--text-tertiary)]">{translate('projects.sample.taskSteps')}</h3>
+            <h3 className="m-0 text-xs font-medium text-[var(--text-secondary)]">{translate('projects.sample.taskSteps')}</h3>
             <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {content.task.steps.map((step, index) => (
-                <li key={index} className="text-[var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">
+                <li key={index} className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">
                   <SampleStepLine step={step} list={list} />
                 </li>
               ))}
@@ -50,7 +49,7 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
         ) : null}
         {files.length > 0 ? (
           <section className="flex flex-col gap-2">
-            <h3 className="m-0 text-xs font-medium text-[var(--text-tertiary)]">{translate('projects.sample.taskFiles')}</h3>
+            <h3 className="m-0 text-xs font-medium text-[var(--text-secondary)]">{translate('projects.sample.taskFiles')}</h3>
             {files.map((file) => (
               <FileAttachmentCard key={file.id} file={{ fileName: file.name, sizeBytes: sampleFileBytes(file), mimeType: file.mimeType }} onOpen={() => onOpenFile(file.id)} />
             ))}
@@ -70,7 +69,7 @@ function SampleStepLine({ step, list }: { step: SampleStep; list: Intl.ListForma
       return (
         <>
           {translate('projects.sample.searched')}
-          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-[var(--text-tertiary)]">
+          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-[var(--text-secondary)]">
             {step.queries.map((query) => <li key={query} className="truncate" title={query}>{query}</li>)}
           </ul>
         </>

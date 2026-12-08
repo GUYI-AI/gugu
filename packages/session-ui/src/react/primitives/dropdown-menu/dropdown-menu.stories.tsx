@@ -1,7 +1,6 @@
 import { Button } from '@session-ui/react/primitives/button';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { BoldIcon, CopyIcon, ItalicIcon, ScissorsIcon, UnderlineIcon } from '../../../icons'
-import { useState } from 'react';
+import { CopyIcon, ScissorsIcon } from '../../../icons'
 import { DropdownMenu } from '.';
 
 const meta: Meta = {
@@ -19,116 +18,28 @@ export const Default: Story = {
         <Button variant="ghost">Open menu</Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content>
-        <DropdownMenu.Group>
-          <DropdownMenu.Item>
-            <CopyIcon />
-            Copy
-            <DropdownMenu.Shortcut>⌘C</DropdownMenu.Shortcut>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item>
-            <ScissorsIcon />
-            Cut
-            <DropdownMenu.Shortcut>⌘X</DropdownMenu.Shortcut>
-          </DropdownMenu.Item>
-        </DropdownMenu.Group>
-        <DropdownMenu.Separator />
+        <DropdownMenu.Item>
+          <CopyIcon />
+          Copy
+        </DropdownMenu.Item>
+        <DropdownMenu.Item>
+          <ScissorsIcon />
+          Cut
+        </DropdownMenu.Item>
         <DropdownMenu.Item variant="destructive">Delete</DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   ),
 };
 
-export const WithLabel: Story = {
+export const ContentWidth: Story = {
   render: () => (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
-        <Button variant="ghost">Open menu</Button>
+        <Button variant="ghost">⋯</Button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content>
-        <DropdownMenu.Group label="Text formatting">
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item>
-            <BoldIcon />
-            Bold
-            <DropdownMenu.Shortcut>⌘B</DropdownMenu.Shortcut>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item>
-            <ItalicIcon />
-            Italic
-            <DropdownMenu.Shortcut>⌘I</DropdownMenu.Shortcut>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item>
-            <UnderlineIcon />
-            Underline
-            <DropdownMenu.Shortcut>⌘U</DropdownMenu.Shortcut>
-          </DropdownMenu.Item>
-        </DropdownMenu.Group>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  ),
-};
-
-export const WithCheckboxItems: Story = {
-  render: function Render() {
-    const [bold, setBold] = useState(true);
-    const [italic, setItalic] = useState(false);
-    return (
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="ghost">Text options</Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content>
-          <DropdownMenu.Group>
-            <DropdownMenu.CheckboxItem checked={bold} onCheckedChange={setBold}>
-              Bold
-            </DropdownMenu.CheckboxItem>
-            <DropdownMenu.CheckboxItem checked={italic} onCheckedChange={setItalic}>
-              Italic
-            </DropdownMenu.CheckboxItem>
-          </DropdownMenu.Group>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    );
-  },
-};
-
-export const WithRadioItems: Story = {
-  render: function Render() {
-    const [position, setPosition] = useState('center');
-    return (
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="ghost">Alignment: {position}</Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content>
-          <DropdownMenu.RadioGroup value={position} onValueChange={setPosition}>
-            <DropdownMenu.RadioItem value="left">Left</DropdownMenu.RadioItem>
-            <DropdownMenu.RadioItem value="center">Center</DropdownMenu.RadioItem>
-            <DropdownMenu.RadioItem value="right">Right</DropdownMenu.RadioItem>
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    );
-  },
-};
-
-export const WithSubMenu: Story = {
-  render: () => (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        <Button variant="ghost">Open menu</Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content>
-        <DropdownMenu.Item>Profile</DropdownMenu.Item>
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>More options</DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent>
-            <DropdownMenu.Item>Settings</DropdownMenu.Item>
-            <DropdownMenu.Item>Help</DropdownMenu.Item>
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item variant="destructive">Log out</DropdownMenu.Item>
+      <DropdownMenu.Content width="content" align="end">
+        <DropdownMenu.Item>Edit the queued prompt</DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   ),

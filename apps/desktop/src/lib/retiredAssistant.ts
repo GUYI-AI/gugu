@@ -26,7 +26,7 @@ export { ASSISTANT_APP_ID }
 // ── Who it was ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** `agentId: null` = read, and this account has none; `provisionDeviceId` = the device it was bound on. */
-export type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | null }
+type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | null }
 
 const log = rendererLogger('assistant/identity')
 
@@ -70,6 +70,12 @@ export const retiredAssistant = replica({
 export function useRetiredAssistant(): Reading<RetiredAssistant> {
   const ownerUserId = useAuth().user?.id ?? null
   return useReplica(retiredAssistant, ownerUserId ? [] : null)
+}
+
+/** Its id once read; null while unknown and for an account that had none. Who to leave out of «send to» and «add to a group». */
+export function useRetiredAssistantId(): string | null {
+  const reading = useRetiredAssistant()
+  return reading.state === 'value' ? reading.value.agentId : null
 }
 
 /** The contact it is (avatar, name), recognised by the binding. */

@@ -9,7 +9,6 @@ export interface ImChatAccess {
   ownMember?: boolean
   membershipRevoked?: boolean
   archived?: boolean
-  clearedAt?: string | null
   /** My view of the conversation's version (open_chat's view_v); a change drops its stored rows and coverage. */
   viewV?: number
 }
@@ -74,7 +73,10 @@ export interface ImMessagePageResult {
 }
 
 /** The local host owns these rows even when the workbench is connected to another machine. */
+export type MessageKey = Pick<MessageItem, 'id' | 'chat_id'>
+
 export interface MessageStore {
+  hiddenIds(accountId: string, messages: readonly MessageKey[]): Promise<string[]>
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>

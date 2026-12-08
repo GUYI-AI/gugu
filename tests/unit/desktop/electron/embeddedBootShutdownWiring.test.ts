@@ -18,12 +18,12 @@ function setup() {
     log: { info: vi.fn(), error: vi.fn() },
     performance: { now: () => 0 },
     beginSessionLifeHostQuit: action('quit-intent'),
-    stopAllExtensionBackgrounds: action('extension-backgrounds'),
+    stopAllAppBackgrounds: action('extension-backgrounds'),
     stopSessionTurnSearch: action('search'),
     stopSessionIndexBackfill: action('index-backfill'),
     releaseDataDir: action('data-dir'),
     automationsService: { stop: action('automations') },
-    stopAllExtensionPrograms: action('extension-programs'),
+    stopAllAppPrograms: action('extension-programs'),
     agentHookService: { dispose: action('agent-hooks') },
     agentStatusWriter: { dispose: action('agent-status') },
     stopResourceSampler: action('resource-sampler'),
@@ -50,7 +50,7 @@ function setup() {
     exports,
     require: (id: string) => id === 'node:perf_hooks' ? { performance: globals.performance } : globals,
   })
-  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown()
+  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown(globals.stopAllAppBackgrounds, globals.stopAllAppPrograms)
   setStopActivityCollector(globals.stopActivityCollector)
   setStopDatabaseMaintenance(stopDatabaseMaintenance)
   return { ...globals, dispose: disposeEmdashModule, gate, maintenanceStarted, order }

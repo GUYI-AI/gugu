@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { buildSessionDirectEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
-import { creationAttachmentIntentIdentity, validateCreationAttachmentRequest } from '../../../packages/session-core/src/session-record/creation-attachment-protocol.ts'
 
 const first = (data) => Array.isArray(data) ? data[0] : data
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(name + ' is required'); return value.trim() }
@@ -9,7 +8,7 @@ const required = (value, name) => { if (typeof value !== 'string' || !value.trim
 /** Both native and cloud creation drive this one durable provisioning saga and birth-group contract. */
 export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projectId, root, models, tick, admit, snapshot, publish }) {
   const provisioning = new Map()
-  const provisionOnce = async (requestId, action, caller = null, inputDataProof = null, options = {}) => {
+  const provisionOnce = async (requestId, action, caller = null, inputDataProof = null) => {
     let request = store.state.requests[requestId]
     try {
       const harness = action.harness ?? 'pi'
@@ -17,11 +16,15 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       if (action.transport && action.transport !== 'acp') throw new Error('Phone agents offer only general sessions, not terminal sessions')
       if (action.sessionView && action.sessionView !== 'general') throw new Error('Phone agents offer only general sessions')
       if (action.permissionMode || action.effort) throw new Error('Phone agents do not offer permission mode or thinking level choices yet')
-      if ((action.project_id && action.project_id !== projectId) || (action.projectId && action.projectId !== projectId) || (action.project_path && action.project_path !== root) || (action.projectPath && action.projectPath !== root)) throw new Error('Phone agents can only run in the App\'s private working directory on this phone')
-      if (options.deferFirstInput) validateCreationAttachmentRequest(action)
-      const prompt = options.deferFirstInput && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
+      if ((action.projectId && action.projectId !== projectId) || (action.projectPath && action.projectPath !== root) || (action.cwd && action.cwd !== root)) throw new Error('Phone agents can only run in the App\'s private working directory on this phone')
+      // A first turn with files: they go into the agent's DM once it exists, and the caller sends the turn (`fileNames`).
+      if (action.files !== undefined) throw new Error('A phone agent takes its first turn\'s files once it exists: pass fileNames, then send the turn')
+      const fileNames = action.fileNames
+      if (fileNames !== undefined && (!Array.isArray(fileNames) || !fileNames.length || fileNames.some((name) => typeof name !== 'string' || !name.trim()))) throw new Error('fileNames must name the first turn\'s files')
+      const later = fileNames !== undefined
+      const prompt = later && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
       const requestedGroup = action.chat_id ?? action.chatId ?? null
-      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? action.project_id ?? null, projectPath: action.projectPath ?? action.project_path ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(options.deferFirstInput ? { attachmentIntent: creationAttachmentIntentIdentity(ownerId, deviceId, action) } : {}) })
+      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? null, projectPath: action.projectPath ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(later ? { fileNames } : {}) })
       if (request?.inputFingerprint && request.inputFingerprint !== inputFingerprint) throw new Error('One create request cannot change its task, name, group or model; start a new create request')
       if (request?.result) return request.result
       if (!request) {
@@ -34,7 +37,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
           birthGroupChatId = data.id
         }
         const modelId = await models.resolve(action.model ?? caller?.platformModel)
-        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务 Agent', modelId, prompt, caller, ...(options.deferFirstInput ? { deferredAttachmentInput: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
+        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务智能体', modelId, prompt, caller, ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
       }
     } catch (cause) {
       // Only validation before durable admission is safe to edit. A recorded intent, a failed
@@ -89,7 +92,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }
     }
     await store.save()
-    if (request.deferredAttachmentInput) {
+    if (request.firstTurnLater) {
       request.result = snapshot(agent)
       await store.save(); publish()
       return request.result
@@ -102,15 +105,15 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     await store.save(); publish()
     return request.result
   }
-  const provision = async (requestId, action, caller = null, inputDataProof = null, options = {}) => {
+  const provision = async (requestId, action, caller = null, inputDataProof = null) => {
     const key = action.clientRequestId ? `client:${uuid(action.clientRequestId, 'clientRequestId')}` : required(requestId, 'request id')
     const active = provisioning.get(key)
     if (active) {
       // Even concurrent retries must pass the durable intent check before reusing the answer.
       await active
-      return provisionOnce(key, action, caller, inputDataProof, options)
+      return provisionOnce(key, action, caller, inputDataProof)
     }
-    const operation = provisionOnce(key, action, caller, inputDataProof, options).finally(() => { provisioning.delete(key) })
+    const operation = provisionOnce(key, action, caller, inputDataProof).finally(() => { provisioning.delete(key) })
     provisioning.set(key, operation)
     return operation
   }

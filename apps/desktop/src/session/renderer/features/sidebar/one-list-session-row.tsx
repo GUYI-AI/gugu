@@ -5,7 +5,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import { MenuTableItems } from '@/components/MenuTableItems';
 import { Menu } from '@/components/ui/Menu';
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph';
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
@@ -20,8 +20,9 @@ import { withMountedSession } from './with-mounted-session';
 /**
  * #2548 a top-level task outside every project whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent): no
  * agent conversation stands for it, so it is drawn as the conversation row it would be (OneListRow) wearing the session's
- * own avatar and status, with its title and when it was last used. A click opens the task as its sidebar row always did.
- * Right click = the session menu (session/shared/session-menu.ts, entry 'one-list-task'): the same
+ * own avatar and status, with its title and when it was last used. A click opens the task as its sidebar row always did;
+ * ⌘ click beside.
+ * Right click = the session menu (session/renderer/lib/session-menu.ts, entry 'one-list-task'): the same
  * rename / archive / copy id, through the same flows, as the task's sidebar row.
  */
 /**
@@ -41,7 +42,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
   const open = oneListSessionLit(sessionId);
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
-    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),
+    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
     'copy-id': () => void copySessionId(sessionId),
     'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
     ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),
@@ -53,7 +54,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
         name={name}
         preview=""
         selected={open}
-        onOpen={() => openSidebarSession(projectId, sessionId)}
+        onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}
         // 双击 = 单独成窗(同内层侧栏那一行):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
         onDoubleClick={run['open-window']}
         data-task-row={sessionId}

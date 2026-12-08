@@ -65,7 +65,8 @@ interface ClaudeRecord {
   uuid: string | null
   /**
    * 这一行属于哪条消息。assistant 行是 API 的消息 id（一条消息跨好几行）；用户位上一行就是一条消息，
-   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条。
+   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条（会话页按来源再分开：session-core
+   * claude-jsonl 的 `inputRuns`）。
    */
   messageId: string | null
   /** An input inserted into the current native cycle, rather than a new turn. */
@@ -106,10 +107,6 @@ function isInterruptMarker(content: unknown): boolean {
   return block?.type === 'text' && typeof block.text === 'string' && INTERRUPT_MARKER.test(block.text.trim())
 }
 
-/**
- * claude 的 `stop_reason`。取值以 Anthropic Messages API 的枚举为准：
- * `tool_use` / `pause_turn` 是「接着干」（当成收尾会把一轮切成好几轮），其余都是这一轮到此为止。
- */
 /**
  * The person's `/compact`, as Claude records the command it ran (`<command-name>/compact</command-name>` and its
  * `<command-args>`): the words they sent, or null for any other line. Claude writes it after the compaction it ran
@@ -154,11 +151,6 @@ function tokensOf(meta: Record<string, unknown> | null):{ preTokens?: number; po
   return { ...(pre !== undefined ? { preTokens: pre } : {}), ...(post !== undefined ? { postTokens: post } : {}), ...(duration !== undefined ? { durationMs: duration } : {}) }
 }
 
-function readStopReason(value: unknown): ClaudeRecordEnd | null {
-  if (typeof value !== 'string' || value === 'tool_use' || value === 'pause_turn') return null
-  return value === 'max_tokens' || value === 'refusal' ? value : 'end_turn'
-}
-
 /**
  * agent 忙时到的输入（咕咕投递、人在忙时打的字）claude 不写 user 行，只写一行
  * `{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":…}}`；
@@ -173,13 +165,11 @@ function queuedPrompt(entry: Record<string, unknown>): { content: unknown; isMet
 
 function readItems(content: unknown, role: 'user' | 'assistant', isMeta: boolean): ClaudeRecordItem[] {
   const blocks: unknown[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
-  const items: ClaudeRecordItem[] = []
-  for (const raw of blocks) {
+  return blocks.flatMap(raw => {
     const block = asRecord(raw)
-    const item = block ? readBlock(block, role, isMeta) : null
-    if (item) items.push(item)
-  }
-  return items
+    const item = block && readBlock(block, role, isMeta)
+    return item ? [item] : []
+  })
 }
 
 function readBlock(block: Record<string, unknown>, role: 'user' | 'assistant', isMeta: boolean): ClaudeRecordItem | null {
@@ -250,22 +240,24 @@ function recordedFileChange(value: unknown): ClaudeFileChange | undefined {
 function readClaudeAssistantMessage(record: ClaudeRecord, entry: Record<string, unknown>, message: Record<string, unknown>): void {
   record.messageId = nonEmptyString(message.id) ?? null
   record.items = readItems(message.content, 'assistant', false)
-  record.end = readStopReason(message.stop_reason)
+  // Anthropic 的 `tool_use` / `pause_turn` 会继续同一轮。
+  // Treating tool_use or pause_turn as terminal splits one Anthropic turn into several.
+  const reason = message.stop_reason
+  record.end = typeof reason !== 'string' || reason === 'tool_use' || reason === 'pause_turn' ? null
+    : reason === 'max_tokens' || reason === 'refusal' ? reason : 'end_turn'
   // 被拒那一行也带 isApiErrorMessage:先认 refusal,其余带它的才是报错(claude 合成那一行,stop_reason 是 stop_sequence)。
   if (record.end !== 'refusal' && entry.isApiErrorMessage === true) {
     record.end = 'error'
-    const said = record.items.find((item) => item.kind === 'text')
-    record.failure = nonEmptyString(entry.errorDetails) ?? (said?.kind === 'text' ? said.text : undefined)
+    record.failure = nonEmptyString(entry.errorDetails) ?? record.items.find(item => item.kind === 'text')?.text
   }
 }
 
 function linkRecordedFileChange(record: ClaudeRecord, entry: Record<string, unknown>): void {
   // The top-level result belongs to one tool result. Multiple result blocks provide no unambiguous owner.
-  const results = record.items.filter((item): item is Extract<ClaudeRecordItem, { kind: 'tool_result' }> => item.kind === 'tool_result')
-  if (results.length === 1 && !results[0]!.isError) {
-    const fileChange = recordedFileChange(entry.toolUseResult)
-    if (fileChange) results[0]!.fileChange = fileChange
-  }
+  const results = record.items.filter(item => item.kind === 'tool_result')
+  if (results.length !== 1 || results[0].isError) return
+  const fileChange = recordedFileChange(entry.toolUseResult)
+  if (fileChange) results[0].fileChange = fileChange
 }
 
 export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
@@ -298,12 +290,6 @@ export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
   }
   const message = entry.type === 'user' || entry.type === 'assistant' ? asRecord(entry.message) : null
   if (!message) return record
-  const compact = claudeCompactCommand(entry)
-  if (compact !== null) {
-    record.messageId = uuid
-    record.items = [{ kind: 'text', role: 'user', text: compact }]
-    return record
-  }
   if (entry.type === 'assistant') {
     // Claude Code's own answer to its own meta line ("No response requested." after a resume's "Continue from where you
     // left off."): no model said it, and it ends nothing. Its other synthetic lines are API errors, read below.
@@ -313,8 +299,11 @@ export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
     record.end = 'aborted'
   } else {
     record.messageId = uuid
+    const compact = claudeCompactCommand(entry)
     // 压缩后的摘要（"This session is being continued…"）是写给模型的续写上下文，终端腿和 ACP 腿都这样记。
-    record.items = readItems(message.content, 'user', entry.isMeta === true || entry.isCompactSummary === true)
+    record.items = compact === null
+      ? readItems(message.content, 'user', entry.isMeta === true || entry.isCompactSummary === true)
+      : [{ kind: 'text', role: 'user', text: compact }]
   }
   linkRecordedFileChange(record, entry)
   return record

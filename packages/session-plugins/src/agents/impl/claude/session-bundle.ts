@@ -1,4 +1,4 @@
-import { CONTEXT_WINDOW_ENV, contextCompactionSettings, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
 import {
@@ -19,7 +19,7 @@ import type {
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
 import { extensionSkillFolderName } from '@gugu/session-core/agents/plugins';
-import { stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
+import { sessionContextEnv, sessionContextHookCommand, stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { mcpToggleDirective, type McpToggleServer } from '@gugu/session-core/mcp';
 import {
@@ -30,6 +30,8 @@ import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
 const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
+/** Gugu's own server in the bundle (GUGU_MCP_SERVER_NAME on the desktop side). */
+const GUGU_SERVER_NAME = 'gugu';
 /**
  * 资源库 → MCP 带上的那几台(用户自己的 server,经咕咕送)单独装进这个插件,❌ 装进 `gugu-product`。
  * 工具名于是是 `mcp__plugin_mcp-library_<server>__<tool>`,和用户自己装的插件同形;装在咕咕品牌的插件里时,
@@ -71,6 +73,12 @@ export const CLAUDE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
       content: `${JSON.stringify(capabilityAudit, null, 2)}\n`,
       mode: 0o644,
     },
+    // Who the agent is and the rules of its groups, told on startup, resume, clear and compaction alike (no matcher).
+    {
+      path: 'hooks/hooks.json',
+      content: `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: sessionContextHookCommand() }] }] } }, null, 2)}\n`,
+      mode: 0o644,
+    },
   ],
 };
 
@@ -100,7 +108,7 @@ export const claudeSessionBundleDescriptor = {
       const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
       if (parts[0] === 'projects') {
         if (parts[2] === 'memory') return null;
-        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true };
+        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true, appendOnly: true };
         if (uuid.test(parts[2] ?? '')) return { id: parts[2]!.toLowerCase(), primary: false };
       }
       if (parts[0] === 'file-history' && uuid.test(parts[1] ?? '')) return { id: parts[1]!.toLowerCase(), primary: false };
@@ -583,6 +591,8 @@ function materializeMcpEnv(bundle: SessionCapabilityBundle, env: Record<string, 
     env[mcpUrlEnv(server.name)] = server.url;
     const auth = sessionMcpAuthorization(server, bundle.env, 'Claude');
     if (auth) env[mcpAuthEnv(server.name)] = auth;
+    // Gugu's own grant also answers the SessionStart hook in this plugin (hooks/hooks.json).
+    if (auth && server.name === GUGU_SERVER_NAME && server.owner !== 'user') Object.assign(env, sessionContextEnv(server.url, auth));
   }
 }
 
@@ -627,30 +637,18 @@ function report(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle
 ): SessionMaterialization['report'] {
-  const loaded = () => ({ status: 'loaded' as const });
-  const degradedAutonomy = claudeSessionBundleDescriptor.units.autonomy.degraded;
+  const declared = (value: unknown, reason: string) => value ? { status: 'loaded' as const }
+    : { status: 'degraded' as const, reason: { code: 'unverified' as const, reason } };
   return {
     adapterId: 'claude',
     surface: ctx.surface,
     units: {
-      mcp: loaded(),
-      env: loaded(),
-      model: bundle.model?.model
-        ? loaded()
-        : { status: 'degraded', reason: { code: 'unverified', reason: 'No model was declared.' } },
-      autonomy: { status: 'degraded', reason: degradedAutonomy },
-      promptBlocks: renderPromptBlocks(bundle.promptBlocks)
-        ? loaded()
-        : {
-            status: 'degraded',
-            reason: { code: 'unverified', reason: 'No prompt blocks were declared.' },
-          },
-      packages: capabilityPackage(bundle)
-        ? loaded()
-        : {
-            status: 'degraded',
-            reason: { code: 'unverified', reason: 'No capability package was declared.' },
-          },
+      mcp: { status: 'loaded' },
+      env: { status: 'loaded' },
+      model: declared(bundle.model?.model, 'No model was declared.'),
+      autonomy: { status: 'degraded', reason: claudeSessionBundleDescriptor.units.autonomy.degraded },
+      promptBlocks: declared(renderPromptBlocks(bundle.promptBlocks), 'No prompt blocks were declared.'),
+      packages: declared(capabilityPackage(bundle), 'No capability package was declared.'),
     },
     discoveredCommands: [],
   };
@@ -675,85 +673,43 @@ export function materializeClaudeSessionBundle(
   materializeModel(bundle, env);
   // The saved point, else the chosen window: a model ID Claude recognizes ignores CLAUDE_CODE_MAX_CONTEXT_TOKENS, so its
   // auto-compact window is the only way to hold it to the chosen context.
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow)?.tokens
-    ?? Number(bundle.env[CONTEXT_WINDOW_ENV]);
+  const threshold = contextThresholdTokens(bundle.env, bundle.model?.contextWindow)
+    ?? Number(bundle.env[CONTEXT_WINDOW_OVERRIDE_ENV]);
   if (Number.isSafeInteger(threshold) && threshold >= contextThresholdMinimum('claude')) {
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(threshold);
   }
   const promptValue = renderPromptBlocks(bundle.promptBlocks);
   const delivered = deliveredPromptBlocks(bundle.promptBlocks);
-  const appendTuiPrompt = ctx.lifecycle !== 'resume' && promptValue.length > 0;
-  const artifacts = claudePluginArtifacts(bundle, plugin, library?.artifacts);
-
-  const common = {
+  const common: ClaudeMaterializationBase = {
     env,
-    artifacts,
+    artifacts: plugin ? [
+      ...plugin.entry.artifacts.map(artifact => ({ ...artifact, path: join(plugin.root, artifact.path) })),
+      // The static package omits the session-specific MCP configuration.
+      { path: join(plugin.root, '.mcp.json'), content: pluginMcpConfigContent(bundle), mode: 0o644 },
+      ...(library?.artifacts ?? []),
+    ] : [],
     tomlOverlays: [],
     symlinks: plugin ? extensionSkillLinks(bundle, plugin.root) : [],
     directorySymlinkOverlays: [],
     report: report(ctx, bundle),
+    configMerges: [],
   };
 
   const paths = { plugin: plugin?.root, library: library?.root };
   const prompt = { value: promptValue, delivered };
   if (ctx.surface === 'tui') {
-    return materializeClaudeTui(common, bundle, paths, appendTuiPrompt ? prompt : undefined);
+    return materializeClaudeTui(common, bundle, paths, ctx.lifecycle !== 'resume' && promptValue ? prompt : undefined);
   }
-
   const reviewerSettings = claudeReviewerSettings(bundle, reviewer);
-  const options = claudeAcpOptions(paths, reviewerSettings);
-  if (ctx.surface === 'acp') {
-    return materializeClaudeAcp(common, bundle, options, reviewerSettings, prompt);
-  }
-
-  return {
-    ...common,
-    artifacts: [...artifacts, ...(reviewerSettings ? [reviewerSettings] : [])],
-    argsAppend: [],
-    acp: {
-      mcpServers: [],
-      meta: {
-        claudeCode: { options },
-        ...(bundle.promptBlocks.platform
-          ? { systemPrompt: { append: bundle.promptBlocks.platform } }
-          : {}),
-      },
-    },
-    ...(bundle.promptBlocks.platform
-      ? { prompt: { value: bundle.promptBlocks.platform, delivered: ['platform'] } }
-      : {}),
-    configMerges: [],
-  };
+  return materializeClaudeAcp(common, bundle, paths, reviewerSettings, prompt);
 }
 
 type ClaudeMaterializationBase = Pick<
   SessionMaterialization,
-  'env' | 'artifacts' | 'tomlOverlays' | 'symlinks' | 'directorySymlinkOverlays' | 'report'
+  'env' | 'artifacts' | 'tomlOverlays' | 'symlinks' | 'directorySymlinkOverlays' | 'report' | 'configMerges'
 >;
 type ClaudePluginPaths = { plugin?: string; library?: string };
 type ClaudePrompt = NonNullable<SessionMaterialization['prompt']>;
-
-function claudePluginArtifacts(
-  bundle: SessionCapabilityBundle,
-  plugin: { entry: CapabilityPackage; root: string } | null,
-  libraryArtifacts: readonly GeneratedArtifact[] | undefined
-): GeneratedArtifact[] {
-  return plugin
-    ? [
-        ...plugin.entry.artifacts.map((artifact) => ({
-          ...artifact,
-          path: join(plugin.root, artifact.path),
-        })),
-        // 这一份是**按会话生成**的(见 pluginMcpConfigFor);静态包里没有它,所以在这里补。
-        {
-          path: join(plugin.root, '.mcp.json'),
-          content: pluginMcpConfigContent(bundle),
-          mode: 0o644 as const,
-        },
-        ...(libraryArtifacts ?? []),
-      ]
-    : [];
-}
 
 function materializeClaudeTui(
   common: ClaudeMaterializationBase,
@@ -775,7 +731,6 @@ function materializeClaudeTui(
     ],
     ...(prompt ? { prompt } : {}),
     acp: undefined,
-    configMerges: [],
   };
 }
 
@@ -845,7 +800,7 @@ function claudeAcpDisallowedTools(bundle: SessionCapabilityBundle): string[] {
 function materializeClaudeAcp(
   common: ClaudeMaterializationBase,
   bundle: SessionCapabilityBundle,
-  options: ReturnType<typeof claudeAcpOptions>,
+  paths: ClaudePluginPaths,
   reviewerSettings: GeneratedArtifact | null,
   prompt: ClaudePrompt
 ): SessionMaterialization {
@@ -863,7 +818,7 @@ function materializeClaudeAcp(
       meta: {
         claudeCode: {
           options: {
-            ...options,
+            ...claudeAcpOptions(paths, reviewerSettings),
             ...(allowed.length > 0 ? { allowedTools: allowed } : {}),
             // 适配器把它与自己的那份合并(`[...userProvidedOptions.disallowedTools, ...自己的]`),❌ 不覆盖。
             ...(disallowed.length > 0 ? { disallowedTools: disallowed } : {}),
@@ -873,7 +828,6 @@ function materializeClaudeAcp(
       },
     },
     ...(prompt.value ? { prompt } : {}),
-    configMerges: [],
   };
 }
 

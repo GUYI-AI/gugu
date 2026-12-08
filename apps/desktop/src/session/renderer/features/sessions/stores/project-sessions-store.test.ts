@@ -6,6 +6,7 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionProvisionedChannel, sessionReclaimedChannel } from '@shared/core/sessions/provisionEvents';
 import { ProjectSessionsStore } from './project-sessions-store';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { createUnprovisionedSession } from './session-store';
 import { TerminalManagerStore } from '../terminals/terminal-manager';
 
@@ -257,6 +258,18 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  it('says why terminals could not be read back and reads them again on retry', async () => {
+    mocks.getTerminalsForSession.mockRejectedValueOnce(new Error('暂时无法连接「Linux 2」。')).mockResolvedValueOnce([]);
+    const terminals = new TerminalManagerStore('project-1', 'session-0');
+    await vi.waitFor(() => expect(terminals.failure('terminal-1')).toBe('暂时无法连接「Linux 2」。'));
+
+    terminals.retry('terminal-1');
+    await vi.waitFor(() => expect(terminals.isLoaded).toBe(true));
+    expect(terminals.failure('terminal-1')).toBeNull();
+    expect(mocks.getTerminalsForSession).toHaveBeenCalledTimes(2);
+    terminals.dispose();
+  });
+
   it('lists many sessions without terminal reads and acquires terminals when one is opened', async () => {
     const manager = makeSessionManager();
     const terminalManagers: TerminalManagerStore[] = [];
@@ -281,7 +294,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
 
     await manager.provisionSession('session-0');
     expect(manager.sessions.get('session-0')?.state).toBe('provisioned');
-    expect(mocks.getTerminalsForSession).toHaveBeenCalledExactlyOnceWith('session-0');
+    expect(mocks.getTerminalsForSession).toHaveBeenCalledExactlyOnceWith('session-0', 'project-1');
 
     for (const terminals of terminalManagers) terminals.dispose();
     manager.dispose();
@@ -352,6 +365,37 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.acceptCreatedSession(makeSession({ id: 'born-in-group', projectId: 'project-1', bornInChatId: 'group-1' }));
     expect(manager.sessions.get('born-in-group')?.data.bornInChatId).toBe('group-1');
 
+    manager.dispose();
+  });
+
+  // Its page opens before the machine answers the creation: what the page reads then (history, running) goes to that machine.
+  it('puts a session created in another machine\'s project on that machine before its page opens', async () => {
+    machineRegistry.register('machine-remote-1', ['project-remote-1']);
+    const manager = new ProjectSessionsStore('project-remote-1', { pullRequestRepositoryUrl: null } as never, { pageData: { invalidate: vi.fn() } } as never);
+    const onOptimistic = vi.fn(() => expect(machineRegistry.machineOf('session-remote-1')).toBe('machine-remote-1'));
+    await manager.createSession({
+      projectId: 'project-remote-1',
+      sessionConfig: { version: '1', name: 'remote', initialSession: { id: 'session-remote-1', provider: 'claude', type: 'acp', initialQueue: [{ text: 'hi' }] } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never, { onOptimistic });
+    expect(onOptimistic).toHaveBeenCalledOnce();
+    machineRegistry.forgetMachine('machine-remote-1');
+    manager.dispose();
+  });
+
+  // Its sidebar row reads "Generating name…" from its first frame (agentNamingUntil needs the creation time).
+  it('gives the optimistic session its creation time, the moment of the send', async () => {
+    const manager = makeSessionManager();
+    const before = Date.now();
+    await manager.createSession({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'unnamed', initialSession: { id: 'unnamed', provider: 'claude', type: 'acp', initialQueue: [{ text: 'hi' }] } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never);
+    const data = manager.sessions.get('unnamed')?.data;
+    expect(data?.title).toBe('');
+    expect(Date.parse(data?.createdAt ?? '')).toBeGreaterThanOrEqual(before);
+    expect(data?.createdAt).toBe(data?.lastInteractedAt);
     manager.dispose();
   });
 
@@ -541,6 +585,57 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(mocks.provisionWorkspace).not.toHaveBeenCalled();
     expect(mocks.getSessionsForProject).not.toHaveBeenCalled();
     expect(manager.sessions.get('new-task')?.state).toBe('provisioned');
+    manager.dispose();
+  });
+
+  // The host's row exists from session:created on (every create failure returns before it is written): creating is over
+  // then, ❌ held until the whole create-and-prepare call returns. Its page draws the session from that moment.
+  it('leaves creating when the host says the session is created, before the creation call returns', async () => {
+    const manager = makeSessionManager();
+    let finish!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const creating = manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start this task' } },
+      workspaceConfig: { workspace: { kind: 'worktree', workspaceId: 'workspace-1' } },
+    } as never);
+    await vi.waitFor(() => expect(manager.sessions.get('new-task')?.phase).toBe('creating'));
+    const held = manager.sessions.get('new-task');
+    manager.acceptCreatedSession(makeSession({ id: 'new-task', projectId: 'project-1', title: 'Claude 1' }));
+    expect(manager.sessions.get('new-task')).toBe(held);
+    expect(held?.state).toBe('unprovisioned');
+    expect(held?.phase).toBe('provision');
+    expect(held?.viewModel).not.toBeNull();
+    finish({ stage: 'provision', result: { success: true, data: { path: '/projects/workspace-1', workspaceId: 'workspace-1' } } });
+    await creating;
+    expect(held?.state).toBe('provisioned');
+    manager.dispose();
+  });
+
+  it('a creation call that throws after the host made the row fails as preparation, retryable, the row kept', async () => {
+    const manager = makeSessionManager();
+    let fail!: (error: Error) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const creating = manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never);
+    await vi.waitFor(() => expect(manager.sessions.get('new-task')?.phase).toBe('creating'));
+    manager.acceptCreatedSession(makeSession({ id: 'new-task', projectId: 'project-1' }));
+    fail(new Error('link lost'));
+    await expect(creating).rejects.toThrow('link lost');
+    expect(manager.sessions.get('new-task')?.phase).toBe('provision-error');
+    expect(manager.sessions.get('new-task')?.failure).toEqual({ kind: 'raw', detail: 'link lost' });
+    manager.dispose();
+  });
+
+  it('a creation call that throws before the host made the row is still a create failure', async () => {
+    const manager = makeSessionManager();
+    mocks.createAndProvisionSession.mockRejectedValueOnce(new Error('host gone'));
+    await expect(manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never)).rejects.toThrow('host gone');
+    expect(manager.sessions.get('new-task')?.phase).toBe('create-error');
     manager.dispose();
   });
 

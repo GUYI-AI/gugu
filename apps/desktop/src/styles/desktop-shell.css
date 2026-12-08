@@ -41,7 +41,7 @@
 }
 
 /* @@@inner-on-card (owner 11-26, direction A, GUYI-AI/gugu-dev#1515): a group's / project's inner column is the left part of
- * its block (home-column.tsx @@@block-home), inside the reading surface, with no line between it and the messages. On a plain
+ * the screen (home-column.tsx @@@screen-home), inside the reading surface, with no line between it and the messages. On a plain
  * surface it is simply the surface's left part. Where the surface lets its cards show ('cards'), the column takes the card's
  * face and left edge (radius, hairline, the same top and bottom gap) and the card beside it gives up its left corners and
  * left hairline, so column and messages are still one card. The content beside a drawn column is marked `data-inner-column`
@@ -51,7 +51,7 @@
 .gugu-skin [data-workspace-content-surface]:has([data-inner-column]) {
   --workspace-chrome-inset: 8px;
 }
-.gugu-skin [data-block-home] > [data-panel-slot='inner'] [data-region='inner-sidebar'] {
+.gugu-skin [data-screen-home] > [data-panel-slot='inner'] [data-region='inner-sidebar'] {
   border-radius: var(--inner-card-radius, 0);
   background: var(--inner-card-bg, transparent);
   box-shadow: var(--inner-card-ring, none);
@@ -109,7 +109,7 @@
   max-height: 100%;
   border-radius: 0;
   box-shadow: none;
-  background: var(--desktop-workspace-bg);
+  background: var(--sidebar);
 }
 
 /* 列表直接画在窗口底上;它与外框之间不重复叠半透明色。 */
@@ -119,7 +119,7 @@
 }
 
 :root[data-window-material] [data-desktop-shell] .gugu-skin {
-  --tab-strip: var(--desktop-workspace-bg);
+  --tab-strip: var(--sidebar);
 }
 
 /* 顶栏按角色取工作区底色,不能按背景工具类染整棵右栏:
@@ -133,7 +133,7 @@
   [data-testid='editor-file-tree'] > .gg-panel-header,
   [data-app-shell-focus-area='right-panel'] .gg-panel-header
 ) {
-  background-color: var(--desktop-workspace-bg);
+  background-color: var(--sidebar);
 }
 
 /* @@@page-modal-close 联系人弹窗照设置弹窗的两种页头(settings.css / settings-content.css):左栏页头左右 --spacing-2xl;
@@ -197,8 +197,8 @@
   height: var(--icon-sm);
 }
 
-/* @@@page-modal 联系人右侧照设置的内容版式(settings-content.css):灰底,内容放在一张白卡片里,卡片和页名同在居中的
-   --settings-col-w 那一列;页头不画分隔线。只认联系人自己的页(data-contacts-page),抽屉不在内。 */
+/* @@@page-modal 联系人右侧照设置的内容版式(settings-content.css):内容直接铺在页底,正文和页名同在居中的
+   --settings-col-w 那一列。此处只排联系人列表页，详情抽屉有自己的版式。 */
 [data-contacts-modal] [data-contacts-page] {
   --settings-col-w: 640px;
   background: var(--sidebar);
@@ -210,13 +210,10 @@
 [data-contacts-modal] [data-contacts-body] {
   padding: var(--spacing-xs) var(--spacing-2xl) var(--spacing-2xl) !important;
 }
-[data-contacts-modal] [data-contacts-card] {
+[data-contacts-modal] [data-contacts-content] {
   max-width: var(--settings-col-w);
   margin-inline: auto;
   padding: var(--spacing-xs) var(--spacing-lg);
-  border-radius: var(--radius-surface);
-  background: var(--card);
-  box-shadow: var(--shadow-lift);
 }
 /* 行字照设置导航:未选中 --muted-fg 常规字重,选中 --fg 中等字重,悬停转 --fg(settings.css .gg-settings-nav-item)。 */
 [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row .gg-list-row-title {
@@ -234,7 +231,7 @@
   [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row:hover .gg-list-row-title { color: var(--fg); }
 }
 
-/* @@@page-modal App 市场、App 页照设置的内容版式:灰底(--sidebar),卡片保持白色。
+/* @@@page-modal App 市场和 App 页用灰底(--sidebar)、白色卡片。
    App 页的内容是 App 自己的网页:它所在的那一格(data-extension-slot)当作一张白卡片,四周留出灰底;
    网页按这一格的圆角裁(extension-view-layer pageCorners)。 */
 /* 页的底读 --screen-ground(workspace-layout.tsx WorkspaceContentLayout),在弹窗这一层给它灰底。 */

@@ -7,7 +7,7 @@ import { sessionConversationTabId } from '@renderer/features/sessions/view/sessi
 //  · 会话输出里冒出 `localhost:5173` ⇒ 核实不是咕咕自己的端口后记进那台机器的端口表(machine-port-scanner.ts);
 // 只装一次(启动时)。触发:进出会话页、换任务、那台机器连上 / 断开 —— 都是事件,❌ 定时查。
 import { closeSessionPaneTab, sessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
-import { openHostRequestedExtensionInSessionWhenReady } from '@renderer/features/extensions/open-session-tab';
+import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { comparer, reaction } from 'mobx';
 import { openLink } from '@/lib/guguLinks';
 import type { SessionpagePaneOpenRequest } from '@gugu/session-core/session-record/contract';
@@ -84,29 +84,24 @@ function hasBrowserTab(projectId: string, sessionId: string): boolean {
 /** 那台机器上的 agent / 程序要开的东西,开进这条会话的工作区(与本机 open_in_tab 同一个动作)。 */
 function openRequested(session: ViewedMachineSession, request: SessionpagePaneOpenRequest): PaneOpenResult | Promise<PaneOpenResult> {
   const browser = hasBrowser(session.deviceId);
-  if (request.target.kind === 'tabs' || request.target.kind === 'close-tab') {
+  const target = request.target;
+  if (target.kind === 'tabs' || target.kind === 'close-tab' || target.kind === 'task-page') {
     const view = sessionView(session.projectId, session.sessionId);
     if (!view) return { ok: false, failure: 'open_failed' };
-    if (request.target.kind === 'tabs') return { ok: true, tabs: sessionPaneTabs(view.paneLayout) };
-    return closeSessionPaneTab(view.paneLayout, request.target.tabId).then(
-      (result) => ({ ok: true, ...result }),
-      (error: unknown) => ({ ok: false, failure: 'open_failed', error: error instanceof Error ? error.message : String(error) }),
-    );
+    if (target.kind === 'tabs') return { ok: true, tabs: sessionPaneTabs(view.paneLayout) };
+    const failed = (error: unknown): PaneOpenResult => ({ ok: false, failure: 'open_failed', error: error instanceof Error ? error.message : String(error) });
+    if (target.kind === 'close-tab') return closeSessionPaneTab(view.paneLayout, target.tabId).then(result => ({ ok: true, ...result }), failed);
+    // #1607 node 5 that machine's page for this task: its live picture in the browser cell, beside the conversation.
+    const from = sessionConversationTabId(view.paneLayout, session.sessionId);
+    view.paneLayout.open('task-page', { deviceId: session.deviceId, sessionId: session.sessionId }, { from, intent: 'navigate', activate: false });
+    return { ok: true, tabs: sessionPaneTabs(view.paneLayout) };
   }
-  if (request.target.kind === 'task-page') {
-    const view = sessionView(session.projectId, session.sessionId);
-    if (!view) return { ok: false, failure: 'open_failed' };
-    return import('../../live-window/reveal-live-window').then(({ revealLiveWindow }) => revealLiveWindow(session.projectId, session.sessionId, 'browser')).then(
-      () => ({ ok: true, tabs: sessionPaneTabs(view.paneLayout) }),
-      (error: unknown) => ({ ok: false, failure: 'open_failed', error: error instanceof Error ? error.message : String(error) }),
-    );
-  }
-  if (request.target.kind === 'app-tab') {
+  if (target.kind === 'app-tab') {
     // #1607 An App's per-task page, asked for by its program on that machine: drawn here from this computer's copy of
     // the App, its program calls and pictures going to that machine — the same tab as for a task on this computer.
-    const { tabKind, ifAbsent } = request.target;
+    const { tabKind, ifAbsent } = target;
     return new Promise<PaneOpenResult>((resolve) => {
-      openHostRequestedExtensionInSessionWhenReady({
+      openHostRequestedAppInSessionWhenReady({
         projectId: session.projectId,
         sessionId: session.sessionId,
         tabKind,
@@ -121,7 +116,7 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
       });
     });
   }
-  if (request.target.kind === 'external') {
+  if (target.kind === 'external') {
     return openExternalFromMachine(
       {
         deviceId: session.deviceId,
@@ -129,17 +124,9 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
         hasBrowserTab: () => hasBrowserTab(session.projectId, session.sessionId),
         openInBrowserTab: (url) => void openInBrowserTab(session.projectId, session.sessionId, url),
       },
-      { url: request.target.url, requestId: request.requestId, browser }
+      { url: target.url, requestId: request.requestId, browser }
     );
   }
-  return openViewedPane(session, request.target, browser);
-}
-
-function openViewedPane(
-  session: ViewedMachineSession,
-  target: Extract<SessionpagePaneOpenRequest['target'], { kind: 'file' | 'browser' }>,
-  browser: boolean,
-): PaneOpenResult | Promise<PaneOpenResult> {
   // A group's file (摩擦单 F10) is no page for the browser cell: opened in its group, as a chat link is (not in that
   // chat: the person is told, the machine hears it failed).
   const groupFileOpened = target.kind === 'browser' ? openLink(target.linkTarget ?? target.url) : null;

@@ -56,6 +56,7 @@
         </div>
         <div id="doc-info" class="doc-info" hidden></div>
         <span id="doc-status" class="status"></span>
+        <span id="doc-sync" class="status sync"></span>
         <div id="peers" class="peers"></div>
         <div class="json-actions">
           <button id="json-discard" type="button"></button>
@@ -92,6 +93,16 @@
       <h2 id="move-title" class="dialog-title"></h2>
       <ul id="move-targets" class="move-targets"></ul>
       <div class="dialog-actions"><button id="move-cancel" type="button"></button></div>
+    </div>
+  </div>
+  <!-- 「文件夹规则」: the chat folder's rules as their text; whoever may change them saves the whole text. -->
+  <div id="rules-dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="rules-title" hidden>
+    <div class="dialog-box rules-box card">
+      <h2 id="rules-title" class="dialog-title"></h2>
+      <p id="rules-hint" class="rules-hint"></p>
+      <div id="rules-text" class="rules-text"></div>
+      <p id="rules-error" class="banner rules-error" data-tone="error" role="status" hidden></p>
+      <div class="dialog-actions"><button id="rules-cancel" type="button"></button><button id="rules-save" class="primary" type="button"></button></div>
     </div>
   </div>
   <!-- After an upload: a name that was already in the folder — both kept, or the old one replaced. -->

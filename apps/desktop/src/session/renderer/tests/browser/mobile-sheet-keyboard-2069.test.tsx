@@ -1,0 +1,146 @@
+import { createRoot, type Root } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import { useState, type ReactNode } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { Sheet } from '@/components/ui/Sheet'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n'
+import '@/styles/tokens.css'
+
+// Exercise the native phone shell at both phone and iPad widths. Data and services are not involved.
+vi.mock('@/platform', async (original) => {
+  const actual = await original<typeof import('@/platform')>()
+  return { ...actual, platform: new Proxy(actual.platform, { get: (target, key, receiver) =>
+    key === 'kind' ? 'capacitor' : Reflect.get(target, key, receiver) }) }
+})
+
+let root: Root | undefined
+afterEach(() => {
+  root?.unmount()
+  root = undefined
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+})
+
+function Form({ name, onApply }: { name: string; onApply: () => void }) {
+  return <form style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 280, padding: 20, gap: 16 }} onSubmit={event => { event.preventDefault(); onApply() }}>
+    <label htmlFor={name}>{name}</label>
+    <input id={name} aria-label={name} style={{ minHeight: 44, flexShrink: 0 }} />
+    <button type="submit" style={{ marginTop: 'auto', minHeight: 44, flexShrink: 0 }}>Apply {name}</button>
+  </form>
+}
+
+function mount(node: ReactNode) {
+  root ??= createRoot(document.body.appendChild(document.createElement('div')))
+  flushSync(() => root!.render(node))
+}
+
+async function settled(testId: string) {
+  await until(`${testId} is open`, () => document.querySelector(`[data-testid="${testId}"]`) !== null)
+  const box = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
+  await Promise.all(box.getAnimations().map(animation => animation.finished))
+  return box
+}
+
+function reachable(control: HTMLElement, top: number, bottom: number) {
+  const rect = control.getBoundingClientRect()
+  expect(rect.top).toBeGreaterThanOrEqual(top - 1)
+  expect(rect.bottom).toBeLessThanOrEqual(bottom + 1)
+  expect(control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))).toBe(true)
+}
+
+function keyboardViewport(height: number) {
+  const viewport = window.visualViewport!
+  const visibleHeight = vi.spyOn(viewport, 'height', 'get').mockReturnValue(height)
+  const offsetTop = vi.spyOn(viewport, 'offsetTop', 'get').mockReturnValue(0)
+  const show = async (mode: 'visual' | 'adjustResize') => {
+    visibleHeight.mockReturnValue(360)
+    offsetTop.mockReturnValue(mode === 'visual' ? 24 : 0)
+    if (mode === 'adjustResize') await page.viewport(window.innerWidth, 360)
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true }))
+    window.dispatchEvent(new Event('resize'))
+    await until('the phone shell follows the visible viewport', () =>
+      document.querySelector<HTMLElement>('[data-phone-shell]')?.style.getPropertyValue('--phone-viewport-height') === '360px')
+    return mode === 'visual' ? 24 : 0
+  }
+  const hide = async (mode: 'visual' | 'adjustResize') => {
+    visibleHeight.mockReturnValue(height)
+    offsetTop.mockReturnValue(0)
+    if (mode === 'adjustResize') await page.viewport(window.innerWidth, height)
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false }))
+    window.dispatchEvent(new Event('resize'))
+    await until('the keyboard viewport is restored', () =>
+      document.querySelector<HTMLElement>('[data-phone-shell]')?.style.getPropertyValue('--phone-viewport-height') === `${height}px`)
+  }
+  return { show, hide }
+}
+
+for (const width of [390, 1180]) {
+  for (const mode of ['visual', 'adjustResize'] as const) {
+    for (const fit of [false, true]) {
+      it(`${width}px ${mode}: ${fit ? 'fit-content' : '85dvh'} form preserves resting geometry and keeps input and action reachable`, async () => {
+        await page.viewport(width, 820)
+        const keyboard = keyboardViewport(820)
+        const apply = vi.fn()
+        const content = <Sheet onClose={() => {}} mobileFitContent={fit} testId="form-sheet"><Form name="Connection" onApply={apply} /></Sheet>
+        // Without the provider Sheet uses its unchanged, pre-fix CSS geometry.
+        mount(content)
+        const before = (await settled('form-sheet')).getBoundingClientRect()
+        mount(<PhoneViewportShell mobile data-phone-shell="">{content}</PhoneViewportShell>)
+        const box = await settled('form-sheet')
+        const resting = box.getBoundingClientRect()
+        for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(resting[key] - before[key])).toBeLessThanOrEqual(1)
+        if (!fit) expect(Math.abs(resting.height - 820 * 0.85)).toBeLessThanOrEqual(1)
+
+        const input = box.querySelector('input')!
+        await userEvent.click(input)
+        const top = await keyboard.show(mode)
+        await until('the sheet is above the keyboard', () => Math.abs(box.getBoundingClientRect().bottom - (top + 360)) < 1)
+        if (!fit) {
+          const expectedHeight = mode === 'adjustResize' ? 360 * 0.85 : 360
+          expect(Math.abs(box.getBoundingClientRect().height - expectedHeight)).toBeLessThanOrEqual(1)
+        }
+        const action = box.querySelector<HTMLButtonElement>('button[type=submit]')!
+        reachable(input, top, top + 360)
+        reachable(action, top, top + 360)
+        await userEvent.click(action)
+        expect(apply).toHaveBeenCalledOnce()
+        await keyboard.hide(mode)
+        // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
+        await Promise.all(box.getAnimations().map(animation => animation.finished))
+        const restored = box.getBoundingClientRect()
+        for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
+      })
+    }
+
+    it(`${width}px ${mode}: nested sheets use the visible height once and only the child closes`, async () => {
+      await page.viewport(width, 820)
+      const keyboard = keyboardViewport(820)
+      const apply = vi.fn()
+      function NestedForms() {
+        const [child, setChild] = useState(false)
+        return <Sheet onClose={() => {}} testId="parent-sheet">
+          <Form name="Parent" onApply={() => setChild(true)} />
+          {child && <Sheet onClose={() => setChild(false)} mobileFitContent testId="child-sheet"><Form name="Child" onApply={apply} /></Sheet>}
+        </Sheet>
+      }
+      mount(<PhoneViewportShell mobile data-phone-shell=""><NestedForms /></PhoneViewportShell>)
+      const parent = await settled('parent-sheet')
+      await userEvent.click(parent.querySelector<HTMLButtonElement>('button[type=submit]')!)
+      const child = await settled('child-sheet')
+      await userEvent.click(child.querySelector('input')!)
+      const top = await keyboard.show(mode)
+      await until('both sheet layers follow the keyboard', () => [parent, child].every(box => Math.abs(box.getBoundingClientRect().bottom - (top + 360)) < 1))
+      reachable(child.querySelector('input')!, top, top + 360)
+      const action = child.querySelector<HTMLButtonElement>('button[type=submit]')!
+      reachable(action, top, top + 360)
+      await userEvent.click(action)
+      expect(apply).toHaveBeenCalledOnce()
+      await userEvent.keyboard('{Escape}')
+      await until('Escape closes only the child', () => !document.querySelector('[data-testid=child-sheet]'))
+      expect(document.querySelector('[data-testid=parent-sheet]')).not.toBeNull()
+    })
+  }
+}

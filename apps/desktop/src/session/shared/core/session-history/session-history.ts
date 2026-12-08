@@ -43,7 +43,7 @@ export type SessionHistoryParams = {
   source?: SessionHistorySource;
   status?: SessionHistoryStatus;
   /**
-   * 只看目录视图里的这一节(与目录行的 `directory` 逐字相等:`project:<群>`、任务那一节的 key、或目录)。
+   * 只看目录视图里的这一节(与目录行的 `directory` 逐字相等:任务那一节的 key、或目录)。
    * `null` = 只看**没有**目录的会话(读不出 cwd 的原件)—— 它们在目录视图里拢成一节。
    */
   directory?: string | null;
@@ -81,19 +81,6 @@ export type SessionHistoryDirectoryParams = Omit<SessionHistoryParams, 'director
  * 自己的独立任务一起拢成这一节(owner 2026-09-24 拍板)。不是路径(没有 `/` 开头、没有盘符),与真目录不会撞。
  */
 export const SESSION_HOME_SECTION_KEY = 'gugu:task-home';
-
-/**
- * 账号项目那一节的 key:`project:<项目群 chat id>`。项目是账号级的,一台机器上属于同一个项目群的本地项目(和落在它们
- * 文件夹里的原件)归这一节;几台机器的目录页按这个 key 并成一节。不在任何项目群里的,节 key 照旧是目录。
- */
-export function projectSectionKey(chatId: string): string {
-  return `project:${chatId}`;
-}
-
-/** 节 key 是不是一个账号项目的:是就给项目群 chat id。 */
-export function projectSectionChatId(key: string): string | null {
-  return key.startsWith('project:') ? key.slice('project:'.length) : null;
-}
 
 /** 这个目录是不是(或在)某个咕咕实例的 `task-home` 里。 */
 export function isSessionHomeDirectory(directory: string): boolean {
@@ -155,8 +142,7 @@ export type SessionHistoryPage = {
 
 /**
  * 目录视图的一节 = 这台机器上归进同一节的会话(筛选之后)的聚合 + 头几条会话。归节由主进程按每条会话的本地项目定:
- * 在项目群里的 → `project:<群>`(`projectSectionKey`);独立任务 / 任务工作区 → `SESSION_HOME_SECTION_KEY`;
- * 别的 → 它的项目路径或目录。渲染层只按 key 把几台机器的节并起来,❌ 再从节里的会话猜项目。
+ * 独立任务 / 任务工作区 → `SESSION_HOME_SECTION_KEY`;别的 → 它的项目路径或目录。渲染层只按 key 把几台机器的节并起来,❌ 再从节里的会话猜项目。
  */
 export type SessionHistoryDirectoryRow = {
   /** 稳定身份 = `directory`;没有目录的那一节为 ''。 */

@@ -17,9 +17,10 @@ const noticeLog = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => noticeLog, hasRendererLogBridge: () => false }))
 
 import { ToastProvider } from '../../../../apps/desktop/src/components/Toast'
+import { markAllEntriesRead, readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 import { ToastContext, type ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
-import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/toastTiers'
+import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
 import { createReactHarness } from '../../../support/testHarness'
 
 type Options = { id?: string; duration?: number; className?: string; icon?: unknown; description?: unknown; onDismiss?: () => void; onAutoClose?: () => void }
@@ -124,7 +125,6 @@ describe('同 key 是同一条:原地更新,不叠(转瞬的提示条)', () => {
     dismissNotice('machine:d4')
     notify({ key: 'machine:d4', title: '离线', tier: 'error', onDismiss: closedByUser })
     appDismissed.onDismiss()
-    expect(closedByUser).not.toHaveBeenCalled()
     ;(lastOptions(sonner.error) as { onDismiss: () => void }).onDismiss()
     expect(closedByUser).toHaveBeenCalledTimes(1)
   })
@@ -142,7 +142,13 @@ describe('同 key 是同一条:原地更新,不叠(转瞬的提示条)', () => {
 })
 
 describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决定', () => {
-  afterEach(() => { for (const banner of persistentNotices.read()) dismissNotice(banner.key) })
+  afterEach(() => {
+    for (const banner of persistentNotices.read()) dismissNotice(banner.key)
+    // A new window: the cards and the centre they read from, together.
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
+  })
+  const entry = (key: string) => readEntries().find(item => item.key === `card:${key}`)
   const keys = () => persistentNotices.read().map((banner) => banner.key)
 
   it('ongoing 进那一叠、❌ 进提示条;同 key 原地更新,不叠', () => {
@@ -152,28 +158,23 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'machine:b1', title: '连不上 Mac 1' }])
   })
 
-  it('一件事从常驻变转瞬(或反过来)只换位置:原处那条收掉,不回调 onDismiss', () => {
-    const closedByUser = vi.fn()
-    notify({ key: 'machine:b2', title: '离线', tier: 'info', ongoing: true, onDismiss: closedByUser })
+  it('一件事从常驻变转瞬(或反过来)只换位置:原处那条收掉', () => {
+    notify({ key: 'machine:b2', title: '离线', tier: 'info', ongoing: true })
     notify({ key: 'machine:b2', title: '已连接', tier: 'success' })
     expect(keys()).not.toContain('machine:b2')
     expect(lastOptions(sonner.success).id).toMatch(/^machine:b2#/)
     notify({ key: 'machine:b2', title: '又断了', tier: 'info', ongoing: true })
     expect(sonner.dismiss).toHaveBeenCalledWith(lastOptions(sonner.success).id)
     expect(keys()).toContain('machine:b2')
-    expect(closedByUser).not.toHaveBeenCalled()
   })
 
-  it('按进来的先后排;在铃铛里清掉 = 回调 onDismiss,dismissNotice 收 = 不回调', () => {
-    const closed = vi.fn()
-    notify({ key: 'b3', title: 'first', ongoing: true, onDismiss: closed })
-    notify({ key: 'b4', title: 'second', ongoing: true, onDismiss: closed })
-    notify({ key: 'b3', title: 'first, updated', ongoing: true, onDismiss: closed })
+  it('按进来的先后排;dismissNotice 收掉(常驻的不带 onDismiss:关掉只算读过)', () => {
+    notify({ key: 'b3', title: 'first', ongoing: true })
+    notify({ key: 'b4', title: 'second', ongoing: true })
+    notify({ key: 'b3', title: 'first, updated', ongoing: true })
     expect(keys()).toEqual(['b3', 'b4'])
     dismissNotice('b4')
-    expect(closed).not.toHaveBeenCalled()
-    persistentNotices.clear('b3')
-    expect(closed).toHaveBeenCalledTimes(1)
+    dismissNotice('b3')
     expect(keys()).toEqual([])
   })
 
@@ -195,22 +196,82 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(keys()).toEqual([])
   })
 
-  it('「以后再说」= 收进铃铛:还在、标成 deferred,不回调 onDismiss;同一状态往前走还在铃铛里,换了状态回到卡片叠', () => {
-    const closed = vi.fn()
-    notify({ key: 'install', title: 'Installing Codex', description: '10%', ongoing: true, onDismiss: closed })
+  it('「以后再说」= 收进铃铛:还在、标成 deferred;同一状态往前走还在铃铛里,换了状态回到卡片叠', () => {
+    notify({ key: 'install', title: 'Installing Codex', description: '10%', ongoing: true })
     persistentNotices.defer('install')
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: true }])
-    notify({ key: 'install', title: 'Installing Codex', description: '60%', ongoing: true, onDismiss: closed })
+    notify({ key: 'install', title: 'Installing Codex', description: '60%', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', description: '60%', deferred: true }])
-    notify({ key: 'install', title: 'Codex install failed', ongoing: true, onDismiss: closed })
+    notify({ key: 'install', title: 'Codex install failed', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
-    expect(closed).not.toHaveBeenCalled()
-    persistentNotices.clear('install')
-    expect(closed).toHaveBeenCalledTimes(1)
-    expect(keys()).toEqual([])
+    // The bell keeps it as history: settled when the card went back to the deck as a new state.
+    expect(entry('install')).toMatchObject({ read: true, handled: { outcome: '' } })
   })
 
-  it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {
+  it('✕ = 看过了:收进铃铛、已读;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
+    notify({ key: 'update', title: 'Update failed', ongoing: true })
+    persistentNotices.close('update')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
+    notify({ key: 'update', title: 'Update failed', description: 'retrying', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: true }])
+    notify({ key: 'update', title: 'Update ready', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: false, read: false }])
+    persistentNotices.defer('update')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: false }])
+    expect(entry('update')).toMatchObject({ read: false })
+    dismissNotice('update')
+    expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
+  })
+
+  it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机，只认 key；这个窗口里换了说法（新状态）回到卡片叠、未读', () => {
+    const restart = () => {
+      delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
+      delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
+      setNotificationAccount('user-1')
+    }
+    try {
+      setNotificationAccount('user-1')
+      notify({ key: 'import', title: () => 'Import your data', ongoing: true })
+      persistentNotices.close('import')
+      restart()
+      // Known by its key alone: the same card in other words (another language) is still the one the person closed.
+      notify({ key: 'import', title: () => '导入已有数据', ongoing: true })
+      expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true, read: true }])
+      // Within this window, new words are a new state: in front of the person and unread.
+      notify({ key: 'import', title: () => '导入完成，跳过 2 个文件', ongoing: true })
+      expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false, read: false }])
+    } finally {
+      dismissNotice('import')
+      setNotificationAccount(null)
+      localStorage.clear()
+    }
+  })
+
+  it('读没读只记在通知中心：铃铛里「全部标为已读」后，卡片叠读到的也是已读', () => {
+    notify({ key: 'later', title: 'Tour finished', ongoing: true })
+    persistentNotices.defer('later')
+    expect(persistentNotices.read()).toMatchObject([{ key: 'later', deferred: true, read: false }])
+    markAllEntriesRead()
+    expect(persistentNotices.read()).toMatchObject([{ key: 'later', deferred: true, read: true }])
+    dismissNotice('later')
+  })
+
+  it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
+    notify({ title: 'Upload failed', tier: 'error' })
+    notify({ title: 'Copied', tier: 'success' })
+    expect(readEntries().map(item => [item.kind, item.title, item.read])).toEqual([['event', 'Upload failed', true]])
+    expect(unreadCount()).toBe(0)
+  })
+
+  it('✕ 关掉的,窗口重载后同一条再发,还在铃铛里、仍是已读', () => {
+    notify({ key: 'seen', title: 'Codex needs sign-in', ongoing: true })
+    persistentNotices.close('seen')
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
+    notify({ key: 'seen', title: 'Codex needs sign-in', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'seen', deferred: true, read: true }])
+  })
+
+  it('收进铃铛的,窗口重载后同一个 key 再发,还在铃铛里(只认 key:新状态由生产方写进 key);这个窗口里换了说法才回到卡片叠', () => {
     notify({ key: 'import', title: 'Import your data', ongoing: true })
     persistentNotices.defer('import')
     const reload = () => { delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')] }
@@ -219,7 +280,10 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
     reload()
     notify({ key: 'import', title: 'Import failed', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
+    notify({ key: 'import', title: 'Import failed again', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false }])
+    dismissNotice('import')
   })
 
   it('不自己消失的转瞬(定时提醒)在提示条上', () => {

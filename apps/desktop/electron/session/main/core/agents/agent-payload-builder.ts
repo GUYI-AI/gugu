@@ -1,7 +1,6 @@
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import type { Platform } from '@gugu/session-core/deps';
 import {
-  agentProgramsOf,
   deriveHostDependencyStatus,
   readHostDependency,
   readingFromStatus,
@@ -33,8 +32,8 @@ import { getDependencyDescriptor } from '../dependencies/registry';
 import { lookupPathSource } from '@main/utils/userEnv';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import { getPlugin, listPlugins } from './plugin-registry';
-import { foldAgentPrograms } from './agent-programs';
 import { forkRuntimes } from './fork-legs';
+import { customModelHarnessCapabilities } from '@gugu/session-core/models/custom-model';
 
 /**
  * Optional callback injected by the controller so the builder can enrich the
@@ -44,26 +43,20 @@ import { forkRuntimes } from './fork-legs';
 type EnrichHostDep = (id: DependencyId, hostDep: HostDependency) => HostDependency;
 
 function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
-  const { metadata, capabilities, assets } = provider;
+  const { metadata, capabilities } = provider;
   return {
     id: metadata.id,
     name: metadata.name,
     description: metadata.description,
     ...(metadata.publisher ? { publisher: metadata.publisher } : {}),
     websiteUrl: metadata.websiteUrl,
-    icon: assets.icon,
     capabilities: {
       acp: capabilities.acp,
       // 原样直通插件声明（schema 默认 {kind:'none'} 在 definePlugin 时已填好）：登录 UI
       // 只服务显式声明 supported 的家，❌ 不给没声明的家伪造通用 cli-login
       // （spec: harness-auth-surface，owner 2026-09-19「sign in to use PI models 那套删了」）。
       auth: capabilities.auth,
-      customModel: capabilities.sessionBundle.customModel && {
-        ...(capabilities.sessionBundle.customModel.modelOptional ? { modelOptional: true } : {}),
-        ...(capabilities.sessionBundle.customModel.convertFrom ? { convertFrom: capabilities.sessionBundle.customModel.convertFrom } : {}),
-      },
-      modelProtocols: metadata.id === 'antigravity' ? ['gemini-generate-content'] : capabilities.sessionBundle.platform.kind === 'supported'
-        ? [...new Set([capabilities.sessionBundle.platform.wireProtocol, ...(capabilities.sessionBundle.platform.protocols ?? [])])] : [],
+      ...customModelHarnessCapabilities(metadata.id, capabilities.sessionBundle),
       hostDependency: capabilities.hostDependency,
       subscription: capabilities.subscription.kind === 'supported',
       models: capabilities.models,
@@ -100,13 +93,8 @@ async function buildOne(
     rawHostDep && enrichHostDep ? enrichHostDep(id as DependencyId, rawHostDep) : rawHostDep;
 
   const selected = selectedInstallation(hostDep);
-  // 伴随程序(#6335):读数按腿合并。只有一个程序的家这里是 undefined,下面照旧。
-  const programs = dependencyManager
-    ? foldedCompanionFields(id, dependencyManager, enrichHostDep)
-    : undefined;
-
   const reading = hostDep ? readHostDependency(hostDep) : readingFromStatus(state?.status ?? 'missing');
-  return projectAgentPayload(id, provider, { settingsMeta, state, hostDep, descriptor, platform, selected, programs, reading });
+  return projectAgentPayload(id, provider, { settingsMeta, state, hostDep, descriptor, platform, selected, reading });
 }
 
 function selectedInstallation(hostDep: HostDependency | undefined) {
@@ -122,14 +110,13 @@ function selectedInstallation(hostDep: HostDependency | undefined) {
 function projectAgentPayload(
   id: AgentProviderId,
   provider: CLIAgentPluginProvider,
-  { settingsMeta, state, hostDep, descriptor, platform, selected, programs, reading }: {
+  { settingsMeta, state, hostDep, descriptor, platform, selected, reading }: {
     settingsMeta: Awaited<ReturnType<typeof providerOverrideSettings.getItemWithMeta>>;
     state: DependencyState | undefined;
     hostDep: HostDependency | undefined;
     descriptor: ReturnType<typeof getDependencyDescriptor>;
     platform: Platform;
     selected: ReturnType<typeof selectedInstallation>;
-    programs: ReturnType<typeof foldedCompanionFields>;
     reading: InstallationReading;
   },
 ): AgentPayload {
@@ -150,7 +137,6 @@ function projectAgentPayload(
     usedId: sourceKey(used),
     versionSupported: versionSupported(id, usedInst?.version ?? state?.version ?? null),
     versionRefusedLegs: versionRefusedLegs(id, usedInst?.version ?? state?.version ?? null),
-    ...programs,
   };
 }
 
@@ -164,51 +150,17 @@ function versionRefusedLegs(id: string, version: string | null): Partial<Record<
   return Object.fromEntries(legs.flatMap((leg) => (refused[leg] ? [[leg, refused[leg]]] : [])));
 }
 
-/**
- * 某一行依赖的状态 DTO(主程序或伴随程序)。还没探过就是 undefined。
- */
-function programInstallationStatus(
-  dependencyId: string,
-  dependencyManager: HostDependencyManager,
-  enrichHostDep?: EnrichHostDep,
-): AgentInstallationStatus | undefined {
-  const state = dependencyManager.get(dependencyId as DependencyId);
-  if (!state) return undefined;
-  const raw = dependencyManager.getHostDependency(dependencyId as DependencyId);
-  const hostDep = raw && enrichHostDep ? enrichHostDep(dependencyId as DependencyId, raw) : raw;
-  return toAgentInstallationStatus(dependencyId, state, hostDep);
-}
-
-/**
- * 带伴随程序的家要覆盖到顶层的那几格(合并读数 + 逐程序 + 逐腿)。一个程序的家 → undefined。
- */
-function foldedCompanionFields(
-  pluginId: string,
-  dependencyManager: HostDependencyManager,
-  enrichHostDep?: EnrichHostDep,
-): Pick<AgentInstallationStatus, 'reading' | 'status' | 'updateAvailable' | 'programs' | 'legReadings'> | undefined {
-  const parts = agentProgramsOf(getPlugin(pluginId));
-  if (parts.length < 2) return undefined;
-  const folded = foldAgentPrograms(parts, (dependencyId) =>
-    programInstallationStatus(dependencyId, dependencyManager, enrichHostDep),
-  );
-  if (!folded?.programs) return undefined;
-  const { reading, status, updateAvailable, programs, legReadings } = folded;
-  return { reading, status, updateAvailable, programs, legReadings };
-}
-
-/**
- * 「这一家」在本机的安装状态 DTO —— 列表 RPC 与状态事件共用(#6335)。
- * 伴随程序那几行不单独出门:它们折进属主那一家(`foldAgentPrograms`)。
- */
+/** 「这一家」在本机的安装状态 DTO —— 列表 RPC 与状态事件共用。还没探过就是 undefined。 */
 export function pluginInstallationStatus(
   pluginId: string,
   dependencyManager: HostDependencyManager,
   enrichHostDep?: EnrichHostDep,
 ): AgentInstallationStatus | undefined {
-  return foldAgentPrograms(agentProgramsOf(getPlugin(pluginId)), (dependencyId) =>
-    programInstallationStatus(dependencyId, dependencyManager, enrichHostDep),
-  );
+  const state = dependencyManager.get(pluginId as DependencyId);
+  if (!state) return undefined;
+  const raw = dependencyManager.getHostDependency(pluginId as DependencyId);
+  const hostDep = raw && enrichHostDep ? enrichHostDep(pluginId as DependencyId, raw) : raw;
+  return toAgentInstallationStatus(pluginId, state, hostDep);
 }
 
 export async function buildAgentPayload(

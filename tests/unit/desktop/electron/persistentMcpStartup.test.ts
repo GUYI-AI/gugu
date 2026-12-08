@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
   const startPrimary = vi.fn(async () => {})
   const startIntegration = vi.fn(async () => {})
-  const startExtension = vi.fn(async () => {})
+  const startApp = vi.fn(async () => {})
   const persistedMcpGrantCount = vi.fn((_directory: string, name: string) => Number(persisted.includes(name)))
   const createLogger = vi.fn(() => ({ warn: vi.fn(), info: vi.fn() }))
   const createStableMcpPersistence = vi.fn((input: {
@@ -14,14 +14,15 @@ function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
   }) => input)
   const createDesktopGuguMcpHost = vi.fn(() => ({ start: startPrimary }))
   const integrationMcp = { ensureHost: vi.fn(() => ({ start: startIntegration })) }
-  const getExtensionGatewayHost = vi.fn(() => ({ start: startExtension }))
+  const getAppGatewayHost = vi.fn(() => ({ start: startApp }))
   const ensureEmdashSession = vi.fn(async () => {})
   const loadEmdashBridge = vi.fn<() => { ensureEmdashSession: typeof ensureEmdashSession } | null>()
     .mockReturnValue({ ensureEmdashSession })
   const globals = {
     createDesktopGuguMcpHost, persistedMcpGrantCount, createLogger, createStableMcpPersistence,
-    integrationMcp, getExtensionGatewayHost, loadEmdashBridge, primaryGuguMcpHost: null,
-    app: { getPath: () => '/user-data' }, isQuitting: false, sessionpageAgentRehydration: boot,
+    integrationMcp, getAppGatewayHost, loadEmdashBridge,
+    state: { primaryGuguMcpHost: null, isQuitting: false, sessionpageAgentRehydration: boot },
+    app: { getPath: () => '/user-data' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const factoryStart = source.indexOf('const stableMcpPersistence = createSessionMcpPersistence')
@@ -44,7 +45,7 @@ function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
   })
   const factory = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
   runInNewContext(outputText, { ...globals, ...factory })
-  return { ...globals, ensureEmdashSession, startPrimary, startIntegration, startExtension }
+  return { ...globals, ensureEmdashSession, startPrimary, startIntegration, startExtension: startApp }
 }
 
 describe('persisted MCP startup wiring', () => {

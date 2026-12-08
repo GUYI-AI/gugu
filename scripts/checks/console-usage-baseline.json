@@ -51,11 +51,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/sessionpage/sessionpage-agent-reaper.ts",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/session-tooling/generate-fixtures.ts",
     "count": 1
   },
@@ -206,11 +201,6 @@
   },
   {
     "rule": "console-member",
-    "file": "packages/core/src/cloud/deviceRuntime.ts",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
     "file": "packages/core/src/log.ts",
     "count": 4
   },
@@ -252,11 +242,6 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
-    "count": 2
-  },
-  {
-    "rule": "console-member",
-    "file": "apps/desktop/electron/sessionpage-platform-recovery-host.ts",
     "count": 2
   },
   {

@@ -64,7 +64,7 @@ async function sessionMeta(file: Awaited<ReturnType<typeof transcript>>) {
 }
 
 /** Native history_base addresses immutable rollout IDs, which can differ from stable session IDs. */
-export async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> {
+async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> {
   const index = new Map<string, string[]>();
   const visit = async (path: string): Promise<void> => {
     let stat: Stats;

@@ -17,6 +17,7 @@ import { findIn, placeOf, plainWords, relocate, spanOf } from './lines.js'
 import { INSERT_BLOCKS, isFrontmatter, listInsertion, moveBlock, previewBlock, sourceBlocks, turnBlockChanges } from './blocks.js'
 import { HARD_MAX_BYTES, bufferAnchors, firstBytes, sourceFile } from './source-file.js'
 import { mountOutline } from './outline.js'
+import { rulesMessageZh } from './rules-messages.js'
 import { KINDS, SORTS, compareNames, fitTools, comparer, defaultView, fileUnavailable, keepable, keptAs, kindOf, matches, rangeOf, sectionOf, sizeOf, timeLeft, unavailableState, wantsThumb } from './list.js'
 
 const $ = (id) => document.getElementById(id)
@@ -34,8 +35,8 @@ const STRINGS = {
     new: '新建',
     newDoc: '新建文档',
     newName: '新文档.md',
-    showAppData: '显示应用数据',
-    hideAppData: '隐藏应用数据',
+    showAppData: '显示隐藏文件',
+    hideAppData: '不显示隐藏文件',
     newFolder: '新建文件夹',
     newFolderName: '新建文件夹',
     newFile: '新建文件',
@@ -46,6 +47,7 @@ const STRINGS = {
     tooLargeToCopy: '文件太大，不能复制内容',
     revealFile: '在文件管理器中显示',
     openIn: '打开方式',
+    openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
     savedSkipped: '已保存 {name}，有 {n} 个链接没存：{names}',
     forwardTooLarge: '{name} 没转发出去：一次最多转发 512 MB，可以先下载。',
@@ -80,15 +82,27 @@ const STRINGS = {
     workingCopy: '电脑文件',
     workingCopyShort: '电脑',
     chatFolder: '聊天文件',
+    folderRules: '文件夹规则…',
+    rulesTitle: '文件夹规则',
+    rulesHint: '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和智能体）；已有的文件不受影响。',
+    rulesReadOnly: '群主和管理员可以修改。',
+    rulesExample: '# 例：合同文件夹里只放「20261204-标题.pdf」，放进去就不能删\nmatch "/合同/**" {\n  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "合同文件名写成 20261204-标题.pdf"\n  deny delete\n}',
+    rulesSave: '保存',
+    rulesSaved: '文件夹规则已保存',
+    rulesSyntax: '第 {line} 行第 {column} 列：{message}',
+    rulesChanged: '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。',
+    ruleDenied: '文件夹规则不允许：{said}（规则第 {line} 行）',
+    rulesSee: '查看规则',
+    rulesMoved: '规则在这之后改过，下面是现在的规则。',
     chatFolderShort: '聊天',
     sendToChat: '发到群里',
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
     noFiles: '这里还没有文件。',
     folderEmpty: '这个文件夹还是空的。',
-    taskHomeNote: '没选项目的任务都在这个文件夹工作',
+    taskHomeNote: '没选文件夹的智能体都在这个文件夹工作',
     folderMachineOffline: '{machine} 现在离线，上线后才能看这个文件夹。',
     folderGone: '这个文件夹在 {machine} 上找不到了。',
-    taskHomeEmptyDetail: '没选项目的任务都在这个文件夹工作，agent 写的文件会出现在这里。',
+    taskHomeEmptyDetail: '没选文件夹的智能体都在这个文件夹工作，智能体写的文件会出现在这里。',
     listing: '正在读取…',
     noMatch: '没有文件名含「{q}」的文件。',
     denied: '这个应用没有读取{folder}的权限。',
@@ -109,6 +123,10 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
+    liveSync: '实时同步',
+    notApplied: '未应用',
+    readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
+    writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
     previewCut: '全文较大，预览只显示前 {size}，请在源码里看全文。',
     deletedHere: '这个文件已经被删除了。正文还在，保存一下就重新建出来。',
@@ -152,9 +170,9 @@ const STRINGS = {
     insertDivider: '分割线',
     insertReloaded: '文档已重新载入，请重新选择插入位置。',
     emptyTitle: '这份文档还是空的',
-    emptyHint: '直接开始写，或者请 agent 起个草稿',
+    emptyHint: '直接开始写，或者请智能体起个草稿',
     emptyWrite: '开始写',
-    emptyDraft: '请 agent 起草',
+    emptyDraft: '请智能体起草',
     emptyAsk: '帮我起草这份文档，内容：',
     apply: '应用',
     discard: '放弃',
@@ -180,7 +198,7 @@ const STRINGS = {
     createdBy: '{who} 于 {time} 创建',
     editedBy: '{who} 于 {time} 编辑',
     editedAt: '编辑于 {time}',
-    agent: 'Agent',
+    agent: '智能体',
     system: '系统',
     sources: '来源消息',
     source: '第 {n} 条',
@@ -249,8 +267,6 @@ const STRINGS = {
     d_where: '位置',
     d_stored: '存放',
     d_keep: '保留',
-    d_versions: '版本',
-    d_version: '第 {n} 版',
     noCopy: '没有云端副本',
     machineOnline: '在线',
     machineOffline: '离线',
@@ -282,8 +298,8 @@ const STRINGS = {
     new: 'New',
     newDoc: 'New document',
     newName: 'Untitled.md',
-    showAppData: 'Show App data',
-    hideAppData: 'Hide App data',
+    showAppData: 'Show hidden files',
+    hideAppData: 'Hide hidden files',
     newFolder: 'New folder',
     newFolderName: 'New folder',
     newFile: 'New file',
@@ -294,6 +310,7 @@ const STRINGS = {
     tooLargeToCopy: 'Too large to copy its contents',
     revealFile: 'Show in file manager',
     openIn: 'Open in',
+    openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
     savedSkipped: 'Saved {name}; {n} links left out: {names}',
     savedSkipped_one: 'Saved {name}; {n} link left out: {names}',
@@ -331,15 +348,27 @@ const STRINGS = {
     workingCopy: 'Computer files',
     workingCopyShort: 'Computer',
     chatFolder: 'Chat files',
+    folderRules: 'Folder rules…',
+    rulesTitle: 'Folder rules',
+    rulesHint: 'What may not be done in this folder. Rules only refuse, and they apply to everyone (the owner and agents too); files already here are left as they are.',
+    rulesReadOnly: 'The owner and admins can change them.',
+    rulesExample: '# Example: only "20261204-title.pdf" goes into contracts, and stays\nmatch "/contracts/**" {\n  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "Name contracts 20261204-title.pdf"\n  deny delete\n}',
+    rulesSave: 'Save',
+    rulesSaved: 'Folder rules saved',
+    rulesSyntax: 'Line {line}, column {column}: {message}',
+    rulesChanged: 'Someone else just changed these rules; yours are not saved. Close and open again to see the latest.',
+    ruleDenied: 'A folder rule does not allow this: {said} (rule line {line})',
+    rulesSee: 'See the rules',
+    rulesMoved: 'The rules were changed since; these are the rules now.',
     chatFolderShort: 'Chat',
     sendToChat: 'Send to chat',
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
     noFiles: 'No files here yet.',
     folderEmpty: 'This folder is empty.',
-    taskHomeNote: 'Tasks without a project work in this folder',
+    taskHomeNote: 'Agents without a folder work in this folder',
     folderMachineOffline: '{machine} is offline. This folder can be read once it is back.',
     folderGone: 'This folder is no longer on {machine}.',
-    taskHomeEmptyDetail: 'Tasks without a project work in this folder; what their agents write shows up here.',
+    taskHomeEmptyDetail: 'Agents without a folder work in this folder; what their agents write shows up here.',
     listing: 'Loading…',
     noMatch: 'No file name contains “{q}”.',
     denied: 'This App may not read this folder.',
@@ -360,6 +389,10 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
+    liveSync: 'Live sync',
+    notApplied: 'Not applied',
+    readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
+    writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
     previewCut: 'This file is large: the preview shows its first {size}. Read the whole file in its source.',
     deletedHere: 'This file has been deleted. Its text is still here: saving makes the file again.',
@@ -500,8 +533,6 @@ const STRINGS = {
     d_where: 'Location',
     d_stored: 'Kept on',
     d_keep: 'Keep',
-    d_versions: 'Versions',
-    d_version: 'Version {n}',
     noCopy: 'No cloud copy',
     machineOnline: 'online',
     machineOffline: 'offline',
@@ -528,6 +559,7 @@ const STRINGS = {
 }
 
 const state = {
+  terminalOffers: new Map(),
   /** Files edited whole and not shown now, by id, each as `state.current` holds one: see `leaveCurrent`. */
   parked: new Map(),
   ctx: null,
@@ -551,12 +583,15 @@ const state = {
   order: [], // the files on screen, in their order: what a range runs along
   locating: null, // 「在聊天中定位」 for a selection: { ids: message ids oldest first, at }
   showAppData: false,
-  pickedFolder: null, // which of a project group's folders, where it has several
+  rules: null, // 「文件夹规则」 while its dialog is open: { chat, revision } as read
+  rulesView: null, // its editor, made when the dialog first opens
+  pickedFolder: null, // which of a group's mounted folders, where it has several
   // Which root the list shows: the conversation's folder (`chat`) or the working copy (`workspace`); null with neither here.
   root: null,
   backWanted: false, // a folder is open: the host's Back should be a folder up (holdBack)
   releaseBack: null, // the held claim's release, once it has succeeded
   folder: null, // the folder the list shows (子文件夹): a folder entry's id, null for the top
+  reveal: null, // a file of that folder the host asked to show (「在群文件夹中显示」): picked and scrolled to once drawn
   listed: new Set(), // the folders whose contents are known ('' the top): both roots are read one folder at a time
   more: new Map(), // the chat folders read so far ('' the top): { last } the last row read; the rest is read when wanted
   searched: null, // a search's answer from the whole chat: { needle, entries, full } (full: there may be more)
@@ -620,12 +655,27 @@ const canWrite = () => can('files:write')
 const inWorkspace = () => state.root === 'workspace'
 // A task with no project works in the folder all of them share: what that folder is gets said, it is nobody's project.
 const inTaskHome = () => inWorkspace() && state.ctx?.workspace?.taskHome === true
+// A folder above the working copy (`@@@above-the-copy`) is named by its absolute path on its machine: only read.
+const outsideFolder = (id) => typeof id === 'string' && /^([/\\]|[A-Za-z]:[/\\])/.test(id)
+// A path's folder on its machine, by its own separator; null at the top (`/`, a drive).
+function parentPath(at) {
+  const separator = at.includes('\\') && !at.includes('/') ? '\\' : '/'
+  const trimmed = at.replace(/[/\\]+$/, '')
+  const cut = trimmed.lastIndexOf(separator)
+  if (cut < 0) return null
+  const parent = trimmed.slice(0, cut)
+  return !parent ? separator : /^[A-Za-z]:$/.test(parent) ? parent + '\\' : parent
+}
+// Up from the top of a working copy whose path is known: the folder it is in.
+const aboveCopy = () => (inWorkspace() && copyOf()?.root ? parentPath(copyOf().root) : null)
 // A project folder on another machine is only read from here.
-const canWriteHere = (entry) => canWrite() && (!(entry ? inCopy(entry) : inWorkspace()) || (!touchPane?.matches && !!copyOf() && copyOf().thisMachine !== false))
+const canWriteHere = (entry) => canWrite() && !outsideFolder(entry ? entry.id : state.folder) && (!(entry ? inCopy(entry) : inWorkspace()) || (!touchPane?.matches && !!copyOf() && copyOf().thisMachine !== false))
 // A file or folder of a working copy: named by its path there, read one folder at a time.
 const inCopy = (entry) => 'workspace' in entry
+// A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
+const copiesToChange = (entry) => !!entry.readOnly && !inCopy(entry) && canWriteHere(entry)
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
-// A project group's folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
+// A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
 // The computer's folder this page is on: a session's working copy, or the project folder of its group; none while one is to be picked.
 function copyOf(ctx = state.ctx) {
@@ -709,10 +759,11 @@ async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
   hearOpenInApps()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder ? ctx.viewState : undefined
+  hearTerminalOffers()
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
-    state.folder = typeof restored.folder === 'string' ? restored.folder : null
+    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
     state.filter = typeof restored.filter === 'string' ? restored.filter : ''
     if (KINDS.includes(restored.kind)) state.kind = restored.kind
     if (SORTS.includes(restored.sort)) state.sort = restored.sort
@@ -720,6 +771,7 @@ async function applyContext(ctx) {
     state.picked = new Set(Array.isArray(restored.picked) ? restored.picked.filter((id) => typeof id === 'string') : [])
     state.selecting = restored.selecting === true
     state.pickFrom = typeof restored.pickFrom === 'string' ? restored.pickFrom : null
+    state.reveal = typeof restored.reveal === 'string' ? restored.reveal : null
     $('filter').value = state.filter
     $('filter-clear').hidden = !state.filter
     showSearch(!!state.filter, false)
@@ -762,6 +814,7 @@ async function applyContext(ctx) {
     // The same place, more said of it (its path, its machine): the line that says where it is says so.
     renderCrumbs()
     if (restored && inWorkspace() && !ctx.file) void listDownTo(state.folder ?? '')
+    else if (restored && state.root === 'chat' && !ctx.file) void refreshList()
   }
   // The host hands this page a file when it picked this App for it (真源 §2.6: a click goes to the host,
   // which picks the most specific claim; .md and plain .json are this App's). The host's header then has
@@ -810,15 +863,19 @@ function renderChrome() {
   $('new-label').textContent = t.new
   $('new-doc').hidden = !canWriteHere()
   $('move-cancel').textContent = t.cancel
+  $('rules-title').textContent = t.rulesTitle
+  $('rules-save').textContent = t.rulesSave
   $('conflicts-done').textContent = $('conflicts-done').dataset.choice === 'keep-remaining' ? t.keepRemainingBoth : $('conflicts-done').dataset.choice === 'skip' ? t.skipAll : t.done
   $('empty-upload').textContent = t.upload
   $('more').setAttribute('aria-label', t.more)
   $('more').title = t.more
   // The mode toggle is an icon; its words are its name and tooltip.
-  for (const mode of ['edit', 'split', 'preview']) {
+  // The pencil's words are its file's (`applyMode`): a read-only one's makes a copy.
+  for (const mode of ['split', 'preview']) {
     $(`mode-${mode}`).title = t[mode]
     $(`mode-${mode}`).setAttribute('aria-label', t[mode])
   }
+  labelPencil()
   for (const fmt of ['bold', 'italic', 'code', 'link']) {
     $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
     $(`fmt-${fmt}`).title = t[fmt]
@@ -832,6 +889,7 @@ function renderChrome() {
   $('empty-draft-label').textContent = t.emptyDraft
   $('json-apply').textContent = t.apply
   $('json-discard').textContent = t.discard
+  showSyncWord()
 }
 
 // ─── list ───────────────────────────────────────────────────────────────────
@@ -1002,7 +1060,8 @@ async function listDownTo(folder) {
 }
 
 async function listFolder(folder, again = false) {
-  if (!inWorkspace() || !copyOf() || (!again && state.listed.has(folder))) return showList()
+  // A folder above the working copy has no change feed: it is read each time it is entered.
+  if (!inWorkspace() || !copyOf() || (!again && !outsideFolder(folder) && state.listed.has(folder))) return showList()
   const copy = copyOf()
   const workspace = copy.id
   let listed
@@ -1020,7 +1079,7 @@ async function listFolder(folder, again = false) {
   const parent = folder || null
   state.listed.add(folder)
   // Where a tree is watched one folder at a time, a folder is heard once it is named.
-  if (folder && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
+  if (folder && !outsideFolder(folder) && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
   // Another folder's answer says nothing of an error about the one on screen.
   if (folder === (state.folder ?? '')) state.listError = null
   state.entries = [...state.entries.filter((entry) => (entry.parentId ?? null) !== parent), ...listed]
@@ -1115,28 +1174,39 @@ function relativeTime(iso) {
 const changedAt = (entry) => entry.updatedAt ?? entry.createdAt
 
 const isFolder = (entry) => entry.type === 'folder'
-// App data is what an App's tab names as its chatFile (entry.appState, from its declaration); a file claimed by suffix is a person's.
-const visibleEntry = (entry) => state.showAppData || !entry.appState
+// Hidden until 「显示隐藏文件」: a chat file whose name starts with a dot, or inside such a folder (.appdata, where Apps
+// keep their data), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
+// its declaration). A file claimed by suffix is a person's.
+// A working copy is the machine's own folder, shown as it is there: only a chat's files are hidden this way.
+const hiddenName = (entry) => !inCopy(entry) && [entry.name ?? '', ...(entry.path ?? '').split('/')].some((part) => part.startsWith('.'))
+const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hiddenName(entry))
 
 async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
     const here = state.entries.find((entry) => entry.id === state.folder)
     const openIn = !onThisComputer() ? [] : here ? openInActions(here) : folderOpenIn(copyOf().id)
-    const make = canWriteHere() ? makeHereItems() : []
-    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn]
+    const make = canWriteHere() ? [{ text: state.t.new, children: makeHereItems() }] : []
+    const terminal = here || !copyOf() || state.ctx?.workspace ? [] : terminalItems(copyOf().id)
+    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn, ...terminal]
     return items.length ? void toggleMenu($('new-doc'), items, { point: { x, y } }) : undefined
   }
-  if (!state.ctx?.chat || inWorkspace() || state.ctx.file || !canRead()) return
-  const chat = state.ctx.chat.id
+  if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
+}
+
+// A chat folder's own menu, on its empty space: whether hidden files show, and the folder's rules.
+async function chatFolderMenu(x, y, chat) {
   const show = !state.showAppData
   try {
-    const action = await gugu.showContextMenu({ x, y, items: [{ id: 'app-data', label: state.showAppData ? state.t.hideAppData : state.t.showAppData }] })
-    if (action !== 'app-data' || state.ctx?.chat?.id !== chat) return
+    const action = await gugu.showContextMenu({ x, y, items: [
+      { id: 'app-data', label: state.showAppData ? state.t.hideAppData : state.t.showAppData }, { id: 'rules', label: state.t.folderRules }] })
+    if (state.ctx?.chat?.id !== chat) return
+    if (action === 'rules') return void showRulesDialog()
+    if (action !== 'app-data') return
     const preference = await gugu.files.viewPreferences({ chat }, { showAppData: show })
     if (state.ctx?.chat?.id !== chat) return
     state.showAppData = preference.showAppData
     renderList()
-  } catch (error) { showBanner(failureText(error), 'error') }
+  } catch (error) { showBanner(failureText(error), 'error', false, error) }
 }
 // What is directly in each folder, made once per list of entries (state.entries is replaced, never changed in place): a
 // drawing of the list, and every dragover, asks it for every folder row.
@@ -1156,6 +1226,8 @@ function inside(folderId) {
 // Where an entry is from the top, by its folders' names as the list has them now: an entry's own `path` was read with it,
 // and a folder above it renamed or moved since leaves that stale (only the changed row is read again).
 function pathOf(entry) {
+  // Above the working copy a row is named by its path on the machine, `C:\Users\…` on Windows (`@@@above-the-copy`).
+  if (outsideFolder(entry.id)) return entry.id
   const names = []
   for (let at = entry, hops = 0; at && hops <= 64; hops++) {
     names.unshift(at.name)
@@ -1199,7 +1271,7 @@ function renderList() {
   // The folder on screen is gone (deleted, or no longer seen): back to the top. A working copy's may not have been reached
   // yet: only the list of the one above says.
   const heardOf = !inWorkspace() || state.listed.has(state.folder?.includes('/') ? state.folder.slice(0, state.folder.lastIndexOf('/')) : '')
-  if (state.folder && !state.listing && heardOf && !state.entries.some((e) => e.id === state.folder)) state.folder = null
+  if (state.folder && !outsideFolder(state.folder) && !state.listing && heardOf && !state.entries.some((e) => e.id === state.folder)) state.folder = null
   renderCrumbs()
   if (!state.root) return
   const choosing = inWorkspace() && !copyOf()
@@ -1227,7 +1299,9 @@ function renderList() {
   const filtering = Object.values(state.filters).some(Boolean)
   // Another order, a kind or a filter is about every file of the folder: the rest of it is read first.
   // (One whose read failed says so in the banner, and shows what it has.)
-  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering)
+  // A file asked to be shown (`state.reveal`) and not read yet is further down the folder: the rest is read for it too.
+  const revealed = state.reveal && !needle ? state.entries.find((e) => e.id === state.reveal && (e.parentId ?? '') === here) : undefined
+  const wantsAll = partial && !state.more.get(here).failed && (state.sort !== 'recent' || state.kind !== 'all' || filtering || (!!state.reveal && !revealed))
   if (wantsAll) void readMore(here, true)
   if (wantsAll || (!shown.length && canRead() && !state.listError && !state.listed.has(state.folder ?? ''))) {
     list.replaceChildren()
@@ -1253,6 +1327,12 @@ function renderList() {
   // other orders: every file, one list. A long section shows its first SECTION_ROWS with 「再显示 N 条」 under them.
   const drawn = []
   const draw = (entries) => { for (const entry of entries) { rows.push(item(entry)); drawn.push(entry) } }
+  // Its section is opened for it, in full: it is drawn wherever it falls.
+  if (revealed) {
+    const key = fileUnavailable(revealed) ? unavailableState(revealed) : sectionOf(changedAt(revealed), now).key
+    state.closedSections.delete(key)
+    state.openSections.add(key)
+  }
   if (state.sort === 'recent') {
     const sections = []
     for (const entry of files) {
@@ -1288,8 +1368,13 @@ function renderList() {
   // 多选: what is picked stays picked while it is on screen; the order a range runs along is the order drawn (a folded
   // section, or the rows past 「再显示」, are not on screen: neither picked nor in a range).
   state.order = drawn.map((e) => e.id)
+  // The file asked to be shown, drawn (or the folder read to its end without it): it is the one picked, in sight.
+  const shownRow = revealed && state.order.includes(revealed.id) ? revealed.id : null
+  if (shownRow) state.picked = new Set([shownRow])
+  if (revealed || (state.reveal && !partial && !state.listing)) state.reveal = null
   for (const id of state.picked) if (!state.order.includes(id)) state.picked.delete(id)
   renderPicks()
+  if (shownRow) [...list.querySelectorAll('li.file')].find((li) => li.dataset.id === shownRow)?.scrollIntoView({ block: 'center' })
   // A row's menu goes with its row (the list is drawn anew when the workspace changes).
   if (state.menuAnchor && !state.menuAnchor.isConnected) closeMenu()
   if (state.details) {
@@ -1516,7 +1601,7 @@ function sortMenu() {
 
 // Where the list is: the way up and each folder from the top; a press goes there, a dropped file moves there. A computer's
 // folder always says which folder it is (its path when this machine can tell, else the machine); a chat's folder has nothing
-// to say at its top. Up stops at the top: a working copy is all a page may read of its computer (working-copy-files.ts).
+// to say at its top. Up goes on past a working copy's top, through its machine's folders, only read (`@@@above-the-copy`).
 function renderCrumbs() {
   const nav = $('crumbs')
   const t = state.t
@@ -1533,9 +1618,11 @@ function renderCrumbs() {
   const up = document.createElement('button')
   up.type = 'button'
   up.className = 'back'
+  // An icon only, named on hover (design review 12-06): a word here read as the path's first folder.
   up.innerHTML = '<gugu-icon name="chevron-left"></gugu-icon>'
-  up.append(Object.assign(document.createElement('span'), { textContent: t.up }))
-  up.disabled = !state.folder && !(choosesFolder() && copyOf())
+  up.title = t.up
+  up.setAttribute('aria-label', t.up)
+  up.disabled = outsideFolder(state.folder) ? !parentPath(state.folder) : !state.folder && !(choosesFolder() && copyOf()) && !aboveCopy()
   up.onclick = goUp
   const crumb = (text, folderId, current) => {
     const button = document.createElement('button')
@@ -1556,6 +1643,24 @@ function renderCrumbs() {
     return
   }
   const copy = inWorkspace() ? copyOf() : null
+  const lead = choosing ? [Object.assign(crumb(t.workingCopy, null, false), { onclick: () => pickFolder(null) }), Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' })] : []
+  if (outsideFolder(state.folder)) {
+    // Above the working copy: each folder of the path from its machine's top, the working copy's own among them.
+    const path = []
+    for (let at = state.folder; at; at = parentPath(at)) path.unshift(at)
+    const parts = [up, ...lead]
+    const separator = state.folder.includes('\\') && !state.folder.includes('/') ? '\\' : '/'
+    path.forEach((at, i) => {
+      if (i > 1) parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: separator }))
+      parts.push(crumb(i ? at.replace(/[/\\]+$/, '').split(/[/\\]/).pop() : at, at, i === path.length - 1))
+    })
+    parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
+    nav.replaceChildren(...parts)
+    nav.hidden = false
+    if (nav.dataset.path !== state.folder) nav.scrollLeft = nav.scrollWidth
+    nav.dataset.path = state.folder
+    return
+  }
   const home = crumb(rootName(), null, !state.folder)
   if (copy?.root) {
     home.classList.add('crumb-root')
@@ -1567,7 +1672,7 @@ function renderCrumbs() {
       toggleMenu(home, items, { point: { x: event.clientX, y: event.clientY } })
     })
   }
-  const parts = choosing ? [up, Object.assign(crumb(t.workingCopy, null, false), { onclick: () => pickFolder(null) }), Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }), home] : [up, home]
+  const parts = [up, ...lead, home]
   trail.forEach((folder, i) => {
     parts.push(Object.assign(document.createElement('span'), { className: 'crumb-sep', textContent: '/' }))
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
@@ -1669,8 +1774,8 @@ function renderFolderChoice() {
     meta.append(where)
     open.append(title, meta)
     li.append(open)
-    if (folder.thisMachine) li.addEventListener('contextmenu', (event) => {
-      const items = folderOpenIn(folder.workspace)
+    li.addEventListener('contextmenu', (event) => {
+      const items = [...(folder.thisMachine ? folderOpenIn(folder.workspace) : []), ...terminalItems(folder.workspace)]
       if (!items.length) return
       event.preventDefault()
       toggleMenu(open, items, { point: { x: event.clientX, y: event.clientY } })
@@ -1681,6 +1786,8 @@ function renderFolderChoice() {
 
 function goUp() {
   if (!state.folder && inWorkspace() && choosesFolder()) return pickFolder(null)
+  if (!state.folder) return aboveCopy() && enterFolder(aboveCopy())
+  if (outsideFolder(state.folder)) return parentPath(state.folder) && enterFolder(parentPath(state.folder))
   enterFolder(state.entries.find((e) => e.id === state.folder)?.parentId ?? null)
 }
 
@@ -1709,7 +1816,16 @@ function holdBack(want) {
   })
 }
 
+// A path back into the working copy is its folder there; any other folder stays as it is named.
+function copyFolderOf(folderId) {
+  const root = outsideFolder(folderId) && inWorkspace() ? copyOf()?.root : null
+  if (root && folderId === root) return null
+  if (root && folderId.startsWith(root) && /^[/\\]/.test(folderId.slice(root.length))) return folderId.slice(root.length + 1).replace(/\\/g, '/')
+  return folderId
+}
+
 function enterFolder(folderId) {
+  folderId = copyFolderOf(folderId)
   hideBanner()
   clearPicks()
   state.folder = folderId
@@ -1719,8 +1835,11 @@ function enterFolder(folderId) {
     $('filter-clear').hidden = true
   }
   showSearch(false)
-  renderList()
   $('file-list').scrollTop = 0
+  // A chat folder found by a search whose way up is not read yet: read as a page left in it is (refreshList), the folders
+  // above it with it. Drawn before that, it is not among what was read and would be taken for gone.
+  if (!inWorkspace() && state.root === 'chat' && folderId && !state.entries.some((e) => e.id === folderId)) return void refreshList()
+  renderList()
   // A folder is read when it is entered, once (a chat's again on a refresh).
   if (inWorkspace()) void listFolder(folderId ?? '')
   else if (state.root === 'chat') readChatFolder(folderId ?? '')
@@ -1778,7 +1897,7 @@ async function moveTo(entry, folderId) {
     await gugu.files.move(entry, { folder: folderId ?? '' })
   } catch (error) {
     // Not moved: the row stays where it is, with the banner saying why.
-    return showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name: entry.name }) : failureText(error), 'error')
+    return showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name: entry.name }) : failureText(error), 'error', false, error)
   }
   if (inWorkspace()) await readAgain(entry, folderId ?? '')
   await refreshList()
@@ -1798,7 +1917,7 @@ async function showMoveDialog(entry) {
       state.entries = entries
     } catch (error) {
       if (state.current === current && state.ctx.file?.id === file.id && state.ctx.chat?.id === chat) {
-        showBanner(error.code === 'denied' ? state.t.denied : failureText(error), 'error')
+        showBanner(error.code === 'denied' ? state.t.denied : failureText(error), 'error', false, error)
       }
       return
     }
@@ -1815,7 +1934,8 @@ async function showMoveDialog(entry) {
   const off = new Set(isFolder(entry) ? [entry.id, ...under(entry.id).map((e) => e.id)] : [])
   const rows = []
   const add = (folderId, depth) => {
-    for (const folder of inside(folderId).filter(isFolder).sort(folderOrder)) {
+    // A hidden folder is a place to move to only while hidden files are shown, as it is in the list.
+    for (const folder of inside(folderId).filter(isFolder).filter(visibleEntry).sort(folderOrder)) {
       if (off.has(folder.id)) continue
       rows.push({ id: folder.id, name: shownName(folder), depth })
       add(folder.id, depth + 1)
@@ -1850,6 +1970,101 @@ async function showMoveDialog(entry) {
 function closeMoveDialog() {
   $('move-dialog').hidden = true
   $('move-targets').replaceChildren()
+}
+
+// 「文件夹规则」: the chat folder's rules as their text. Every member reads them; whoever may change them (the database
+// says: a group's owner and admins, either side of a private chat) saves the whole text, at the revision it was read at.
+async function showRulesDialog(refused = null) {
+  const chat = state.ctx?.chat?.id
+  if (!chat) return
+  let read, cm
+  try {
+    [read, cm] = await Promise.all([gugu.files.rules({ chat }), editorKit()])
+  } catch (error) {
+    return showBanner(failureText(error), 'error')
+  }
+  if (state.ctx?.chat?.id !== chat) return
+  state.rules = { chat, revision: read.revision }
+  // The statement that refused, where it still is: rules someone changed since are shown as they are now, unmarked.
+  const lines = read.rules.split('\n')
+  const said = refused && String(refused.rule ?? '').split('\n')[0].trim()
+  const at = said && lines[refused.line - 1]?.includes(said) ? refused.line : 0
+  rulesEditor(cm, read.rules, read.canEdit, at)
+  $('rules-hint').textContent = [state.t.rulesHint, ...(read.canEdit ? [] : [state.t.rulesReadOnly]), ...(refused && !at ? [state.t.rulesMoved] : [])].join('\n')
+  $('rules-save').hidden = !read.canEdit
+  $('rules-cancel').textContent = read.canEdit ? state.t.cancel : state.t.close
+  $('rules-error').hidden = true
+  $('rules-dialog').hidden = false
+  state.rulesView.focus()
+  if (at) state.rulesView.dispatch({ effects: cm.EditorView.scrollIntoView(state.rulesView.state.doc.line(at).from, { y: 'center' }) })
+}
+
+// The rules as an editor of the App's own kind, for its line numbers: a refusal names its statement by line, and a
+// long statement wraps. Each opening is a new text (its own undo); `marked` is the line of the statement that refused
+// what was just tried, shown until the text changes (after which a line number no longer says which statement).
+function rulesEditor(cm, text, editable, marked) {
+  const mark = new cm.state.Compartment()
+  const refusedLine = (doc) => cm.EditorView.decorations.of(cm.view.Decoration.set([cm.view.Decoration.line({ class: 'cm-rule-refused' }).range(doc.line(marked).from)]))
+  const start = cm.EditorState.create({
+    doc: text,
+    extensions: [
+      cm.minimalSetup,
+      cm.view.lineNumbers(),
+      cm.EditorView.lineWrapping,
+      editorTheme(cm, false),
+      cm.view.placeholder(state.t.rulesExample),
+      cm.EditorState.readOnly.of(!editable),
+      cm.EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+      mark.of([]),
+      cm.EditorView.updateListener.of((update) => {
+        if (update.docChanged && mark.get(update.state)?.length !== 0) update.view.dispatch({ effects: mark.reconfigure([]) })
+      }),
+    ],
+  })
+  state.rulesView ??= new cm.EditorView({ parent: $('rules-text') })
+  state.rulesView.setState(start)
+  $('rules-text').toggleAttribute('data-read-only', !editable)
+  if (marked) state.rulesView.dispatch({ effects: mark.reconfigure(refusedLine(start.doc)) })
+}
+
+function closeRulesDialog() {
+  $('rules-dialog').hidden = true
+  state.rules = null
+}
+
+// Why rules were not saved: where the text does not parse (in Chinese, the database's sentence as rules-messages.js
+// puts it), that someone else saved first, or the refusal as it is.
+function rulesRefusalText(error) {
+  if (error.detail?.reason !== 'rules-syntax') return error.code === 'content-changed' ? state.t.rulesChanged : failureText(error)
+  const message = (isZh(state.ctx?.locale) && rulesMessageZh(error.detail.message)) || error.detail.message
+  return fmt(state.t.rulesSyntax, { ...error.detail, message })
+}
+
+// The caret goes where the text does not parse. The database counts a column in characters, the editor in UTF-16 units.
+function showRulesMistake({ line, column }) {
+  const view = state.rulesView
+  if (!(line >= 1 && line <= view.state.doc.lines)) return
+  const row = view.state.doc.line(line)
+  const at = row.from + Array.from(row.text).slice(0, Math.max(0, column - 1)).join('').length
+  view.dispatch({ selection: { anchor: at }, effects: state.cm.EditorView.scrollIntoView(at, { y: 'center' }) })
+  view.focus()
+}
+
+async function saveRules() {
+  const open = state.rules
+  if (!open || $('rules-save').disabled) return
+  $('rules-save').disabled = true
+  const saved = await gugu.files.setRules({ chat: open.chat }, state.rulesView.state.doc.toString(), { revision: open.revision }).then(() => null, (error) => error)
+  $('rules-save').disabled = false
+  if (state.rules !== open) return
+  if (saved) {
+    $('rules-error').textContent = rulesRefusalText(saved)
+    $('rules-error').hidden = false
+    if (saved.detail?.reason === 'rules-syntax') showRulesMistake(saved.detail)
+    return
+  }
+  closeRulesDialog()
+  showBanner(state.t.rulesSaved, 'info')
 }
 
 function folderMark() {
@@ -1910,13 +2125,13 @@ function fileMark(entry) {
 
 // ─── thumbnails ─────────────────────────────────────────────────────────────
 // An image is read as any image file is (files.open read-only, its blob), drawn small once, and kept for this page by
-// its id and version; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
+// its id and when it last changed; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
 // read for its picture (that would upload it), nor one of a working copy on another machine (`wantsThumb`'s `far`): it
 // keeps its suffix.
 const farCopy = () => !!copyOf()?.deviceId || copyOf()?.thisMachine === false
 const thumbHere = (entry) => wantsThumb(entry, inCopy(entry) && farCopy())
 
-const thumbs = new Map() // `${id}:${version}` → Promise<object URL | null>
+const thumbs = new Map() // `${id}:${updatedAt}` → Promise<object URL | null>
 const thumbWaiting = []
 let thumbsReading = 0
 const thumbSeen = typeof IntersectionObserver === 'function'
@@ -1931,7 +2146,7 @@ const thumbSeen = typeof IntersectionObserver === 'function'
 
 function thumbInto(el, entry) {
   if (!thumbSeen) return
-  const key = `${entry.id}:${entry.version ?? ''}`
+  const key = `${entry.id}:${entry.updatedAt ?? ''}`
   const draw = (url) => {
     if (!url) return
     el.style.backgroundImage = `url("${url}")`
@@ -2007,7 +2222,7 @@ const offline = (entry) => entry.storedOn?.online === false && !entry.keep
 // it is on is read afresh then, never from the list as it was loaded: the list is read again to show it.
 async function navigate(delta) {
   try { return await gugu.navigation.go(delta) }
-  catch (error) { showBanner(failureText(error), 'error'); return false }
+  catch (error) { showBanner(failureText(error), 'error', false, error); return false }
 }
 window.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
@@ -2024,6 +2239,16 @@ window.addEventListener('mouseup', (event) => {
 function openFile(entry, intent = 'navigate') {
   if (entry.storedOn) void refreshList()
   return openInHost(entry, false, intent)
+}
+
+// A read-only file (entry.readOnly): a lock at the row's end, what it means on hover.
+function readOnlyMark() {
+  const mark = Object.assign(document.createElement('span'), { className: 'file-lock', title: state.t.readOnlyFile })
+  mark.setAttribute('aria-label', state.t.readOnly)
+  const lock = document.createElement('gugu-icon')
+  lock.setAttribute('name', 'lock')
+  mark.append(lock)
+  return mark
 }
 
 // A cloud copy kept for a while (entry.keep.expiresAt): how long it has left, faint (owner 10-28) — the day it goes on hover.
@@ -2173,12 +2398,13 @@ function listItem(entry, now = new Date(Date.now())) {
   } else {
     // DataTransfer is writable only during dragstart, before any asynchronous host answer.
     void gugu.linkTo({ kind: 'file', file: entry }).then((link) => drag(link, true))
-      .catch((error) => showBanner(failureText(error), 'error'))
+      .catch((error) => showBanner(failureText(error), 'error', false, error))
   }
   if (folder) dropOnto(li, entry.id)
   // At the row's end: how long its cloud copy has left, and the machine it stays on.
   li.append(open)
-  const marks = [expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
+  // Above the working copy every file is read-only and the path line says so once (`@@@above-the-copy`): no lock per row.
+  const marks = [entry.readOnly && !outsideFolder(entry.id) ? readOnlyMark() : null, expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
   if (marks.length) {
     const box = Object.assign(document.createElement('span'), { className: 'file-marks' })
     box.append(...marks)
@@ -2226,10 +2452,10 @@ function gridItem(entry, now) {
 
 // File rows and grid cells use the page's existing menu, with the same actions and permission checks.
 // Whether this person may delete a file, asked as its menu opens (a list does not carry it: a whole folder's answer cost
-// seconds before its first row). One answer per version of the entry: a change to it is a new version, asked again.
-const deletable = new Map() // `${id}:${version}` → Promise<boolean>
+// seconds before its first row). One answer per content of the entry: a change to it (its updatedAt) is asked again.
+const deletable = new Map() // `${id}:${updatedAt}` → Promise<boolean>
 const deletableSaid = new Map() // the same key → the answer, once it is back
-const deletableKey = (entry) => `${entry.id}:${entry.version}`
+const deletableKey = (entry) => `${entry.id}:${entry.updatedAt}`
 function mayDelete(entry) {
   if (!canWriteHere(entry) || entry.systemRole) return Promise.resolve(false)
   const key = deletableKey(entry)
@@ -2255,7 +2481,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
   const readOnly = state.current?.entry.id === entry.id && state.current.file.readOnly
   const writable = canWriteHere(entry) && !entry.systemRole && !readOnly
   const touch = !!touchPane?.matches
-  const failed = (error) => showBanner(failureText(error), 'error')
+  const failed = (error) => showBanner(failureText(error), 'error', false, error)
   const copied = (text) => gugu.clipboard.writeText(text).then(() => showBanner(t.copied, 'info'), failed)
   // The keys a row of the list answers to (fileMenu's keydown); the open file's ⋯ has no row.
   const key = (hotkey) => (head ? {} : { hotkey })
@@ -2277,8 +2503,10 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
+    // A read-only file's way to change: a writable copy of it, opened in a new tab.
+    ...(copiesToChange(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
-    ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
+    ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
     ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
@@ -2317,17 +2545,33 @@ const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !==
 // Asked again with each context: settings can change the list, and main keeps the scan of what is installed.
 const hearOpenInApps = () => {
   if (!gugu.files.openInApps || !(onThisComputer() || chatFolders().some((folder) => folder.thisMachine))) return
-  gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error'))
+  gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error', false, error))
 }
 function openInPrograms(ref) {
   if (touchPane?.matches) return []
-  const failed = (error) => showBanner(failureText(error), 'error')
+  const failed = (error) => showBanner(failureText(error), 'error', false, error)
   return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).catch(failed) }))
 }
 const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text: state.t.openIn, children: openInPrograms(ref) }] : [])
 const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
 // A working copy's own folder is named `.` there (files.openIn).
 const folderOpenIn = (workspace) => openInItems({ workspace, id: '.' })
+
+// Asked again with each context: the terminal switch and a machine's link change.
+function hearTerminalOffers() {
+  const ctx = state.ctx
+  const ask = gugu.files.terminalOffer
+  const folders = ask && !ctx?.workspace && !touchPane?.matches ? chatFolders(ctx) : []
+  if (!folders.length && !state.terminalOffers.size) return
+  Promise.all(folders.map((folder) => ask({ workspace: folder.workspace }).then((offer) => [folder.workspace, offer])))
+    .then((offers) => { if (state.ctx === ctx) state.terminalOffers = new Map(offers.filter(([, offer]) => offer)) },
+      (error) => showBanner(failureText(error), 'error', false, error))
+}
+function terminalItems(workspace) {
+  const offer = state.terminalOffers.get(workspace)
+  if (!offer) return []
+  return [{ text: state.t.openTerminal, fold: true, ...(offer.ok ? {} : { disabled: true, title: offer.reason }), run: () => gugu.files.openTerminal({ workspace }) }]
+}
 
 const COPY_CONTENT_MAX_BYTES = 10 * 1024 * 1024
 async function copyContent(entry, copied) {
@@ -2340,7 +2584,7 @@ async function copyContent(entry, copied) {
       file.close()
     }
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2351,7 +2595,7 @@ const makeHereItems = (then = () => {}) => [
   { text: state.t.upload, disabled: state.uploading, run: () => { then(); pickUpload() } },
 ]
 
-// Preserve the existing immediate-open and per-version deletion authorization for both entry points.
+// Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
   toggleMenu(anchor, items(said === true), { ...context, entry })
@@ -2459,7 +2703,7 @@ async function downloadEntry(entry) {
     if (saved?.skipped) showBanner(counted('savedSkipped', { name: entry.name, n: saved.skipped.length, names: saved.skipped.join(', ') }), 'info')
     else if (row && saved) showBanner(fmt(state.t.saved, { name: entry.name }), 'info')
   } catch (error) {
-    if (!row?.signal.aborted) showBanner(failureText(error), 'error')
+    if (!row?.signal.aborted) showBanner(failureText(error), 'error', false, error)
   } finally {
     row?.done()
   }
@@ -2500,7 +2744,7 @@ async function copyLink(entry, at) {
     await gugu.clipboard.writeText(await gugu.linkTo(at ? { kind: 'file', file: entry, at } : { kind: 'file', file: entry }))
     showBanner(state.t.linkCopied, 'info')
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2519,7 +2763,7 @@ async function openInHost(entry, ask = false, intent = 'navigate') {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
     await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
   } catch (error) {
-    if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error')
+    if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)
   } finally {
     if (attempt && state.openingImage === attempt) {
       state.openingImage = undefined
@@ -2560,7 +2804,7 @@ function startRename(li, entry) {
       try {
         await gugu.files.rename(entry, name)
       } catch (error) {
-        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error')
+        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error', false, error)
       }
       if (inWorkspace()) readAgain(entry)
     }
@@ -2590,7 +2834,7 @@ async function createDoc() {
     await openInHost(entry)
     await refreshList()
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2605,7 +2849,7 @@ async function createFolder() {
     const li = $('file-list').querySelector(`[data-id="${CSS.escape(entry.id)}"]`)
     if (li) startRename(li, state.entries.find((e) => e.id === entry.id) ?? entry)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2645,7 +2889,7 @@ function startCreate(kind) {
       busy = false
       input.setAttribute('aria-invalid', 'true')
       input.focus()
-      showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error')
+      showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error', false, error)
     }
   }
   input.onkeydown = (event) => {
@@ -2685,7 +2929,7 @@ function uploadDropped(transfer, folder) {
     try {
       for (const root of roots) await walk(root, '', files, folders)
     } catch (error) {
-      return showBanner(failureText(error), 'error')
+      return showBanner(failureText(error), 'error', false, error)
     }
     await uploadToCopy(files, folder, folders)
   })()
@@ -2725,7 +2969,7 @@ async function uploadToCopy(files, folder, folders = []) {
     }
     if (!row.signal.aborted) showBanner(fmt(t.uploaded, { name: files.length === 1 ? files[0].path : String(files.length) }), 'info')
   } catch (error) {
-    if (!row.signal.aborted) showBanner(failureText(error), 'error')
+    if (!row.signal.aborted) showBanner(failureText(error), 'error', false, error)
   } finally {
     row.done()
     state.uploading = false
@@ -2771,7 +3015,7 @@ async function uploadFiles(place = { chat: state.ctx.chat.id, ...(state.folder ?
   } catch (error) {
     // A partial failure rejects too, after the rest are stored: the list shows what arrived.
     await refreshList()
-    showBanner(error.code === 'too-large' ? fmt(state.t.uploadTooLarge, { e: error.message }) : failureText(error), 'error')
+    showBanner(error.code === 'too-large' ? fmt(state.t.uploadTooLarge, { e: error.message }) : failureText(error), 'error', false, error)
   } finally {
     state.uploading = false
   }
@@ -2780,7 +3024,7 @@ async function uploadFiles(place = { chat: state.ctx.chat.id, ...(state.folder ?
 // A name that was already there (子文件夹): the folder kept both — the database gave the new one 「 (n)」. The host says
 // which file it clashed with (`clashWith`): this page never guesses from a name (a file picked as 「photo (2).jpg」 is just
 // that; an NFD name from macOS is the same name). Asked once the files are in: keep both, or put the new content in the
-// old file (its next version; a text file cannot be replaced, so its new copy can only be dropped).
+// old file (its new content; a text file cannot be replaced, so its new copy can only be dropped).
 function askAboutNames(arrived, before) {
   const t = state.t
   const clashes = []
@@ -2818,7 +3062,7 @@ function askAboutNames(arrived, before) {
           if (!$('conflict-list').children.length) finish()
           else remainingChoice()
         } catch (error) {
-          showBanner(failureText(error), 'error')
+          showBanner(failureText(error), 'error', false, error)
         }
         await refreshList()
         for (const b of $('conflicts').querySelectorAll('button')) b.disabled = false
@@ -2853,7 +3097,7 @@ async function removeFile(entry) {
     await gugu.files.remove(entry)
     if (inWorkspace()) readAgain(entry)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
   await refreshList()
 }
@@ -2931,8 +3175,11 @@ async function openHanded(maxBytes) {
       else showDownloadOnly(entry)
       return
     }
-    const current = { entry: file.entry, file, view: null, unbind: null, offs: [] }
+    // A text file is edited in place, every keystroke shared as it is typed; a JSON object's changes wait for Apply.
+    const current = { entry: file.entry, file, view: null, unbind: null, offs: [], liveText: file.type === 'text' }
     state.current = current
+    // Its pencil is this file's: to edit it, to copy a read-only one, or none (`applyMode`).
+    applyMode()
     showDoc(file.entry)
     watchStatus(current)
     watchPresence(current)
@@ -3047,7 +3294,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
 
 const noteDraftFailure = (error) => void gugu.reportError(`Unsaved edits were not kept for after a crash: ${error.message}`, { level: 'hint' })
 
-/** A chat's file goes back as its next version, `files.replace`; a working copy's as itself, wherever it is. */
+/** A chat's file goes back as its new content, `files.replace`; a working copy's as itself, wherever it is. */
 function wholeFileCalls(current) {
   const ref = () => current.entry
   if (current.entry.workspace) {
@@ -3110,9 +3357,8 @@ async function openWhole(entry, token, maxBytes, first = null) {
   if (loaded.kind === 'binary') return showDownloadOnly(entry)
   if (loaded.kind === 'too-large') return showTooLarge(entry, loaded.totalSize)
   current.source = source
-  // A version handed (a message's attachment, a `?v=` link) is that snapshot: it is read, never written back over the file.
-  const snapshot = state.ctx.file?.id === entry.id && state.ctx.file.version !== undefined
-  const readOnly = first?.exact === false || !canWriteHere(entry) || snapshot
+  // A read-only file (a message's attachment, one made so) is read, never written back: its way to change is a copy.
+  const readOnly = first?.exact === false || !canWriteHere(entry) || entry.readOnly
   current.file = bufferFile(cm, entry, loaded.initial, readOnly, source)
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
@@ -3208,6 +3454,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
+  showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
   if (current.saveFailedShown && !source.dirty) {
@@ -3426,7 +3673,7 @@ async function cite(current, picks) {
     // Words picked go with the selection; a block cited from its menu had none on screen to drop.
     if (picks.some((pick) => pick.text)) dropSelection()
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -3660,7 +3907,7 @@ function showBlockHandle(event) {
   if (handleFrame === null) handleFrame = requestAnimationFrame(() => {
     try { placeBlockHandle() } catch (error) {
       hideBlockHandle(true)
-      showBanner(failureText(error), 'error')
+      showBanner(failureText(error), 'error', false, error)
     }
   })
 }
@@ -3752,7 +3999,7 @@ function resolvedRange(current, range) {
 
 function blockAction(run) {
   return async () => {
-    try { return await run() } catch (error) { showBanner(failureText(error), 'error') }
+    try { return await run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }
 }
 
@@ -3816,7 +4063,7 @@ function changeBlock(current, range, change, userEvent = 'input.complete') {
     view.focus()
     hideBlockHandle(true)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -3918,7 +4165,7 @@ function contentMenu(event, inPreview) {
       ...(current.file.type === 'text' ? {} : { code: true }),
     } } : {}),
     ...(under ? { place: placeAt(under) } : {}),
-  }).catch((error) => showBanner(failureText(error), 'error'))
+  }).catch((error) => showBanner(failureText(error), 'error', false, error))
 }
 
 // The source lines of the reading's top-level block under a point.
@@ -4018,6 +4265,7 @@ function mountJson(current) {
           if (!update.docChanged || reloading) return
           dirty = true
           document.body.classList.add('json-dirty')
+          showSyncWord()
         }),
       ],
     })
@@ -4032,6 +4280,7 @@ function mountJson(current) {
       }
       dirty = false
       document.body.classList.remove('json-dirty')
+      showSyncWord()
       hideBanner()
     }
     current.offs.push(file.onChange(({ local, entry }) => {
@@ -4076,6 +4325,7 @@ function watchStatus(current) {
     const badge = $('doc-status')
     badge.dataset.status = status
     badge.textContent = file.readOnly && status === 'online' ? t.readOnly : status === 'offline' ? t.offline : ''
+    showSyncWord()
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
     else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
@@ -4133,6 +4383,7 @@ function watchPresence(current) {
 function showDoc(entry) {
   reveal()
   document.body.classList.remove('gone', 'json-dirty', 'binary')
+  $('doc-sync').textContent = ''
   document.body.dataset.state = 'doc'
   $('doc-title').textContent = entry.name
   $('doc-message').hidden = true
@@ -4162,6 +4413,7 @@ async function showDocPath(entry) {
   const nav = $('doc-path')
   nav.hidden = true
   nav.replaceChildren()
+  fitDocPath()
   if (!entry.workspace || !document.body.classList.contains('host-opened')) return
   const root = await workingCopyRoot(entry.workspace)
   const path = absolutePathOf(entry)
@@ -4171,14 +4423,45 @@ async function showDocPath(entry) {
   parts.pop()
   nav.title = path
   parts.forEach((part, index) => {
-    const here = parts.slice(0, index + 1).join(separator)
-    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : null
-    const segment = folder === null
-      ? Object.assign(document.createElement('span'), { textContent: part })
-      : Object.assign(document.createElement('button'), { type: 'button', textContent: part, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
-    nav.append(segment, Object.assign(document.createElement('span'), { textContent: separator }))
+    const joined = parts.slice(0, index + 1).join(separator)
+    // The machine's top is `/` or a drive's root `C:\`: a bare `C:` is no path above the copy, it is the drive's current folder.
+    const here = !joined || /^[A-Za-z]:$/.test(joined) ? joined + separator : joined
+    // A folder above the working copy is listed by its path there (`@@@above-the-copy`).
+    const folder = root && (here === root || here.startsWith(root + separator)) ? here.slice(root.length + 1).split(separator).join('/') : here
+    // The machine's top is its own segment, written as the list's path line writes it: `/ Users / mac1 /`.
+    const segment = Object.assign(document.createElement('button'), { type: 'button', textContent: part || separator, onclick: () => void gugu.files.openWith({ workspace: entry.workspace, folder }).catch((error) => showBanner(failureText(error), 'error', true)) })
+    nav.append(segment)
+    if (part) nav.append(Object.assign(document.createElement('span'), { className: 'doc-path-sep', textContent: separator }))
   })
   nav.hidden = false
+  fitDocPath()
+}
+
+// @@@doc-path-fit - the file's name is cut last (design review 12-06): where the row is short, the path's folders after
+// its top go into one 「…」 from the left; only when all of them are in it does the name give way (.doc-name-cut).
+function fitDocPath() {
+  const nav = $('doc-path')
+  const head = nav.closest('.doc-head')
+  nav.querySelector('.doc-path-more')?.remove()
+  head.classList.remove('doc-name-cut')
+  head.classList.toggle('doc-path-shown', !nav.hidden)
+  const folders = []
+  for (const el of nav.children) {
+    el.hidden = false
+    if (el.tagName === 'BUTTON') folders.push([el])
+    else folders.at(-1)?.push(el)
+  }
+  if (nav.hidden || folders.length < 2) return
+  const overflows = () => [...nav.children].reduce((width, el) => width + el.getBoundingClientRect().width, 0) > nav.clientWidth + 1
+  if (!overflows()) return
+  const more = Object.assign(document.createElement('span'), { className: 'doc-path-more' })
+  more.append('…', Object.assign(document.createElement('span'), { className: 'doc-path-sep', textContent: folders[1].at(-1).textContent }))
+  folders[0].at(-1).after(more)
+  for (const folder of folders.slice(1)) {
+    for (const el of folder) el.hidden = true
+    if (!overflows()) return
+  }
+  head.classList.add('doc-name-cut')
 }
 
 function showDocMessage(message) {
@@ -4188,6 +4471,7 @@ function showDocMessage(message) {
   document.body.classList.remove('json-dirty')
   $('doc-title').textContent = ''
   $('doc-status').textContent = ''
+  $('doc-sync').textContent = ''
   $('doc-message').hidden = false
   $('doc-message').textContent = message
   showEntry(null)
@@ -4240,22 +4524,75 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
-const failureText = (error) => machineSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+// A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
+const ruleSays = (error) => error.detail?.reason === 'folder-rule'
+  ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
+const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
-function showBanner(message, tone, sticky = false) {
+// What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
+// of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself
+// (not while the pointer is on it). The list keeps as much room below its last row as the card takes, so no row is
+// under it. `sticky` is a note about the open file as it stays (read-only, moved), a line above it. `error`: what
+// failed, when this says a failure: one a folder rule refused comes with the way to its rules.
+const NOTICE_MS = 5000
+let noticeLeaving = 0
+const noticeIcon = (name) => {
+  const icon = document.createElement('gugu-icon')
+  icon.setAttribute('name', name)
+  return icon
+}
+// As tall as the card and its distance from the bottom, while a card is over the list; the card's text may wrap.
+const noticeRoom = () => {
+  const card = $('list-banner')
+  const over = !card.hidden && card.dataset.kind === 'notice'
+  $('file-list').style.setProperty('--notice-room', over ? `${card.offsetHeight + 16}px` : '0px')
+}
+const noticeSize = window.ResizeObserver ? new ResizeObserver(noticeRoom) : null
+function showBanner(message, tone, sticky = false, error = null) {
   const banner = document.body.classList.contains('show-doc') || document.body.classList.contains('no-list') ? $('banner') : $('list-banner')
+  clearTimeout(noticeLeaving)
   banner.hidden = false
   banner.dataset.tone = tone
+  banner.dataset.kind = sticky ? 'note' : 'notice'
   if (sticky) banner.dataset.sticky = '1'
   else delete banner.dataset.sticky
   banner.textContent = message
+  banner.onpointerenter = banner.onpointerleave = null
+  if (sticky) return noticeRoom()
+  const mark = noticeIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
+  mark.className = 'banner-mark'
+  banner.prepend(mark)
+  if (error && ruleSays(error) && state.ctx?.chat?.id) {
+    const rules = document.createElement('button')
+    rules.type = 'button'
+    rules.className = 'banner-action'
+    rules.textContent = state.t.rulesSee
+    rules.onclick = () => void showRulesDialog(error.detail)
+    banner.append(' ', rules)
+  }
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.className = 'banner-close icon'
+  close.setAttribute('aria-label', state.t.close)
+  close.append(noticeIcon('x'))
+  close.onclick = hideBanner
+  banner.append(close)
+  noticeSize?.observe(banner)
+  noticeRoom()
+  if (tone === 'error') return
+  const leave = () => { noticeLeaving = setTimeout(() => { if (banner.dataset.kind === 'notice') hideBanner() }, NOTICE_MS) }
+  banner.onpointerenter = () => clearTimeout(noticeLeaving)
+  banner.onpointerleave = leave
+  leave()
 }
 
 function hideBanner() {
+  clearTimeout(noticeLeaving)
   for (const banner of [$('banner'), $('list-banner')]) {
     banner.hidden = true
     delete banner.dataset.sticky
   }
+  noticeRoom()
 }
 
 // Side by side needs room (style.css hides its button when narrow): there the choice is Source or Preview, and a
@@ -4264,6 +4601,16 @@ const narrowPane = window.matchMedia?.('(max-width: 640px)') ?? null
 const touchPane = window.matchMedia?.('(hover: none) and (pointer: coarse)') ?? null
 
 const readInHost = () => !!state.current && /\.(html?|csv|svg)$/i.test(state.current.entry.name)
+
+/** 「创建可写副本」: a read-only file's copy, beside it, opened in a new tab — the copy is the one to change. */
+async function writableCopyOf(entry) {
+  try {
+    const copy = await gugu.files.copy(entry)
+    await openFile(copy, 'newTab')
+  } catch (error) {
+    showBanner(failureText(error), 'error', false, error)
+  }
+}
 
 function setMode(mode) {
   // These are read in the host's file preview: their tab is there, one page of the same file.
@@ -4275,16 +4622,42 @@ function setMode(mode) {
   applyMode()
 }
 
+/** The pencil's icon and words for the file shown: true when it makes a writable copy (`copiesToChange`), not an editor. */
+function labelPencil() {
+  const copyInstead = !!state.current && copiesToChange(state.current.entry)
+  const edit = $('mode-edit')
+  edit.title = copyInstead ? state.t.writableCopy : state.t.edit
+  edit.setAttribute('aria-label', edit.title)
+  edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')
+  return copyInstead
+}
+
 function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
-  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item.
-  $('mode-edit').hidden = mode !== 'preview' || readInHost()
+  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
+  // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode, where it can
+  // (`copiesToChange`); where it cannot (one outside a working copy, not UTF-8, another machine's) it has none.
+  const copyInstead = labelPencil()
+  $('mode-edit').hidden = copyInstead ? false : mode !== 'preview' || readInHost() || !!state.current?.file?.readOnly
   $('mode-preview').hidden = mode === 'preview' && !readInHost()
   $('mode-split').hidden = true
   document.body.classList.toggle('read-in-host', readInHost())
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
+  showSyncWord()
+}
+
+/**
+ * What becomes of an edit, said beside 只读 / 离线 (design review 12-05): a live text is shared as it is typed (实时同步,
+ * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded. Nothing otherwise.
+ */
+function showSyncWord() {
+  const current = state.current
+  const t = state.t
+  const said = !!$('doc-status').textContent
+  const live = !!current?.liveText && current.file.status === 'online' && !current.file.readOnly && document.body.dataset.mode !== 'preview'
+  $('doc-sync').textContent = said || !current ? '' : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,
@@ -4306,8 +4679,8 @@ function toggleMenu(anchor, items, context = {}) {
     if (state.menuOpened !== opened) return
     closeMenu()
     if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
-    try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error') }
-  }, (error) => showBanner(failureText(error), 'error'))
+    try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
+  }, (error) => showBanner(failureText(error), 'error', false, error))
 }
 
 // ─── 多选 ───────────────────────────────────────────────────────────────────
@@ -4440,7 +4813,7 @@ async function downloadPicked() {
     const saved = await gugu.files.download(entries)
     if (typeof saved === 'number' && saved > 0) showBanner(counted('savedFiles', { n: saved }), 'info')
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -4519,7 +4892,7 @@ function lasso() {
 
 // ─── details ────────────────────────────────────────────────────────────────
 // A file's details (⋯ › 详情): beside the list where the pane is wide, over it where it is narrow (style.css) — what the row
-// says in full, where it is kept and for how long, and its versions (files.versions), with open, download and its message.
+// says in full, where it is kept and for how long, with open, download and its message.
 function showDetails(entry) {
   const t = state.t
   const same = state.details?.id === entry.id
@@ -4551,7 +4924,7 @@ function showDetails(entry) {
   // A working copy's file was made there, not uploaded.
   fact(inCopy(entry) ? t.d_created : t.d_by, [entry.createdBy && entry.createdBy.kind !== 'system' ? who(entry.createdBy) : '', dated(entry.createdAt)].filter(Boolean).join(state.t.metadataSeparator))
   if (entry.updatedAt && (!entry.createdAt || Date.parse(entry.updatedAt) - Date.parse(entry.createdAt) > 60_000)) {
-    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt), entry.version ? fmt(t.d_version, { n: entry.version }) : ''].filter(Boolean).join(state.t.metadataSeparator))
+    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt)].filter(Boolean).join(state.t.metadataSeparator))
   }
   const folders = []
   for (let at = state.entries.find((e) => e.id === entry.parentId); at; at = state.entries.find((e) => e.id === at.parentId)) folders.unshift(shownName(at))
@@ -4574,10 +4947,7 @@ function showDetails(entry) {
     dd.append(keep, ...(note ? [Object.assign(document.createElement('div'), { className: 'details-note', textContent: note })] : []))
     facts.append(Object.assign(document.createElement('dt'), { textContent: t.d_keep }), dd)
   }
-  const versions = document.createElement('ol')
-  versions.className = 'details-versions'
-  const versionsHead = Object.assign(document.createElement('h3'), { className: 'details-sub', textContent: t.d_versions, hidden: true })
-  panel.replaceChildren(head, picture, actions, facts, versionsHead, versions)
+  panel.replaceChildren(head, picture, actions, facts)
   // On a phone the details are a sheet: pulled down by its head, it goes.
   head.onpointerdown = (down) => {
     if (down.pointerType === 'mouse') return
@@ -4590,20 +4960,6 @@ function showDetails(entry) {
   panel.hidden = false
   document.body.classList.add('has-details')
   if (!same) close.focus({ preventScroll: true })
-  // Its history, newest first, when it has one (a working copy's file and a live document do not).
-  if (entry.version && entry.version > 1 && typeof gugu.files.versions === 'function') {
-    gugu.files.versions(entry).then((kept) => {
-      if (state.details?.id !== entry.id) return
-      versionsHead.hidden = kept.length === 0
-      versions.replaceChildren(...kept.map((v) => {
-        const li = document.createElement('li')
-        const status = unavailableState(v)
-        li.textContent = [fmt(t.d_version, { n: v.n }), v.by ? who(v.by) : '', dated(v.at), sizeOf(v.size), status ? t[status] : ''].filter(Boolean).join(status ? ' ' : state.t.metadataSeparator)
-        if (status) { li.dataset.expired = ''; li.title = unavailableReason(v) }
-        return li
-      }))
-    }, () => {})
-  }
 }
 
 function closeDetails() {
@@ -4642,9 +4998,11 @@ function start() {
     void folderContextMenu(rect.left + 8, rect.top + 8)
   })
   lasso()
+  // A word being composed (pinyin before it is chosen) is not searched for: what is chosen is (compositionend).
   $('filter').oninput = (event) => {
-    setFilterText(event.target.value)
+    if (!event.isComposing) setFilterText(event.target.value)
   }
+  $('filter').addEventListener('compositionend', (event) => setFilterText(event.target.value))
   $('filter').onkeydown = (event) => { if (event.key === 'Escape') closeSearch() }
   $('filter-clear').onclick = () => { setFilterText(''); $('filter').focus() }
   $('search-cancel').onclick = () => closeSearch()
@@ -4668,7 +5026,8 @@ function start() {
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
   $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() }])
+    : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement
@@ -4685,6 +5044,14 @@ function start() {
     if (event.target === $('move-dialog')) closeMoveDialog()
   })
   $('conflicts-done').onclick = () => ($('conflicts').hidden = true)
+  $('rules-cancel').onclick = closeRulesDialog
+  $('rules-save').onclick = () => void saveRules()
+  $('rules-dialog').addEventListener('pointerdown', (event) => {
+    if (event.target === $('rules-dialog')) closeRulesDialog()
+  })
+  $('rules-dialog').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeRulesDialog()
+  })
   $('more').onclick = () => {
     const entry = state.shown
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
@@ -4712,7 +5079,8 @@ function start() {
   document.addEventListener('scroll', () => closeMenu(), true)
   window.addEventListener('resize', () => closeMenu())
   narrowPane?.addEventListener?.('change', applyMode)
-  for (const mode of ['edit', 'split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  for (const mode of ['split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  $('mode-edit').onclick = () => (state.current && copiesToChange(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
   // Keep the editor's focus and selection when a mark's button is pressed.
@@ -4733,7 +5101,7 @@ function start() {
   }
   $('empty-draft').onclick = () => {
     const current = state.current
-    if (current) gugu.dispatch(state.t.emptyAsk, { draft: true, refs: [{ file: current.entry }] }).catch((error) => showBanner(failureText(error), 'error'))
+    if (current) gugu.dispatch(state.t.emptyAsk, { draft: true, refs: [{ file: current.entry }] }).catch((error) => showBanner(failureText(error), 'error', false, error))
   }
   // A pill's place stays marked, and what was said of it, until the next press on the file.
   for (const id of ['editor', 'preview']) {
@@ -4753,6 +5121,9 @@ function start() {
   gugu.getContext().then(applyContext).catch(contextFailed)
   const bar = document.querySelector('.files-toolbar')
   new ResizeObserver(() => fitTools(bar, $('sort-label'))).observe(bar)
+  const fitPath = new ResizeObserver(() => fitDocPath())
+  fitPath.observe(document.querySelector('.doc-head'))
+  fitPath.observe($('doc-title'))
 }
 
 start()

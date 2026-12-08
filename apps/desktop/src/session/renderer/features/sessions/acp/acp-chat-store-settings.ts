@@ -2,7 +2,6 @@ import { runInAction } from 'mobx';
 import type { LiveSettingResult } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
-import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -17,7 +16,7 @@ import { describeFailureCause } from './acp-chat-store-helpers';
  * with its MobX annotation, so actions and `this` are what they were.
  */
 type SettingsHost = Pick<AcpChatStore,
-  | 'session' | 'sessionId' | 'runtimeSessionId' | 'runtimeView' | 'starting' | 'startupChoice' | 'detachedPermissionTier'
+  | 'session' | 'sessionId' | 'runtimeSessionId' | 'runtimeView' | 'starting' | 'startupChoice' | 'detachedPermissionTier' | 'stoppedWithRecord'
   | 'pendingPermissionMode' | 'modelSettingError' | '_modelSettingRecovery' | '_permissionModeRequestId'
   | '_requireSession' | '_toastError'>;
 type LiveSettingOutcome = Awaited<ReturnType<AcpChatStore['setModel']>>;
@@ -89,7 +88,6 @@ async function chooseAtStartup(
  *      的错误提示:产品告诉用户「必须先重启会话」,而那句话里点不到任何东西(#5556,
  *      owner 亲手撞到)。重启这件事产品**早就有**(`requestSessionReload`,会话标题菜单里那个),
  *      缺的只是这条状态和那个动作之间的线。⇒ 分流在这里,接线在 `acp-chat-panel`。
- * · `pending_next_turn` ⇒ 下一轮才生效,照旧只提示。
  */
 function settleLiveSetting(
   store: SettingsHost,
@@ -100,26 +98,16 @@ function settleLiveSetting(
     store._toastError(title, result.error);
     return null;
   }
-  if (result.data.status === 'applied') {
-    return { kind: 'applied', effectiveValue: result.data.effectiveValue };
-  }
   if (result.data.status === 'restart_required') {
     return { kind: 'restart-required', requestedValue: result.data.requestedValue };
   }
-  toast({ title: translateSessionMessage('acpNotice.pendingNextTurn', { value: result.data.requestedValue }) });
-  return null;
+  return { kind: 'applied', effectiveValue: result.data.effectiveValue };
 }
 
 function settleModelChange(
   store: SettingsHost,
   result: Result<LiveSettingResult, unknown>,
 ): LiveSettingOutcome {
-  // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
-  // model or the session, so nothing stays on the picker.
-  if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-    toast({ title: translateSessionMessage('composer.modelBusy') });
-    return null;
-  }
   const rejection = result.success ? null : modelSettingRejection(result.error);
   const reason = result.success ? undefined : describeFailureCause(result.error);
   const displayReason = rejection ? reason?.split('\n')[0] : reason;
@@ -165,51 +153,38 @@ export async function setModel(store: SettingsHost, model: string): Promise<Live
 }
 
 export async function setMode(store: SettingsHost, modeId: string): Promise<LiveSettingOutcome> {
-  // #7342 停下了:没有进程可设,记录就是下一次起的那一档 —— 直接记下,与活会话确认后记的是同一个写者。
-  // ❌ 拿「not connected」拦:停下时摆出来的下拉点了就报错,是个假控件。
-  // 还在起时不走这里:启动参数已经发出去了,此刻改记录 = 记录说一档、进程跑另一档。
+  // A stopped session records its next permission mode without starting a process.
+  // #7342 A stopped session still has an operable permission selector. During startup, however, the args are already sent and changing only the row would disagree with the live process.
   if (store.detachedPermissionTier !== null) {
     await recordLiveSetting(store, { dimension: 'permission', modeId });
     return null;
   }
   const session = store._requireSession('acpFailure.changeSetting');
   if (!session) return null;
-  // 回合中改权限模式 ⇒ 排队记为「下一回合生效」,getter/notice 投影这个队首;落定后按结局清留。
+  // 回合中改权限模式 ⇒ 选择器先摆这一档(getter 投影它),落定后按结局清留;❌ 不另作提示。
   const activeTurnId = session.sessionState.current().activeTurnId;
   const requestId = ++store._permissionModeRequestId;
-  if (activeTurnId) {
-    store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
-  }
+  if (activeTurnId) store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
+  const clearPending = () => {
+    if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
+  };
   try {
     const result = await session.setModeOption(modeId);
     if (!result.success) {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
-      // 这一家在回复进行中不收权限改动(`busy: 'reject'`):说人话,告诉他等这一轮结束 —— ❌ 弹运行时的英文原话。
-      if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-        toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
-        return null;
-      }
+      clearPending();
       store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
-    if (result.data.status === 'restart_required') {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
-      return { kind: 'restart-required', requestedValue: result.data.requestedValue };
-    }
-    if (result.data.status === 'applied') {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
-      // 落库的是 provider **确认回来的**那一档(effectiveValue),❌ 不是我们发出去的那个。
-      await recordLiveSetting(store, { dimension: 'permission', modeId: result.data.effectiveValue });
-    }
-    if (result.data.status === 'pending_next_turn') {
-      return null;
-    }
-    return null;
+    const setting = result.data;
+    clearPending();
+    if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue };
+    // Save the provider's applied value.
+    await recordLiveSetting(store, { dimension: 'permission', modeId: setting.effectiveValue });
   } catch (error: unknown) {
-    if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
+    clearPending();
     store._toastError('acpFailure.changeSetting', error);
-    return null;
   }
+  return null;
 }
 
 export async function setEffort(store: SettingsHost, effort: string): Promise<LiveSettingOutcome> {
@@ -219,6 +194,11 @@ export async function setEffort(store: SettingsHost, effort: string): Promise<Li
       await recordLiveSetting(store, { dimension: 'effort', value: outcome.effectiveValue });
     }
     return outcome;
+  }
+  // A stopped session records its next level without starting a process; the start arms it (as for permission).
+  if (store.stoppedWithRecord) {
+    await recordLiveSetting(store, { dimension: 'effort', value: effort });
+    return null;
   }
   const session = store._requireSession('acpFailure.changeSetting');
   if (!session) return null;

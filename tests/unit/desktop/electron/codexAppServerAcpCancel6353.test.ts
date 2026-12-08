@@ -2,7 +2,7 @@ import { decodeV2SessionUpdate } from '@gugu/session-core/acp';
 import { observeCodexForegroundCompletion } from '../../../support/codexForegroundCompletion';
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { AcpTranscriptParser, runningBackgroundCommands } from '@gugu/session-core/acp'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 // #6353 —— 停止这一轮 = 这一轮起的命令也停。
 //
@@ -91,9 +92,7 @@ function start() {
   const raw = join(tmpdir(), `codex-cancel-6353-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'fake-codex.cjs')
-  writeFileSync(fake, FAKE_CODEX)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const recordPath = join(dir, 'record.jsonl')
   writeFileSync(recordPath, '')
   const child = spawn(process.execPath, [ADAPTER], {

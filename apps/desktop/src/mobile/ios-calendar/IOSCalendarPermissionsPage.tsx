@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/Button'
-import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { getIOSOwnerPublicationSnapshot, retryIOSOwnerPublication, subscribeIOSOwnerPublication } from '../ios-runtime/startIOSOwnerPublication'
 import type { IOSOwnerPublicationState } from '../ios-runtime/iosOwnerPublication'
 import { IOSCalendarPermissionsPanel } from './IOSCalendarPermissionsPanel'
 import { iosCalendarPermissionsAvailable } from './iosCalendarPermissionsAvailability'
 
-const STATE_LABEL = { unavailable: 'iosCalendar.unavailable', waiting: 'iosCalendar.waiting', publishing: 'iosCalendar.publishing', retiring: 'iosCalendar.retiring', failed: 'iosCalendar.failed', stopped: 'iosCalendar.stopped' } as const
+const STATE_LABEL = { unavailable: 'iosCalendar.unavailable', waiting: 'iosCalendar.waiting', publishing: 'iosCalendar.publishing', retiring: 'iosCalendar.retiring', failed: 'iosCalendar.failed', stopped: 'iosCalendar.stopped', ready: 'iosCalendar.ownerChanged' } as const
 function failureText(state: Extract<IOSOwnerPublicationState, { status: 'failed' }>): string {
   if (state.error.code === 'retirement_failed') return 'iosCalendar.retirementFailed'
   if (state.error.code === 'stale_context') return 'iosCalendar.identityChanged'
@@ -23,31 +23,11 @@ function detail(state: IOSOwnerPublicationState): string {
   return 'iosCalendar.ownerChangedDetail'
 }
 
-/** Route/capability registration stays with A; this page never enables Android phone capabilities. */
+/** The calendar part of iOS Device control; PermissionsSection owns the page. It never enables Android phone capabilities. */
 export function IOSCalendarPermissionsPage({ ownerId }: { ownerId: string | null }) {
   const { t } = useTranslation('settings')
   const publication = useSyncExternalStore(subscribeIOSOwnerPublication, getIOSOwnerPublicationSnapshot, getIOSOwnerPublicationSnapshot)
-  const { available, currentRetry, retryPublication } = useIOSCalendarPublicationRetry(ownerId)
-
-  if (available && ownerId && publication.status === 'ready' && publication.binding.ownerId === ownerId) {
-    return <SettingsPage data-testid="settings-permissions"><IOSCalendarPermissionsPanel key={publication.binding.deviceId} ownerId={ownerId} /></SettingsPage>
-  }
-
-  const { failed, message, label } = inactiveCalendarState(available, ownerId, publication, currentRetry)
-  return <SettingsPage data-testid="settings-permissions">
-    <SettingsGroup title={t('iosCalendar.groupTitle')} presentation="navigation"
-      footer={<SettingsNote role={failed ? 'alert' : 'status'} tone={failed ? 'danger' : undefined}>{t(message)}</SettingsNote>}>
-      <SettingsRow title={t('iosCalendar.calendar')} description={t('iosCalendar.description')} control={<div className="flex items-center gap-2">
-        <span className="gg-settings-row-value">{t(label)}</span>
-        {available && ownerId && publication.status !== 'stopped' && <Button size="sm" variant="secondary" disabled={currentRetry?.pending}
-          aria-label={t('iosCalendar.retryLabel')} onClick={() => void retryPublication()}>{t('iosCalendar.retry')}</Button>}
-      </div>} />
-    </SettingsGroup>
-  </SettingsPage>
-}
-
-function useIOSCalendarPublicationRetry(ownerId: string | null) {
-  const [retry, setRetry] = useState<{ ownerId: string | null; pending: boolean; failed: boolean } | null>(null)
+  const [retry, setRetry] = useState<{ ownerId: string; pending: boolean; failed: boolean } | null>(null)
   const latestRetry = useRef<symbol | null>(null)
   useEffect(() => () => { latestRetry.current = null }, [ownerId])
 
@@ -58,27 +38,29 @@ function useIOSCalendarPublicationRetry(ownerId: string | null) {
     const request = Symbol('ios-owner-retry')
     latestRetry.current = request
     setRetry({ ownerId, pending: true, failed: false })
-    try {
-      await retryIOSOwnerPublication()
-      if (latestRetry.current === request) setRetry({ ownerId, pending: false, failed: false })
-    } catch {
-      if (latestRetry.current === request) setRetry({ ownerId, pending: false, failed: true })
-    } finally {
-      if (latestRetry.current === request) latestRetry.current = null
+    let failed = false
+    try { await retryIOSOwnerPublication() } catch { failed = true }
+    if (latestRetry.current === request) {
+      setRetry({ ownerId, pending: false, failed })
+      latestRetry.current = null
     }
   }
-  return { available, currentRetry, retryPublication }
-}
 
-function inactiveCalendarState(
-  available: boolean,
-  ownerId: string | null,
-  publication: IOSOwnerPublicationState,
-  currentRetry: { failed: boolean } | null,
-) {
-  const failed = Boolean(available && ownerId && (publication.status === 'failed' || currentRetry?.failed))
-  const message = !available ? 'iosCalendar.unsupported' : !ownerId ? 'iosCalendar.signInFirst'
-    : currentRetry?.failed ? 'iosCalendar.retryFailed' : detail(publication)
-  const label = !available ? 'iosCalendar.unavailable' : !ownerId ? 'iosCalendar.signedOut' : publication.status === 'ready' ? 'iosCalendar.ownerChanged' : STATE_LABEL[publication.status]
-  return { failed, message, label }
+  const enabled = available && !!ownerId
+  if (enabled && publication.status === 'ready' && publication.binding.ownerId === ownerId) {
+    return <IOSCalendarPermissionsPanel key={publication.binding.deviceId} ownerId={ownerId} />
+  }
+
+  const failed = !!(enabled && (publication.status === 'failed' || currentRetry?.failed))
+  const blocked = !available ? ['iosCalendar.unsupported', 'iosCalendar.unavailable'] :
+    !ownerId ? ['iosCalendar.signInFirst', 'iosCalendar.signedOut'] : null
+  const [message, label] = blocked ?? [currentRetry?.failed ? 'iosCalendar.retryFailed' : detail(publication), STATE_LABEL[publication.status]]
+  return <SettingsGroup title={t('iosCalendar.groupTitle')} presentation="navigation"
+      footer={<SettingsNote role={failed ? 'alert' : 'status'} tone={failed ? 'danger' : undefined}>{t(message)}</SettingsNote>}>
+      <SettingsRow title={t('iosCalendar.calendar')} description={t('iosCalendar.description')} control={<div className="flex items-center gap-2">
+        <span className="gg-settings-row-value">{t(label)}</span>
+        {enabled && publication.status !== 'stopped' && <Button size="sm" variant="secondary" disabled={currentRetry?.pending}
+          aria-label={t('iosCalendar.retryLabel')} onClick={() => void retryPublication()}>{t('iosCalendar.retry')}</Button>}
+      </div>} />
+    </SettingsGroup>
 }

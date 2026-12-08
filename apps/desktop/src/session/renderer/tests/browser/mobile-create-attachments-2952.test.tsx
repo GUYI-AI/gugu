@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -5,14 +6,19 @@ import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { ThemeProvider } from '@/store/theme'
+import { NoticeHost } from '@/components/NoticeHost'
+import { dismissNotice } from '@/lib/notices'
+import { platform } from '@/platform'
+import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { followRendererSession } from '@/lib/replica'
 import { registerImageViewerHost, type ImageViewerItem } from '@/lib/imageViewer'
-import { CreateSessionPage } from '@/mobile/agent-watch/CreateSessionPage'
+import { CreateSessionPage, CreateSessionSheet } from '@/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
-import type { SessionCreateAttachmentDraftRequest, SessionCreateAttachmentDraftResult } from '@gugu/session-core/session-record/creation-attachment-protocol'
+import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
@@ -21,78 +27,126 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+import '@/mobile/chat/phone-new-session.css'
 
-// Real page, Thread, input and creation coordinator. Only account/device and host/upload transport are isolated.
+// Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner',
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
-  legacyCreate: vi.fn(), created: vi.fn(), skills: vi.fn(), models: vi.fn(),
-  ports: { assertAccount: vi.fn(), describe: vi.fn(), create: vi.fn(), place: vi.fn(), admit: vi.fn() },
+  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
-// This fixture exercises attachment admission on a host whose configuration is already ready.
+// A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [fixture.device], phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
 vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
-vi.mock('@renderer/features/projects/components/main-panel/project-run-machine', () => ({ rememberRunMachine: vi.fn(), useProjectRunMachine: () => ({ machine: fixture.device.device_id, pick: vi.fn() }) }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class extends Error { code = 'fixture' },
   machineRpc: (deviceId: string) => ({ sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) } }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
-  createSession: fixture.legacyCreate,
-  fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.legacyCreate,
+  createSession: fixture.create, ensureAgentChatOn: fixture.chat,
+  fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
-vi.mock('@/mobile/agent-watch/create-attachment-rpc', () => ({ creationAttachmentPorts: () => fixture.ports }))
+// A task mount exists in each creation context used by the attachment tests.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: [
+    { chatId: chatId ?? 'task-dm', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' },
+  ], stale: false, error: null }),
+}))
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
+// A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
+vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
+  holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
+vi.mock('@/lib/voice/voice-models', async original => ({
+  ...(await original<typeof import('@/lib/voice/voice-models')>()),
+  createGatewayVoiceAccess: () => ({
+    connect: async () => ({ socket: new CreationVoiceSocket(), model: 'gpt-live-transcribe', release: vi.fn() }),
+    dispose: vi.fn(),
+  }),
+}))
+vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
+
+const voicePrompt = '请整理今天的会议纪要'
+const group = { chatId: 'fixture-group', name: '项目群' }
+class CreationVoiceSocket implements VoiceSocket {
+  readyState = 1
+  onopen: VoiceSocket['onopen'] = null
+  onmessage: VoiceSocket['onmessage'] = null
+  onclose: VoiceSocket['onclose'] = null
+
+  send(raw: string) {
+    const { type } = JSON.parse(raw)
+    if (type === 'session.update') queueMicrotask(() => this.event('session.updated'))
+    if (type === 'input_audio_buffer.commit') queueMicrotask(() => {
+      this.event('input_audio_buffer.committed', { item_id: 'tail' })
+      this.event('conversation.item.input_audio_transcription.completed', { item_id: 'tail', content_index: 0, transcript: voicePrompt })
+    })
+  }
+  close() { this.readyState = 3 }
+  event(type: string, fields = {}) {
+    this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type, ...fields }) }))
+  }
+}
+
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
-let receipt: SessionCreateAttachmentDraftResult
+const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
+const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
+/** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
+const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')
+// #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), never as bare native rows.
+const nativeModel = subscriptionModelOptionId('personal', 'native-model')
+const newModel = subscriptionModelOptionId('personal', 'new-model')
 const originalModels = {
-  harness: 'codex', transport: 'acp', selected: 'native-model', selectedEffort: null, efforts: [],
-  harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'native-model', name: 'Native model', source: 'harness' }],
+  harness: 'codex', transport: 'acp', selected: nativeModel, selectedEffort: null, efforts: [],
+  harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: nativeModel, name: 'Native model', description: 'ChatGPT Plus', source: 'harness' }],
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  for (const mock of [fixture.created, fixture.legacyCreate, fixture.skills, ...Object.values(fixture.ports)]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
-  fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
-  fixture.legacyCreate.mockRejectedValue(new Error('The caption-only creation route must not receive attachments'))
-  fixture.ports.assertAccount.mockResolvedValue(undefined)
-  fixture.ports.describe.mockImplementation(async (file: File) => ({ name: file.name, sizeBytes: file.size, mimeType: file.type, sha256: 'a'.repeat(64) }))
-  fixture.ports.create.mockImplementation(async (request: SessionCreateAttachmentDraftRequest) => {
-    receipt = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task',
-      attachmentTarget: { agentUserId: 'actual-agent', chatId: 'actual-dm' },
-      attachmentDraft: { protocol: 1, clientRequestId: request.clientRequestId, initialMessageId: request.initialMessageId, state: 'awaiting-placement' } }
-    return receipt
-  })
-  fixture.ports.place.mockImplementation(async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
-  fixture.ports.admit.mockImplementation(async () => ({ ...receipt, attachmentDraft: { ...receipt.attachmentDraft, state: 'admitted' } }))
+  fixture.create.mockResolvedValue(created)
+  fixture.chat.mockResolvedValue('actual-dm')
+  fixture.place.mockImplementation(async (file: File) => folderFile(file))
+  fixture.enqueue.mockImplementation(async (input: object) => ({ ...input, id: 'first-input' }))
 })
 afterEach(() => {
   root?.unmount(); host?.remove(); root = null; host = null
   composerDrafts.discard(mobileCreationDraftKey(fixture.owner))
+  composerDrafts.discard(mobileCreationDraftKey(fixture.owner, group.chatId))
+  dismissNotice('voice-input')
   document.documentElement.removeAttribute('data-theme')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-function render(theme: 'light' | 'dark') {
+function render(theme: 'light' | 'dark', inGroup = false) {
   root!.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale="zh-CN" translate={translateSessionMessage}>
-    <CreateSessionPage onCreated={fixture.created} />
+    {inGroup
+      ? <CreateSessionSheet group={group} onClose={fixture.close} onCreated={fixture.created} />
+      : <CreateSessionPage onCreated={fixture.created} />}
+    {createPortal(<NoticeHost />, document.body)}
     <span hidden data-creation-fixture-owner={fixture.owner} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
 }
-async function mount(theme: 'light' | 'dark') {
+async function mount(theme: 'light' | 'dark', inGroup = false) {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   // Match MainLayout's phone shell boundary; the production CreateSessionPage/Thread stay real.
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
-  root = createRoot(host); render(theme)
-  await until('real empty creation input and attachment control', () => !!host?.querySelector('[contenteditable]') && !!host?.querySelector('[data-phone-attachment]'))
-  expect(host!.textContent).toContain('创建 Agent')
-  expect(host!.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
-  expect(host!.textContent).not.toContain('agentWatch.')
+  root = createRoot(host); render(theme, inGroup)
+  const surface = () => document.querySelector<HTMLElement>(
+    inGroup ? '[data-testid="phone-group-agent-sheet"]' : '[data-testid="agent-watch-create-page"]',
+  )
+  await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
+  const mounted = surface()!
+  expect(mounted.textContent).toContain(inGroup ? '创建智能体' : '新建智能体')
+  expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
+  expect(mounted.textContent).not.toContain('agentWatch.')
+  return mounted
 }
 async function choose(file: File) {
   const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -104,22 +158,95 @@ async function send() {
   await until('real send control ready', () => host?.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-phone-send]')!).click()
 }
+
+// Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
+// state (ink illustration, one hint, starters into the composer). Owner 12-06: the folder control names the computer and
+// the folder, as in a group; the work control names the agent.
+it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
+  const surface = await mount(theme)
+  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
+  const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
+  expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
+  expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
+  // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
+  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
+  expect(hero.querySelector('h1')).toBeNull()
+  expect(surface.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('Test device · fixture')
+  const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
+  await until('the work control names the agent', () => work.textContent === 'Codex')
+  await page.elementLocator(work).click()
+  await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
+  await page.elementLocator(starter).click()
+  await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
+})
+
+const voiceSurfaces = [
+  { name: 'full page', theme: 'light', inGroup: false },
+  { name: 'group sheet', theme: 'dark', inGroup: true },
+] as const
+
+it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording as the first prompt', async ({ theme, inGroup }) => {
+  const stop = vi.fn()
+  fixture.capture.mockResolvedValue({ stop })
+  const surface = await mount(theme, inGroup)
+  const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
+  const sendButton = surface.querySelector<HTMLButtonElement>('[data-phone-send]')!
+  expect(microphone).not.toBeNull()
+  expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
+  await page.elementLocator(microphone!).click()
+  await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
+  // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
+  fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
+  const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
+  await recording.getByRole('button', { name: '发送消息' }).click()
+  await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
+  expect(stop).toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
+  expect(fixture.created.mock.calls[0]?.[2]).toMatchObject({ text: voicePrompt })
+  const request: SessionpageSessionCreateRequest = fixture.create.mock.calls[0]![1]
+  expect(request.chatId).toBe(inGroup ? group.chatId : undefined)
+  expect(request.taskChatId).toBe(inGroup ? group.chatId : undefined)
+})
+
+it.each(voiceSurfaces)('voice entry on the $name reports microphone denial in the top notice card', async ({ theme, inGroup }) => {
+  fixture.capture.mockRejectedValue(new DOMException('Denied', 'NotAllowedError'))
+  const settings = vi.spyOn(platform, 'openSystemPermissionSettings').mockResolvedValue(false)
+  const surface = await mount(theme, inGroup)
+  const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
+  expect(microphone).not.toBeNull()
+  await page.elementLocator(microphone!).click()
+  const notice = page.getByTestId('notice-deck').getByRole('alert')
+  await expect.element(notice).toHaveTextContent('麦克风没有开')
+  await until('the returned microphone reflects the denial', () => !!surface.querySelector('[data-voice-microphone][data-denied]'))
+  expect(surface.querySelector('[role="alert"]')).toBeNull()
+  expect(fixture.create).not.toHaveBeenCalled()
+  const openSettings = notice.getByRole('button', { name: '打开系统设置' })
+  const button = await openSettings.element()
+  const { x, y, width, height } = button.getBoundingClientRect()
+  expect(button.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true)
+  await openSettings.click()
+  expect(settings).toHaveBeenCalledExactlyOnceWith('microphone')
+  expect(fixture.close).not.toHaveBeenCalled()
+})
+
 it('opening the new task model list refreshes the directory without re-probing the selected model', async () => {
   await mount('light')
   await page.getByTestId('agent-watch-create-model-device').click()
   const modelButton = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!
   await page.elementLocator(modelButton()).click()
-  const modelRow = '[data-dimension="model"][data-option-id="native-model"]'
+  const modelRow = `[data-dimension="model"][data-option-id="${nativeModel}"]`
   await until('the current native model is offered', () => !!document.querySelector(modelRow))
   await page.elementLocator(document.querySelector<HTMLElement>(modelRow)!).click()
-  await until('the explicitly selected model and its options have been read', () => fixture.models.mock.calls.some(([, , , model]) => model === 'native-model'))
+  await until('the explicitly selected model and its options have been read', () => fixture.models.mock.calls.some(([, , , model]) => model === nativeModel))
   fixture.models.mockClear().mockResolvedValue({
-    ...originalModels, models: [...originalModels.models, { id: 'new-model', name: 'New Model', source: 'harness' }],
+    ...originalModels, models: [...originalModels.models, { id: newModel, name: 'New Model', description: 'ChatGPT Plus', source: 'harness' }],
   })
   await page.elementLocator(modelButton()).click()
-  await until('the new host model appears', () => !!document.querySelector('[data-option-id="new-model"]'))
+  await until('the new host model appears', () => !!document.querySelector(`[data-option-id="${newModel}"]`))
   expect(fixture.models.mock.calls).toEqual([[fixture.device.device_id, 'codex', null, null]])
-  expect(document.querySelector('[data-option-id="native-model"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(document.querySelector(`[data-option-id="${nativeModel}"]`)?.getAttribute('aria-checked')).toBe('true')
 })
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)
@@ -136,7 +263,7 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-file-draft.png` })
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment"] button[aria-label]')!).click()
   await until('file removed', () => !host?.querySelector('[data-slot="composer-attachment"]'))
-  expect(fixture.ports.create).not.toHaveBeenCalled(); expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  expect(fixture.create).not.toHaveBeenCalled()
 })
 it('replaces only the chosen draft image and places the edited File on first send', async () => {
   await mount('light')
@@ -164,26 +291,47 @@ it('replaces only the chosen draft image and places the edited File on first sen
     expect(draft.pending.map(({ chip }) => chip.id)).toEqual(ids)
     expect(draft.pending.map(({ file }) => file)).toEqual([edited, second])
     await send()
-    await until('first turn admitted', () => fixture.created.mock.calls.length === 1)
-    expect(fixture.ports.place.mock.calls.map(([file]) => file)).toEqual([edited, second])
+    await until('first turn sent', () => fixture.created.mock.calls.length === 1)
+    expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second), queued: false, id: `${created.conversationId}:creation:0` })
   } finally {
     unregister()
   }
 })
-it('retains the original File after placement fails, then retries the same task before first-turn admission', async () => {
+it('a first turn with files: the session is made with none, then the turn is sent, its files to go into its DM; a send that failed retries into the same session', async () => {
   await mount('dark')
-  fixture.ports.place.mockRejectedValueOnce(new Error('Upload disconnected'))
+  fixture.place.mockRejectedValueOnce(new Error('Upload disconnected'))
   const file = new File(['original bytes'], 'retry.txt', { type: 'text/plain' })
   await choose(file); await send()
   await until('failure and restored original file', () => !!host?.querySelector('[role="alert"]') && !!host?.querySelector('[data-slot="composer-attachment"]'))
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1); expect(fixture.ports.admit).not.toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledTimes(1); expect(fixture.enqueue).not.toHaveBeenCalled()
+  const request = fixture.create.mock.calls[0]![1] as SessionpageSessionCreateRequest
+  expect(request).toMatchObject({ prompt: '', fileNames: ['retry.txt'] }); expect(request).not.toHaveProperty('files')
+  expect(fixture.chat).toHaveBeenCalledWith(fixture.device.device_id, { projectId: created.projectId, sessionId: created.conversationId })
   expect(composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending[0]!.file).toBe(file)
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/A-create-placement-failed.png' })
   await send()
-  await until('same task admitted and handed over', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1); expect(fixture.ports.admit).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.create.mock.calls[0]![0].prompt).toBe('')
-  expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
+  // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
+  expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
+})
+
+it('in a group, files with no words: the agent is born in that group, so they go into its folder, ❌ the agent\'s DM', async () => {
+  const sheet = await mount('dark', true)
+  const file = new File(['group bytes'], 'brief.txt', { type: 'text/plain' })
+  // The sheet is drawn over the page (a portal), not in the page's host.
+  const picker = sheet.querySelector<HTMLInputElement>('input[type="file"]')!
+  const selection = new DataTransfer(); selection.items.add(file); picker.files = selection.files
+  picker.dispatchEvent(new Event('change', { bubbles: true }))
+  await until('the sheet staged the file', () => !!sheet.querySelector('[data-slot="composer-attachment"]'))
+  await until('the sheet can send', () => sheet.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(sheet.querySelector<HTMLElement>('[data-phone-send]')!).click()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
+  expect(fixture.chat).not.toHaveBeenCalled()
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.
@@ -194,42 +342,32 @@ function creationLogCapture() {
   return { sink, rows: () => sink.mock.calls.filter(args => args[0] === '[mobile/agent-watch] create session failed') }
 }
 
-it('logs only a fixed code from the actual Page catch and retries the original File and creation identities', async () => {
+it('logs only a fixed code from the actual Page catch and retries the original File into the same session', async () => {
   const logs = creationLogCapture()
   await mount('dark')
   const file = new File(['original private bytes'], 'page.owner@example.invalid.txt', { type: 'text/plain' })
-  const failure = Object.assign(new Error('/private/edge-page-sentinel/receipt.json; page.owner@example.invalid'), {
-    code: 'attachment_creation_unverified',
-  })
-  fixture.ports.place.mockRejectedValueOnce(failure)
+  const failure = Object.assign(new Error('/private/edge-page-sentinel/receipt.json; page.owner@example.invalid'), { code: 'EACCES' })
+  fixture.place.mockRejectedValueOnce(failure)
   await choose(file); await send()
   await until('real Page failure is logged and the File is restored', () => logs.rows().length === 1
     && !!host?.querySelector('[role="alert"]') && !!host?.querySelector('[data-slot="composer-attachment"]'))
 
-  expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'attachment_creation_unverified' }]])
+  expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'EACCES' }]])
   expect(JSON.stringify(logs.sink.mock.calls)).not.toMatch(/edge-page-sentinel|page\.owner@example\.invalid|receipt\.json/)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.admit).not.toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).not.toHaveBeenCalled()
   expect(composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending[0]!.file).toBe(file)
-  const original = fixture.ports.create.mock.calls[0]![0] as SessionCreateAttachmentDraftRequest
 
   await send()
-  await until('the same task first input is admitted after retry', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.place).toHaveBeenCalledTimes(2)
-  for (const [placed] of fixture.ports.place.mock.calls) expect(placed).toBe(file)
-  expect(fixture.ports.admit).toHaveBeenCalledExactlyOnceWith({
-    conversationId: receipt.conversationId, clientRequestId: original.clientRequestId,
-    initialMessageId: original.initialMessageId,
-    placements: [{ attachmentId: original.attachments[0]!.id, file: {
-      itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size,
-    } }],
-  })
-  expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  await until('the same session gets its first turn after retry', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place).toHaveBeenCalledTimes(2)
+  for (const [placed] of fixture.place.mock.calls) expect(placed).toBe(file)
+  expect(fixture.enqueue).toHaveBeenCalledOnce()
   expect(logs.rows()).toHaveLength(1)
 })
 
-it('keeps a late A failure out of logs and B draft, then retries only the original A task', async () => {
+it('keeps a late A failure out of logs and B draft, then retries only the original A session', async () => {
   const logs = creationLogCapture()
   await mount('dark')
   const ownerA = fixture.owner, ownerB = `${ownerA}-next`
@@ -237,11 +375,10 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   const fileB = new File(['account B draft bytes'], 'account-b-draft.txt', { type: 'text/plain' })
   const pending = Promise.withResolvers<never>()
   let placementStarted = false
-  fixture.ports.place.mockImplementationOnce(() => { placementStarted = true; return pending.promise })
+  fixture.place.mockImplementationOnce(() => { placementStarted = true; return pending.promise })
   try {
     await choose(fileA); await send()
-    await until('A placement is in flight', () => fixture.ports.place.mock.calls.length === 1)
-    const original = fixture.ports.create.mock.calls[0]![0] as SessionCreateAttachmentDraftRequest
+    await until('A placement is in flight', () => fixture.place.mock.calls.length === 1)
 
     fixture.owner = ownerB
     followRendererSession('SIGNED_IN', ownerB); render('dark')
@@ -255,7 +392,7 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'EACCES' }]])
     expect(JSON.stringify(logs.sink.mock.calls)).not.toMatch(/edge-late-sentinel|late\.owner@example\.invalid|receipt\.json/)
     expect(fixture.created).not.toHaveBeenCalled()
-    expect(fixture.ports.admit).not.toHaveBeenCalled()
+    expect(fixture.enqueue).not.toHaveBeenCalled()
     expect(host!.querySelector('[role="alert"]')).toBeNull()
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending).toHaveLength(1)
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending[0]!.file).toBe(fileB)
@@ -267,41 +404,15 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
       && !!host?.textContent?.includes(fileA.name))
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerA)).pending[0]!.file).toBe(fileA)
     await send()
-    await until('only original A creation is handed over', () => fixture.created.mock.calls.length === 1)
-    expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-    expect(fixture.ports.admit).toHaveBeenCalledTimes(1)
-    expect(fixture.ports.admit.mock.calls[0]![0]).toMatchObject({
-      conversationId: receipt.conversationId, clientRequestId: original.clientRequestId, initialMessageId: original.initialMessageId,
-    })
-    expect(fixture.ports.place).toHaveBeenCalledTimes(2)
-    for (const [placed] of fixture.ports.place.mock.calls) expect(placed).toBe(fileA)
+    await until('only original A session gets its first turn', () => fixture.created.mock.calls.length === 1)
+    expect(fixture.create).toHaveBeenCalledTimes(1)
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: created.conversationId, text: links(fileA) }))
+    expect(fixture.place).toHaveBeenCalledTimes(2)
+    for (const [placed] of fixture.place.mock.calls) expect(placed).toBe(fileA)
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending[0]!.file).toBe(fileB)
-    expect(fixture.legacyCreate).not.toHaveBeenCalled()
   } finally {
     if (placementStarted) pending.reject(new Error('fixture cleanup'))
     composerDrafts.discard(mobileCreationDraftKey(ownerA))
     composerDrafts.discard(mobileCreationDraftKey(ownerB))
   }
-})
-
-it('keeps a missing skill method distinct from empty skills and retries the same selected target', async () => {
-  await mount('dark')
-  await page.getByTestId('agent-watch-create-skills').click()
-  await until('host compatibility error is visible', () => document.querySelector('[data-testid="agent-watch-create-skills-error"]')?.getAttribute('data-failure') === 'method-unavailable')
-  expect(fixture.skills).toHaveBeenCalledExactlyOnceWith('attachment-device', { harness: 'codex' })
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Test device')
-  await expect.element(page.getByRole('alert')).toHaveTextContent('检查该设备的咕咕版本后重试')
-  expect(document.body.textContent).not.toContain('没有可用的技能')
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-unsupported-host.png' })
-  fixture.skills.mockResolvedValueOnce({ ok: true, value: { skills: [
-    { id: '/native/code/SKILL.md', name: '代码检查', description: '检查所选项目' },
-    { id: '/native/notes/SKILL.md', name: '会议记录', description: '整理会议记录' },
-  ] } })
-  await page.getByRole('button', { name: '重试', exact: true }).click()
-  await until('selected host catalog is available after retry', () => !!document.querySelector('[data-skill-id="/native/code/SKILL.md"]'))
-  expect(fixture.skills.mock.calls[1]).toEqual(fixture.skills.mock.calls[0])
-  await page.getByRole('searchbox', { name: '搜索技能' }).fill('检查')
-  await expect.element(page.getByRole('checkbox', { name: /代码检查/ })).toBeVisible()
-  expect(document.querySelector('[data-skill-id="/native/notes/SKILL.md"]')).toBeNull()
-  await page.screenshot({ path: '__screenshots__/owner-phone-regression/C-create-retry-search-transport-fixture.png' })
 })

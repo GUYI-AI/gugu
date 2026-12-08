@@ -30,16 +30,14 @@ describe('queuedPromptTurn', () => {
     });
   });
 
-  it('leaves out empty files, annotations and attachments', () => {
-    const item = queuedPromptTurn(prompt({ files: [], annotations: [], attachments: [] })).items[0];
+  it('leaves out empty annotations and attachments', () => {
+    const item = queuedPromptTurn(prompt({ annotations: [], attachments: [] })).items[0];
     expect(Object.keys(item).sort()).toEqual(['id', 'kind', 'role', 'seq', 'text']);
   });
 
-  it('keeps files and annotations as given', () => {
-    const files: NonNullable<QueuedPrompt['files']> = [{ itemId: 'f1', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+  it('keeps annotations as given', () => {
     const annotations: NonNullable<QueuedPrompt['annotations']> = [{ number: 1, target: 'line 2', comment: 'why?', promptText: 'hello' }];
-    const item = queuedPromptTurn(prompt({ files, annotations })).items[0] as { files?: unknown; annotations?: unknown };
-    expect(item.files).toBe(files);
+    const item = queuedPromptTurn(prompt({ annotations })).items[0] as { annotations?: unknown };
     expect(item.annotations).toBe(annotations);
   });
 

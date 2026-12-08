@@ -39,14 +39,8 @@ startHeadlessSessionHost({
     installHostEgress()
   },
   // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
-  wireProvidedTools: async () => {
-    const { wireProvidedTools } = await import('./sessionpage/provided-tools-wiring')
-    wireProvidedTools()
-  },
-  wireAppCloudRealtime: async () => {
-    const { wireAppCloudRealtime } = await import('./sessionpage/app-cloud-realtime')
-    wireAppCloudRealtime()
-  },
+  wireProvidedTools: async () => { (await import('./sessionpage/provided-tools-wiring')).wireProvidedTools() },
+  wireAppCloudRealtime: async () => { (await import('./sessionpage/app-cloud-realtime')).wireAppCloudRealtime() },
   // 动态 import:它经 electron/supabase.ts 静态 require('electron'),必须在 Module._load 钩子之后加载。
   wireIdentity: async (hostIpc) => {
     const { wireHeadlessSessionpageIdentity } = await import('./sessionpage/headless-identity')

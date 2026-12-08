@@ -17,7 +17,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useWorkspaceSlots: () => ({ currentView: 'home' }), useParams: () => ({ params: {} }),
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
+vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn(), showModal: vi.fn() }));
 
 const account = 'keyboard-update-test';
 afterEach(() => writeInterface('keyboard-defaults-update', undefined, account));
@@ -39,7 +39,9 @@ it('keeps an unaffected returning user quiet when the former defaults were clear
   expect(takeKeyboardUpdateNotice(account, account, cleared)).toBe(false);
 });
 
-it('walks the sidebar, content and editor forward and backward, skipping a hidden sidebar', async () => {
+it.each([true, false])('walks panes in both directions and skips a hidden sidebar (native visibility: %s)', async (nativeVisibility) => {
+  const checkVisibility = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility')!;
+  if (!nativeVisibility) Reflect.deleteProperty(Element.prototype, 'checkVisibility');
   const app = document.body.appendChild(document.createElement('div'));
   const root = createRoot(app);
   const workspace = document.body.appendChild(document.createElement('div'));
@@ -65,6 +67,7 @@ it('walks the sidebar, content and editor forward and backward, skipping a hidde
     await userEvent.keyboard('{Shift>}{F6}{/Shift}');
     expect(document.activeElement).toBe(editor);
   } finally {
+    if (!nativeVisibility) Object.defineProperty(Element.prototype, 'checkVisibility', checkVisibility);
     await act(async () => root.unmount());
     app.remove();
     workspace.remove();

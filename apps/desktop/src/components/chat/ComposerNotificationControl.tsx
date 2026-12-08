@@ -1,11 +1,13 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { Popover } from '@/components/ui/Popover'
+import { menuButtonRowClassName, menuSurfaceClassName } from '@/components/ui/Menu'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useDevicePreferences } from '@/lib/devicePreferences'
-import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '@/lib/composerNotificationIntro'
+import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '../../lib/messages/composerNotificationIntro'
 import type { ComposerNotification, NotificationMember } from './composerNotificationModel'
 import './composer-notification.css'
 
@@ -13,8 +15,8 @@ function Face({ member, size = 20 }: { member: NotificationMember; size?: number
   return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
-export function ComposerNotificationControl({ preview, userId, onMention }: {
-  preview: ComposerNotification | null; userId: string | null | undefined; onMention: (member: NotificationMember) => void
+export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, onMention }: {
+  preview: ComposerNotification | null; userId: string | null | undefined; mentionMenuOpen: boolean; onMention: (member: NotificationMember) => void
 }) {
   const { t } = useTranslation('messaging')
   const prefs = useDevicePreferences()
@@ -38,9 +40,9 @@ export function ComposerNotificationControl({ preview, userId, onMention }: {
   const seen = () => { if (userId && !introSeen) markComposerNotificationIntroSeen(userId) }
   const mention = (member: NotificationMember) => { setOpen(false); seen(); onMention(member) }
   const row = (member: NotificationMember) => <div role="listitem" key={member.id}>
-    <Button type="button" variant="ghost" className="composer-notification-row" aria-label={copy('one', { name: member.name })}
-      onClick={() => mention(member)}><Face member={member} size={24} /><span className="composer-notification-name">{member.name}</span>
-      <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></Button>
+    <ButtonPrimitive className={`${menuButtonRowClassName} composer-notification-row`} aria-label={copy('one', { name: member.name })}
+      onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
+      <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
   return <div className="composer-notification" ref={anchor} data-testid="composer-notification" data-kind={kind}>
     <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
@@ -65,7 +67,7 @@ export function ComposerNotificationControl({ preview, userId, onMention }: {
       </div>}
       <Popover.Trigger render={<Button type="button" variant="ghost" className="composer-notification-label" title={label}>{label}</Button>} />
       <Popover.Portal><Popover.Positioner side="top" align="end" sideOffset={12} collisionPadding={12}>
-        <Popover.Popup className="composer-notification-popup" finalFocus={false} aria-label={title} data-testid="composer-notification-list">
+        <Popover.Popup className={`${menuSurfaceClassName} composer-notification-popup`} finalFocus={false} aria-label={title} data-testid="composer-notification-list">
           <Popover.Title className="composer-notification-heading">{title}</Popover.Title>
           <div role="list" className="composer-notification-list">{(filteredEveryone ? rows.filter(member => member.type === 'agent') : rows).map(row)}</div>
           {kind !== 'listening' && kind !== 'passive' && kind !== 'everyone' && <p className="composer-notification-footer">{active.length
@@ -73,7 +75,7 @@ export function ComposerNotificationControl({ preview, userId, onMention }: {
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
-    <Popover.Root open={intro} onOpenChange={next => { if (!next) seen() }} modal={false}>
+    {!mentionMenuOpen && <Popover.Root open={intro} onOpenChange={next => { if (!next) seen() }} modal={false}>
       <Popover.Portal><Popover.Positioner anchor={anchor} side="top" align="end" sideOffset={14} collisionPadding={12}>
         <Popover.Popup className="composer-notification-intro" initialFocus={false} finalFocus={false} aria-label={copy('introTitle')} data-testid="composer-notification-intro">
           <Popover.Title className="composer-notification-intro-title">{copy('introTitle')}</Popover.Title>
@@ -87,6 +89,6 @@ export function ComposerNotificationControl({ preview, userId, onMention }: {
           <div className="composer-notification-intro-actions"><Button type="button" size="sm" onClick={seen}>{copy('understood')}</Button></div>
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
-    </Popover.Root>
+    </Popover.Root>}
   </div>
 }

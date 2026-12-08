@@ -73,7 +73,7 @@ async function pick(kind: 'file' | 'photo', names: string[]) {
 }
 
 async function removeFirst() {
-  const remove = tiles()[0]!.querySelector<HTMLButtonElement>('button[aria-label]')!
+  const remove = tiles()[0]!.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-remove"]')!
   expect(remove).not.toBeNull()
   await act(async () => remove.click())
 }
@@ -151,6 +151,75 @@ it('opens the draft photo in the shared image viewer out of its chip, with the p
   } finally {
     unregister()
   }
+})
+
+// A photo goes compressed by default. "Original" is a choice of the picking step (the attach panel), not a button on the
+// tile: the tile carries only its remove ×, and tapping it opens the viewer.
+it('the attach panel\'s Original switches draft photos to their originals, and the tile itself opens the viewer', async () => {
+  const view = vi.fn<(request: ImageViewerRequest) => void>()
+  const unregister = registerImageViewerHost(view)
+  try {
+    await mount(<ChatMessageComposer chatId="attachment-quality-image" isGroupChat onSend={vi.fn(async () => {})} />)
+    const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+    const context = canvas.getContext('2d')!
+    const noise = context.createImageData(2400, 1800)
+    for (let i = 0; i < noise.data.length; i += 4) noise.data.set([(i * 7919) % 251, (i * 104729) % 241, 200, 255], i)
+    context.putImageData(noise, 0, 0)
+    const photo = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
+    const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+    const transfer = new DataTransfer()
+    transfer.items.add(photo)
+    await act(async () => {
+      picker.files = transfer.files
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
+    const chip = tiles()[0] as HTMLElement
+    expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 camera.jpg'])
+    expect(harness!.container.querySelector('[data-slot="composer-attachments"]')!.textContent).not.toContain('原图')
+    await act(async () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!.click())
+    const original = () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-original"]')!
+    expect(original().getAttribute('aria-pressed')).toBe('false')
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.png'))
+    expect(original().getAttribute('aria-pressed')).toBe('true')
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.jpg'))
+    expect(view).not.toHaveBeenCalled()
+    await act(async () => (tiles()[0] as HTMLElement).click())
+    expect(view).toHaveBeenCalledOnce()
+    // The choice ends with the draft's photos: once they are gone, the next pick starts compressed again.
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(original().getAttribute('aria-pressed')).toBe('true'))
+    await removeFirst()
+    await vi.waitFor(() => expect(tiles()).toHaveLength(0))
+    expect(original().getAttribute('aria-pressed')).toBe('false')
+  } finally {
+    unregister()
+  }
+})
+
+// Sent to people, a pasted screenshot keeps its pixels: only photos go compressed (sendsCompressed).
+it('a screenshot pasted into a chat joins the draft as it is', async () => {
+  await mount(<ChatMessageComposer chatId="attachment-pasted-image" isGroupChat onSend={vi.fn(async () => {})} />)
+  const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+  const context = canvas.getContext('2d')!
+  const noise = context.createImageData(2400, 1800)
+  let seed = 2463534242
+  for (let i = 0; i < noise.data.length; i += 1) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; noise.data[i] = i % 4 === 3 ? 255 : seed & 255 }
+  context.putImageData(noise, 0, 0)
+  const shot = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'screenshot.png', { type: 'image/png' })
+  const transfer = new DataTransfer()
+  transfer.items.add(shot)
+  await act(async () => { editor().dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })) })
+  await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('screenshot.png'))
+  // A photo picked after it is compressed; by the time its JPEG is in, the paste would have been too.
+  const photos = new DataTransfer()
+  photos.items.add(new File([shot], 'camera.png', { type: 'image/png' }))
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  await act(async () => { picker.files = photos.files; picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  await vi.waitFor(() => expect(tiles()[1]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
+  expect(tiles()[0]!.getAttribute('title')).toContain('screenshot.png')
 })
 
 it('an edited draft image takes the original\'s place, and its marker notes join the draft text', async () => {

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Globe, Plus, X } from '@/lib/icons';
 import { FileMark } from '@gugu/session-ui/file-mark';
-import { TabKindMark } from '../extensions/extension-mark';
+import { TabKindMark } from '../apps/app-mark';
 import { WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -25,7 +25,7 @@ function BrowserWorkspaceStartPage({ actions, recent }: {
   const { translate } = useSessionMessages();
   const shortcutTitle = useShortcutTitle();
   // Built-ins first, then Apps, then the door to add one: one row of tiles, the same tile as Recent.
-  const ordered = [...actions.filter((item) => item.section !== 'extensions'), ...actions.filter((item) => item.section === 'extensions')];
+  const ordered = [...actions.filter((item) => item.section !== 'apps'), ...actions.filter((item) => item.section === 'apps')];
   return (
     <div className="h-full overflow-auto bg-tab-face px-6 py-8 [container-type:inline-size]" data-workspace-new-tab-page="">
       <div className="mx-auto flex max-w-[720px] flex-col gap-9">
@@ -61,7 +61,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
   onClick: () => void;
   corner?: ReactNode;
 }) {
-  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover focus-within:bg-row-hover">
+  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
     <Button variant="ghost" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
@@ -69,7 +69,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
       <span className="flex size-7 items-center justify-center [&_:is(svg,img,span)]:size-7">{icon}</span>
       <span className="w-full truncate text-center text-xs">{label}</span>
     </Button>
-    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">{corner}</span>}
+    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-tile-kbd-focus:opacity-100">{corner}</span>}
   </div>;
 }
 

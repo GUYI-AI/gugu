@@ -6,7 +6,7 @@
     "@earendil-works/pi-agent-core": "1.4.0",
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-coding-agent": "1.4.0",
-    "@img/sharp-wasm32": "0.35.5",
+    "@silvia-odwyer/photon-node": "0.3.4",
     "@supabase/supabase-js": "^2.39.0",
     "core-js": "3.48.0"
   }

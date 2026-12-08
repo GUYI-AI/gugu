@@ -1,7 +1,6 @@
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { asAgentProviderId } from '@gugu/session-plugins/agents/types'
 import { DEFAULT_BROWSER_PROFILE_ID, DEFAULT_BROWSER_PROFILES } from '@shared/browser'
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings'
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy'
@@ -9,12 +8,6 @@ import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings'
 import type { OpenInAppId } from '@shared/openInApps'
 import { DEVICE_PREFERENCES_FACTORY } from '../../../../../shared/device-preferences'
-
-/**
- * ⚠️ 这**不是**「默认智能体」那个设置项的出厂值了(出厂值 = 不预选,见 schema.ts)。
- * 它只剩一个用处:自动化动作建任务时没有用户可问、又必须挑一个,见 automations/actions/sessionCreate.ts。
- */
-export const DEFAULT_AGENT_ID = asAgentProviderId('claude')
 
 type SettingsDefaultsMap = {
   [K in AppSettingsKey]: AppSettings[K] | (() => AppSettings[K])
@@ -52,9 +45,9 @@ const SETTINGS_DEFAULTS = {
     defaultShell: 'system' as const
   },
   devicePreferences: DEVICE_PREFERENCES_FACTORY,
-  // 出厂不预选 agent —— 理由见 schema.ts 的 `defaultAgentSchema`。
+  // 出厂不预选 agent —— 理由见 app-settings.ts 的 `defaultAgentSchema`。
   defaultAgent: null,
-  // 新建会话框的记忆:出厂什么都没记(schema.ts 的 `newSessionMemorySchema`)。
+  // 新建会话框的记忆:出厂什么都没记(app-settings.ts 的 `newSessionMemorySchema`)。
   dataImport: { owners: {} },
   newSessionMemory: { lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW },
   keyboard: {},
@@ -72,7 +65,8 @@ const SETTINGS_DEFAULTS = {
     chatView: 'double' as const,
     confirmBeforeArchive: true,
     confirmBeforeCancelAndSend: true,
-    sidebarIntro: 'collapse' as const
+    sidebarIntro: 'collapse' as const,
+    sidebarHistoryTipSeen: false
   },
   browserPreview: {
     enabled: true

@@ -2,7 +2,8 @@ import { err, ok, type Result } from '@gugu/session-shared';
 import { toIntegrationError } from '../../helpers/error';
 import { resolveInstanceRemote } from '../../helpers/repository-remote';
 import type { IntegrationError } from '../../types';
-import type { GitLabClient, GitLabCredentials } from './types';
+import { gitLabGet } from './client';
+import type { GitLabCredentials, GitLabProject as GitLabProjectResponse } from './types';
 
 type GitLabProject = {
   projectId: number;
@@ -10,7 +11,6 @@ type GitLabProject = {
 };
 
 export async function resolveGitLabProject(
-  client: GitLabClient,
   credentials: GitLabCredentials,
   repositoryUrl: string | undefined
 ): Promise<Result<GitLabProject, IntegrationError>> {
@@ -18,7 +18,10 @@ export async function resolveGitLabProject(
   if (!remote.success) return err(remote.error);
 
   try {
-    const project = await client.Projects.show(remote.data.slug);
+    const project = await gitLabGet<GitLabProjectResponse>(
+      credentials,
+      `/projects/${encodeURIComponent(remote.data.slug)}`
+    );
 
     return ok({
       projectId: project.id,

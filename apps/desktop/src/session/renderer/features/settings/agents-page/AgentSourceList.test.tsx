@@ -60,25 +60,23 @@ function vm(overrides: Partial<HostDependencyInstallation> = {}): HostDependency
     ...overrides
   };
 }
-async function render(model = vm(), local?: Installation, onUpdate?: () => void, canUninstall = false) {
+async function render(model = vm(), local?: Installation, onUpdate?: () => void) {
   const install = vi.fn();
   await act(async () =>
     root.render(
       <SessionLocalizationProvider>
         <AgentSourceList
           vm={model}
-          agentPayload={undefined}
+          agent={undefined}
           inUse={local ? 'local' : null}
+          active={local}
           local={local}
           managed={undefined}
-          custom={undefined}
-          canInstall
-          canUninstall={canUninstall}
+          busy={model.isInstalling || model.isUpdating || model.isUninstalling}
+          hasUpdate={!!local?.updateAvailable}
           onSelect={vi.fn()}
-          onInstall={install}
-          onUpdate={onUpdate}
-          onOpenCustom={vi.fn()}
-          customEditor={undefined}
+          install={install}
+          upgrade={onUpdate ?? (local?.updateAvailable ? install : undefined)}
         />
       </SessionLocalizationProvider>
     )
@@ -88,14 +86,10 @@ async function render(model = vm(), local?: Installation, onUpdate?: () => void,
 function button(label: string) {
   return [...container.querySelectorAll('button')].find((el) => el.textContent === label)!;
 }
-it('offers installation first, with a managed default and no source radio circles', async () => {
+it('offers installation when no program is installed', async () => {
   const install = await render();
-  expect(container.querySelector('.gg-settings-row-title')?.textContent).toBe('Installation');
-  expect(container.querySelector('[role="combobox"]')?.textContent).toContain('Managed by Gugu');
-  expect(container.querySelector('[role="radio"]')).toBeNull();
-  expect(
-    [...container.querySelectorAll('.gg-settings-row-title')].map((el) => el.textContent)
-  ).toEqual(['Installation', 'Source']);
+  expect(container.textContent).toContain('Not installed');
+  expect(container.querySelector('[role="radiogroup"]')).toBeNull();
   await act(async () => button('Install').click());
   expect(install).toHaveBeenCalledOnce();
 });
@@ -111,24 +105,21 @@ it('keeps progress and cancellation on the installation row and removes source s
     }
   });
   await render(model);
-  expect(container.querySelector('[role="combobox"]')).toBeNull();
+  expect(container.querySelector('[role="radiogroup"] input:enabled')).toBeNull();
   expect(container.querySelector('[data-testid="install-progress-determinate"]')).not.toBeNull();
   await act(async () => button('Cancel').click());
   expect(model.cancelInstall).toHaveBeenCalledOnce();
   expect(button('Cancel').disabled).toBe(true);
 });
-it('keeps an installation failure inline, with its existing diagnostic folded', async () => {
+it('keeps an installation failure inline as the tool said it, with its log folded', async () => {
+  const cause = 'Failed to install http:gugu-agent@1: connection reset';
   await render(
-    vm({ lastInstallError: { message: 'Download was interrupted', diagnostic: 'ECONNRESET' } })
+    vm({ lastInstallError: { message: cause, diagnostic: 'WARN attempt 1 failed\nERROR ' + cause } })
   );
-  expect(container.querySelector('[data-testid="agent-installation-row"]')?.textContent).toContain(
-    'The download connection was interrupted'
-  );
-  expect(container.querySelector('.text-foreground-destructive')?.textContent).not.toContain('ECONNRESET');
-  expect(container.querySelector('details')?.textContent).toContain('ECONNRESET');
+  expect(container.querySelector('[role="alert"] p')?.textContent).toBe(cause);
+  expect(container.querySelector('details pre')?.textContent).toBe('WARN attempt 1 failed\nERROR ' + cause);
   expect(container.querySelector('details')?.open).toBe(false);
-  expect(button('Reinstall')).toBeDefined();
-  expect(container.textContent).not.toContain('Retry');
+  expect(button('Retry')).toBeDefined();
 });
 it('shows both versions and installs a managed copy instead of updating a user-owned binary', async () => {
   const model = vm({ status: 'available', installations: [program] });
@@ -136,7 +127,7 @@ it('shows both versions and installs a managed copy instead of updating a user-o
   const row = container.querySelector('[data-testid="agent-installation-row"]');
   expect(row?.textContent).toContain('0.160.0');
   expect(row?.textContent).toContain('0.167.0');
-  await act(async () => button('Install and switch').click());
+  await act(async () => button('Upgrade').click());
   expect(install).toHaveBeenCalledOnce();
   expect(model.update).not.toHaveBeenCalled();
   expect(model.uninstall).not.toHaveBeenCalled();
@@ -145,7 +136,7 @@ it('shows both versions and installs a managed copy instead of updating a user-o
 it('repairs the displayed installation failure when an older update failure also exists', async () => {
   const update = vi.fn();
   const install = await render(vm({ lastInstallError: { message: 'Installation failed', diagnostic: null }, lastUpdateError: { message: 'Old update failure', diagnostic: null } }), undefined, update);
-  await act(async () => button('Reinstall').click());
+  await act(async () => button('Retry').click());
   expect(install).toHaveBeenCalledOnce();
   expect(update).not.toHaveBeenCalled();
 });
@@ -153,33 +144,4 @@ it('does not label a missing recorded binary as a failed-to-start binary', async
   await render(vm(), { ...program, status: 'missing', version: null });
   expect(container.querySelector('[data-testid="agent-installation-row"]')?.textContent).toContain('Not installed');
   expect(container.textContent).not.toContain('Fails to start');
-});
-
-it('only uninstalls the agent after confirming from the source menu', async () => {
-  const model = vm({ status: 'available', installations: [program] });
-  await render(model, program, undefined, true);
-  const confirmation = () => document.querySelector('[data-testid="agent-uninstall-confirmation"]');
-  const menu = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-  const open = async () => {
-    await act(async () => menu.click());
-    const uninstall = document.querySelector<HTMLElement>('[role="menuitem"]')!;
-    await act(async () => uninstall.click());
-  };
-  const choose = async (name: string) => {
-    const action = [...confirmation()!.querySelectorAll('button')].find((item) => item.textContent === name)!;
-    await act(async () => action.click());
-  };
-
-  await open();
-  expect(confirmation()?.textContent).toContain('Uninstall Agent?');
-  expect(confirmation()?.textContent).toContain('This will remove Agent from this computer.');
-  expect(model.uninstall).not.toHaveBeenCalled();
-  await choose('Cancel');
-  expect(confirmation()).toBeNull();
-  expect(model.uninstall).not.toHaveBeenCalled();
-
-  await open();
-  await choose('Uninstall');
-  expect(confirmation()).toBeNull();
-  expect(model.uninstall).toHaveBeenCalledOnce();
 });

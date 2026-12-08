@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { AcpProbeRpcClient } from '@gugu/session-core/acp/node';
-import { flattenSelectOptions, decodeConfigOptions } from '@gugu/session-core/acp';
+import { flattenSelectOptions, decodeConfigOptions, withDeclaredEffortCategory } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
 import type { AcpSpawnSpec, HarnessAuthMethod, HarnessCatalogState } from './harness-model-catalog-types';
 import { toAvailableModels, toChoices, toCommands, type RawConfigOption } from './harness-model-catalog-options';
@@ -80,19 +80,17 @@ function probeSessionAuthRequired(error: unknown, initAuthMethods: HarnessAuthMe
   // ⚠️ 少了第二条的后果(2026-08-26 MBP 实测):kimi 被判成 `unavailable`,界面说
   //    「读取 Kimi 的模型失败」—— 用户被告知「坏了」,而真相是「去登录就行」;
   //    并且 `auth-required` 专属的第二遍探测不会跑,推理强度那一行跟着一起消失。
-  const methods = error instanceof AcpRpcError ? error.authMethods() : null;
-  const authByCode = error instanceof AcpRpcError && error.isAuthRequiredCode();
-  // 档位这两格由**第二遍**探测填(见 probeHarnessModelCatalog);第一遍读不到就是空。
-  if (methods || authByCode) {
-    return {
-      kind: 'auth-required',
-      // 错误里那份优先(它更贴近这一次拒绝的原因),没有就用 initialize 时收下的。
-      authMethods: methods ?? initAuthMethods,
-      efforts: [],
-      selectedEffort: null,
-    };
-  }
-  return null;
+  if (!(error instanceof AcpRpcError)) return null;
+  const methods = error.authMethods();
+  const authByCode = error.isAuthRequiredCode();
+  if (!methods && !authByCode) return null;
+  return {
+    kind: 'auth-required',
+    // 错误里的方式最贴近本次拒绝；没有就用 initialize 的。档位由第二遍探测补齐。
+    authMethods: methods ?? initAuthMethods,
+    efforts: [],
+    selectedEffort: null,
+  };
 }
 
 function hasProbeModelOption(response: ProbeSessionResponse | null): boolean {
@@ -143,8 +141,9 @@ function probePermissionModes(reviewOptions: ReturnType<typeof decodeConfigOptio
 }
 
 function probeSessionCatalog(response: ProbeSessionResponse | null, modelSource: AcpSpawnSpec['modelSource'],
-  reviewPermission: AcpSpawnSpec['reviewPermission']) {
-  const options = response?.configOptions ?? [];
+  reviewPermission: AcpSpawnSpec['reviewPermission'], effortConfigId?: string) {
+  // The depth option however the provider files it (its declared `liveSettings.effort.configId`), as the live session reads it.
+  const options = withDeclaredEffortCategory(response?.configOptions ?? [], effortConfigId);
   const fastMode = probeFastMode(options);
   const reviewOptions = decodeConfigOptions(options);
   const filtered = probeReviewAvailability(reviewOptions, reviewPermission);
@@ -220,6 +219,7 @@ export class AcpProbeClient extends AcpProbeRpcClient {
     readSignIn?: AcpSpawnSpec['readSignIn'],
     modelSource?: AcpSpawnSpec['modelSource'],
     reviewPermission?: AcpSpawnSpec['reviewPermission'],
+    effortConfigId?: string,
   ): Promise<HarnessCatalogState> {
     const initialized = await this.request('initialize', probeInitialization(authenticateWhenAdvertised));
     this.send({ jsonrpc: '2.0', method: 'initialized', params: {} });
@@ -258,7 +258,7 @@ export class AcpProbeClient extends AcpProbeRpcClient {
       }
     }
     const { fastMode, autoReview, reviewerAvailable, efforts, selectedEffort, modelOption, models, permissionModes, cliVersion } =
-      probeSessionCatalog(response, modelSource, reviewPermission);
+      probeSessionCatalog(response, modelSource, reviewPermission, effortConfigId);
     const signIn = await readSignIn?.();
     if (probeRequiresSignIn(signIn)) return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...permissionModes, reviewerAvailable, ...cliVersion, ...this.commandsOf(created) };
     if (models.length === 0) {

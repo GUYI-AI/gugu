@@ -4,7 +4,8 @@ import { AppMenuEvents } from './app/app-menu-events';
 import { AuxWindowHost } from './app/aux-window-host';
 import { SessionCreateEmbedRoot } from './app/session-create-embed-root';
 import { Workspace } from './app/workspace';
-import { ExtensionViewLayer } from './features/extensions/extension-view-layer';
+import { AppViewLayer } from './features/apps/app-view-layer';
+import { HarnessUpdateNotices } from './features/apps/installed/HarnessUpdateNotices';
 import { IntegrationsProvider } from './features/integrations/integrations-provider';
 import { WorkspaceLayoutContextProvider } from './lib/layout/layout-provider';
 import { WorkspaceViewProvider } from './lib/layout/provider';
@@ -42,7 +43,8 @@ function AppContent() {
                 <RightSidebarProvider>
                   <ThemeProvider>
                     <SessionModalHost />
-                    <ExtensionViewLayer />
+                    <HarnessUpdateNotices />
+                    <AppViewLayer />
                     <AuxWindowHost />
                     {renderContent()}
                   </ThemeProvider>

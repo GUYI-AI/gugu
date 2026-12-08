@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { onErrorEvent } from '@gugu/session-shared';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { log } from '@main/lib/logger';
 
 const UNKNOWN_VERSION = 'unknown';
@@ -79,10 +79,10 @@ export const spawnDetachedCommand = (file: string, args: string[]): Promise<void
     });
   });
 
-const execFileOutput = (
+export const execFileOutput = (
   file: string,
   args: string[],
-  opts?: { maxBuffer?: number; timeout?: number; includeStderr?: boolean }
+  opts?: { maxBuffer?: number; timeout?: number; includeStderr?: boolean; env?: NodeJS.ProcessEnv }
 ): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(
@@ -91,7 +91,7 @@ const execFileOutput = (
       {
         maxBuffer: opts?.maxBuffer ?? 8 * 1024 * 1024,
         timeout: opts?.timeout ?? 30_000,
-        env: buildExternalToolEnv(),
+        env: { ...buildExternalToolEnv(), ...opts?.env },
       },
       (error, stdout, stderr) => {
         if (error) return reject(error);

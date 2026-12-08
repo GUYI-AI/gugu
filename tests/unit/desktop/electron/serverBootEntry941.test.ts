@@ -17,6 +17,8 @@ import { busyForVersionSwitch, parseAgentStatusView } from '../../../../packages
 import type { Hold } from '../../../../packages/core/src/local/session-life/types'
 import type { EditorBufferService } from '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service'
 import * as installs from '../../../../apps/desktop/electron/session/main/core/agents/install-progress-ledger'
+import { sessionModelFromDecision, type ReportedSessionModel } from '../../../../apps/desktop/electron/session/main/core/sessions/session-model-fact'
+import type { SessionPlatformModel } from '../../../../apps/desktop/electron/session/main/core/sessions/platform-model-selection'
 import type { emdashSessionpageSessionFacts, onSessionsGone, sessionpageSessionDigest } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 vi.mock('../../../../packages/core/src/cloud/remoteTunnel', () => ({ tunnelRelayUp: () => false, tunnelActiveAt: () => null }))
@@ -30,6 +32,8 @@ interface SessionProjectionSources {
   getProjects: () => Promise<unknown[]>
   listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
   agentIdsBySession: () => Promise<Map<string, string>>
+  sessionPlatformModels?: (ids: readonly string[]) => Promise<Map<string, SessionPlatformModel | undefined>>
+  sessionReportedModels?: (ids: readonly string[]) => Promise<Map<string, ReportedSessionModel>>
 }
 
 /** Execute the real composition root; unrelated service boundaries are inert, not a copied boot sequence. */
@@ -54,7 +58,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const closeCheckPages = vi.fn()
   const forgetSessionStatus = vi.fn()
   const noteAgentEvent = vi.fn()
-  const notifyExtensionAgentsChanged = vi.fn()
+  const notifyAppAgentsChanged = vi.fn()
   const checkpoint = vi.fn(async () => {})
   const agentHooks: Array<(event: { type: string; sessionId: string }) => void> = []
   const statusHooks: Array<(event: unknown) => void> = []
@@ -76,6 +80,10 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     './core/agents/install-progress-ledger': installs,
     './core/boot-tasks': { sessionBootTasks: sessions },
     '@main/core/session-timeline/service': { listSessionStates: projection?.listSessionStates ?? (() => ({ projects: [], sessions: states })), activeSessionStates: () => states },
+    // Model facts cross the bridge as data. An unmodelled import's no-op proxy is not a model/store result.
+    './session-model-fact': { sessionModelFromDecision },
+    './platform-model-selection': { sessionPlatformModels: projection?.sessionPlatformModels ?? (async () => new Map()) },
+    './session-reported-model': { sessionReportedModels: projection?.sessionReportedModels ?? (async () => new Map()) },
     '@gugu/core/shared/agentStatus': { busyForVersionSwitch, parseAgentStatusView },
     '@main/core/sessions/session-pending': { lifeSessions: () => [...pending.keys()],
       lifePending: () => new Map([...pending].filter(([, rows]) => rows.queued.length > 0 || rows.dispatching.length > 0)), lifeStore: {
@@ -109,7 +117,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
 
     '@main/core/projects/operations/migrate-project-kind': { migrateProjectKind: () => [] },
     '@main/core/usage/run-interval-recorder': { closeInterruptedRunIntervals: fault('interval'), installRunIntervalRecorder: noop },
-    '@main/core/sessions/sendMessage': { claimInterruptedDispatches: fault('dispatch') },
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
@@ -117,9 +124,9 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
     } },
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
-    '@main/core/extensions/extension-check': { closeCheckPages },
-    '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
-    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged },
+    '@main/core/apps/app-check': { closeCheckPages },
+    '@main/core/apps/app-agents': { heardAgentEvent: noteAgentEvent },
+    '@main/core/apps/app-bridge': { notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
       on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
     }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },
@@ -198,7 +205,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
-      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged, checkpoint, agentHooks,
+      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
       onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
@@ -344,7 +351,7 @@ describe('real session host boot entry', () => {
       for (const event of events) for (const tap of f.agentHooks) tap(event)
       expect(f.checkpoint.mock.calls).toEqual([['stopped'], ['failed']])
       expect(f.noteAgentEvent.mock.calls).toEqual(desktop ? events.map(event => [event]) : [])
-      expect(f.notifyExtensionAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
+      expect(f.notifyAppAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
     }
   })
   it('keeps a new host busy during runtime installation before any session exists', async () => {
@@ -390,7 +397,7 @@ describe('real session host boot entry', () => {
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })
 
-  it.each(['interval', 'status', 'dispatch', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
+  it.each(['interval', 'status', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])
@@ -441,25 +448,37 @@ describe('real session host boot entry', () => {
     expect(result.readFailures()).toEqual([])
   })
 
-  it('reads archived sidebar facts and omits workspace names', async () => {
+  it('reads archived sidebar facts', async () => {
     const getSessions = vi.fn(async () => [
       { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
       { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
     ])
+    const sessionPlatformModels = vi.fn(async () => new Map<string, SessionPlatformModel>([
+      ['pinned', null], ['archived', { modelId: 'requested-platform' }],
+    ]))
+    const sessionReportedModels = vi.fn(async () => new Map<string, ReportedSessionModel>([
+      ['pinned', { modelId: 'gpt-6.2-sol', source: 'harness' }],
+      ['archived', { modelId: 'gugu-platform/actual-platform', source: 'gugu' }],
+    ]))
     const result = await boot('', false, undefined, false, undefined, {
       getSessions,
-      getProjects: async () => [
-        { id: 'project', name: 'Project', kind: 'project' },
-        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
-      ],
+      getProjects: async () => [],
       listSessionStates: () => ({ projects: [], sessions: [] }),
       agentIdsBySession: async () => new Map(),
+      sessionPlatformModels,
+      sessionReportedModels,
     })
-    expect(await result.readFacts()).toEqual([
-      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null },
-      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z' },
+    const facts = await result.readFacts()
+    expect(facts).toEqual([
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
+        model: { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' } },
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
+        model: { source: 'gugu', id: 'actual-platform', spawn_model_id: 'platform:actual-platform' } },
     ])
+    expect(JSON.parse(JSON.stringify(facts))).toEqual(facts)
     expect(getSessions).toHaveBeenLastCalledWith({ includeArchived: true })
+    expect(sessionPlatformModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
+    expect(sessionReportedModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
   })
 
   it('reads a bounded digest and uses the last completed roster read without waiting for it', async () => {

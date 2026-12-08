@@ -18,9 +18,15 @@ export interface SessionViewRequestBridge {
   openChat(chatId: string, beside: boolean, purpose?: 'resource', within?: boolean): void;
   /** The row of the conversation already open was clicked again: back to the conversation itself, its timeline. */
   returnToChat(chatId: string): void;
+  /** The conversation the person is in: the pop-out asked from, else the screen's focused block (null: not a conversation). */
+  focusedChat?(): string | null;
   openChatResource?(target: { projectId: string; sessionId: string; chatId: string; sourceTabId: string }): Promise<void>;
   /** A double-click on a conversation's row (group, topic, person): it opens in a window of its own. */
-  openChatInWindow?(chatId: string): void;
+  openChatInWindow?(chatId: string, fromWindowId?: string): void;
+  /** A topic column in a pop-out opens inside its own window, preserving the main screen. */
+  openChatWithinWindow?(windowId: string, chatId: string): void;
+  windowChatId?(windowId: string): string | null;
+  subscribeWindowContent?(windowId: string, listener: () => void): () => void;
   /**
    * The image viewer in a window of its own (screen-layout-actions openImageWindow): the same pop-out windows as a
    * conversation's. One for the app: open again = the same window, resized, raised.

@@ -1,5 +1,4 @@
 import type { QueuedPrompt, AcpRuntimeError } from '@gugu/session-core/acp/client';
-import { sameTurnAs } from '@gugu/session-core/session-record/runtime-turn';
 import type { TranscriptTurn } from '@gugu/session-chat-ui';
 import { errorDetail } from '@gugu/session-shared';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
@@ -12,12 +11,6 @@ export function stoppedTurnId(rowId: string): string {
 
 export function failedTurnId(rowId: string): string {
   return `${rowId}:failed`;
-}
-
-/** The timeline's copies of a turn drawn from the runtime: the same id, or `sameTurnAs` it and not ended before it. */
-export function copyOf(turn: TranscriptTurn, endedBefore: ReadonlySet<string>): (other: TranscriptTurn) => boolean {
-  const same = sameTurnAs(turn);
-  return other => other.id === turn.id || (!endedBefore.has(other.id) && same(other));
 }
 
 /**
@@ -91,7 +84,6 @@ export function queuedPromptTurn(prompt: QueuedPrompt): TranscriptTurn {
         seq: 0,
         role: 'user',
         text: prompt.text,
-        ...(prompt.files?.length ? { files: prompt.files } : {}),
         ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
         ...(prompt.attachments?.length
           ? {

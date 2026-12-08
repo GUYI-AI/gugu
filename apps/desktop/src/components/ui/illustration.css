@@ -1,7 +1,7 @@
 /* Ink-line spot illustrations for empty pages. Each image carries only alpha (the ink); the colour is the text token,
    so one file serves light and dark. Width comes from the caller; the height follows the drawing's own ratio. */
 .gg-illustration {
-  background-color: var(--text-primary);
+  background-color: var(--fg);
   opacity: 0.82;
   mask-position: center;
   mask-size: contain;
@@ -23,3 +23,4 @@
 .gg-illustration[data-illustration='no-tasks'] { aspect-ratio: 312 / 186; --gg-illustration: url('../../assets/illustrations/no-tasks.png'); }
 .gg-illustration[data-illustration='feedback-thanks'] { aspect-ratio: 224 / 289; --gg-illustration: url('../../assets/illustrations/feedback-thanks.png'); }
 .gg-illustration[data-illustration='no-messages'] { aspect-ratio: 208 / 173; --gg-illustration: url('../../assets/illustrations/no-messages.png'); }
+.gg-illustration[data-illustration='expert-empty'] { aspect-ratio: 240 / 198; --gg-illustration: url('../../assets/illustrations/expert-empty.png'); }

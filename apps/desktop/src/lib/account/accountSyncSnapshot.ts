@@ -14,7 +14,6 @@ import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messageAccessWrites } from '../messageRevisionWrites'
 import { createSupabaseAccountRevisionSource } from '../supabaseAccountRevisionSource'
 import { noteBackendAnswer } from '@gugu/core/cloud/backendReachability'
-import { sendGroupPreview } from '../sendGroupPreview'
 
 const log = rendererLogger('im/snapshot')
 const row = z.record(z.string(), z.unknown())
@@ -46,7 +45,8 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
   // A preview row without a time is a conversation with no visible message: it has no preview (as list_rows says it).
   const previews = new Map(snapshot.previews.filter((preview) => preview.created_at != null).map((preview) => [String(preview.chat_id), {
     chat_id: String(preview.chat_id), created_at: String(preview.created_at),
-    preview: sendGroupPreview(preview.send_group_size as number | null | undefined) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
+    preview: typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null,
+    send_group_size: typeof preview.send_group_size === 'number' ? preview.send_group_size : null,
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
   }]))
   const lines = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), lineValue(attention, previews.get(String(attention.chat_id)) ?? null)]))
@@ -67,9 +67,17 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
     await prefetchMessages(repository.accountId, repository.snapshot().chat.map(row => row.id))
     return
   }
+  await commitAccountSnapshot(repository, currentAuthSessionSignal())
+}
+
+/**
+ * The whole account at once: rebuild the local account from `sync_snapshot` and move the revision cursor to its revision.
+ * The cold start's read (no cursor yet), and the revision runtime's when its cursor is too far behind or gone from the
+ * server (@@@bounded-catch-up): one path for both.
+ */
+export async function commitAccountSnapshot(repository: AccountImRepository, signal: AbortSignal): Promise<void> {
   const startedAt = performance.now()
-  // Before the account has a cursor, this is the beat's pull, so it is the reading of backendReachability too.
-  const signal = currentAuthSessionSignal()
+  // This pull is also the reading of backendReachability (before the account has a cursor it is the beat's pull).
   // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
   // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
   // migration): then this call takes no argument.
@@ -79,7 +87,7 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
   if (error) throw error
   const snapshot = decodeAccountSnapshot(data, repository.accountId)
   const chats = assemble(snapshot.cells, repository.accountId)
-  await alignMessageStore(repository.accountId, snapshot.revision, createSupabaseAccountRevisionSource(), currentAuthSessionSignal())
+  await alignMessageStore(repository.accountId, snapshot.revision, createSupabaseAccountRevisionSource(), signal)
   await ingestMessages(repository.accountId, { writes: messageAccessWrites(snapshot.cells, repository.accountId, snapshot.cells.keys()), revisions: [] })
   await prefetchMessages(repository.accountId, chats.map(chat => chat.id))
   await repository.transaction((transaction) => {

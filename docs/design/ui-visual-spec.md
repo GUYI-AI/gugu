@@ -60,8 +60,8 @@
 ### 0.3 手机全页统一（2026-10-26 用户裁决，取代 10-21 与 10-22 两条；#446）
 
 - **底栏**：悬浮的玻璃胶囊，两格「消息 · 伙伴」（图标 + 字，选中格里衬一块浅色胶囊），右边另一颗圆形搜索钮，搜当前这一页；列表页头不再放搜索（owner 10-26 选 iOS 26 那种浮动胶囊 + 独立搜索钮，「挪下来」）。
-- **层级**：底栏只在列表首页，固定不收放；干活的页 —— 对话、项目群、任务、咕咕、设置详情 —— 一律整屏推进来、不带底栏，返回一步回到有底栏的那层（微信、豆包、iOS `hidesBottomBarWhenPushed` 的做法）。❌ 底栏或页头随滚动、聚焦、打字收放；列表页上键盘弹起时底栏由键盘盖住。
-- **入口**：咕咕不单占一格，是「消息」置顶的第一行，点开整屏进助理；「我的」从「消息」「伙伴」页头左上角自己的头像进。「伙伴」= 项目 + 朋友（人和别人的 Agent），普通群只在「消息」；项目按文件夹列（只写名字、顺序固定），点开是项目通讯录；项目群页一排页签：第一枚是群聊本身，后面都是话题 —— 每派一件任务就从它的任务卡开一个话题（owner 10-26：「项目群的分 tab 也是 topic」）。
+- **层级**：底栏只在列表首页，固定不收放；干活的页 —— 对话、群、任务、咕咕、设置详情 —— 一律整屏推进来、不带底栏，返回一步回到有底栏的那层（微信、豆包、iOS `hidesBottomBarWhenPushed` 的做法）。❌ 底栏或页头随滚动、聚焦、打字收放；列表页上键盘弹起时底栏由键盘盖住。
+- **入口**：咕咕不单占一格，是「消息」置顶的第一行，点开整屏进助理；「我的」从「消息」「伙伴」页头左上角自己的头像进。「伙伴」= 朋友 + 群里遇到的 Agent（别人的 Agent），群只在「消息」；群页一排页签：第一枚是群聊本身，后面都是话题 —— 每派一件任务就从它的任务卡开一个话题。
 - **全线一个底**：消息、伙伴、推进来的每一页默认用手机咕咕页那套渐变底（`--ta-panel-bg`），底栏、搜索框是透出底色的玻璃（owner 10-26：「中间这页用的是彩边,其他页都是白边……不统一」）。
 - **可选素白主题（2026-10-28）**：「通用 → 主题」在浅色、深色、跟随系统之外增加「素白」，手机与电脑共用这项偏好。选中后按浅色显示，手机整屏所有页面、咕咕页及桌面咕咕面板采用纯白底（`--ta-panel-bg` / `--ta-app-bg`），玻璃与色调叠层采用中性色；刷新和重启后保留。它沿用本节的气泡、间距、底栏形状与触控尺寸，只替换颜色；原白色的对方气泡采用现有浅灰填充，与白色页面保持可辨的轮廓。默认仍为现有浅色渐变；深色及跟随系统的行为不变。
 - **对话页**：页头一行、浮在消息上，消息铺到页头底下淡出；输入框浮在消息上、没有底色带，框本身 24px 圆角柔和填充。所有对话页照手机咕咕页：玻璃气泡，用户和对方的话都在气泡里；过程折叠但不隐藏实际审批和错误；助理页输入框上方不显示「运行中」。
@@ -531,7 +531,7 @@ design.md:「**Shadows are zeroed globally. Only a floating surface may lift.**�
   ❌ 不再抄一排深浅 —— 深浅不是可选项:两个都能「浮起来」的浮层若投影一深一浅,
   读到的是「它们不是一类东西」,而它们是。
 - 非浮层一律**靠密度分层**(`bg-foreground/[0.025]`),❌ 不给阴影。
-  仓内的零阴影参照实现:`session/renderer/features/extensions/panel/extensions-panel.css`。
+  仓内的零阴影参照实现:`session/renderer/features/apps/panel/apps-panel.css`。
 - 原来那 13 个具名 shadow 里,`--shadow-dropdown` / `-modal` / `-popover` / `-popover-strong` /
   `-overlay-panel` / `-floating` / `-toast` / `-toast-card` / `-call-panel` / `-drawer` /
   `-drawer-strong` / `-menu` 与 `--modal-shadow` / `--modal-light-shadow` 全部变成 `--shadow-lift`
@@ -1050,7 +1050,7 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
    | 位置 | 写的是什么 |
    |---|---|
    | `apps/desktop/src/styles/tokens.css:819-820` | `*:focus, *:focus-visible { outline: none; }`,注释是维护者 2026-07-24 的「焦点环全废…❌ 任何组件私自加 outline/ring」 |
-   | `session/renderer/features/extensions/panel/extensions-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)` |
+   | `session/renderer/features/apps/panel/apps-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)` |
 
    **裁决:局部恢复是对的。** 键盘用户需要知道焦点在哪 —— 2026-07-24 那条裁决的原话是
    「输入框光标即焦点指示」,那对**输入框**成立,对分段按钮、卡片热区这类**没有光标的可聚焦元素**不成立。

@@ -35,15 +35,15 @@ vi.mock('@renderer/lib/layout/navigation-provider', async (original) => ({
   useParams: () => ({ params: { appId: APP }, setParams: () => undefined }),
 }));
 // The App's page itself is the stand-in webview below; the slot only holds its place, as the real one does.
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({
+  AppSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
 }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: () => undefined }));
 
 const { appView } = await import('@renderer/features/apps/apps-views');
 const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-layout');
 const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
-const { installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
+const { installedApps } = await import('@renderer/features/apps/installed-apps');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
 const { installShellIdentityBridge, publishShellIdentity } = await import('@/lib/shellIdentity');
 const { installShellSlots } = await import('@/lib/shellSlots');
@@ -102,7 +102,7 @@ beforeEach(async () => {
   installShellSlots();
   installAppConversationSurfaceBridge();
   installShellIdentityBridge();
-  installedExtensions.set(['local'], {
+  installedApps.set(['local'], {
     extensions: [{
       id: APP, name: 'Gugu', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
       contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation' } },
@@ -123,7 +123,7 @@ afterEach(async () => {
   setAppConversationPanelCollapsed(APP, false);
   host.remove();
   publishAppConversationSurfaces({});
-  installedExtensions.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never);
+  installedApps.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never);
 });
 
 describe('no window drag region over an App\'s page', () => {

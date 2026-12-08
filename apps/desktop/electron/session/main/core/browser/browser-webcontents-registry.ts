@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
@@ -75,6 +76,13 @@ const SITE_DATA_CLEAR_DATA_TYPES = [
 ] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
 
 export class BrowserWebContentsRegistry {
+  /** Holds a page a browser tab opened until its new tab mounts it (browser-page-views.ts sets it). */
+  private keepOpenedPage: ((browserId: string, options: BrowserWindowConstructorOptions) => WebContents) | null = null;
+
+  setOpenedPageKeeper(keep: (browserId: string, options: BrowserWindowConstructorOptions) => WebContents): void {
+    this.keepOpenedPage = keep;
+  }
+
   private readonly sessionsByBrowserId = new Map<string, RegisteredBrowserSession>();
   private readonly webContentsByBrowserId = new Map<string, WebContents>();
   private readonly browserIdByWebContentsId = new Map<number, string>();
@@ -138,11 +146,7 @@ export class BrowserWebContentsRegistry {
   }
 
   get registeredPartitions(): ReadonlySet<string> {
-    const partitions = new Set<string>();
-    for (const registered of this.sessionsByBrowserId.values()) {
-      partitions.add(registered.partition);
-    }
-    return partitions;
+    return new Set(Array.from(this.sessionsByBrowserId.values(), ({ partition }) => partition));
   }
 
   /** 这个页签登记过、用的是这份配置(建网页之前核对:网页只开在登记过的页签与配置里)。 */
@@ -211,7 +215,6 @@ export class BrowserWebContentsRegistry {
       if (registered.sessionId !== sessionId) continue;
       const webContents = this.webContentsByBrowserId.get(browserId);
       if (!webContents || webContents.isDestroyed()) continue;
-      if (webContents.isDestroyed()) continue;
       found.push({ browserId, webContents, at: this.lastActiveAt.get(browserId) ?? 0 });
     }
     return found.sort((a, b) => b.at - a.at).map(({ browserId, webContents }) => ({ browserId, webContents }));
@@ -242,7 +245,6 @@ export class BrowserWebContentsRegistry {
   openDevTools(browserId: string): boolean {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) return false;
-    if (webContents.isDestroyed()) return false;
     webContents.openDevTools({ mode: 'detach' });
     return true;
   }
@@ -250,7 +252,6 @@ export class BrowserWebContentsRegistry {
   async captureScreenshotToClipboard(browserId: string): Promise<boolean> {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) throw new Error('Browser is no longer available');
-    if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     const image = await webContents.capturePage();
     if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     if (image.isEmpty()) throw new Error('Browser screenshot is empty');
@@ -306,20 +307,29 @@ export class BrowserWebContentsRegistry {
     placement: BrowserPlacement
   ): void {
     webContents.setWindowOpenHandler((details) => {
-      if (webContents.isDestroyed()) { return { action: 'deny' }; }
-      if (!isSupportedBrowserNavigationUrl(details.url)) {
-        return { action: 'deny' };
-      }
+      if (webContents.isDestroyed() || !isSupportedBrowserNavigationUrl(details.url)) return { action: 'deny' };
       if (details.disposition === 'new-window' && isAllowedAuthPopupUrl(details.url)) {
         // window.open popups (OAuth sign-in flows) need a real child window in
         // the same partition so window.opener/postMessage keep working.
         return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
       }
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
-      if (sourceBrowserId && isExternalHttpUrl(details.url)) {
-        events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url });
-      }
-      return { action: 'deny' };
+      const keepOpened = this.keepOpenedPage;
+      if (!sourceBrowserId || !isExternalHttpUrl(details.url) || !keepOpened) return { action: 'deny' };
+      // @@@opened-page-tab - the page the site opened becomes a sibling tab, as itself: Chromium creates it in the
+      // opener's browsing context, so window.opener / postMessage keep working (a sign-in popup can report back).
+      // Loading the URL into a fresh tab instead cuts the opener and breaks every popup sign-in but the ones above.
+      return {
+        action: 'allow',
+        // The tab lives on its own: closing the tab that opened it leaves it open.
+        outlivesOpener: true,
+        createWindow: (options) => {
+          const browserId = randomUUID();
+          const opened = keepOpened(browserId, options);
+          events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url, browserId });
+          return opened;
+        },
+      };
     });
 
     this.bindAppShortcuts(webContents, (commandId) => this.handleBrowserCommand(webContents, commandId), (direction) => {

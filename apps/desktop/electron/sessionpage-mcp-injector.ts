@@ -7,16 +7,19 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
+import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
   type EmdashSessionStartInfo,
 } from './sessionpage/host-api/session-state'
 import type { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { sessionBundleModelFor } from './sessionpage/sessionpage-platform-model'
+import { isConnectionLaunch } from './sessionpage/connection-model-launch'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import {
   buildSessionBundle,
-  sessionExtensionDelivery,
+  sessionAppDelivery,
   sessionBundleUserMcpFor,
   loadSessionAcpCapabilities,
   PRODUCT_CAPABILITY_PACKAGES,
@@ -32,7 +35,7 @@ import {
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
-import { GUGU_PLATFORM_BLOCK, buildSessionpageProjectContextBlock } from './product-platform-prompt'
+import { GUGU_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from './product-platform-prompt'
 import { resolveRuntimeForkSource } from './sessionpage/sessionpage-session-agent'
 import { writeCapabilityLoadReport } from './capability-report-store'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
@@ -51,7 +54,7 @@ export interface SessionpageMcpInjectorDeps {
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
   emdashBridge: () => EmdashBridgeModule | null
-  extensionActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
     context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
@@ -68,7 +71,6 @@ export interface SessionpageMcpInjectorDeps {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
     taskChatId?: string
     projectId: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
@@ -78,7 +80,7 @@ export interface SessionpageMcpInjectorDeps {
 
 export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): SessionpageMcpInjector {
   const {
-    authProvider, primaryGuguMcpHost, emdashBridge, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+    authProvider, primaryGuguMcpHost, emdashBridge, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     sessionpagePlatformHooks, landChatPageFirstTurn, openedProviderSession, sessionToolsListed,
   } = deps
   return async (info, provisioned, applyMaterialization = (apply) => apply()) => {
@@ -188,7 +190,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           ...(forkCapabilities.promptAwaitsGuguTools
             ? { awaitToolsListed: sessionToolsListed(forkBundle.mcpServers, info.sessionId) }
             : {}),
-          extensionDelivery: sessionExtensionDelivery(forkBundle),
+          extensionDelivery: sessionAppDelivery(forkBundle),
           ...(forkNotice ? { notices: [forkNotice] } : {}),
           spawnEnv: forkCapabilities.spawnEnv,
           spawnArgs: forkCapabilities.extraArgs,
@@ -229,7 +231,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           // 加载成功时这条腿就不接,gugu_session 的 app_* 动作于是在调用时报错 ——
           // ❌ 不给一个看起来能用却调不通的动作。
           ...(emdashBridge()
-            ? { runExtensionAction: extensionActionsFor(info.sessionId) }
+            ? { runAppAction: appActionsFor(info.sessionId) }
             : {}),
         },
       )
@@ -242,9 +244,9 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         mcpDisabled: undefined,
         env: { GUGU_HOME: resolveGuguHome(process.env) },
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
         model: null,
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
         // ❌ 运行时分叉(侧边聊天)**不得**在这里多加一格。owner 2026-08-21 定调:分叉会话的
@@ -304,7 +306,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
     // 这一腿上两种不一致仍响亮失败:载荷在而稳定 id 缺(没有 id 就写不出那条幂等的聊天行);
     // 行上 sessionId 为空(首次 spawn / 重来)却没带载荷 —— 那是载荷没跟上会话行,❌ 不许静默开一条
     // 空会话冒充首轮(重来路径的载荷失联本身归 session-resume 那条票,这里只保证它响亮)。
-    // gugu-dev#181:派出去的任务(taskChatId)与对话页同形 —— 首句是一条真的咕咕消息(那张任务卡)。
+    // gugu-dev#181:派出去的任务(taskChatId)与对话页同形 —— 首句是一条真的咕咕消息(那张 Agent 卡)。
     const chatPageFirstTurnText = (info.startupOrigin === 'chat-page' || info.taskChatId) && info.lifecycle === 'fresh'
       ? info.initialMessageText?.trim()
       : undefined
@@ -339,7 +341,6 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         messageId: info.initialMessageId,
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
-        files: info.initialMessageFiles,
         projectId: info.projectId,
       })
       provisionedChatId = delivered.chatId
@@ -378,9 +379,14 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         //    对一条适配器还活着的会话(刷新窗口就是),worker 什么都不会建立,这里却已经把它
         //    手里那张票撤了,之后每一轮 `Invalid token`(#5552)。「握着活令牌就沿用」那条纪律
         //    以前只写在信封注入器里,而这条路会 `platformConfigured: true` 把它整个跳过。
-        timed('platform-model', (async () => ownsProcessConfig || modelViaConfigFile
-          ? sessionpagePlatformHooks.acpPlatformModel(info)
-          : null)()),
+        timed('platform-model', (async () => {
+          if (ownsProcessConfig || modelViaConfigFile) return sessionpagePlatformHooks.acpPlatformModel(info)
+          // The envelope injector acts only on a platform model, so a custom connection bound to this session
+          // (gemini, qwen, zcode…: MCP over the ACP session) reaches its process only through this bundle.
+          if (info.platformModel) return null
+          const resolved = await sessionpagePlatformHooks.acpPlatformModel({ ...info, platformModel: null })
+          return isConnectionLaunch(resolved) ? resolved : null
+        })()),
         timed('mcp-list', sessionBundleUserMcpFor(info.providerId, () => mcpService.listForAgent(info.providerId, info.cwd))),
         // #5323 刚铸出来的身份,persona 供给那一步已经带出来了 —— 本地拼块,不再走网络。
         timed('identity-block', buildAgentIdentityBootstrap(
@@ -393,7 +399,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       injectMark('platform-model+mcp-list+identity-block')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
       if (assistantRole) throw Object.assign(new Error('assistant_retired: the personal assistant is retired and is not started'), { awaitsPerson: true })
-      const projectContextBlock = buildSessionpageProjectContextBlock(provisioned.projectContext)
+      const chatContextBlock = buildSessionpageChatContextBlock(provisioned.chatContext)
       const bundle = await buildSessionBundle({
         runtime: { authProvider: authProvider()!, env: process.env },
         agentUserId: provisioned.guguAgentUserId,
@@ -412,7 +418,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // ⚠️ 解析式与运行时 `applyConfiguredPermissionMode` 同源(都从 permissionMode 来),
         //    ❌ 别在这里另写一套映射:两条路对同一个用户选择解释出不同档 = 界面与实际不一致。
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
-        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${projectContextBlock}`, identity: identityBlock },
+        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${chatContextBlock}`, identity: identityBlock },
         ...(processConfigPlatform
           ? {
               additionalEnv: {
@@ -433,7 +439,13 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
+      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
+        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
+        : undefined
+      const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
+        ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
+        : undefined
+      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),
@@ -469,7 +481,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         ...(capabilities.promptAwaitsGuguTools
           ? { awaitToolsListed: sessionToolsListed(bundle.mcpServers, info.sessionId) }
           : {}),
-        extensionDelivery: sessionExtensionDelivery(bundle),
+        extensionDelivery: sessionAppDelivery(bundle),
         ...(skillNotice ? { notices: [skillNotice] } : {}),
         ...(firstTurn ? { firstTurn } : {}),
         spawnEnv: capabilities.spawnEnv,

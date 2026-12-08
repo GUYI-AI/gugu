@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect';
 
 /**
  * `gugu.dispatch` (15, owner 10-25「全部统一」): one verb, one answer for the desktop and the phone (`app-send-core.ts`), the
@@ -94,6 +95,7 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', draft: true, to: { new: true } })).toThrow(/A draft goes into a composer/);
     expect(() => dispatchCallOf({ text: 'x', visible: true, to: { agent: `user:${AGENT}` } })).toThrow(/visible is for a member/);
     expect(() => dispatchCallOf({ text: 'x', delivery: 'queue', to: { chat: GROUP, member: `user:${AGENT}` } })).toThrow(/delivery and key are for one of your agents/);
+    expect(() => dispatchCallOf({ text: 'x', key: 'k', to: { agent: `user:${AGENT}` } })).toThrow(/needs delivery: 'queue' or 'defer'/);
     expect(() => dispatchCallOf({ text: 'x', images: [] })).toThrow(/images go only into a chat/);
     expect(() => dispatchCallOf({ text: 'x', to: { agent: AGENT } })).toThrow(/user:<uuid>/);
     expect(() => dispatchCallOf({ text: 'x', offer: ['everyone'] })).toThrow(/offer is a list/);
@@ -102,6 +104,9 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { transport: 'tty' } })).toThrow(/spawn.transport/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { title: 7 } })).toThrow(/spawn.title is a non-empty string/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { birthGroup: GROUP } })).toThrow(/no birthGroup/);
+    // API 73: the folder is `cwd`; an older App's `project` is told where it went, never taken as something else.
+    expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { project: '/w' } })).toThrow(/spawn.project is gone \(API 73\): spawn.cwd/);
+    expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: 'not_in_any_chat', cwd: '/w' } }).spawn).toEqual({ chat: 'not_in_any_chat', cwd: '/w' });
     expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: GROUP, title: 'Card', transport: 'acp', model: null } }).spawn).toEqual({ chat: GROUP, title: 'Card', transport: 'acp' });
   });
 
@@ -143,6 +148,13 @@ describe('dispatchFromApp (the shared answer)', () => {
     const { platform } = phone();
     await dispatchFromApp(platform, 'dinner-vote', { text: 'your move', visible: true, to: { chat: GROUP, member: `user:${AGENT}` } }, { chat, preselect: null });
     expect(rpcs.at(-1)).toMatchObject({ p_to_user_ids: [AGENT], p_is_whisper: false, p_via_app: 'dinner-vote', p_content: '@小咕 your move' });
+  });
+
+  it('visible member messages preserve a leading fence on the desktop and phone shared send path', async () => {
+    const { platform } = phone();
+    const text = '```html-render\n<div>chart</div>\n```';
+    await dispatchFromApp(platform, 'dinner-vote', { text, visible: true, to: { chat: GROUP, member: `user:${AGENT}` } }, { chat, preselect: null });
+    expect(parseMarkdown(rpcs.at(-1)!.p_content as string).children[1]).toMatchObject({ type: 'code', lang: 'html-render', value: '<div>chart</div>' });
   });
 
   it('worked by the person’s agent (owner 10-14): written as that agent', async () => {

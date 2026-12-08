@@ -1,5 +1,5 @@
 import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
-import type { DeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import type { DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 
 // GUYI-AI/gugu#2548 the one list's empty state: while the list has no tasks yet it says what will appear there, and when
 // this computer also has sessions from other tools that were never imported, it offers to import them (it opens the

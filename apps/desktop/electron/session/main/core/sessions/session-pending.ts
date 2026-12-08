@@ -4,8 +4,9 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 interface PendingMetadata {
   kind: string;
@@ -20,8 +21,8 @@ interface PendingInput {
   readonly delivery?: PendingRow['message']['delivery'];
   readonly sources?: readonly PendingSource[];
   readonly turn?: PendingTurn;
-  /** A rejected inbox item is durable and visible, but must never enter provider admission. */
-  readonly failure?: SerializedError;
+  // Keep the durable rejection visible to its caller, while excluding it from provider admission.
+  readonly failure?: SerializedError; // Durable and visible, excluded from provider admission.
   readonly personalPublication?: NativePublicationContext;
 }
 export type EnqueuePending = PendingInput & (
@@ -35,12 +36,14 @@ function metadata(raw: string | null): PendingMetadata {
 
 function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message: typeof messages.$inferSelect }): PendingRow {
   const meta = metadata(row.message.metadata);
+  // A row stored before files were linked in the words keeps them in its delivery: read as one written today.
+  const { text, ...delivery } = upgradeStoredTurnFiles({ ...meta.delivery, text: row.message.content });
   return { seq: row.pending.seq as Seq, sessionId: row.pending.sessionId, sentAt: Date.parse(row.pending.enqueuedAt.includes('T') ? row.pending.enqueuedAt : `${row.pending.enqueuedAt.replace(' ', 'T')}Z`), // SQLite's default is UTC without a zone (rows the migration moved)
       kind: row.pending.kind, state: row.pending.state,
     failure: row.pending.failure ? JSON.parse(row.pending.failure) as SerializedError : null,
-    message: { id: row.message.id, text: row.message.content,
+    message: { id: row.message.id, text,
       ...(row.pending.kind === 'session-direct' ? { kind: 'session-direct' as const } : {}),
-      ...(meta.delivery ? { delivery: meta.delivery } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
+      ...(meta.delivery ? { delivery: delivery as NonNullable<PendingMetadata['delivery']> } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
 }
 
 function readPending(sessionId: string, seq: Seq): PendingRow {
@@ -68,32 +71,21 @@ function findPendingSourceBatch(tx: DrizzleTx, input: EnqueuePending): EnqueueRe
   if (!ids.length) return null;
   const claimed = tx.select({ seq: sessionPendingSource.seq }).from(sessionPendingSource)
     .where(and(eq(sessionPendingSource.sessionId, input.sessionId), inArray(sessionPendingSource.sourceMessageId, ids))).all();
-  if (!claimed.length) return null;
-  // A batch is frozen at enqueue: only the exact same member set is a duplicate (the reader's refetch).
-  // Any other overlap, a subset included, is a caller bug: the reader must leave claimed sources out.
-  const seqs = new Set(claimed.map(row => row.seq));
-  const members = seqs.size === 1 ? tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
-    .where(eq(sessionPendingSource.seq, claimed[0]!.seq)).all().length : -1;
-  if (claimed.length !== ids.length || members !== ids.length) throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
-  const owner = tx.select().from(sessionPending).where(eq(sessionPending.seq, claimed[0]!.seq)).get();
+  const first = claimed.at(0);
+  if (!first) return null;
+  // Only an exact replay of the frozen batch is a duplicate, including when the reader refetches.
+  if (claimed.length !== ids.length || claimed.some(row => row.seq !== first.seq)
+    || tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
+      .where(eq(sessionPendingSource.seq, first.seq)).all().length !== ids.length) {
+    throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
+  }
+  const owner = tx.select({ state: sessionPending.state, body: messages.metadata }).from(sessionPending)
+    .leftJoin(messages, eq(messages.id, sessionPending.messageId)).where(eq(sessionPending.seq, first.seq)).get();
   if (!owner) throw new Error('Source membership has no pending owner');
-  const body = tx.select().from(messages).where(eq(messages.id, owner.messageId)).get();
-  const frozen = metadata(body?.metadata ?? null).sources ?? [];
-  if ((input.sources ?? []).some(source => frozen.find(member => member.row.id === source.row.id)?.row.content !== source.row.content)) {
+  const frozen = metadata(owner.body).sources ?? [];
+  if ((input.sources ?? []).some(source => frozen.find(member => member.row.id === source.row.id)?.row.content !== source.row.content))
     throw new Error(`Inbox source for session ${input.sessionId} conflicts with its persisted content`);
-  }
-  return { inserted: false, seq: owner.seq as Seq, state: owner.state };
-}
-
-function ensurePendingMessage(tx: DrizzleTx, messageId: string, input: EnqueuePending): void {
-  const existingMessage = tx.select().from(messages).where(eq(messages.id, messageId)).get();
-  if (existingMessage && (existingMessage.sessionId !== input.sessionId || existingMessage.content !== input.text || existingMessage.sender !== 'user')) {
-    throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
-  }
-  if (!existingMessage) tx.insert(messages).values({ id: messageId, sessionId: input.sessionId, content: input.text, sender: 'user',
-    metadata: JSON.stringify({ kind: input.kind === 'ordinary' ? 'ordinary-message' : input.kind,
-      ...(input.delivery ? { delivery: input.delivery } : {}), ...(input.sources ? { sources: input.sources } : {}),
-      ...(input.turn ? { turn: input.turn } : {}) }) }).run();
+  return { inserted: false, seq: first.seq as Seq, state: owner.state };
 }
 
 /** Insert the body, queue row and frozen source membership in one transaction. */
@@ -101,24 +93,27 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
   return db.transaction(tx => {
     const existing = findPendingLocalMessage(tx, input) ?? findPendingSourceBatch(tx, input);
     if (existing) return existing;
-    // Inbox identity belongs to (recipient session, source messages), above. A cloud ID is never a local row ID.
-    const messageId = input.kind === 'inbox-batch' ? randomUUID() : input.messageId;
-    ensurePendingMessage(tx, messageId, input);
+    const messageId = input.kind === 'inbox-batch' ? randomUUID() : input.messageId; // A cloud source ID is never a local row ID.
+    const existingMessage = tx.select().from(messages).where(eq(messages.id, messageId)).get();
+    if (existingMessage && (existingMessage.sessionId !== input.sessionId || existingMessage.content !== input.text || existingMessage.sender !== 'user'))
+      throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
+    if (!existingMessage) tx.insert(messages).values({ id: messageId, sessionId: input.sessionId, content: input.text, sender: 'user',
+      metadata: JSON.stringify({ kind: input.kind === 'ordinary' ? 'ordinary-message' : input.kind,
+        delivery: input.delivery, sources: input.sources, turn: input.turn }) }).run();
+    const outcome: Pick<typeof sessionPending.$inferInsert, 'state' | 'failure' | 'settledAt'> = input.failure
+      ? { state: 'failed', failure: JSON.stringify(input.failure), settledAt: new Date().toISOString() }
+      : { state: 'queued', failure: null, settledAt: null };
     const pending = tx.insert(sessionPending).values({ sessionId: input.sessionId, messageId, kind: input.kind,
-      state: input.failure ? 'failed' : 'queued', failure: input.failure ? JSON.stringify(input.failure) : null,
-      settledAt: input.failure ? new Date().toISOString() : null, enqueuedAt: new Date().toISOString() }).returning().get();
+      ...outcome, enqueuedAt: new Date().toISOString() }).returning().get();
     for (const source of input.sources ?? []) tx.insert(sessionPendingSource).values({ seq: pending.seq, sessionId: input.sessionId, sourceMessageId: source.row.id }).run();
-    if (input.personalPublication && (input.kind === 'ordinary' || input.kind === 'session-direct' && input.delivery?.origin === 'manual') && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
+    // The caller already judged the input personal (nativePersonalInputContext, creation turns): its context is the one judgement.
+    if (input.personalPublication && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
     return { inserted: true, seq: pending.seq as Seq, state: pending.state };
   }, { behavior: 'immediate' });
 }
 
-/**
- * The sources this session's queue already holds, with whether their row is still open (queued / dispatching). The reader
- * leaves every one out of a new batch (frozen batches never overlap), including terminal failures without read receipts.
- * An accepted row whose read marker has not landed is not held back: the reader's refetch of it is the exact duplicate
- * `enqueue` answers by retrying that read marker.
- */
+/** Claimed sources, with whether their row is open. Exclude accepted rows still awaiting a read marker:
+ * the reader may refetch the exact batch and retry the marker. Other frozen batches must never overlap. */
 export function claimedSessionSources(sessionId: string, sourceMessageIds: readonly string[]): ReadonlyMap<string, boolean> {
   if (!sourceMessageIds.length) return new Map();
   return new Map(db.select({ id: sessionPendingSource.sourceMessageId, state: sessionPending.state, settledAt: sessionPending.settledAt })
@@ -128,9 +123,8 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/** Legs move into Life one by one (②: ACP). Other runtimes keep their own queue until their PR. */
 export function lifeSessions(): readonly string[] {
-  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.runtime, 'acp')).all().map(row => row.id);
+  return db.select({ id: sessions.id }).from(sessions).all().map(row => row.id);
 }
 
 /** Queued and dispatching seqs of Life sessions that hold any (of one session when given), in one read: idle sessions cost nothing (#3340). */
@@ -138,7 +132,7 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   const pending = new Map<string, { queued: Seq[]; dispatching: Seq[] }>();
   for (const row of db.select({ sessionId: sessionPending.sessionId, seq: sessionPending.seq, state: sessionPending.state }).from(sessionPending)
     .innerJoin(sessions, eq(sessions.id, sessionPending.sessionId))
-    .where(and(sessionId === undefined ? eq(sessions.runtime, 'acp') : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+    .where(and(sessionId === undefined ? undefined : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
     .orderBy(asc(sessionPending.seq)).all()) {
     const entry = pending.get(row.sessionId) ?? pending.set(row.sessionId, { queued: [], dispatching: [] }).get(row.sessionId)!;
     (row.state === 'queued' ? entry.queued : entry.dispatching).push(row.seq as Seq);
@@ -146,19 +140,28 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
-/** Whether session-life owns this session (a missing row is not one). */
+export function sessionRuntimeOf(sessionId: string): string | null {
+  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (!row) throw new Error(`Session ${sessionId} not found`);
+  return row.runtime;
+}
+
+/** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
-  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime === 'acp';
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
 export const lifeStore: LifeStore = {
   read(sessionId) {
-    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold, providerSessionId: sessions.providerSessionId, config: sessions.config })
+      .from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!row) throw new Error(`Session ${sessionId} not found`);
-    return { archived: row.archivedAt !== null, hold: row.hold };
+    return { archived: row.archivedAt !== null, hold: row.hold, resumes: !!(row.providerSessionId || (row.config?.type === 'acp' && row.config.forkFromProviderSessionId)) };
   },
   pending(sessionId) {
-    return lifePending(sessionId).get(sessionId) ?? { queued: [], dispatching: [] };
+    return pendingView(db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+      .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+      .orderBy(asc(sessionPending.seq)).all().map(pendingRow));
   },
   row: readPending,
   enqueue: enqueuePending,
@@ -166,6 +169,27 @@ export const lifeStore: LifeStore = {
     return db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
       .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching', 'failed', 'unknown'])))
       .orderBy(asc(sessionPending.seq)).all().map(pendingRow);
+  },
+  reviseQueued(sessionId, revision) {
+    return db.transaction(tx => {
+      const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+      const rows = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+        .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.state, 'queued'), inArray(sessionPending.messageId, [...ids])))
+        .orderBy(asc(sessionPending.seq)).all();
+      if (rows.length !== ids.length) return false;
+      if (revision.kind === 'order') {
+        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        const slots = rows.map(row => row.pending.seq);
+        tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
+        revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
+        return true;
+      }
+      const meta = metadata(rows[0]!.message.metadata);
+      tx.update(messages).set({ ...(revision.kind === 'text' ? { content: revision.text } : {}),
+        metadata: JSON.stringify({ ...meta, delivery: revisedDelivery(meta.delivery, revision) }) })
+        .where(eq(messages.id, rows[0]!.message.id)).run();
+      return true;
+    });
   },
   commit(sessionId, effects) {
     db.transaction(tx => {

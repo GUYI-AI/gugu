@@ -6,20 +6,9 @@ import { log } from '../../../lib/logger';
 import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
   buildPromptInjectionPayload,
-  buildSessionpageProjectContextBlock,
+  buildSessionpageChatContextBlock,
 } from '../../../../../../src/session/shared/prompt-injection';
-import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
-import { projectGroupHost } from '@main/core/projects/project-group-host';
-
-// Keep the session-main boundary independent from the provisioning implementation. These cache keys are
-// the persisted roster contract written by session-page provisioning.
-const PROJECT_CACHE_KEY = 'emdash_project_id';
-const GROUP_CACHE_KEY = 'sessionpage_group_chat_id';
-const CLOUD_STATE_CACHE_KEY = 'sessionpage_cloud_identity_state';
-function cacheString(cache: Record<string, unknown> | null | undefined, key: string): string {
-  const value = cache?.[key];
-  return typeof value === 'string' ? value.trim() : '';
-}
+import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 
 function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
   return resolveSessionpageSessionIntegration(session.providerId, 'tui').promptInput?.multiline
@@ -33,7 +22,7 @@ const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
 
 /**
- * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、outbox 里排着的、用户刚发的)都先等着。
+ * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、排队的消息、用户刚发的)都先等着。
  *
  * 用于「进程起来了、但它要用的东西还没就绪」的家:Antigravity `agy` 在 gugu MCP 送出 `tools/list` 之前
  * 收到的那一轮,模型请求里没有咕咕的工具(2026-09-24 实测)。门由宿主给(sessionpage override 的
@@ -328,53 +317,26 @@ export function injectSystemBootstrapWhenReady(args: {
   pty: Pty;
   session: Session;
   text: string;
-  projectPath?: string;
 }): Promise<void> {
   return afterStartupGate(args.pty, () => injectSystemBootstrapPastGate(args), () => undefined);
-}
-
-async function mappedProjectGroup(projectId: string): Promise<string> {
-  if (!projectId) return '';
-  const bindings = await projectGroupHost().listBindings([projectId]);
-  return bindings.success ? bindings.data.find((binding) => binding.projectId === projectId)?.chatId ?? '' : '';
 }
 
 function injectSystemBootstrapPastGate(args: {
   pty: Pty;
   session: Session;
   text: string;
-  projectPath?: string;
 }): Promise<void> {
-  if (!args.projectPath) {
-    return injectWhenReady(args).then((status) => {
-      if (status === 'accepted') readyPtys.add(args.pty)
-    })
-  }
   const context = localAgentForSession(args.session.id, process.env)
-    .then(async (agent) => {
-      const projectName = args.projectPath?.split('/').filter(Boolean).at(-1) || args.session.projectId
-      const projectId = cacheString(agent?.cache, PROJECT_CACHE_KEY) || args.session.projectId
-      const recordedGroup = cacheString(agent?.cache, GROUP_CACHE_KEY)
-      // #2347 — a refused join leaves no group on the roster row; the project still has its group, so name it
-      // (unconfirmed) from the project→group mapping, as provisioning does for ACP sessions.
-      const groupChatId = recordedGroup || await mappedProjectGroup(projectId)
-      return buildSessionpageProjectContextBlock({
-        projectId,
-        projectName,
-        projectPath: args.projectPath,
-        groupChatId,
-        groupName: projectName,
-        // #2347 — a freshly minted identity records the mapped group before its join lands (and the join can be
-        // refused); only a landed identity's recorded group is a confirmed seat.
-        // Rows from before #5331 carry no state; their identities landed long ago.
-        membership: recordedGroup
-          && !['pending', 'failed'].includes(cacheString(agent?.cache, CLOUD_STATE_CACHE_KEY)) ? 'member' : 'unconfirmed',
-      })
+    .then((agent) => {
+      // #2347 — a refused or pending join leaves no chat on the roster row; the session still names the chat it was
+      // created in, unconfirmed, as provisioning does for ACP sessions.
+      const seat = birthChatSeat(agent, args.session.bornInChatId)
+      return seat ? buildSessionpageChatContextBlock(seat) : ''
     })
     .catch(() => '')
-  return context.then((projectBlock) => injectWhenReady({
+  return context.then((chatBlock) => injectWhenReady({
     ...args,
-    text: projectBlock ? `${args.text}\n${projectBlock}` : args.text,
+    text: chatBlock ? `${args.text}\n${chatBlock}` : args.text,
   })).then((status) => {
     if (status === 'accepted') readyPtys.add(args.pty);
   });

@@ -10,25 +10,20 @@
   border-bottom: 0;
   flex-shrink: 0;
 }
-/* One surface under the nav and the content; every settings group floats on it as a card (owner 11-22, variant B). */
+/* The nav and settings groups share one page surface. */
 .gg-settings-nav-pane:not([data-mobile]) { border-inline-end: 0; }
 div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--spacing-lg); background: var(--sidebar); }
-/* The top inset keeps the first card's ring inside the scroller. */
 .gg-settings-detail:not([data-mobile]) div.gg-settings-body { padding-top: var(--spacing-xs); padding-bottom: var(--spacing-2xl); }
 .gg-settings-detail:not([data-mobile]) .gg-settings-page { gap: var(--settings-group-gap); }
-/* Sections the task page draws (projects, browser, themes, auxiliary models) sit on the same surface, not on their own --bg. */
+/* Session settings sections share the desktop settings background. */
 .gg-settings-detail:not([data-mobile]) [data-session-settings-section] { background: transparent; }
-.gg-settings-detail:not([data-mobile]) .gg-settings-lede { margin-bottom: var(--spacing-2xl); }
-.gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-settings-card,
-.gg-settings-detail:not([data-mobile]) .gg-settings-surface {
+.gg-settings-detail:not([data-mobile]) .gg-settings-body :is(.gg-settings-group > .gg-settings-card, .gg-settings-surface) {
   border: 0;
-  border-radius: var(--radius-surface);
-  background: var(--card);
-  box-shadow: var(--shadow-lift);
+  border-radius: 0;
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-settings-card { padding-block: var(--spacing-xs); }
 .gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-section-label { font-weight: var(--font-weight-medium); }
-/* Rows reach the card edges (hover fills the card width); the divider between them stays inset. */
+/* Row hover fills the group width. Dividers stay inset. */
 .gg-settings-detail:not([data-mobile]) div.gg-settings-row {
   --settings-row-description-max-width: 48ch;
   padding-inline: var(--spacing-lg);
@@ -47,7 +42,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   background-repeat: no-repeat;
 }
 
-/* Navigation rows are ordinary rows of their card: no pill of their own, only the shared hover/press layer. */
+/* Navigation rows use the shared hover and press states. */
 .gg-settings-detail:not([data-mobile]) div.gg-settings-row[role='button'] {
   padding-block: var(--spacing-md);
   column-gap: var(--spacing-md);
@@ -67,7 +62,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail:not([data-mobile]) .gg-settings-row[role='button']:active:not([aria-disabled='true']) { background-color: var(--press); }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='navigation'] > .gg-settings-card { display: flex; flex-direction: column; }
 
-/* Identity and status summaries: the same card, with the content inset instead of the rows. */
+/* Identity and status summaries inset the group contents together. */
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] > .gg-settings-card { padding: var(--spacing-lg); }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] .gg-settings-row { min-height: 0; padding: 0; }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] .gg-settings-row + .gg-settings-row {

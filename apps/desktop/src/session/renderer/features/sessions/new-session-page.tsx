@@ -5,7 +5,6 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { openFolderProject } from './open-folder-project';
 import { AgentCreationBlock } from './agent-creation-block';
 import { NEW_SESSION_DRAFT_KEY } from './composer-drafts';
 
@@ -42,8 +41,7 @@ export const NewSessionPage = observer(function NewSessionPage({
         title={translate('session.newTask')}
         hint={translate('session.newTaskHint')}
         lastUsedLabel={translate('session.lastUsed')}
-        initial={asked ? { deviceId: asked, folder: null } : undefined}
-        openFolder={async (machine, path) => (await openFolderProject(machine, path)).folder}
+        initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
         onCreated={onSessionCreated}
       />

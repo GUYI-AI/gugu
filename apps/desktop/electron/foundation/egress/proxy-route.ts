@@ -8,7 +8,6 @@
  */
 
 import { isLoopbackHost } from '@gugu/core/shared/loopback'
-export { isLoopbackHost } from '@gugu/core/shared/loopback'
 
 /** Where one request goes: `null` is direct, otherwise the proxy as a URL (`http:`, `https:` or `socks5:`). */
 export type ProxyRoute = string | null

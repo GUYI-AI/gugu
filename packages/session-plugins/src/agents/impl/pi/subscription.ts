@@ -83,7 +83,7 @@ async function readPiPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReadin
   if (entries.length > 0) return { payer: 'api-key', via: entries.map(([id]) => nameOf(id)) };
 
   const fromEnv = Object.entries(API_KEY_ENV)
-    .filter(([name]) => Boolean(ctx.env?.[name]?.trim()))
+    .filter(([name]) => Boolean(ctx.env[name]?.trim()))
     .map(([, id]) => nameOf(id));
   if (fromEnv.length > 0) return { payer: 'api-key', via: fromEnv };
   return { payer: 'not-signed-in' };

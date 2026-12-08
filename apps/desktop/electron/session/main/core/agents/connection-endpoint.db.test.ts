@@ -15,7 +15,7 @@ vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 // Recording a live setting broadcasts the changed row to windows; there are none here.
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-const { saveCustomModel, listCustomModels, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
+const { saveCustomModel, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
@@ -239,6 +239,18 @@ it.each(['claude', 'codex', 'opencode'])('%s launch receives the selected model,
   expect(JSON.stringify(context)).not.toContain('fixture-secret');
   if (provider === 'codex') expect(context.extraArgs).toContain('model="model:1"');
 });
+it('Antigravity chat sessions assert the selected model by its gateway id; the gateway environment alone does not choose', async () => {
+  // agy lists the gateway's whole catalog and runs its first entry (agy 1.5.24: "Setting default model override: <first>"),
+  // so the second model of a relay must be asserted on the chat leg, by the gateway's own id.
+  const record = await saveCustomModel({ name: 'Relay', apiKey: 'fixture-secret', preset: null,
+    endpoints: [{ protocol: 'gemini-generate-content', baseUrl: 'https://relay.test' }], models: [{ id: 'model-alpha' }, { id: 'model-beta' }] });
+  session('relay', 'antigravity', customModelOptionId({ connectionId: record.id, modelId: 'model-beta' }));
+  const chat = await resolveCustomModelRunContext('antigravity', 'relay', undefined, true);
+  expect(chat.customModel).toMatchObject({ model: 'model-beta', runtimeOption: 'model-beta' });
+  expect(chat.credentialEnv).toMatchObject({ AGY_LLM_GATEWAY_MODELS: 'model-beta' });
+  const terminal = await resolveCustomModelRunContext('antigravity', 'relay');
+  expect(terminal.customModel).not.toHaveProperty('runtimeOption');
+});
 it.each(['claude', 'codex', 'dsh'])('%s empty migrated records run with CLI defaults', async (provider) => {
   const old = await legacy(provider);
   session('default', provider, undefined, old.accountId);
@@ -270,6 +282,32 @@ it('tests an edited address using its saved key only in the host request', async
   expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-secret');
   // Inspect the 3xx status for a specific diagnosis, without following it or forwarding the saved key.
   expect(init?.redirect).toBe('manual');
+});
+
+it('remembers nonempty catalogs without enabling them, and clears them when the source changes', async () => {
+  const baseUrl = 'https://provider.test/v1';
+  const initial = { name: 'Provider', preset: null, endpoints, models: [{ id: 'enabled' }] };
+  const { id } = await saveCustomModel({ ...initial, apiKey: 'fixture-secret', catalogModels: ['first'] });
+  const read = () => storedCustomModel(id);
+  const probe = (url = baseUrl) => detectCustomModelProtocols({ baseUrl: url, connectionId: id, listOnly: true });
+
+  stubTransport(async () => Response.json({ data: [] }));
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['first']);
+
+  stubTransport(async () => Response.json({ data: [{ id: 'new-list' }] }));
+  await probe('https://another.test/v1');
+  expect((await read())?.catalogModels).toEqual(['first']);
+  await probe();
+  expect(await read()).toMatchObject({ catalogModels: ['new-list'], models: [{ id: 'enabled' }] });
+  const renamed = await saveCustomModel({ ...initial, id, name: 'Renamed', catalogModels: ['first'] });
+  expect(renamed.catalogModels).toEqual(['new-list']);
+  const rotated = await saveCustomModel({ ...initial, id, apiKey: 'rotated-secret' });
+  expect(rotated.catalogModels).toBeUndefined();
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['new-list']);
+  const edited = await saveCustomModel({ ...initial, id, apiUrl: 'https://another.test/v1' });
+  expect(edited.catalogModels).toBeUndefined();
 });
 
 it('only performs a model request from an explicit test when no models are listed', async () => {

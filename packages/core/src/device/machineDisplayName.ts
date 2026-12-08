@@ -11,7 +11,6 @@ import { spawnSync } from '../local/childProcess'
 import { hostname as osHostname, platform as osPlatform } from 'node:os'
 import { isIpLikeLabel } from '../shared/ipLikeLabel'
 
-export { isIpLikeLabel }
 
 function resolveMachineDisplayName(input: {
   platform: string

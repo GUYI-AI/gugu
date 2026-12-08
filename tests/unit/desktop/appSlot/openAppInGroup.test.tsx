@@ -3,6 +3,7 @@ import './chatFileReadsStub'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createReactHarness } from '../../../support/testHarness'
+import { i18n } from '../../../../apps/desktop/src/i18n'
 
 /**
  * 「在本群打开」(app-redesign §5, 统筹 10-05): one way to open an App from a chat. A card's 「打开」 asks it (`openApp`) and the
@@ -21,8 +22,13 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 vi.mock('../../../../apps/desktop/src/components/appSlot/appsHere', () => ({
   appsHere: { runs: () => host.runs, grantable: (manifest: unknown) => host.grantable(manifest), installAttachment: vi.fn(), groupFileOpener: vi.fn(), appInChat: vi.fn(async () => ({ success: true, data: { files: [] } })), setOpenWithDefault: vi.fn() },
 }))
+const viewer = vi.hoisted(() => ({ opened: vi.fn(async () => {}) }))
+vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/lib/attachmentBytes')>(),
+  openAttachmentImages: viewer.opened,
+}))
 const card = vi.hoisted(() => ({ manifest: null as unknown }))
-vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages', () => ({
+vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () => ({
   readPackageSummary: async () => ({ ok: true, manifest: card.manifest }),
   packageKey: (card: { source: { kind: string; url?: string }; messageId: string }) => (card.source.kind === 'url' ? `url:${card.source.url}` : `msg:${card.messageId}`),
   installPackageOf: (card: { messageId: string }) => ({ messageId: card.messageId }),
@@ -32,12 +38,12 @@ vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages'
 
 const { phoneRuns } = await import('../../../../apps/desktop/src/components/appSlot/phoneAppHost')
 const { useChatOpener } = await import('../../../../apps/desktop/src/components/appSlot/useChatOpener')
-const { ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/extensionBundle/ExtensionBundleCard')
+const { AppBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
 // remote-hosts-store reads the store through app-state-ref, which app-state binds when it loads; this import loaded
 // app-state only through remote-hosts-store, so load it here as before.
 await import('@renderer/lib/stores/app-state')
 const { ChatStoreProvider } = await import('../../../../apps/desktop/src/store/chatContext')
-const { installedExtensions } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
+const { installedApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 const { folderItem } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item')
 const { askChat, openPanelItem, panelTabsOf, chatPaneOf, shownPanelTab } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts')
@@ -51,7 +57,7 @@ const OWN_PAGE: Tab = { name: 'main', title: 'Board' }
 const GROUP_FILES: Tab = { name: 'main', title: 'Board', opensFiles: { chat: ['.board.json'] } }
 const SESSION_FILES: Tab = { name: 'main', title: 'Board', opensFiles: { session: ['TODO.md'] } }
 const install = (manifest: unknown) =>
-  act(() => installedExtensions.set(['local'], { extensions: manifest ? [manifest] : [], invalid: [] } as never))
+  act(() => installedApps.set(['local'], { extensions: manifest ? [manifest] : [], invalid: [] } as never))
 
 const { followRendererSession } = await import('../../../../apps/desktop/src/lib/replica')
 
@@ -140,6 +146,21 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(harness.container.querySelector('[data-testid="group-app-slot-unopened"]')).not.toBeNull()
   })
 
+  it('an App whose file a folder rule refuses to bring in says that rule, not that the file is gone', async () => {
+    const { appsHere } = await import('../../../../apps/desktop/src/components/appSlot/appsHere')
+    const detail = { reason: 'folder-rule', op: 'delete', line: 3, match: '/**', path: '/其它文件/x.board.json', message: '这里不许删' }
+    Object.assign(appsHere!, { appInChat: vi.fn(async () => ({ success: false, error: 'refused by a folder rule', detail })) })
+    install(app([OWN_PAGE, { ...GROUP_FILES, name: 'file', chatFile: 'x.board.json' } as Tab]))
+    function Refused() { return useChatOpener('rule-1').overlay }
+    await harness.render(createElement(Refused))
+    askNow('rule-1', { app: 'board' })
+    await act(async () => { await Promise.resolve() })
+    const said = harness.container.querySelector('[data-testid="group-app-slot-unopened"]')?.textContent ?? ''
+    expect(said).toContain('这里不许删')
+    expect(said).toContain('3')
+    expect(said).not.toContain(i18n.t('chatArea.openWith.fileUnavailable', { ns: 'messaging' }))
+  })
+
   it('a page beside the chat asked: the tab on screen is the 上一页 of what it opens; an App asked there has none (owner 10-24)', async () => {
     install(app([OWN_PAGE]))
     await harness.render(createElement(Chat, { id: 'source-panel' }))
@@ -156,6 +177,18 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(board!.tabId).not.toBe(folder)
     expect(chatPaneOf('source-panel', board!.tabId)?.navigationOf(board!.tabId)?.index).toBe(0)
     expect(chatPaneOf('source-panel', folder)?.navigationOf(folder)?.index).toBe(1)
+  })
+
+  it('a picture opens in the image viewer whoever asked, a link in a message body too — never as a panel tab', async () => {
+    const picture = (chatId: string, itemId: string) => ({
+      chatId, itemId, name: `${itemId}.png`, typedName: `${itemId}.png`, file: { contentType: 'image/png' }, choice: { kind: 'none' },
+    }) as never
+    await harness.render(createElement(Chat, { id: 'body-1' }))
+    viewer.opened.mockClear()
+    askNow('body-1', { itemId: 'P1', opener: picture('body-1', 'P1') })
+    await act(async () => { await Promise.resolve() })
+    expect(viewer.opened).toHaveBeenCalledOnce()
+    expect(panelTabsOf('body-1').map((tab) => tab.item.itemId)).not.toContain('P1')
   })
 
   it('another chat than the one on screen is not answered here', async () => {
@@ -185,7 +218,7 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
   const show = async (chat: { id: string; kind: 'group' | 'dm' }) => {
     const value = { chats: [{ id: chat.id, kind: chat.kind }] } as never
     await harness.render(
-      createElement(ChatStoreProvider, { value }, createElement(ExtensionBundleCard, {
+      createElement(ChatStoreProvider, { value }, createElement(AppBundleCard, {
         meta: { sizeBytes: 10, fileName: 'board.guguext' },
         card: { source: { kind: 'url', url: 'https://files.invalid/board.guguext' }, messageId: 'm1' },
         isMine: false,
@@ -193,9 +226,9 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
       })),
     )
     // The package's summary lands (its replica read, then react-query's notify).
-    await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="extension-bundle-card-reading"]')).toBeNull()) })
+    await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="app-bundle-card-reading"]')).toBeNull()) })
   }
-  const button = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="extension-bundle-card-install"]')
+  const button = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="app-bundle-card-install"]')
 
   it('in a group, an installed App with no group files opens in this group — not on the task page', async () => {
     card.manifest = app([OWN_PAGE])
@@ -223,7 +256,7 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
     install(card.manifest)
     await show({ id: 'group-1', kind: 'group' })
     expect(button()).toBeNull()
-    expect(harness.container.querySelector('[data-testid="extension-bundle-card-opens-in-sessions"]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-testid="app-bundle-card-opens-in-sessions"]')).not.toBeNull()
   })
 
   it('a device that cannot use it says so, instead of an install', async () => {
@@ -232,12 +265,12 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
     host.runs = false
     await show({ id: 'group-1', kind: 'group' })
     expect(button()).toBeNull()
-    expect(harness.container.querySelector('[data-testid="extension-bundle-card-elsewhere"]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-testid="app-bundle-card-elsewhere"]')).not.toBeNull()
   })
 
   // The card and the install sheet must describe the same supported capabilities.
   it('the card shows agent-read permission on both phone and desktop', async () => {
-    const permissions = () => harness.container.querySelector('[data-testid="extension-bundle-card-permissions"]')?.textContent
+    const permissions = () => harness.container.querySelector('[data-testid="app-bundle-card-permissions"]')?.textContent
     card.manifest = app([OWN_PAGE], ['agents:read'])
     await show({ id: 'group-1', kind: 'group' })
     const onDesktop = permissions()

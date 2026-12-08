@@ -100,6 +100,8 @@ export type Command =
       type: 'Prompt';
       prompt: QueuedPrompt;
       steerIfBusy?: boolean;
+      /** Refuse (`session_busy`) instead of queueing: the caller keeps the input until the agent is idle. */
+      noQueue?: boolean;
     }
   | { type: 'QueuePrompt'; prompt: QueuedPrompt; retainIdentity?: boolean }
   | { type: 'ReserveQueuedPrompt'; id: string }
@@ -225,9 +227,11 @@ function decidePrompt(
     if (cmd.steerIfBusy && s.phase.kind !== 'cancelling') {
       return ok([{ type: 'PromptSteered', prompt: cmd.prompt }]);
     }
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is working');
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
   }
   if (s.phase.kind === 'starting') {
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is starting');
     // A session cell exists before provider session/new completes. Hold manual prompts in the
     // same runtime queue as every other queued prompt; SessionReady owns the first drain.
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
@@ -254,7 +258,7 @@ function decideQueueEdit(
     : acpErr.invalidState('The queued message is no longer available for editing');
   // Acquiring/updating an edit never replaces the committed prompt with a stale client echo.
   const input = cmd.queueEdit ? { text: prompt.text, origin: prompt.origin,
-    hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
+    hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
   const queueEdit = cmd.queueEdit && !prompt.queueEdit ? { ...cmd.queueEdit, draftText: prompt.text } : cmd.queueEdit;
   return ok([{ type: 'QueuedPromptEdited', id: cmd.id, input, updatedAt: cmd.updatedAt,
     ...(queueEdit !== undefined ? { queueEdit } : {}) }]);
@@ -278,7 +282,7 @@ function decideQueueReservation(
   s: SessionMachineState,
   cmd: Extract<Command, { type: 'ReserveQueuedPrompt' }>,
 ): Result<DomainEvent[], AcpRuntimeError> {
-  const [head] = s.queuedPrompts;
+  const head = s.queuedPrompts.at(0);
   if (s.phase.kind !== 'working' || head?.id !== cmd.id || head.queueEdit || head.queueDispatching) {
     return acpErr.invalidState('The queue head is not available for steering');
   }
@@ -312,38 +316,28 @@ function decideMode(
 
 type Evolution = { state: SessionMachineState; effects: Effect[] };
 
-function evolve(
-  s: SessionMachineState,
-  ev: DomainEvent
-): Evolution {
+function changed(state: SessionMachineState, patch: Partial<SessionMachineState>, after: Effect[] = []): Evolution {
+  return { state: { ...state, ...patch }, effects: [{ type: 'state' }, ...after] };
+}
+
+function evolve(s: SessionMachineState, ev: DomainEvent): Evolution {
   switch (ev.type) {
-    case 'ReplayStarted': {
+    case 'ReplayStarted':
       if (s.phase.kind !== 'starting') return warn(s, `ReplayStarted in phase '${s.phase.kind}'`);
-      return {
-        state: { ...s, phase: { kind: 'replaying' } },
-        effects: [{ type: 'state' }],
-      };
-    }
+      return changed(s, { phase: { kind: 'replaying' } });
 
     case 'ReplayEnded':
       return evolveReplayEnd(s, ev);
 
-    case 'ReplayAbandoned': {
+    case 'ReplayAbandoned':
       if (s.phase.kind !== 'replaying') return warn(s, `ReplayAbandoned in phase '${s.phase.kind}'`);
-      // ❌ 像 ReplayEnded 那样进 ready 并当场抽干:这时会话还没有新 id,抽出去的话会发往那个不存在的旧会话。
-      return {
-        state: { ...s, phase: { kind: 'starting' } },
-        effects: [{ type: 'state' }],
-      };
-    }
+      // Wait for the new provider session ID before draining the queue.
+      return changed(s, { phase: { kind: 'starting' } });
 
     case 'SessionReady': {
       if (s.phase.kind !== 'starting') return warn(s, `SessionReady in phase '${s.phase.kind}'`);
       const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
-      return {
-        state: { ...s, phase: { kind: 'ready' }, queuedPrompts },
-        effects: [{ type: 'state' }, ...queueEffects],
-      };
+      return changed(s, { phase: { kind: 'ready' }, queuedPrompts }, queueEffects);
     }
 
     case 'SessionLoaded':
@@ -355,21 +349,13 @@ function evolve(
       return { state: s, effects: [{ type: 'promptStarted', prompt: ev.prompt }] };
 
     case 'PromptRefused':
-      return { state: { ...s, phase: { kind: 'ready' } }, effects: [{ type: 'state' }] };
+      return changed(s, { phase: { kind: 'ready' } });
 
     case 'WorkStarted':
       if (s.phase.kind === 'working' || s.phase.kind === 'cancelling') return { state: s, effects: [] };
       if (s.phase.kind !== 'ready') return warn(s, `WorkStarted in phase '${s.phase.kind}'`);
-      return {
-        state: {
-          ...s,
-          phase: { kind: 'working' },
-          // 开工 ⇒ 上一次停下的结局不再是「当前」。不清它,连续两次异常停下只会在下游产生一次边沿,
-          // 而且之后任何一次 busy→idle 都会被读成「又异常终结了一次」(#4618)。
-          lastTurnOutcome: 'none',
-        },
-        effects: [{ type: 'state' }, { type: 'agentEvent', phase: 'start' }],
-      };
+      // Clear the last outcome so a new failure produces its own edge (#4618).
+      return changed(s, { phase: { kind: 'working' }, lastTurnOutcome: 'none' }, [{ type: 'agentEvent', phase: 'start' }]);
 
     case 'PromptSteered':
       // 插进 agent 正在干的活:状态不变;实际发送由 sendPromptInternal 认这个 effect 标记后同步接手。
@@ -383,65 +369,41 @@ function evolve(
 function evolveQueueOrActivity(
   s: SessionMachineState,
   ev: Extract<DomainEvent, { type:
-    | 'PromptQueued'
-    | 'QueuedPromptReserved'
-    | 'QueuedPromptReleased'
-    | 'QueuedPromptEdited'
-    | 'QueuedPromptRemoved'
-    | 'QueueReordered'
-    | 'WorkEnded'
-    | 'AgentsChanged'
-    | 'BackgroundCommandsChanged'
-    | 'CancellationRequested'
-    | 'PermissionRequested'
-    | 'PermissionResolved'
-    | 'AdmissionReady'
-    | 'ProcessClosed'
+    | 'PromptQueued' | 'QueuedPromptReserved' | 'QueuedPromptReleased'
+    | 'QueuedPromptEdited' | 'QueuedPromptRemoved' | 'QueueReordered'
+    | 'WorkEnded' | 'AgentsChanged' | 'BackgroundCommandsChanged' | 'CancellationRequested'
+    | 'PermissionRequested' | 'PermissionResolved' | 'AdmissionReady' | 'ProcessClosed'
   }>,
 ): Evolution {
   switch (ev.type) {
+    // Queueing from idle must leave the item editable and reorderable. #4660 is handled by
+    // keeping failed prompts out of the queue; the product admission path sends directly when idle (#6762).
     case 'PromptQueued':
       return evolveQueuedPrompt(s, ev);
 
     case 'QueuedPromptReserved':
-      return { state: { ...s, queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.id
-        ? { ...prompt, queueDispatching: true } : prompt) }, effects: [{ type: 'state' }] };
+      return changed(s, { queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.id
+        ? { ...prompt, queueDispatching: true } : prompt) });
 
     case 'QueuedPromptReleased':
-      return { state: { ...s, queuedPrompts: ev.accepted
+      return changed(s, { queuedPrompts: ev.accepted
         ? s.queuedPrompts.filter(prompt => prompt.id !== ev.id)
         : s.queuedPrompts.map(prompt => {
           if (prompt.id !== ev.id) return prompt;
           const { queueDispatching: _reserved, ...input } = prompt;
           return input;
-        }) }, effects: [{ type: 'state' }] };
+        }) });
 
     case 'QueuedPromptEdited':
-      return {
-        state: {
-          ...s,
-          queuedPrompts: s.queuedPrompts.map((prompt) =>
-            prompt.id === ev.id ? applyQueueEdit(prompt, ev) : prompt
-          ),
-        },
-        effects: [{ type: 'state' }],
-      };
+      return changed(s, { queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.id ? applyQueueEdit(prompt, ev) : prompt) });
 
     case 'QueuedPromptRemoved':
-      return {
-        state: {
-          ...s,
-          queuedPrompts: s.queuedPrompts.filter((prompt) => prompt.id !== ev.id),
-        },
-        effects: [{ type: 'state' }],
-      };
+      return changed(s, { queuedPrompts: s.queuedPrompts.filter(prompt => prompt.id !== ev.id) });
 
     case 'QueueReordered': {
       const byId = new Map(s.queuedPrompts.map((prompt) => [prompt.id, prompt]));
-      return {
-        state: { ...s, queuedPrompts: ev.ids.map((id) => byId.get(id)!).filter(Boolean) },
-        effects: [{ type: 'state' }],
-      };
+      const queuedPrompts = ev.ids.flatMap(id => byId.get(id) ?? []);
+      return changed(s, { queuedPrompts });
     }
 
     default:
@@ -452,14 +414,8 @@ function evolveQueueOrActivity(
 function evolveActivity(
   s: SessionMachineState,
   ev: Extract<DomainEvent, { type:
-    | 'WorkEnded'
-    | 'AgentsChanged'
-    | 'BackgroundCommandsChanged'
-    | 'CancellationRequested'
-    | 'PermissionRequested'
-    | 'PermissionResolved'
-    | 'AdmissionReady'
-    | 'ProcessClosed'
+    | 'WorkEnded' | 'AgentsChanged' | 'BackgroundCommandsChanged' | 'CancellationRequested'
+    | 'PermissionRequested' | 'PermissionResolved' | 'AdmissionReady' | 'ProcessClosed'
   }>,
 ): Evolution {
   switch (ev.type) {
@@ -471,17 +427,11 @@ function evolveActivity(
         ev.runningCount === 0 && s.phase.kind === 'ready' && ev.dequeueQueuedPrompt !== false
           ? dequeuePromptEffects(s.queuedPrompts)
           : { queuedPrompts: s.queuedPrompts, effects: [] as Effect[] };
-      return {
-        state: { ...s, backgroundAgentCount: ev.runningCount, queuedPrompts },
-        effects: [{ type: 'state' }, ...queueEffects],
-      };
+      return changed(s, { backgroundAgentCount: ev.runningCount, queuedPrompts }, queueEffects);
     }
 
     case 'BackgroundCommandsChanged':
-      return {
-        state: { ...s, backgroundCommandTaskIds: ev.taskIds },
-        effects: [{ type: 'state' }],
-      };
+      return changed(s, { backgroundCommandTaskIds: ev.taskIds });
 
     case 'CancellationRequested':
       return evolveCancellation(s);
@@ -504,10 +454,7 @@ function evolveActivity(
     case 'AdmissionReady': {
       if (s.phase.kind !== 'ready') return warn(s, `AdmissionReady in phase '${s.phase.kind}'`);
       const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
-      return {
-        state: { ...s, queuedPrompts },
-        effects: [{ type: 'state' }, ...queueEffects],
-      };
+      return changed(s, { queuedPrompts }, queueEffects);
     }
 
     case 'ProcessClosed': {
@@ -536,151 +483,72 @@ function evolveActivity(
   }
 }
 
-function evolveReplayEnd(
-  s: SessionMachineState,
-  ev: Extract<DomainEvent, { type: 'ReplayEnded' }>,
-): Evolution {
+function evolveReplayEnd(s: SessionMachineState, ev: Extract<DomainEvent, { type: 'ReplayEnded' }>): Evolution {
   if (s.phase.kind !== 'replaying') return warn(s, `ReplayEnded in phase '${s.phase.kind}'`);
   const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
-  return {
-    state: {
-      ...s,
-      phase: { kind: 'ready' },
-      queuedPrompts,
-      ...(ev.status === 'error' ? { lastTurnOutcome: 'errored' as const } : {}),
-    },
-    effects: [
-      { type: 'state' },
-      ...(ev.status === 'error'
-        ? [{ type: 'agentEvent' as const, phase: 'error' as const }]
-        : []),
-      { type: 'settleAgents', scope: 'turn', status: 'completed' },
-      ...queueEffects,
-    ],
-  };
+  const effects: Effect[] = ev.status === 'error' ? [{ type: 'agentEvent', phase: 'error' }] : [];
+  effects.push({ type: 'settleAgents', scope: 'turn', status: 'completed' }, ...queueEffects);
+  return changed(s, { phase: { kind: 'ready' }, queuedPrompts,
+    ...(ev.status === 'error' ? { lastTurnOutcome: 'errored' } : {}) }, effects);
 }
 
-function evolveQueuedPrompt(
-  s: SessionMachineState,
-  ev: Extract<DomainEvent, { type: 'PromptQueued' }>,
-): Evolution {
-  if (!ev.prompt.origin) {
-    throw new Error(`Queued prompt ${ev.prompt.id} has no explicit origin`);
+function evolveQueuedPrompt(s: SessionMachineState, { prompt, retainIdentity }: Extract<DomainEvent, { type: 'PromptQueued' }>): Evolution {
+  if (!prompt.origin) throw new Error(`Queued prompt ${prompt.id} has no explicit origin`);
+  // Explicit queue operations leave admission to the caller so waiting entries stay editable (#6762).
+  const queue = s.queuedPrompts;
+  // The promptRequired/preparation race can send an already-admitted input back to the waiting queue.
+  if (retainIdentity) {
+    if (queue.some(entry => entry.id === prompt.id)) return changed(s, {
+      queuedPrompts: queue.map(entry => entry.id === prompt.id ? { ...entry, coalesceKey: undefined } : entry),
+    });
+    // Previously admitted input goes ahead of newer entries with its key and cannot be coalesced again.
+    const { coalesceKey, ...retained } = prompt;
+    const index = coalesceKey === undefined ? -1 : queue.findIndex(entry => entry.coalesceKey === coalesceKey && !entry.queueDispatching);
+    const queuedPrompts = [...queue];
+    queuedPrompts.splice(index < 0 ? queuedPrompts.length : index, 0, retained);
+    return changed(s, { queuedPrompts });
   }
-  // ❌ 这里**不**做「空闲就立刻出队」。试过,代价是把 queuePrompt 的语义从「排进去」改成
-  // 「排进去顺便发」,于是空闲时排的条目无法编辑/重排 —— 那是 composer 队列带子的既有能力。
-  // #4660 的滞留由「失败不回队列」根除(队列只装还没试过的);空闲会话上的队列由**入口**封住(#6762):
-  // 产品的排队入口(`SessionCell.queueBehindTurn`)与发送同一个准入,空闲时当场开轮,不落这里。
-  // 原样 `QueuePrompt` 只剩启动队列 / 设置闸 / 队列快照恢复在用,它们各有自己的抽干边界。
-  {
-    // A promptRequired/preparation race may return this same retained input to the queue.
-    if (ev.retainIdentity && s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id)) {
-      return { state: { ...s, queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.prompt.id
-        ? { ...prompt, coalesceKey: undefined } : prompt) }, effects: [{ type: 'state' }] };
-    }
-    if (s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id && (ev.retainIdentity || prompt.queueDispatching))) {
-      return { state: s, effects: [] };
-    }
-    if (ev.retainIdentity) {
-      // A previously admitted input is not a new same-key update. Return it ahead of the
-      // newer waiting input, preserving earlier fences and excluding it from future coalescing.
-      const { coalesceKey, ...retained } = ev.prompt;
-      const index = coalesceKey === undefined ? -1 : s.queuedPrompts.findIndex(prompt =>
-        prompt.coalesceKey === coalesceKey && !prompt.queueDispatching);
-      const queuedPrompts = [...s.queuedPrompts];
-      queuedPrompts.splice(index < 0 ? queuedPrompts.length : index, 0, retained);
-      return { state: { ...s, queuedPrompts }, effects: [{ type: 'state' }] };
-    }
-    // #6387 同键替换:还在排的那条换成新内容,位置与 id 不变(它仍是「那一条」,只是内容新了)。
-    const key = ev.prompt.coalesceKey;
-    const index = key === undefined
-      ? -1
-      : s.queuedPrompts.findIndex((prompt) => prompt.coalesceKey === key && !prompt.queueEdit && !prompt.queueDispatching);
-    if (index >= 0) {
-      const existing = s.queuedPrompts[index];
-      const replaced = { ...ev.prompt, id: existing.id, createdAt: existing.createdAt };
-      return {
-        state: {
-          ...s,
-          queuedPrompts: s.queuedPrompts.map((prompt, at) => (at === index ? replaced : prompt)),
-        },
-        effects: [{ type: 'state' }],
-      };
-    }
-  }
-  return {
-    state: { ...s, queuedPrompts: [...s.queuedPrompts, ev.prompt] },
-    effects: [{ type: 'state' }],
-  };
+  if (queue.some(entry => entry.id === prompt.id && entry.queueDispatching)) return { state: s, effects: [] };
+  const key = prompt.coalesceKey;
+  const index = key === undefined ? -1 : queue.findIndex(entry =>
+    entry.coalesceKey === key && !entry.queueEdit && !entry.queueDispatching);
+  if (index < 0) return changed(s, { queuedPrompts: [...queue, prompt] });
+  // Same-key replacement keeps the older entry's position, identity and creation time (#6387).
+  const { id, createdAt } = queue[index];
+  const queuedPrompts = queue.map((entry, at) => at === index ? { ...prompt, id, createdAt } : entry);
+  return changed(s, { queuedPrompts });
 }
 
-function evolveWorkEnded(
-  s: SessionMachineState,
-  ev: Extract<DomainEvent, { type: 'WorkEnded' }>,
-): Evolution {
+function evolveWorkEnded(s: SessionMachineState, ev: Extract<DomainEvent, { type: 'WorkEnded' }>): Evolution {
+  // #4618 ACP stop reasons have no failure variant. Record failure separately so null never means the turn did not start.
   const stopReason = ev.outcome.kind === 'stopped' ? ev.outcome.stopReason : null;
-  // A prompt can end before its provider ever reported running (refused, cancelled before insertion):
-  // the ending is still the last turn's outcome. Nothing started, so nothing stops and nothing drains.
-  if (s.phase.kind === 'ready') {
-    return { state: { ...s, lastStopReason: stopReason,
-      lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped' }, effects: [{ type: 'state' }] };
-  }
-  if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') {
-    return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
-  }
-  // agent 停下就抽干队列:后台子代理不是在干的活,不挡下一句。
-  const { queuedPrompts, effects: queueEffects } =
-    ev.dequeueQueuedPrompt !== false
-      ? dequeuePromptEffects(s.queuedPrompts)
-      : { queuedPrompts: s.queuedPrompts, effects: [] as Effect[] };
-  return {
-    state: {
-      ...s,
-      phase: { kind: 'ready' },
-      lastStopReason: stopReason,
-      // 异常终结在 lastStopReason 里没有档(它是 ACP 协议枚举),所以那条投影成 null。
-      // 这一格是**并列**记录「怎么停下的」,让下游能把它与「尚未开始」分开(#4618)。
-      lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped',
-      queuedPrompts,
-    },
-    effects: [
-      { type: 'state' },
-      { type: 'agentEvent', phase: ev.outcome.kind === 'errored' ? 'error' : 'stop' },
-      { type: 'settleAgents', scope: 'turn', status: 'completed' },
-      ...(ev.outcome.kind === 'errored' || stopReason === 'cancelled'
-        ? ([{ type: 'settleAgents', scope: 'all', status: 'failed' }] as Effect[])
-        : []),
-      ...queueEffects,
-    ],
-  };
+  const errored = ev.outcome.kind === 'errored';
+  const lastTurnOutcome = errored ? 'errored' : 'stopped';
+  // Record an end before provider admission without stopping or draining anything.
+  if (s.phase.kind === 'ready') return changed(s, { lastStopReason: stopReason, lastTurnOutcome });
+  if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
+  // Ending foreground work releases the next input. Background agents do not keep the foreground turn open.
+  const { queuedPrompts, effects: queueEffects } = ev.dequeueQueuedPrompt === false
+    ? { queuedPrompts: s.queuedPrompts, effects: [] }
+    : dequeuePromptEffects(s.queuedPrompts);
+  const effects: Effect[] = [
+    { type: 'agentEvent', phase: errored ? 'error' : 'stop' },
+    { type: 'settleAgents', scope: 'turn', status: 'completed' },
+  ];
+  if (errored || stopReason === 'cancelled') effects.push({ type: 'settleAgents', scope: 'all', status: 'failed' });
+  return changed(s, { phase: { kind: 'ready' }, lastStopReason: stopReason, lastTurnOutcome, queuedPrompts },
+    effects.concat(queueEffects));
 }
 
-function evolveCancellation(
-  s: SessionMachineState,
-): Evolution {
-  if (s.phase.kind !== 'working' && s.backgroundAgentCount === 0) {
-    return warn(s, `CancellationRequested in phase '${s.phase.kind}'`);
-  }
-  const drainEffects: Effect[] = s.pendingPermissions.map((p) => ({
-    type: 'permissionResolved' as const,
-    requestId: p.requestId,
-    cancelled: true,
+function evolveCancellation(s: SessionMachineState): Evolution {
+  const working = s.phase.kind === 'working';
+  if (!working && s.backgroundAgentCount === 0) return warn(s, `CancellationRequested in phase '${s.phase.kind}'`);
+  const effects: Effect[] = s.pendingPermissions.map(p => ({
+    type: 'permissionResolved', requestId: p.requestId, cancelled: true,
   }));
-  if (s.phase.kind !== 'working') {
-    // 只剩后台在跑:取消的是后台,不是一次停下。
-    return {
-      state: { ...s, pendingPermissions: [] },
-      effects: [
-        ...drainEffects,
-        { type: 'settleAgents', scope: 'all', status: 'failed' },
-        { type: 'state' },
-      ],
-    };
-  }
-  return {
-    state: { ...s, phase: { kind: 'cancelling' }, pendingPermissions: [] },
-    effects: [...drainEffects, { type: 'state' }],
-  };
+  if (!working) effects.push({ type: 'settleAgents', scope: 'all', status: 'failed' });
+  effects.push({ type: 'state' });
+  return { state: { ...s, phase: working ? { kind: 'cancelling' } : s.phase, pendingPermissions: [] }, effects };
 }
 
 function warn(
@@ -713,7 +581,7 @@ function dequeuePromptEffects(queuedPrompts: readonly QueuedPrompt[]): {
   queuedPrompts: readonly QueuedPrompt[];
   effects: Effect[];
 } {
-  const [head] = queuedPrompts;
+  const head = queuedPrompts.at(0);
   if (!head || head.queueEdit || head.queueDispatching) return { queuedPrompts, effects: [] };
   const kind = mergeKind(head);
   let end = 1;
@@ -743,7 +611,7 @@ function dequeuePromptEffects(queuedPrompts: readonly QueuedPrompt[]): {
 type MergeKind = 'alone' | 'typed' | 'envelope';
 
 function mergeKind(prompt: QueuedPrompt): MergeKind {
-  if (prompt.origin === 'manual' || prompt.attachments?.length || prompt.files?.length || prompt.annotations?.length) return 'alone';
+  if (prompt.origin === 'manual' || prompt.attachments?.length || prompt.annotations?.length) return 'alone';
   return prompt.origin === 'typed' ? 'typed' : 'envelope';
 }
 

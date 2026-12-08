@@ -190,11 +190,8 @@ export function createAgentPluginRegistry(entries: readonly CLIAgentPluginProvid
         + `${requiredSessionAcpRuntime.supportedFloor}`
       );
     }
-    // PR #3785 曾在这里硬禁 opencode-format event-module 申明 tui —— 那是「未实测故
-    // 不申明」的 fail-loud 占位,不是机制冲突。#4406 按真机实测(见 impl/opencode/
-    // session-bundle.ts descriptor 抬头的取证清单)补上了这条腿,守卫随之退役;
-    // 「申明必须有实测背书」由各 descriptor 的证据注释与 conformance 考卷承担,❌ 别再按
-    // 适配器形态一刀切。
+    // Session surfaces are backed by each provider's descriptor and conformance tests (#4406).
+    // #3785 blocked TUI before it had real execution evidence, not because the OpenCode event format was incompatible. #4406 supplies that evidence; keep the gate on descriptor conformance.
     if (descriptor.surfaces.length > 0 && !provider.behavior.sessionBundle) {
       throw new Error(
         `Agent plugin '${id}' declares session bundle surfaces without a materializer`
@@ -224,27 +221,16 @@ function validateTuiAdapterSurface(
   bundleBehavior: CLIAgentPluginProvider['behavior']['sessionBundle'],
 ): void {
   const sessionTuiHostAdapter = bundleBehavior?.sessionTuiHostAdapter;
-  if (sessionTuiHostAdapter && !descriptor.sessionpage['tui']) {
-    throw new Error(
-      `Agent plugin '${id}' declares a TUI host adapter without sessionpage.tui`
-    );
+  const tui = descriptor.sessionpage.tui;
+  if (sessionTuiHostAdapter && !tui) {
+    throw new Error(`Agent plugin '${id}' declares a TUI host adapter without sessionpage.tui`);
   }
-  if (
-    descriptor.sessionpage['tui']
-    && !descriptor.surfaces.includes('tui')
-    && !sessionTuiHostAdapter
-  ) {
-    throw new Error(
-      `Agent plugin '${id}' maps session-TUI through another surface without a host adapter`
-    );
+  if (tui && !descriptor.surfaces.includes('tui') && !sessionTuiHostAdapter) {
+    throw new Error(`Agent plugin '${id}' maps session-TUI through another surface without a host adapter`);
   }
-  const requiredSurface = sessionTuiHostAdapter
-    ? ADAPTER_REQUIRED_SURFACE[sessionTuiHostAdapter]
-    : undefined;
+  const requiredSurface = sessionTuiHostAdapter ? ADAPTER_REQUIRED_SURFACE[sessionTuiHostAdapter] : undefined;
   if (requiredSurface && !descriptor.surfaces.includes(requiredSurface)) {
-    throw new Error(
-      `Agent plugin '${id}' selects ${sessionTuiHostAdapter} without the ${requiredSurface} surface`
-    );
+    throw new Error(`Agent plugin '${id}' selects ${sessionTuiHostAdapter} without the ${requiredSurface} surface`);
   }
 }
 
@@ -254,12 +240,9 @@ function validateSessionpageSurfaces(
 ): void {
   for (const surface of ['acp', 'tui'] as const) {
     const declaresSurface = descriptor.surfaces.includes(surface);
-    const mapsAppServerSurface =
-      surface === 'tui' && descriptor.surfaces.includes('app-server');
+    const mapsAppServerSurface = surface === 'tui' && descriptor.surfaces.includes('app-server');
     const integration = descriptor.sessionpage[surface];
-    // A harness session surface is lower-level capability, while sessionpage is an
-    // opt-in product integration.  A provider may expose ACP to another host
-    // without claiming that the session page can address or message it.
+    // Session-page integration opts in separately from the harness session surfaces.
     if (declaresSurface && !integration) {
       throw new Error(
         `Agent plugin '${id}' declares the ${surface} session surface without sessionpage.${surface}`
@@ -323,14 +306,14 @@ export function listUserExposedPlugins(includeWithheld = false): CLIAgentPluginP
 function passesIntegrationGate(provider: CLIAgentPluginProvider): boolean {
   const probe = probeGuguIntegration(provider.capabilities);
   if (probe.integrated) return true;
-  const model = provider.capabilities.sessionBundle?.units.model;
-  const modelDeclaredUnsupported = model?.kind === 'none' && model.degraded.code === 'unsupported-channel';
+  const model = provider.capabilities.sessionBundle.units.model;
+  const modelDeclaredUnsupported = model.kind === 'none' && model.degraded.code === 'unsupported-channel';
   return modelDeclaredUnsupported && probe.mcp && probe.env && probe.promptBlocks && probe.autonomy;
 }
 
 /** 没声明就抛:读记录 / 用量 / fork 的调用方被路由到了一家没声明原生配置根的 harness。 */
 export function requireNativeHome(providerId: string): NativeHome {
-  const nativeHome = pluginRegistry.get(providerId)?.capabilities.sessionBundle?.nativeHome;
+  const nativeHome = pluginRegistry.get(providerId)?.capabilities.sessionBundle.nativeHome;
   if (!nativeHome) throw new Error(`Agent plugin '${providerId}' does not declare sessionBundle.nativeHome`);
   return nativeHome;
 }
@@ -530,7 +513,7 @@ export function resolveSessionTuiDeliveryToolNames(
   // ❌ 没声明就回落裸名 —— 那正是「记账静默丢失」的形状;量过了再来。
   const mcp = provider.capabilities.mcp;
   // 这是终端腿的投递面 ⇒ 读终端腿的形态(两条腿是两个程序的家按腿声明,见 `mcpToolNamesOn`)。
-  const names = mcp.kind === 'supported' ? mcpToolNamesOn(mcp.toolNames, 'tui') : { kind: 'unmeasured' as const };
+  const names = mcpToolNamesOn(mcp, 'tui');
   if (names.kind === 'unmeasured') {
     throw new Error(
       `Agent plugin '${providerId}' has no measured MCP tool names; declare capabilities.mcp.toolNames in impl/${providerId}/index.ts`
@@ -583,10 +566,7 @@ export { opencodeFamilyUpdatedTitle } from './helpers/opencode-family-title';
 // @@@5380 agent 事件 hook 的 `notify` 回调值。宿主侧只需要**值**(它进 thread-open 的
 // `config` map),❌ 不再导出 `-c notify=…` 的 argv 拼法 —— 那条腿已经没有宿主消费者了。
 export { codexNotifyConfigValue, stripLegacyCodexNotify } from './impl/codex/hooks';
-export {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
-  CODEX_PLATFORM_DISABLE_APPS_ARGS,
-} from './impl/codex/platform-provider-args';
+export { CODEX_PLATFORM_DISABLE_APPS_ARGS } from './impl/codex/platform-provider-args';
 
 export { antigravityCustomModelLaunch } from './impl/antigravity/api-key-connection';
 export { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';

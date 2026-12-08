@@ -1,28 +1,19 @@
 /**
- * #6264 会话右侧工作区的「浏览器」:打开那台机器上的 `http://localhost:<端口>` 时,这台电脑经 SSH 把一个本机端口
- * 转过去再加载(照 VS Code Remote-SSH 的端口转发;只给用 SSH 装上的机器 —— 只经云端连着的机器没有直连通道,
- * 网页流量 ❌ 走云端消息额度)。
- *
- * 生命周期(一条转发 = 一个 ssh 进程):
- *  · 同一台机器的同一个远端端口只转一条,各个浏览器页签各自「持有」它(holder);最后一个持有者放手就杀掉进程。
- *  · 本机端口先试与远端同号(VS Code 的做法:地址栏里还是 localhost:3000);被这台电脑上别的程序占着就换一个空闲的,
- *    ❌ 把人带到这台电脑上的另一个服务上去。
- *  · 「转好了」= 本机端口真的能连上(ssh 已经在监听),❌ 进程起来就算。
- *  · ssh 要问人(密码 / 口令 / 新主机指纹)时经 askpass 报给渲染层画成提问卡片;问着的时候不计超时。
- *  · 转好之后 ssh 断了(睡眠、换网):报 closed;持有者下次加载时再转一次(尽量还用原来那个本机端口)。
- *  · 有复用连接时(mac / Linux),转发骑在这台机器那条共享连接上(照 VS Code:终端、文件、端口转发同一条连接,
- *    只认证一次):先确保连接在(不在才认证、才问人),再 `ssh -O forward` 加一条、放手时 `-O cancel` 撤掉。
- *    这时没有一个「转发进程」可盯:持有者再要这条转发时先看本机端口还连不连得上,连不上就重转。
- *    没有复用连接(Windows 自带的 OpenSSH)时照旧一条转发一个 ssh 进程。
- *
- * 进程、端口探测、时钟都注入:单测不起真 ssh 也能把每一步钉住。
+ * #6264 A browser tab can open the remote machine’s localhost through its SSH forward.
+ * A cloud-only connection has no SSH entry point for that port. Tabs share one forward per host
+ * and remote port, and the last holder releases it.
+ * SSH readiness requires a working local connection. Askpass waits do not count toward the timeout.
+ * On a multiplexed SSH connection, ensure the connection, add the forward and cancel only that forward.
+ * A dedicated SSH process owns the forward on hosts without multiplexing.
  */
 import type { SshKeyInstallOutcome, SshPrompt } from '@shared/ssh-prompt';
 import { remotePortKey, type RemotePortLink, type RemotePortReason } from '@shared/remote-port-link';
 import type { DirectTerminalAskpass } from './ssh-connect';
 
+type ForwardExit = { exitCode: number | null; signal: number | string | null };
+
 export type ForwardChild = {
-  onExit(handler: (info: { exitCode: number | null; signal: number | string | null }) => void): void;
+  onExit(handler: (info: ForwardExit) => void): void;
   onStderr(handler: (chunk: string) => void): void;
   kill(): void;
 };
@@ -31,7 +22,7 @@ export type ForwardSpec = {
   command: string;
   args: string[];
   label: string;
-  classifyExit(info: { exitCode: number | null; signal: number | string | null; tail: string }): {
+  classifyExit(info: ForwardExit & { tail: string }): {
     reason: RemotePortReason;
   };
   askpass?: DirectTerminalAskpass;
@@ -135,7 +126,7 @@ async function systemFreePort(deps: PortForwardDeps): Promise<number> {
   return port;
 }
 
-function forwardExitError(spec: ForwardSpec, info: Omit<Parameters<ForwardSpec['classifyExit']>[0], 'tail'>,
+function forwardExitError(spec: ForwardSpec, info: ForwardExit,
   tail: string, cancelled: boolean, shared: boolean): PortForwardError {
   if (cancelled) return new PortForwardError('cancelled');
   // `-O forward` 绑不上本机端口时 ssh 说的是这一句(实测 OpenSSH 10:「Port forwarding failed」)。
@@ -146,20 +137,37 @@ function forwardExitError(spec: ForwardSpec, info: Omit<Parameters<ForwardSpec['
   return new PortForwardError(spec.classifyExit({ ...info, tail }).reason, tail.trim());
 }
 
-function listenForDialPrompts({ deps, now, publish }: ForwardDialContext, forward: Forward, spec: ForwardSpec) {
-  forward.askpass = spec.askpass ?? null;
+function watchForwardPrompts(
+  { deps, now, publish }: ForwardDialContext, forward: Forward, askpass: DirectTerminalAskpass | null, label?: string,
+) {
+  forward.askpass = askpass;
   const prompts: { current: SshPrompt | null; settledAt: number; cancelled: boolean } = { current: null, settledAt: now(), cancelled: false };
-  spec.askpass?.onPrompt((next) => {
+  askpass?.onPrompt((next) => {
     prompts.current = next;
     if (!next) prompts.settledAt = now();
     publish(forward, { prompt: next });
   });
-  spec.askpass?.onSettled((_prompt, outcome) => {
+  askpass?.onSettled((_prompt, outcome) => {
     if (outcome === 'cancelled') prompts.cancelled = true;
   });
-  spec.askpass?.onKeyInstall?.((outcome) => deps.onKeyInstall?.(spec.label, outcome));
-  spec.askpass?.newRound();
+  if (label !== undefined) askpass?.onKeyInstall?.((outcome) => deps.onKeyInstall?.(label, outcome));
+  askpass?.newRound();
   return prompts;
+}
+
+function spawnForwardChild(
+  deps: PortForwardDeps, forward: Forward, command: string, args: string[],
+  askpass: DirectTerminalAskpass | null, onExit?: (child: ForwardChild) => void,
+) {
+  const output: { tail: string; exit: ForwardExit | null } = { tail: '', exit: null };
+  const child = deps.spawn(command, args, { ...(deps.env ?? {}), ...(askpass?.env ?? {}) });
+  forward.child = child;
+  child.onStderr(chunk => { output.tail = (output.tail + chunk).slice(-TAIL_BYTES); });
+  child.onExit(info => {
+    output.exit = info;
+    onExit?.(child);
+  });
+  return { child, output };
 }
 
 /** 起一次 ssh,等它真的在本机端口上监听。成功 = 本机端口;失败抛 PortForwardError。 */
@@ -169,31 +177,22 @@ async function dialForward(context: ForwardDialContext, forward: Forward, sessio
   if (!spec) throw new PortForwardError('not-direct');
   if (spec.mux) return dialShared(context, forward, spec, spec.mux, localPort);
   publish(forward, { label: spec.label });
-  const prompts = listenForDialPrompts(context, forward, spec);
-  let tail = '';
-  let exited: { exitCode: number | null; signal: number | string | null } | null = null;
-  const child = deps.spawn(spec.command, spec.args, { ...(deps.env ?? {}), ...(spec.askpass?.env ?? {}) });
-  forward.child = child;
-  child.onStderr((chunk) => {
-    tail = (tail + chunk).slice(-TAIL_BYTES);
-  });
-  child.onExit((info) => {
-    exited = info;
-    if (forward.child !== child) return;
+  const askpass = spec.askpass ?? null;
+  const prompts = watchForwardPrompts(context, forward, askpass, spec.label);
+  const { child, output } = spawnForwardChild(deps, forward, spec.command, spec.args, askpass, (exited) => {
+    if (forward.child !== exited) return;
     forward.child = null;
     closeAskpass(forward);
-    // 转好之后断了:持有者下次加载再转;还在转的时候断了由下面的等待循环报原因。
+    // A live forward can close after readiness. Before readiness the polling loop classifies the exit.
+    // A holder retries a closed forward on its next load.
     if (forward.link.phase === 'ready') publish(forward, { phase: 'closed', localPort: null, prompt: null });
   });
 
   for (;;) {
-    if (exited) {
-      const info = exited as { exitCode: number | null; signal: number | string | null };
-      throw forwardExitError(spec, info, tail, prompts.cancelled, false);
-    }
+    if (output.exit) throw forwardExitError(spec, output.exit, output.tail, prompts.cancelled, false);
     if (!prompts.current && (await deps.canConnect(localPort))) {
       // 转好了 = 登上了:这次答密码时勾了「下次免密」就去装钥匙(在转发收起 askpass 之前取走请求)。
-      spec.askpass?.authenticated?.();
+      askpass?.authenticated?.();
       return localPort;
     }
     if (!prompts.current && now() - prompts.settledAt > readyTimeoutMs) {
@@ -209,45 +208,18 @@ async function dialForward(context: ForwardDialContext, forward: Forward, sessio
  * 退出码 0 = 成功;否则按输出认原因抛 PortForwardError。
  */
 async function runForwardStep(
-  { deps, now, sleep, readyTimeoutMs, pollMs, publish }: ForwardDialContext,
-  forward: Forward,
-  spec: ForwardSpec,
-  args: string[],
-  askpass: DirectTerminalAskpass | null
+  context: ForwardDialContext, forward: Forward, spec: ForwardSpec, args: string[], askpass: DirectTerminalAskpass | null,
 ): Promise<void> {
-  let prompt: SshPrompt | null = null;
-  let promptSettledAt = now();
-  let cancelled = false;
-  if (askpass) {
-    forward.askpass = askpass;
-    askpass.onPrompt((next) => {
-      prompt = next;
-      if (!next) promptSettledAt = now();
-      publish(forward, { prompt: next });
-    });
-    askpass.onSettled((_prompt, outcome) => {
-      if (outcome === 'cancelled') cancelled = true;
-    });
-    askpass.newRound();
-  }
-  let tail = '';
-  let exited: { exitCode: number | null; signal: number | string | null } | null = null;
-  const child = deps.spawn(spec.command, args, { ...(deps.env ?? {}), ...(askpass?.env ?? {}) });
-  forward.child = child;
-  child.onStderr((chunk) => {
-    tail = (tail + chunk).slice(-TAIL_BYTES);
-  });
-  child.onExit((info) => {
-    exited = info;
-  });
+  const { deps, now, sleep, readyTimeoutMs, pollMs } = context;
+  const prompts = watchForwardPrompts(context, forward, askpass);
+  const { child, output } = spawnForwardChild(deps, forward, spec.command, args, askpass);
   for (;;) {
-    if (exited) {
-      const info = exited as { exitCode: number | null; signal: number | string | null };
+    if (output.exit) {
       if (forward.child === child) forward.child = null;
-      if (info.exitCode === 0) return;
-      throw forwardExitError(spec, info, tail, cancelled, true);
+      if (output.exit.exitCode === 0) return;
+      throw forwardExitError(spec, output.exit, output.tail, prompts.cancelled, true);
     }
-    if (!prompt && now() - promptSettledAt > readyTimeoutMs) {
+    if (!prompts.current && now() - prompts.settledAt > readyTimeoutMs) {
       child.kill();
       throw new PortForwardError('timeout');
     }

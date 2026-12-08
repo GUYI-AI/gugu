@@ -148,4 +148,4 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
     await writeFile(join(caseRoot, 'result.json'), JSON.stringify({ case: location, nativeResume: true, resumeMs: performance.now() - start,
       ancestorReachedActualModelRequest: observed, nativeTurnCompleted: true, loopbackResponses: requests, upstreamCalls: 0, sourceUnchanged: true, environment: native.env }));
   } finally { if (native) await stop(native.child); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-}, 90000);
+});

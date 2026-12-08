@@ -9,11 +9,11 @@ import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { events, onMachineEvent, routeMachine, rpc, rpcOn } from '@renderer/lib/ipc';
 import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import {
-  createRemoteExtensionsHost,
-  LOCAL_EXTENSIONS_HOST,
-  type ExtensionsHost,
+  createRemoteAppsHost,
+  LOCAL_APPS_HOST,
+  type AppsHost,
   type RemoteLibraryTransport,
-} from '@renderer/features/extensions/extensions-host';
+} from '@renderer/features/apps/apps-host';
 import { agentInstallProgressChannel } from '@shared/events/appEvents';
 import type {
   AgentPayload,
@@ -44,7 +44,7 @@ export type LibraryAgentsRpc = {
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
 export type LibraryMcpRpc = typeof rpc.mcpLibrary;
 /** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
-export type LibrarySkillRpc = typeof rpc.skillLibrary;
+type LibrarySkillRpc = typeof rpc.skillLibrary;
 
 type IntegrationsApi = typeof rpc.integrations;
 type GithubApi = typeof rpc.github;
@@ -108,7 +108,7 @@ export type LibraryHost = {
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
   /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
-  extensions: ExtensionsHost;
+  extensions: AppsHost;
   /** null = 本机。 */
   remote: LibraryRemoteDevice | null;
 };
@@ -173,7 +173,7 @@ export const LOCAL_LIBRARY_HOST: LibraryHost = {
   skillLibrary: rpc.skillLibrary,
   integrations: localIntegrations,
   github: localGithub,
-  extensions: LOCAL_EXTENSIONS_HOST,
+  extensions: LOCAL_APPS_HOST,
   remote: null,
 };
 
@@ -259,7 +259,7 @@ export function createRemoteLibraryHost(
       authCancel: () => there.github.authCancel(),
       onEvent: subscribe,
     },
-    extensions: createRemoteExtensionsHost(deviceId, pickFolder, subscribe),
+    extensions: createRemoteAppsHost(deviceId, pickFolder, subscribe),
     remote: device,
   };
 }
@@ -290,7 +290,7 @@ export function keepLibraryHost(host: LibraryHost): LibraryHost {
   return host;
 }
 
-export function peekLibraryHost(hostKey: string): LibraryHost | undefined {
+function peekLibraryHost(hostKey: string): LibraryHost | undefined {
   return hostKey === LOCAL_HOST_KEY ? hostsByKey.get(hostKey) ?? LOCAL_LIBRARY_HOST : hostsByKey.get(hostKey);
 }
 

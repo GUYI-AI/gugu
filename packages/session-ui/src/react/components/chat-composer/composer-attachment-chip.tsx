@@ -23,7 +23,7 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
  * 其余几何一个不改,颜色换成本仓 token(见 chat-composer.css.ts)。
  */
 import { metadataSeparator } from '@gugu/session-shared/format';
-import { Check, FileImage, Folder, X } from '../../../icons';
+import { Check, Folder, X } from '../../../icons';
 import { FileMark } from '../../../file-mark';
 import { useMessages } from '../../localization/message-provider';
 import { attachmentPreviewKind } from './composer-attachment-preview';
@@ -43,11 +43,12 @@ export interface ComposerAttachmentChipProps {
   onRemove?: (id: string) => void;
   /** 给了、且这枚 chip `retryable`,error 态的 meta 后面跟一段「重试」强调色文字。 */
   onRetry?: (id: string) => void;
-  onQualityChange?: (id: string) => void;
-  qualityLocked?: boolean;
+  /** Given: the chip has a 「只读」 toggle (`attachment.readOnly`, off by default) — whether the file is sent read-only. */
+  onReadOnlyChange?: (id: string) => void;
+  readOnlyLocked?: boolean;
 }
 
-export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry, onQualityChange, qualityLocked }: ComposerAttachmentChipProps) {
+export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry, onReadOnlyChange, readOnlyLocked }: ComposerAttachmentChipProps) {
   const { translate, locale } = useMessages();
   const state: ComposerAttachmentState = att.state ?? 'done';
   const previewKind = onView ? attachmentPreviewKind(att) : null;
@@ -95,7 +96,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
       {!previewKind && <span className={stripStyles.mobileName}>{att.name}: {att.meta}</span>}
       <span className={styles.attachmentLabel}>
         <span className={styles.attachmentName}>{att.name}</span>
-        {(att.meta || canRetry || att.imageQuality) && (
+        {(att.meta || canRetry || onReadOnlyChange) && (
           <span className={styles.attachmentMeta({ error: state === 'error' })} title={state === 'error' ? att.meta : undefined}>
             {att.meta}
             {canRetry && (
@@ -114,28 +115,24 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
                 </button>
               </>
             )}
-            {att.imageQuality && onQualityChange && <>
+            {onReadOnlyChange && <>
               {att.meta || canRetry ? metadataSeparator(locale) : null}
-              <button type="button" className={styles.attachmentRetry} disabled={qualityLocked}
-                onClick={event => { event.stopPropagation(); onQualityChange(att.id); }}>
-                {translate(att.imageQuality === 'compressed' ? 'composer.sendOriginal' : 'composer.useCompressed')}
+              <button type="button" data-slot="composer-attachment-read-only" className={styles.attachmentRetry} aria-pressed={att.readOnly === true}
+                title={translate('composer.readOnlyHint')} disabled={readOnlyLocked}
+                onClick={event => { event.stopPropagation(); onReadOnlyChange(att.id); }}>
+                {translate('composer.readOnly')}
               </button>
             </>}
           </span>
         )}
       </span>
-      {att.imageQuality && onQualityChange && <button type="button" className={stripStyles.mobileQuality}
-        aria-label={translate(att.imageQuality === 'compressed' ? 'composer.sendOriginal' : 'composer.useCompressed')}
-        title={translate(att.imageQuality === 'compressed' ? 'composer.sendOriginal' : 'composer.useCompressed')}
-        disabled={qualityLocked} onClick={event => { event.stopPropagation(); onQualityChange(att.id); }}>
-        <FileImage aria-hidden="true" className={styles.attachmentIcon} />
-      </button>}
       <span className={styles.attachmentTrailing}>
         {state === 'uploading' && !canRemove ? (
           <LoadingIndicator size="inline" />
         ) : canRemove ? (
           <button
             type="button"
+            data-slot="composer-attachment-remove"
             aria-label={translate(state === 'uploading' ? 'composer.cancelAttachment' : 'composer.removeAttachment', { name: att.name })}
             // ⚠️ 整块 chip 现在是触发器 —— 不拦住冒泡的话,点 × 会在删掉它的同一下把预览开出来。
             onClick={(event) => {

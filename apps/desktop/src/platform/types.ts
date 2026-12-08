@@ -32,7 +32,7 @@ interface PlatformCapabilities {
    */
   backgroundWatch: boolean
   /**
-   * 能把内容交给系统分享面板(product spec)。只有安卓壳有:浏览器的 Web Share 要求在点击的那一刻调用,
+   * 能把内容交给系统分享面板(product spec)。安卓和 iOS 的壳有(两边的原生 GuguShare 插件):浏览器的 Web Share 要求在点击的那一刻调用,
    * 附件来不及下载;电脑上没有能把内容直接发进微信的系统分享。
    */
   shareToApps: boolean
@@ -177,6 +177,8 @@ export interface AppPlatform {
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
+  /** A PNG picture onto the system clipboard; the desktop writes it from main, so it works whichever window has focus. */
+  writeClipboardImage: (png: Blob) => Promise<void>
   setBadge: (count: number) => void
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).

@@ -42,6 +42,7 @@ export type {
   HeightmapStore,
   ChatSessionState,
   ChatSessionSnapshot,
+  FileReading,
   PendingPrompt,
   ConnectSessionSource,
   ConnectSessionOptions,
@@ -74,7 +75,8 @@ export type {
   ChatResourceLink,
   ResourceTarget,
   OpenedOutput,
-  OpenedOutputItem,
+  TurnOutput,
+  TurnOutputsItem,
   ChatPlan,
   ChatPlanEntry,
   PlanEntryStatus,
@@ -89,6 +91,8 @@ export type {
   AcpPermissionRequest,
   PlanState,
   SessionPlans,
+  StartPhase,
+  StartWord,
 } from './model';
 
 // ── Transcript API ────────────────────────────────────────────────────────────

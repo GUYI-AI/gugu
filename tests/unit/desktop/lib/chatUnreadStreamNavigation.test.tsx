@@ -90,6 +90,25 @@ describe('unread stream navigation', () => {
     expect(deps.loadChats).toHaveBeenCalledExactlyOnceWith({ acceptEmpty: true })
   })
 
+  it('opens the next visible row when this device has hidden the server anchor', async () => {
+    const next = message({ id: 'next', seq: 21 })
+    const { getNavigation } = await mount()
+    loadWindow.mockResolvedValue({ anchorHidden: true, anchorRows: [], forwardRows: [next], reachedTail: true, tailSeq: 42 })
+    await act(() => getNavigation().openStreamAtLocator('chat-1'))
+
+    expect(reveal.mock.calls[0]?.[0].locator).toMatchObject({ message_id: next.id, message_seq: next.seq })
+    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
+  })
+
+  it('keeps ordinary read behavior when the entire locator window is hidden', async () => {
+    const { getNavigation } = await mount()
+    loadWindow.mockResolvedValue({ anchorHidden: true, anchorRows: [], forwardRows: [], reachedTail: true, tailSeq: 42 })
+    await act(() => getNavigation().openStreamAtLocator('chat-1'))
+
+    expect(reveal).not.toHaveBeenCalled()
+    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
+  })
+
   it('finishes a superseded reveal without advancing the cursor or refreshing chats', async () => {
     const { getNavigation, deps, bumpEpoch } = await mount()
     reveal.mockImplementation(async (_target, isCurrent) => {

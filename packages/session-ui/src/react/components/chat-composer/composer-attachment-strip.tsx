@@ -5,7 +5,7 @@ import type { ComposerAttachment } from './composer-options';
 import * as styles from './chat-composer.css';
 import * as stripStyles from './composer-attachment-strip.css';
 
-type Props = Pick<ComposerAttachmentChipProps, 'onView' | 'onRemove' | 'onRetry' | 'onQualityChange' | 'qualityLocked'> & {
+type Props = Pick<ComposerAttachmentChipProps, 'onView' | 'onRemove' | 'onRetry' | 'onReadOnlyChange' | 'readOnlyLocked'> & {
   attachments: ComposerAttachment[];
   status?: string;
   extra?: ReactNode;

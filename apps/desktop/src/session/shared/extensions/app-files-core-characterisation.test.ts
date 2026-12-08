@@ -56,11 +56,13 @@ const FOLDER = '44444444-4444-4444-8444-444444444447';
 const MISSING = '44444444-4444-4444-8444-444444444448';
 const MESSAGE = '55555555-5555-4555-8555-555555555555';
 const AT = '2026-11-20T09:00:00Z';
+const LATER = '2026-11-20T10:00:00Z';
+const COPY = '44444444-4444-4444-8444-444444444449';
 
 const document = {
   id: DOC, chat_id: CHAT, kind: 'document', filename: 'notes.md', content_type: 'text/markdown',
   size_bytes: 4, source_message_ids: [MESSAGE], created_by: PERSON, updated_by: ACTOR,
-  version: 3, created_at: AT, updated_at: AT, epoch: 5, parent_id: null,
+  read_only: false, created_at: AT, updated_at: AT, epoch: 5, parent_id: null,
   system_role: null, path: 'notes.md', metadata: { label: 'notes' }, pointer: null, host_device_id: null,
 };
 
@@ -82,14 +84,14 @@ const originalRpc = (name: string, args: RpcArgs): RpcOutcome => {
   switch (name) {
     case 'workspace_get_as': return ok(rows.filter(row => row.id === args.p_item_id));
     case 'workspace_list_as': return ok(rows.filter(row => args.p_exact !== true || row.filename === args.p_name));
+    case 'workspace_items_as': return ok(rows.filter(row => (args.p_item_ids as string[]).includes(row.id)));
     case 'workspace_search':
     case 'workspace_recent': return ok([{ ...document, chat_name: 'Notebook', chat_kind: 'group', opened_at: AT }]);
     case 'chat_facts': return ok({ id: args.p_chat_id, kind: 'topic', source_chat_id: CHAT });
     case 'workspace_mkdir_as': return ok([folder]);
     case 'workspace_create_document_as': return ok([{ ...document, filename: args.p_title, path: args.p_title, content_type: 'application/json' }]);
     case 'workspace_move_as': return ok([{ ...image, filename: args.p_name, path: `Pages/${args.p_name}` }]);
-    case 'workspace_versions_as': return ok([{ n: 2, made_by: ACTOR, made_at: AT, size_bytes: 4, pointer: 'test-front-history', availability: 'expired' }]);
-    case 'workspace_version_as': return ok({ n: 2, inline_text: 'prior note', pointer: null, content_type: 'text/markdown' });
+    case 'workspace_copy_as': return ok({ ...document, id: COPY, filename: 'notes (2).md', path: 'notes (2).md' });
     case 'file_storage_mark_as': return ok(1);
     case 'workspace_delete_as': return ok([folder, image]);
     case 'workspace_deletable_as': return ok([IMAGE]);
@@ -105,7 +107,7 @@ const originalRpc = (name: string, args: RpcArgs): RpcOutcome => {
   }
 };
 
-function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'files:write']) {
+function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'files:write'], options: { publisher?: boolean } = {}) {
   const page: PageSync = {
     id: surface.pageId, extensionId: surface.extensionId, port: { post: vi.fn(), close: vi.fn() },
     grants: new Map(), keys: new Map(), wills: new Map(), waitingUp: false, returns: new Map(),
@@ -125,9 +127,9 @@ function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'file
   const resolveFile = vi.fn<NonNullable<FilesPlatform['resolveFile']>>();
   const publishFile = vi.fn<NonNullable<FilesPlatform['publishFile']>>(async () => null);
   const files = createAppFiles({
-    account, hasCapability: (_extension, capability) => grants.includes(capability), sync,
+    account, hasCapability: (_app, capability) => grants.includes(capability), sync,
     identities, faces: async () => ({}),
-    filesUrl: () => 'http://files.test', resolveFile, publishFile, warn: vi.fn(),
+    filesUrl: () => 'http://files.test', resolveFile, ...(options.publisher === false ? {} : { publishFile }), warn: vi.fn(),
   });
   return { files, account, sync, identities, resolveFile, publishFile };
 }
@@ -138,7 +140,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   backend.rpc.mockImplementation(originalRpc);
   backend.remove.mockResolvedValue({ error: null });
-  backend.place.mockResolvedValue({ ...image, version: 4, pruned_pointers: null });
+  backend.place.mockResolvedValue({ ...image, updated_at: LATER });
   backend.document.mockResolvedValue('note');
   backend.settings = { workspace: { show_app_data: false } };
 });
@@ -164,6 +166,9 @@ describe('App workspace file operations', () => {
     expect(await files.recent({ limit: 1 })).toMatchObject([{ id: DOC }]);
     expect(await files.viewedAmong(CHAT, IMAGE, [SECOND_IMAGE, IMAGE, FOLDER])).toMatchObject([{ itemId: SECOND_IMAGE }, { itemId: IMAGE }]);
     expect(await files.viewedAmong(CHAT, IMAGE, [SECOND_IMAGE])).toEqual([]);
+    // Only the images named are read, in one call: never the whole chat's list.
+    expect(backend.rpc).toHaveBeenCalledWith('workspace_items_as', expect.objectContaining({ p_chat_id: CHAT, p_item_ids: [SECOND_IMAGE, IMAGE, FOLDER] }));
+    expect(backend.rpc).not.toHaveBeenCalledWith('workspace_list_as', expect.anything());
   });
 
   it('opens the same named live document through its grant and closes its old relay registration', async () => {
@@ -186,15 +191,15 @@ describe('App workspace file operations', () => {
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
   });
 
-  it('reports the file location, metadata, active text and a kept text version', async () => {
+  it('reports the file location, metadata and active text, and copies it', async () => {
     const { files } = fixture();
     expect(await files.chatOf(DOC)).toBe(CHAT);
     expect(await files.documentPlace(DOC)).toEqual({ chatId: CHAT, path: 'notes.md' });
     expect(await files.documentPlace(FOLDER)).toBeNull();
-    expect(await files.payloadMetadata(surface, { ref: ref(DOC) })).toMatchObject({ id: DOC, chat: CHAT, version: 3, live: true });
+    expect(await files.payloadMetadata(surface, { ref: ref(DOC) })).toMatchObject({ id: DOC, chat: CHAT, updatedAt: AT, live: true });
     expect(await files.downloadSource(surface, { ref: ref(DOC) })).toEqual({ name: 'notes.md', kind: 'text', text: 'note' });
-    expect(await files.versions(surface, { ref: ref(DOC) })).toMatchObject([{ n: 2, by: { name: 'Notes agent' }, availability: 'expired' }]);
-    expect(await files.readVersion(surface, { ref: ref(DOC), n: 2 })).toEqual({ n: 2, text: 'prior note' });
+    expect(await files.copy(surface, { ref: ref(DOC) })).toMatchObject({ id: COPY, name: 'notes (2).md', readOnly: false });
+    expect(backend.rpc).toHaveBeenCalledWith('workspace_copy_as', { p_item_id: DOC, p_as_user_id: PERSON, p_name: null, p_folder: null });
   });
 
   it('returns bounded path text and a beside-document reader for a stored image', async () => {
@@ -205,7 +210,7 @@ describe('App workspace file operations', () => {
     expect(await files.besideDocument(CHAT, 'notes.md')).toEqual({ kind: 'text', text: 'note', contentType: 'text/markdown' });
     expect(await files.readAtPath(CHAT, 'front.png', 20)).toEqual({ state: 'unavailable' });
     const kept = () => verifiedFileHandle(new Uint8Array([1, 2, 3]), {
-      item_id: IMAGE, chat_id: CHAT, version: 3, file_name: 'front.png', content_type: 'image/png',
+      item_id: IMAGE, chat_id: CHAT, file_name: 'front.png', content_type: 'image/png',
     });
     const bytes = await kept();
     resolveFile.mockResolvedValueOnce(bytes).mockImplementation(kept);
@@ -253,31 +258,53 @@ describe('App workspace file operations', () => {
     expect(await files.canDelete(writer, { refs: [ref(FOLDER), ref(IMAGE)] })).toEqual([false, true]);
     expect(await files.canDelete(writer, { refs: [] })).toEqual([]);
     await files.remove(writer, { ref: ref(FOLDER) });
-    expect(backend.remove).toHaveBeenCalledExactlyOnceWith(['test-front-bytes', 'test-front-history']);
+    expect(backend.remove).toHaveBeenCalledExactlyOnceWith(['test-front-bytes']);
     expect(backend.rpc.mock.invocationCallOrder.find((_, i) => backend.rpc.mock.calls[i]?.[0] === 'workspace_delete_as'))
       .toBeLessThan(backend.remove.mock.invocationCallOrder[0]!);
   });
 
-  it('places a stored upload and a replacement at their named file versions', async () => {
+  it('places a stored upload, and a replacement of the content it read, when this device uploads what it sends', async () => {
     const { files, publishFile } = fixture();
     expect(await files.upload(CHAT, [upload], { asAgent: ACTOR, keep: 'temporary' })).toMatchObject([{ id: IMAGE, clashWith: null }]);
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, keep: 'temporary', file_name: 'front.png' }));
-    expect(publishFile).toHaveBeenCalledOnce();
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, null, ACTOR);
 
-    backend.place.mockResolvedValueOnce({ ...image, version: 4, pruned_pointers: ['test-old-version'] });
-    expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedVersion: 3 })).toMatchObject({ id: IMAGE, version: 4 });
-    expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_version: 3 }));
-    expect(backend.remove).toHaveBeenCalledWith(['test-old-version']);
+    expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ id: IMAGE, updatedAt: LATER });
+    expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
+    expect(backend.place.mock.calls.at(-1)![0]).not.toHaveProperty('expected_version');
   });
 
-  it('returns the directly published replacement and tells the next writer about a version conflict', async () => {
+  it('keeps a stored upload on a device that keeps what it sends: nothing goes up', async () => {
     const { files, publishFile } = fixture();
-    publishFile.mockResolvedValueOnce({ ...image, kind: 'file', version: 4 });
-    expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedVersion: 3 })).toMatchObject({ version: 4 });
+    publishFile.mockResolvedValueOnce({ ...image, kind: 'file' });
+    expect(await files.upload(CHAT, [upload], { asAgent: ACTOR })).toMatchObject([{ id: IMAGE }]);
+    expect(backend.place).not.toHaveBeenCalled();
+  });
+
+  it('sends a read-only new file up, whatever the device keeps: only the attachments service marks it so', async () => {
+    const { files, publishFile } = fixture();
+    await files.upload(CHAT, [upload], { asAgent: ACTOR, readOnly: true });
+    expect(publishFile).not.toHaveBeenCalled();
+    expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, read_only: true }));
+  });
+
+  it('a platform with no publisher (the phone, the web) uploads every file and replacement', async () => {
+    const { files } = fixture(undefined, { publisher: false });
+    await files.upload(CHAT, [upload], { asAgent: ACTOR });
+    await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT });
+    expect(backend.place).toHaveBeenNthCalledWith(1, expect.objectContaining({ chat_id: CHAT, file_name: 'front.png' }));
+    expect(backend.place).toHaveBeenNthCalledWith(2, expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
+  });
+
+  it('returns the directly published replacement and tells the next writer about a conflict', async () => {
+    const { files, publishFile } = fixture();
+    publishFile.mockResolvedValueOnce({ ...image, kind: 'file', updated_at: LATER });
+    expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ updatedAt: LATER });
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, FOLDER, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
     expect(backend.place).not.toHaveBeenCalled();
 
     publishFile.mockRejectedValueOnce(new Error('File revision conflict'));
-    await expect(files.replace(writer, { ref: ref(IMAGE), file: upload, expectedVersion: 3 })).rejects.toMatchObject({ code: 'content-changed' });
+    await expect(files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).rejects.toMatchObject({ code: 'content-changed' });
     backend.rpc.mockImplementation((name, args) => name === 'workspace_status_as' ? fail('Workspace unavailable') : originalRpc(name, args));
     await expect(files.upload(CHAT, [upload])).rejects.toThrow('Not uploaded: Workspace unavailable');
   });

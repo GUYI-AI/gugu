@@ -4,9 +4,7 @@
  *
  * 管家接口(base 见 `cloudComputerBaseUrl`;鉴权 = 用户自己的 JWT):
  *  · GET    /state      → { state, deviceId?, error?, since? }
- *  · POST   /provision  → 202(那台叫什么由管家定,默认「助理」;请求 ❌ 带设备名;可带 `{ assistant }`,见 CloudComputerProvisionInput)
  *  · POST   /wake       → 202(可带 `{ purpose: 'move_out' }`:搬回本机那一次,有家就放行,绕过套餐 / 积分、不计费)
- *  · DELETE /           销毁
  * 出错的响应体是 { error: <码>, message: <给人看的一句> };免费档 403 plan_required,积分用完 403 credits_exhausted,
  * 会员到期 403 membership_expired(管家从不因到期删 / 关机器,只拦唤醒);
  * 云端函数部署了、还没配管家 = 503 not_open(环境未配置可选云电脑服务,客户端整块不显示)。
@@ -108,45 +106,20 @@ export function cloudComputerErrorFromResponse(status: number, body: string): Cl
   return new CloudComputerError(status, code ?? `http_${status}`, message ?? (body.trim() || `HTTP ${status}`))
 }
 
-/**
- * #7199 开通时一并交给管家的那位助理(新用户引导里起的名字、选的形象、主人留的「称呼和基本信息」):
- * 管家拿 name / avatar 建它,ownerProfile 在它建出来之前写进它的记忆夹(owner-profile.md),初始化任务里它读这条先开口。
- * 不带 = 管家用默认(「个人助理」、随机形象、没有那条记忆)。已有一台(409 already_exists)时管家忽略它。
- */
-export type CloudComputerProvisionInput = {
-  assistant?:
-    /** locale: the UI language at setup; the assistant's welcome line is written in it. */
-    | { name: string; avatar: string | null; ownerProfile: string; locale: string }
-    /**
-     * 搬家(本机 → 云上):接过一位已有的助理 —— 复用它的身份与私聊、不发欢迎语、不派初始化任务,
-     * 文件由客户端随后逐项拷过去。name / avatar / ownerProfile 此时不带。
-     */
-    | { existingAgentUserId: string }
-}
-
 /** 叫醒的缘由:搬回本机那一次管家有家就放行(不看套餐 / 积分、不计费);平时叫醒不带。 */
 export type CloudComputerWakeInput = { purpose?: 'move_out' }
-
-function provisionBody(input: CloudComputerProvisionInput | undefined): Record<string, unknown> {
-  const assistant = input?.assistant
-  if (!assistant) return {}
-  if ('existingAgentUserId' in assistant) return { assistant: { existing_agent_user_id: assistant.existingAgentUserId } }
-  return { assistant }
-}
 
 export type CloudComputerClient = {
   matchVersion?(deviceId: string, start: boolean, signal?: AbortSignal): Promise<CloudVersionMatchState>
   state(signal?: AbortSignal): Promise<CloudComputerSnapshot>
-  provision(input?: CloudComputerProvisionInput): Promise<void>
   wake(input?: CloudComputerWakeInput, signal?: AbortSignal): Promise<void>
-  destroy(): Promise<void>
 }
 
 export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' | 'ready'; version: string } | { status: 'failed'; version?: string; error: string }
 
 /**
- * 一次请求最多等多久。管家的四个接口都是立刻回的(开通、叫醒是 202 + 之后看 /state);挂住不回 = 当作连不上 ——
- * ❌ 让「正在唤醒」「正在关掉」一直挂着,也 ❌ 让后面的重试被这一次挡住。
+ * 一次请求最多等多久。这里用到的管家接口都是立刻回的(叫醒是 202 + 之后看 /state);挂住不回 = 当作连不上 ——
+ * ❌ 让「正在唤醒」一直挂着,也 ❌ 让后面的重试被这一次挡住。
  */
 const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
 
@@ -185,16 +158,18 @@ export function createCloudComputerClient(options: {
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
     return raw
   }
+  const parseResponse = (raw: string, path: '/state' | '/version-match'): unknown => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      throw new CloudComputerError(200, 'bad_response', `cloud-computer ${path} returned non-JSON: ${raw.slice(0, 200)}`)
+    }
+  }
   return {
     async matchVersion(deviceId, start, signal) {
       const raw = await request(start ? 'POST' : 'GET', start ? '/version-match' : `/version-match?${new URLSearchParams({ deviceId })}`,
         start ? { deviceId } : undefined, signal)
-      let state: CloudVersionMatchState
-      try {
-        state = JSON.parse(raw) as CloudVersionMatchState
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /version-match returned non-JSON: ${raw.slice(0, 200)}`)
-      }
+      const state = parseResponse(raw, '/version-match') as CloudVersionMatchState
       if (!state || !['idle', 'updating', 'ready', 'failed'].includes(state.status)
         || ((state.status === 'updating' || state.status === 'ready') && typeof state.version !== 'string')
         || (state.status === 'failed' && typeof state.error !== 'string')) throw new CloudComputerError(200, 'bad_response', '云端咕咕没有返回有效的升级状态')
@@ -202,22 +177,10 @@ export function createCloudComputerClient(options: {
     },
     async state(signal) {
       const raw = await request('GET', '/state', undefined, signal)
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /state returned non-JSON: ${raw.slice(0, 200)}`)
-      }
-      return parseCloudComputerSnapshot(parsed)
-    },
-    async provision(input) {
-      await request('POST', '/provision', provisionBody(input))
+      return parseCloudComputerSnapshot(parseResponse(raw, '/state'))
     },
     async wake(input, signal) {
       await request('POST', '/wake', input?.purpose ? { purpose: input.purpose } : {}, signal)
-    },
-    async destroy() {
-      await request('DELETE', '/')
     },
   }
 }

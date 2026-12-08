@@ -53,7 +53,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
   const endpoint = address ?? entry?.[1]
   const update = machine?.capabilities?.server_update
   const bootFailed = state === 'updateFailed' && update?.state === 'failed' && update.reason === 'boot-failed'
-  const reviewingUpdate = state === 'waitingIdle' || state === 'confirmationRequired' || bootFailed
+  const reviewingUpdate = ['waitingIdle', 'confirmationRequired'].includes(state) || bootFailed
   const reportedRestart = !!machine && !!update && canRestartServerUpdate(update, machine.capabilities) &&
     (update.state === 'ready' || bootFailed)
   const hostKey = failure?.reason === 'hostKeyChanged' ? failure.hostKey : null
@@ -61,10 +61,9 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
   const key = (suffix: string) => t(`devices.recovery.${suffix}`)
   const requestReconnect = () => { if (!reconnectDevice(deviceId)) setError('failed') }
   const showResult = (result: SshLinkOpenResult) => {
-    if (!result.ok && !result.cancelled) {
-      setFailure(result)
-      if (!result.hostKey) setError(result.reason === 'notRunning' ? 'startFailed' : 'failed')
-    }
+    if (result.ok || result.cancelled) return
+    setFailure(result)
+    if (!result.hostKey) setError(result.reason === 'notRunning' ? 'startFailed' : 'failed')
   }
 
   async function act() {
@@ -77,7 +76,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
           setRestart({ busy: await readServerVersionSwitchBusyAgents(deviceId) })
           return
         }
-        const requested = reportedRestart && machine && update
+        const requested = reportedRestart
           ? (await restartServerVersionNow(deviceId, update.version, serverSupportsConfirmedRestart(machine.capabilities))).requested
           : await requestSshServerUpgrade(deviceId, { force: true, now: true })
         if (!requested) setError('failed')

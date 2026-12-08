@@ -11,18 +11,26 @@ export type TimelineEntry = {
    * `disposed` 是给那场赛跑用的：接上来之前这份 entry 可能已经被拆了。
    */
   pendingWatch: SessionStateWatch | null;
+  /**
+   * Settles once the live runtime's first reading of this session (running turn, reply, runtime state) is in the timeline
+   * (`watchSessionState`'s `onRead`). Absent: nothing live is read into it (a stand-in, a terminal session).
+   */
+  liveRead?: Promise<void>;
   /** What the live runtime last reported waiting (an ACP session's own approvals); the host's asks are added to it (D-31). */
   runtimeRequests: readonly PendingRequest[];
   disposed: boolean;
   /**
    * 没有记录可读时的替身(见 stand-in-timeline.ts)。它**不进缓存**:真记录一出现,下一次 acquire
    * 就该开真时间线,而缓存里的替身会把它挡住。用完即拆。
+   * `firstMessage` = the first message this stand-in carries (null = none): it is read once, when the stand-in is made,
+   * so a viewer follows the session (`standInOutdated`) when what a stand-in made now would carry differs.
    */
-  standIn?: boolean;
+  standIn?: { firstMessage: string | null };
   /** Stops keeping the session index current from this timeline (`followSessionIndex`). */
   stopIndex?: () => void;
   /** The agent session whose record this timeline reads; null = journal only. */
   providerSessionId: string | null;
+  recordPath?: string;
   /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
   evicted?: boolean;
 };

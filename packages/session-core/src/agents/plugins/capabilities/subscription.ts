@@ -117,7 +117,6 @@ export type ISubscriptionBehavior = {
 /**
  * @param usageRefresh 'on-open'   - 打开「订阅」页就问一次(厂商的查询便宜、没有封禁风险)。
  *                     'on-demand' - 只在用户点「现在查」时问(Claude:厂商那个查询问几次就会被封一阵)。
- * @param program      读数要跑的伴随程序(Antigravity 的用量只有终端版 `agy` 报)。缺席 = 主程序。
  */
 export const subscriptionCapability = definePluginCapability<ISubscriptionBehavior>()(
   'subscription',
@@ -126,7 +125,6 @@ export const subscriptionCapability = definePluginCapability<ISubscriptionBehavi
     z.object({
       kind: z.literal('supported'),
       usageRefresh: z.enum(['on-open', 'on-demand']),
-      program: z.string().optional(),
     }),
   ]),
   { kind: 'none' },

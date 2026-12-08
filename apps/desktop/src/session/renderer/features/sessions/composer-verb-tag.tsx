@@ -12,7 +12,7 @@ const TAG_TONE = {
 
 /**
  * gugu-dev#181「输入框」:框此刻是一件事时,输入行最前面那枚标签(「新任务 ×」),框也跟着换成那件事的色。
- * 群里的框、项目首页的框、新任务的框都用这一个;`onCancel` 缺省 = 不带 ×(项目首页本来就只能开新任务)。
+ * 群里的框、群页的框、新任务的框都用这一个;`onCancel` 缺省 = 不带 ×(群页本来就只能开新任务)。
  */
 /**
  * 点了标签上的 ×:框还原成发消息,这一框里写了的话交回去(composerVerbBridge 的 carry,发消息的框取走),
@@ -38,7 +38,7 @@ export function composerVerbLook(
 
 function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
   tone: ComposerVerbLook['tone'];
-  /** 所选 agent 的标(与任务卡卡头、按钮上的同一枚)。 */
+  /** 所选 agent 的标(与 Agent 卡 卡头、按钮上的同一枚)。 */
   agentId: string | undefined;
   label: string;
   onCancel?: () => void;

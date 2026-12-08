@@ -1,5 +1,8 @@
 import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local/session-life/types';
 import type { AgentStatus } from '@gugu/core/shared/agentStatus';
+import type { AcpStartStage } from '@gugu/session-core/acp';
+import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
+import type { Session } from '@shared/core/sessions/sessions';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -18,15 +21,25 @@ export interface LifeView {
   readonly sessionId: string;
   readonly version: number;
   readonly kind: 'dormant' | 'starting' | 'ready' | 'stopping' | 'failed' | 'archived';
-  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number } | null;
+  /**
+   * step: inside `channel`, the step the engine runtime reports it is on (its summary's `startProgress`), since when.
+   * null = none reported for this stage yet; absent on older hosts.
+   */
+  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number;
+    readonly step?: { readonly at: AcpStartStage; readonly since: number } | null } | null;
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The folder files sent with it (a first message that is a picture alone): drawn with its words while it waits. */ files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[]; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; state: Receipt['state']; failure: string | null }[];
   };
+  /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
+  readonly resumes?: boolean;
   readonly hold: Hold['reason'] | null;
-  /** at = the failed startup stage; null = an effect fault outside any stage. cause = what the leg reported. */
-  readonly failure: { readonly at: StageName | null; readonly message: string; readonly cause: SerializedError } | null;
+  /**
+   * at = the failed startup stage; null = an effect fault outside any stage. step = inside `channel`, the engine step it
+   * failed on (null = none reported, or lost to a host restart; absent on older hosts). cause = what the leg reported.
+   */
+  readonly failure: { readonly at: StageName | null; readonly step?: AcpStartStage | null; readonly message: string; readonly cause: SerializedError } | null;
   readonly lastExit: string | null;
   /** The lifecycle owner observed a process exit; absent on older hosts. */
   readonly processExited?: boolean;
@@ -44,14 +57,46 @@ export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
 }
 
+/**
+ * The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`,
+ * which is said as connecting to the model service. The words only move forward through a start: the engine is checked
+ * until the channel's own step says it is starting (the host's `process` stage and a channel that reported no step yet
+ * have not started it), then the session opens.
+ */
+export function startWordOf(at: StageName, step?: AcpStartStage | null): StartWord | null {
+  switch (at) {
+    case 'identity': case 'workspace': case 'capabilities': return 'prepare';
+    case 'platform': return null;
+    case 'cli': case 'process': return 'engine-check';
+    case 'channel': switch (step) {
+      case 'starting-engine': return 'engine';
+      case 'opening-session': return 'session';
+      default: return 'engine-check';
+    }
+  }
+}
+
+/**
+ * The one start phase every surface (desktop chat, phone, the loading overlay) draws for a starting session. The platform
+ * stage is the model-access request (ticket), said as connecting so a slow or stuck one is visible and stoppable;
+ * otherwise starting or restoring with the word for its step. undefined = not starting.
+ */
+export function startPhase(view: LifeView | null): StartPhase | undefined {
+  if (view === null || !lifeIsStarting(view)) return undefined;
+  const head = view.resumes ? 'restoring' : 'starting';
+  if (!view.stage) return head;
+  const word = startWordOf(view.stage.at, view.stage.step?.at);
+  return word === null ? 'connecting' : `${head}:${word}`;
+}
+
 /** What the agent status feed carries of a session's LifeView (the chat-page pill). */
-export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'processExited'>;
+export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited'>;
 
 /**
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers
  * first (archived, starting, failed), otherwise the activity the status writer recorded.
  */
-export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
+export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
   switch (life.kind) {
     case 'archived': return 'archived';
     case 'starting': return 'starting';
@@ -59,7 +104,20 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.
-    case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
+    // Working before it ever had an engine session (`resumes` is false until it has one) is a session born with its first
+    // turn that has not started: it is starting, as its live line says. ❌ Working, then back to starting (gd#2493).
+    case 'dormant':
+      if (life.processExited === true && activity !== 'error') return 'offline';
+      return activity === 'working' && !life.resumes ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
+}
+
+/**
+ * A creation turn's message id, the same on the host (its first pending rows) and on the page that created the session
+ * (its first message drawn before the host has the row). The first keeps the stable id its creation surface minted (the
+ * landed gugu message uses it too).
+ */
+export function creationMessageId(session: Pick<Session, 'id' | 'initialMessageId'>, index: number): string {
+  return index === 0 && session.initialMessageId ? session.initialMessageId : `${session.id}:creation:${index}`;
 }

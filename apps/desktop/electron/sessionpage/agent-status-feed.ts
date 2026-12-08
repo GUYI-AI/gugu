@@ -216,10 +216,9 @@ export class AgentStatusFeed {
         providerBlocker: change?.providerBlocker ?? null, statusSourceFault: change?.statusSourceFault ?? null,
         lastInteractedAt: activityAt === undefined ? null : new Date(activityAt).toISOString(),
         modelName: this.modelOf.get(sessionId) ?? null,
-        life: life ? { kind: life.kind, stage: life.stage, ...(life.processExited ? { processExited: true } : {}) } : null }
+        life: life ? { kind: life.kind, stage: life.stage, ...(life.resumes ? { resumes: true } : {}), ...(life.processExited ? { processExited: true } : {}) } : null }
       : null
-    if (previous === null && next === null) return
-    if (previous && next && sameEntry(previous, next)) return
+    if (previous === next || (previous && next && sameEntry(previous, next))) return
     if (next) this.entries.set(agentUserId, next)
     else this.entries.delete(agentUserId)
     const version = ++this.version

@@ -17,17 +17,13 @@
       "count": 1,
       "reason": "label swap max-width inside a control (I3): motion inside a row, not a panel"
     },
-    "apps/desktop/src/session/renderer/lib/ui/assistant-ui/surfaces.tsx": {
-      "count": 2,
-      "reason": "in-panel disclosure height and the tool-row width reveal (I2): motion inside a row, not a panel"
-    },
     "apps/desktop/src/styles/tokens.css": {
       "count": 1,
       "reason": "a native progress bar's value width: the browser lays it out, it cannot be a transform"
     }
   },
   "motionImporters": {
-    "apps/desktop/src/components/chat/MessageBubble.tsx": "a reaction chip's pop (scale), not a panel",
+    "apps/desktop/src/components/chat/ReactionBar.tsx": "a reaction chip's pop (scale), not a panel",
     "apps/desktop/src/components/chat/RightPanel.tsx": "phone page push; phone is out of scope (owner 11-21)",
     "apps/desktop/src/components/chat/groupSettingsUi.tsx": "settings sub-page swap inside its panel (x / opacity, I1), not a panel's size",
     "apps/desktop/src/main.tsx": "MotionConfig reducedMotion=\"user\" for the window, no animation",

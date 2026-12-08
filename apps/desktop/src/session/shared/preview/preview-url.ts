@@ -49,7 +49,7 @@ export type PreviewRoot =
   | { kind: 'workspace'; prefix: string; segments: string[] }
   | { kind: 'machine' };
 
-type AbsoluteParts = { prefix: string; segments: string[] };
+export type AbsoluteParts = { prefix: string; segments: string[] };
 
 /**
  * `/Users/me/a.html` → `{ prefix: '/', segments: ['Users','me','a.html'] }`

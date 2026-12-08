@@ -2,11 +2,11 @@ import type { PromptInput } from '@gugu/session-core/acp/client';
 import { isHumanDmDelivery, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { getAcpRuntimeClient } from './runtime-process/host';
 import { withDeferredMessagesBeforeAdmission } from '../sessions/session-deferred-messages';
-import { ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
+import { err, ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
 
 type DetachedPromptOptions = Pick<
-  PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'files' | 'annotations'
-> & { steerIfBusy?: boolean; deferredDispatch?: true };
+  PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'annotations' | 'pictureSizes'
+> & { steerIfBusy?: boolean; noQueue?: boolean; deferredDispatch?: true };
 
 function promptOrigin(text: string, prepared: string, opts?: DetachedPromptOptions): PromptInput['origin'] {
   return opts?.origin ?? (isHumanDmDelivery(text) ? 'manual' : readDeliveryEnvelope(prepared) ? 'communication' : 'manual');
@@ -16,11 +16,11 @@ function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedProm
   return {
     text: prepared,
     ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
-    ...(opts?.files?.length ? { files: opts.files } : {}),
     ...(opts?.annotations?.length ? { annotations: opts.annotations } : {}),
     ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
     ...(opts?.hiddenContext ? { hiddenContext: opts.hiddenContext } : {}),
     ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
+    ...(opts?.pictureSizes ? { pictureSizes: opts.pictureSizes } : {}),
     origin: promptOrigin(text, prepared, opts),
     ...(opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : {}),
   };
@@ -31,22 +31,22 @@ export async function injectEmdashPromptDetached(
   sessionId: string,
   text: string,
   opts?: DetachedPromptOptions,
-): Promise<{ outcome: 'started' | 'queued' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
+): Promise<{ outcome: 'started' | 'queued' | 'busy' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
   const client = await getAcpRuntimeClient();
   // Plain user text keeps its manual queue policy; only actual envelopes may be merged as deliveries.
   const result = await withDeferredMessagesBeforeAdmission(sessionId, text, prepared => client.promptDetached({
     sessionId,
     prompt: buildDetachedPrompt(text, prepared, opts),
     ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
+    ...(opts?.noQueue ? { noQueue: true } : {}),
   // A replaceable queued prompt must not take ownership of unrelated App context.
   }), Boolean(opts?.deferredDispatch || opts?.coalesceKey));
-  if (result.declined) return { outcome: result.missing ? 'missing' : 'declined', ...(result.reason ? { reason: result.reason } : {}), completion: Promise.resolve(ok(undefined)) };
+  if (result.declined) return { outcome: result.missing ? 'missing' : result.busy ? 'busy' : 'declined', ...(result.reason ? { reason: result.reason } : {}), completion: Promise.resolve(ok(undefined)) };
   return {
     outcome: result.queued ? 'queued' : 'started',
     // Observe rejection when the RPC is created, even if admission's caller has not returned yet.
     // Its owner consumes the result; neither cancellation nor a real fault becomes an orphan rejection.
-    completion: client.waitPromptDetached({ requestId: result.requestId }).then(
-      () => ok(undefined), error => ({ success: false as const, error: toSerializedError(error) })),
+    completion: client.waitPromptDetached({ requestId: result.requestId }).then(() => ok(undefined), error => err(toSerializedError(error))),
     turnId: result.requestId,
   };
 }

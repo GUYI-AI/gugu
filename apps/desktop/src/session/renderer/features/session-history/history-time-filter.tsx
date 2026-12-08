@@ -1,8 +1,11 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { useState } from 'react';
 import { formatDate } from '@/i18n/format';
-import { ChevronDown, Clock } from '@/lib/icons';
+import { Check, ChevronDown, Clock } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { PopoverRoot as Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { menuButtonRowClassName, menuRowCheckClassName, menuRowClassName, menuRowLabelClassName } from '@/components/ui/Menu';
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -28,6 +31,9 @@ export function timeFilterLabel(
   return translate('sessionHistory.timeBeforeDate', { date: formatDate(at, { year: 'numeric', month: 'long', day: 'numeric' }, locale) });
 }
 
+/** The chosen choice: a check at the row's end, as a menu's checked row. */
+const chosen = <Check size={16} aria-hidden className={menuRowCheckClassName} />;
+
 function today(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -46,17 +52,16 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
     setOpen(false);
   };
   const item = (on: boolean, text: string, onClick: () => void, testId: string) => (
-    <button
-      type="button"
+    <ButtonPrimitive
       role="menuitemradio"
       aria-checked={on}
-      className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-row-hover focus-visible:bg-row-hover"
+      className={menuButtonRowClassName}
       onClick={onClick}
       data-testid={testId}
     >
-      <span className="flex w-4 justify-center">{on ? <i className="size-1.5 rounded-full bg-foreground" /> : null}</span>
-      {text}
-    </button>
+      <span className={menuRowLabelClassName}>{text}</span>
+      {on ? chosen : null}
+    </ButtonPrimitive>
   );
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -73,8 +78,8 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
         <span className="min-w-0 flex-1 truncate text-left">{label ?? translate('sessionHistory.time')}</span>
         <ChevronDown className="size-4 text-foreground-muted" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-60 gap-0 p-1" data-testid="session-history-time-menu">
-        <div className="px-2 pt-1 pb-1 text-xs text-foreground-muted">{translate('sessionHistory.timeHeading')}</div>
+      <PopoverContent align="start" menu className="w-60" data-testid="session-history-time-menu">
+        <div className={menuGroupLabel}>{translate('sessionHistory.timeHeading')}</div>
         {item(value.kind === 'any', translate('sessionHistory.timeAny'), () => pick({ kind: 'any' }), 'session-history-time-any')}
         {([7, 30, 90] as const).map((days) =>
           item(
@@ -85,9 +90,8 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
           )
         )}
         <div className="-mx-1 my-1 h-px bg-border" />
-        <label className="flex h-[30px] items-center gap-2 rounded-md px-2 text-sm text-foreground">
-          <span className="flex w-4 justify-center">{value.kind === 'date' ? <i className="size-1.5 rounded-full bg-foreground" /> : null}</span>
-          {translate('sessionHistory.timeCustom')}
+        <label className={cn(menuRowClassName, 'cursor-default')}>
+          <span className={menuRowLabelClassName}>{translate('sessionHistory.timeCustom')}</span>
           <input
             type="date"
             max={today()}
@@ -98,6 +102,7 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
             }}
             data-testid="session-history-time-date"
           />
+          {value.kind === 'date' ? chosen : null}
         </label>
       </PopoverContent>
     </Popover>

@@ -1,5 +1,4 @@
 import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceiptNote.ts'
-import { createPhoneConversationHistory } from './phone-conversation-history.mjs'
 import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
@@ -21,12 +20,11 @@ import { createPhoneModelAccess } from './phone-agent-model.mjs'
 import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneConversationPublisher, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
-import { withSessionAttachments } from '../../../packages/core/src/cloud/sessionAttachments.ts'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
-import { phoneFileTools, phoneTurnFiles } from './phone-agent-files.mjs'
+import { phoneFileTools } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
 import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
@@ -35,7 +33,6 @@ import { createPhoneActionRuntime } from './phone-actions.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
-import { createPhoneAttachmentCreation } from './phone-creation-attachments.mjs'
 import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailure } from './phone-agent-network.mjs'
 import { deferPhonePreparation, phonePreparationExpired, phonePreparationMayRun, phonePreparationWaitError } from './phone-agent-preparation-queue.mjs'
@@ -203,8 +200,8 @@ function createPhoneCommandHandlers(host, createFromCommand) {
 }
 
 function createPhoneHostTimelines(host) {
-  const { root, store, ownerId } = host
-  return createPhoneTimelineRuntime({ root, store, historyFloor: createPhoneConversationHistory({ cloud: host.cloud, store, ownerId }), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
+  const { root, store } = host
+  return createPhoneTimelineRuntime({ root, store, confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
@@ -212,35 +209,12 @@ function createPhoneHostTimelines(host) {
   } })
 }
 
-function createPhoneHostAttachmentCreations(host) {
-  const { ownerId, deviceId, store, projectId } = host
-  return createPhoneAttachmentCreation({ ownerId, deviceId, store,
-    isReady: () => host.ready && !host.stopped && !host.signingOut,
-    provision: async request => {
-      const created = await host.provision(request.clientRequestId, request, null, null, { deferFirstInput: true })
-      const agent = host.findSession(created.session_id)
-      await host.verifyAgent(agent.agentUserId)
-      return { conversationId: agent.sessionId, projectId, title: created.title,
-        attachmentTarget: { agentUserId: agent.agentUserId, chatId: agent.chatId }, session: await host.summary(agent) }
-    },
-    task: async id => host.findSession(id), verify: host.verifyAgent,
-    resolve: (agent, file, _agentUserId, signal) => host.turnFiles.placementFact(agent, file, signal),
-    send: async input => {
-      const result = await host.taskApi('sessionTimeline.sessionSend', [input], input.clientRequestId)
-      if (!result) throw new Error('The phone input admission method is unavailable')
-      return result.value
-    },
-  })
-}
-
 function initializePhoneSessionSurfaces(host, tick) {
   const { ownerId, store, deviceId, projectId, root } = host
   host.provision = createPhoneProvisioner({ ownerId, cloud: host.cloud, store, deviceId, projectId, root, models: host.models, tick, admit: host.admit, snapshot: host.snapshot, publish: host.publish })
 
   host.timelines = createPhoneHostTimelines(host)
-  host.turnFiles = phoneTurnFiles({ store, cloud: host.cloud, warn: host.warn })
-  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) }, turnFiles: host.turnFiles })
-  host.attachmentCreations = createPhoneHostAttachmentCreations(host)
+  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) } })
   host.skills = createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession: host.findSession, verifyAgent: host.verifyAgent,
     isRunning: (agent) => host.activeJob?.agentUserId === agent.agentUserId,
     onChanged: () => { host.publish() },
@@ -422,7 +396,7 @@ async function retainUnavailablePhoneAgent(host, id) {
   const { inboxScans, cancelTurn, store } = host
   const agent = host.retainedAgents().find(row => row.agentUserId === id)
   if (!agent) return
-  agent.ownershipError = '此 Agent 当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
+  agent.ownershipError = '此智能体当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
   inboxScans.delete(id)
   if (host.activeJob?.agentUserId === id) {
     host.activeJob.cancelRequested = true
@@ -466,8 +440,7 @@ function previewPhoneSession(host, agent) {
 }
 
 function snapshotPhoneSession(host, agent) {
-  const { projectId } = host
-  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, project_id: projectId, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
+  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
 }
 
 async function authorizePhoneReply(host, groups, message) {
@@ -498,12 +471,18 @@ async function summarizePhoneSession(host, agent) {
   catch (error) { return { ...row, unsupportedReason: error.message } }
 }
 
+/** The agent an input for `agentUserId` is admitted to: one this phone runs now (not archived, still its owner's). */
+function admissionTarget(host, agentUserId) {
+  const target = host.agents().find((row) => row.agentUserId === agentUserId)
+  if (!target) throw new SessionInputAdmissionError('The agent has no active task on this phone', 'rejected', 'SESSION_NOT_FOUND')
+  return target
+}
+
 async function admitPhoneInput(host, input, signal) {
   const { store, deviceId } = host
   signal?.throwIfAborted()
   if (host.stopped || host.signingOut) throw new Error('The phone host is stopping; the new input was not accepted')
-  const target = host.agents().find((row) => row.agentUserId === input.agentUserId)
-  if (!target) throw new SessionInputAdmissionError('The agent has no active task on this phone', 'rejected', 'SESSION_NOT_FOUND')
+  const target = admissionTarget(host, input.agentUserId)
   const proof = input.inputDataProof
   let admitted = input
   if (proof && !store.state.jobs[input.id]) {
@@ -538,13 +517,6 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
     },
     deliveryTiming: () => 'idle-only',
-    // GUYI-AI/gugu-dev#1992 a group-rules notice waits in the store for this agent's next job; one per key, the latest.
-    deferToAgentSession: async (id, item) => {
-      store.state.deferred ??= {}
-      store.state.deferred[id] = { ...(store.state.deferred[id] ?? {}), [item.key]: item.text }
-      await store.save()
-      return true
-    },
     resolveGuguIds: resolveIdentities,
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
@@ -566,8 +538,6 @@ async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
     p_limit: input.limit ?? 80,
     p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
     p_scan_max_ingest_seq: input.scanFence ?? null,
-    // GUYI-AI/gugu-supabase#490 this host keeps a group-rules notice for the agent's next job.
-    p_group_rules_notices: true,
   })
   if (!Array.isArray(raw)) throw new Error('agent inbox is not an array')
   const rows = raw.map(unreadRowFromRpc)
@@ -710,7 +680,7 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
 async function runPhoneJob(host, job) {
   const { store, preparationNow, abort, preparationOptions, cancelTurn } = host
   const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
-  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该 Agent'; await store.save(); return }
+  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该智能体'; await store.save(); return }
   const waitExpired = phonePreparationExpired(job, preparationNow())
   job.status = 'running'; job.phase = 'preparing'; job.startedAt ??= new Date().toISOString(); agent.status = 'working'; agent.agentStatusSeen = 1; agent.lastError = null; agent.lastActiveAt = job.startedAt
   await store.save(); host.publish()
@@ -736,7 +706,7 @@ async function runPhoneJob(host, job) {
     checkCancelled()
     delete store.state.preparationBackoff; delete job.networkWait
     await store.save()
-    await executePhoneJobTurn(host, agent, job, controller, checkCancelled, skillTurn, lease, personalWrites)
+    await executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites)
   } catch (error) {
     await failPhoneJob(host, agent, job, error)
   } finally {
@@ -825,11 +795,10 @@ function rememberPhoneInputRecord(host, agent, job, event) {
       if (agent.inputIdentities?.epoch !== agent.contextEpoch) agent.inputIdentities = { epoch: agent.contextEpoch, records: {} }
       agent.inputIdentities.records[event.recordId] = job.clientMessageId
     }
-    // What the person sent, in place of the record's prompt: their words, files and comments.
-    if (job.files?.length || job.annotations?.length) {
+    // What the person sent, in place of the record's prompt: their words and comments.
+    if (job.annotations?.length) {
       agent.fileInputs ??= {}
-      agent.fileInputs[event.recordId] = { text: job.prompt, files: (job.files ?? []).map(({ itemId, version, name, mimeType, sizeBytes }) => ({ itemId, version, name, mimeType, sizeBytes })),
-        ...(job.annotations?.length ? { annotations: job.annotations } : {}) }
+      agent.fileInputs[event.recordId] = { text: job.prompt, annotations: job.annotations }
     }
     void store.save().catch(error => host.warn(error.message))
   }
@@ -868,21 +837,12 @@ function handlePhoneJobEvent(host, agent, job, personalWrites, event) {
   emit({ ...event, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId })
 }
 
-async function executePhoneJobTurn(host, agent, job, controller, checkCancelled, skillTurn, lease, personalWrites) {
+async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites) {
   const { store, runTurn, nativeCall } = host
   const tools = phoneJobTools(host, agent, job, skillTurn)
   const systemPrompt = phoneJobInstructions(host, agent, job)
-  const attached = job.files?.length ? await host.turnFiles(agent, job.files, controller.signal, {
-    requireComplete: job.requiresCompleteFiles === true, expectedFileDigests: job.expectedFileDigests,
-  }) : null
   // The person's comments go ahead of their words, as a desktop host sends them (`annotationPromptText`).
-  // What waits for this agent's next turn (`deferToAgentSession`) goes in with this one, taken once: a retried job keeps it.
-  if (!job.deferredTexts && store.state.deferred?.[agent.agentUserId]) {
-    job.deferredTexts = Object.values(store.state.deferred[agent.agentUserId])
-    delete store.state.deferred[agent.agentUserId]
-    await store.save()
-  }
-  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt, attached?.text].filter(Boolean).join('\n\n')
+  const body = [annotationPromptText(job.annotations), job.prompt].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
   const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
@@ -995,8 +955,6 @@ async function drainPhoneJobs(host) {
 async function invokePhoneHost(host, channel, args, requestId, source = { kind: 'device-rpc' }) {
   if (!host.ready || host.stopped || host.signingOut) throw Object.assign(new Error('The phone host is not ready yet'), { code: 'host_not_ready' })
   source.signal?.throwIfAborted()
-  const attachmentCreation = await host.attachmentCreations(channel, args, source)
-  if (attachmentCreation) return attachmentCreation.value
   const configuredSkills = await host.skills.invoke(channel, args, requestId, source)
   if (configuredSkills) return configuredSkills.value
   const task = await host.taskApi(channel, args, requestId, source)
@@ -1034,8 +992,7 @@ async function listPhoneAgentModels(host, action) {
 }
 
 function listPhoneAgentPeers(host) {
-  const { project } = host
-  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
+  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
 }
 
 function listPhoneAgentChildren(host, action, caller) {
@@ -1044,10 +1001,12 @@ function listPhoneAgentChildren(host, action, caller) {
 
 async function deliverPhoneSessionMessages(host, caller, action, requestId, source, inputDataProof) {
   source.signal?.throwIfAborted()
-  const content = withSessionAttachments(required(action.text, 'text'), action.attachments)
+  const content = required(action.text, 'text')
   if (!Array.isArray(action.session_ids) || !action.session_ids.length) throw new Error('session_ids is required')
   if (action.delivery === 'defer') throw new Error('The phone host does not support defer messages yet')
-  const targets = action.session_ids.map(host.findSession)
+  // Every recipient is checked before any is admitted: one that cannot take it refuses the whole send, so a retry
+  // never delivers twice to the ones before it.
+  const targets = action.session_ids.map(id => admissionTarget(host, host.findSession(id).agentUserId))
   const recipients = []
   for (const agent of targets) {
     const id = action.client_message_id ? uuid(action.client_message_id,'client_message_id') : stableId('phone-session-message', requestId, agent.sessionId)
@@ -1072,9 +1031,9 @@ async function invokePhoneTimeline(host, channel, args, requestId) {
     const agent = agentsForOwner(Object.values(store.state.agents), ownerId, { includeArchived: true }).find((row) => row.agentUserId === String(args[0]).replace(/^user:/, ''))
     return agent ? { projectId, sessionId: agent.sessionId } : null
   }
-  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机 Agent', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
+  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机智能体', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
   if (channel === 'sessionTimeline.sessionCreateModels') {
-    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机 Agent')
+    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机智能体')
     return { harness: 'pi', transport: 'acp', models: (await host.models.catalog()).map((model) => ({ id: `platform:${model.id}`, name: model.display_name, source: 'gugu', requires_membership: model.requires_membership === true })), selected: null, efforts: [], selectedEffort: null, harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed' }
   }
   if (channel === 'sessionTimeline.sessionCreate') {

@@ -4,45 +4,45 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { egress } from '@gugu/core/shared/egress'
-import { readDocumentNow } from '@shared/extensions/chat-folder-text'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
 import { rendererImagePreview } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
-import { writeSessionCopy } from '../projectFilePublication'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
-import { trackRemoteFileDirectory } from '../remoteFileOpen'
-import { makeChatClient } from '../supabase'
-import { loadAppFiles, loadFileSync } from './host-api/app-host'
+import { makeChatClient, makeIdentityClient } from '../supabase'
+import { loadAppFiles } from './host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
+import { platformAudioTranscriptionForSession } from './sessionpage-platform-transcription'
+import { platformVideoGenerationForSession } from './sessionpage-platform-video'
+import { platformImageGenerationForSession } from './sessionpage-platform-image'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, links, linkReaches, loadEmdashBridge, hasEmdashBridge, extensionActionsFor,
+  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor,
 }: {
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
-  loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'emdashProjectRoot'> | null
   hasEmdashBridge: () => boolean
-  extensionActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
-  const remoteFileOpenDirectories = new Set<string>()
-  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot,
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
   setMachineFileStreams(remoteFileStreams(() => links() ?? null, async () => (await requireAuth()).userId, linkReaches))
-  function drainProjectFiles() { void desktopFiles.drain().catch(error => createLogger('files').warn({ error: String(error) }, 'Project transfer reconciliation failed')) }
+  /** A reader asked for a file this device keeps (`files.upload` on its device channel): it goes up for them. */
+  function uploadHeldFile(request: unknown) { void desktopFiles.uploadHeld(request).catch(error => createLogger('files').warn({ error: String(error) }, 'Held file upload failed')) }
   // Every image main uploads (the composer's, an agent's, an App's, a project publication) offers a preview. The decoder
   // belongs to the runtime: the desktop is Electron, and its window's renderer draws (main never decodes a photo on its own
   // thread); the headless server is plain Node with no window and draws with sharp. sharp is never loaded into Electron:
@@ -67,14 +67,14 @@ export function installDesktopFileHost({
   const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
   // Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
   subscribeBackendRecovered(resumeDeclaredUploads)
-  const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
+  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, session) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(session ? { session: true, itemId: session.itemId } : {}) }),
-    sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
-    openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
+    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, null, actor, { message }),
+    publishSend: (chat, files, actor) => desktopFiles.publish.send(chat, files, actor),
+    publication: desktopFiles.publish.local,
     stored: sha256 => desktopFiles.here(sha256),
-    versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
+    records: { known: desktopFiles.knownFile, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
     serve: async (sha256, contentType, file) => {
       const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
       const { url, previewId } = createBytesPreview(sha256, contentType, file)
@@ -83,6 +83,13 @@ export function installDesktopFileHost({
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+      openWith: async (context, name, known, folder) => {
+        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal)
+        if ('status' in opened) return opened
+        const error = await shell.openPath(opened.path)
+        if (error) throw new Error(`Could not open file: ${error}`)
+        return { saved: true, ...(opened.revision ? { revision: opened.revision } : {}) }
+      },
     },
   })
   /**
@@ -96,12 +103,10 @@ export function installDesktopFileHost({
       host,
       ...(ownerReads ? { ownerReads } : {}),
       resolveFile: desktopFiles.resolve,
-      // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
-      readDocument: async (itemId, accessToken, actorId) => {
-        const { fileServiceUrl } = await loadFileSync()
-        return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
-      },
-      publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
+      transcribeAudio: platformAudioTranscriptionForSession(sessionId),
+      generateVideo: platformVideoGenerationForSession(sessionId),
+      generateImage: platformImageGenerationForSession(sessionId),
+      publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),
       nativeSessionId: sessionId,
@@ -109,11 +114,11 @@ export function installDesktopFileHost({
       runSessionAction: runAction,
       // @@@2374 No auth: writing files and installing Apps call no cloud API for the person. Without the bridge this leg
       // is not wired, so gugu_session's app_* actions fail when called rather than look usable.
-      ...(hasEmdashBridge() ? { runExtensionAction: extensionActionsFor(sessionId) } : {}),
+      ...(hasEmdashBridge() ? { runAppAction: appActionsFor(sessionId) } : {}),
     }
   }
   registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
   app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop().catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed')) })
 
-  return { remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge }
+  return { remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge }
 }

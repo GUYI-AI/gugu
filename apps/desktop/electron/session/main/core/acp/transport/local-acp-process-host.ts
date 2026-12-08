@@ -24,12 +24,16 @@ export const localLaunchProbeContext = new LocalExecutionContext();
  * provider 的同名变量顶掉,而叠放顺序全产品只该有一处。
  */
 export async function resolveLocalAcpSpawnContext(
-  providerId: string
+  providerId: string,
+  connectionId?: string
 ): Promise<{ cli: string; agentEnv: Record<string, string>; runContext: AgentRunContext; harnessVersion: string | null }> {
   const plugin = getPlugin(providerId);
   // 聊天(ACP)腿与模型清单探针都是 acp 那条腿的程序。
-  const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp' });
-  if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message);
+  const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId });
+  if (runContext.cli.kind === 'unresolved') {
+    // An absent CLI carries the errno a failed spawn of a missing binary would, so readers judge "not installed" by `code`.
+    throw Object.assign(new Error(runContext.cli.message), runContext.cli.missing ? { code: 'ENOENT' } : {});
+  }
 
   const compatible = await resolveSessionRuntimeCompatible({
     providerId,

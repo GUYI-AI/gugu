@@ -5,6 +5,7 @@ import { InlineNameInput } from '../ui/InlineNameInput'
 import { DetailsSwitch } from '../details/DetailsParts'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import './group-details-entry-hint.css'
 
 /** One row of the card: the icon, its words, what sits at its end. */
 interface ConversationCardRow {
@@ -12,6 +13,7 @@ interface ConversationCardRow {
   label: string
   end?: ReactNode
   testId?: string
+  className?: string
   run: () => void
 }
 
@@ -21,7 +23,7 @@ interface ConversationCardRow {
  * own kind (an agent restarts, a group or topic searches its history), then 「详情 ›」 into the side panel's 详情 tab.
  * Only draws: every row is the existing action its caller passes in.
  */
-export function ConversationCard({ avatar, name, subtitle, onRename, notify, action, onDetails }: {
+export function ConversationCard({ avatar, name, subtitle, onRename, notify, action, onDetails, detailsHint }: {
   avatar: ReactNode
   name: string
   subtitle?: ReactNode
@@ -31,6 +33,7 @@ export function ConversationCard({ avatar, name, subtitle, onRename, notify, act
   notify: { on: boolean; set: (on: boolean) => void } | null
   action: ConversationCardRow | null
   onDetails: () => void
+  detailsHint?: string
 }) {
   const { t } = useTranslation('messaging')
   const [editing, setEditing] = useState(false)
@@ -54,19 +57,21 @@ export function ConversationCard({ avatar, name, subtitle, onRename, notify, act
         end={<DetailsSwitch on={notify.on} onChange={notify.set} label={t('conversationCard.notifications')} />} /> : null}
       {action ? <CardRow {...action} /> : null}
       <div className="mx-[10px] my-1 h-px bg-[var(--border)]" />
-      <CardRow icon={<Info size={16} />} label={t('conversationCard.details')} testId="conversation-card-details" run={onDetails} end={<ChevronRight size={14} />} />
+      <CardRow icon={<Info size={16} />} label={t('conversationCard.details')} testId="conversation-card-details" run={onDetails}
+        className={detailsHint ? 'group-details-entry-row' : undefined}
+        end={detailsHint ? <span className="group-details-entry-label">{detailsHint}<ChevronRight size={14} /></span> : <ChevronRight size={14} />} />
     </div>
   )
 }
 
-function CardRow({ icon, label, end, testId, run }: ConversationCardRow) {
+function CardRow({ icon, label, end, testId, run, className = '' }: ConversationCardRow) {
   return (
     <div role="button" tabIndex={0} data-testid={testId} onClick={run}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); run() } }}
-      className="flex h-9 cursor-pointer items-center gap-[10px] rounded-lg px-[10px] text-[length:var(--font-body)] hover:bg-row-hover">
+      className={`flex h-9 cursor-pointer items-center gap-[10px] rounded-lg px-[10px] text-[length:var(--font-body)] hover:bg-row-hover ${className}`}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {end ? <span className="ms-auto flex items-center gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]">{end}</span> : null}
+      {end ? <span className="ms-auto flex items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{end}</span> : null}
     </div>
   )
 }

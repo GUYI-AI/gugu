@@ -1,12 +1,6 @@
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
 import motionDocument from '../startup-motion.html?raw'
-import { mountStartupSlogan } from '../startup-slogan'
-
-type StartupMotionMessage = {
-  attemptId?: unknown
-  type?: unknown
-  message?: unknown
-}
+import { mountStartupSlogan } from './startup-slogan'
 
 type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
@@ -111,8 +105,7 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
     state.attemptId = options.attemptId ?? crypto.randomUUID()
     const frame = document.createElement('iframe')
     state.frame = frame
-    frame.title = 'gugu'; frame.tabIndex = -1
-    frame.name = 'gugu-startup-' + state.attemptId
+    Object.assign(frame, { title: 'gugu', tabIndex: -1, name: 'gugu-startup-' + state.attemptId })
     frame.setAttribute('sandbox', 'allow-scripts')
     // Keep the source's 640px viewport (592px wordmark) intact. Shrinking that
     // viewport before applying .6 would scale a phone's wordmark twice.
@@ -130,7 +123,7 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
       .replaceAll('__STARTUP_HOLD__', options.hold ? 'true' : 'false')
       .replaceAll('__STARTUP_ATTEMPT__', state.attemptId)
     state.host.style.backgroundColor = palette.background
-    const onMessage = (event: MessageEvent<StartupMotionMessage | null>) => {
+    const onMessage = (event: MessageEvent<Partial<Record<'attemptId' | 'type' | 'message', unknown>> | null>) => {
       if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
       if (event.data.type === 'gugu-startup-error') {
         const error = new Error('Startup motion: ' + String(event.data.message))
@@ -163,6 +156,9 @@ function releaseFrame(state: StartupState): void {
   for (const cleanup of state.cleanup.splice(0)) cleanup()
   if (!state.ready) state.rejectReady(new DOMException('Startup replaced by content', 'AbortError'))
   state.host.remove()
+  // The state outlives the host (`document.startupContinuity` answers later readers), so empty it: the frame and its
+  // srcdoc (the whole motion document, fonts inlined) would otherwise stay for the session.
+  state.host.replaceChildren()
   state.frame = null
   changed(state)
 }

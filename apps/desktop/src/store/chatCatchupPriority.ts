@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { createAccountCatchupPriority } from '../lib/accountCatchupPriority'
+import { createAccountCatchupPriority } from '../lib/account/accountCatchupPriority'
 import { platform } from '../platform'
 import { rendererLogger } from '../lib/log'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'
@@ -48,8 +48,8 @@ export function useChatCatchupResume(
         unsubscribe = repo.subscribe(cursorOf, (cursor) => {
           if (BigInt(cursor) <= BigInt(before)) return
           stopNextRevision()
-          // hydrate at the first newly committed cursor revalidates all summaries.
-          // At the old cursor it would be a free replay of the stale cached list.
+          // hydrate at the first newly committed cursor: after a resnapshot reset it reads the list again; a projection that
+          // still holds its snapshot reads nothing here (its lines come again on the list channels, @@@realtime-resume).
           if (!disposed) void list().catch((error: unknown) => {
             if (!disposed && !isLifecycleCancellation(error)) rendererLogger('chat/catchup-priority').error({ error }, 'foreground summary refresh failed')
           })

@@ -9,11 +9,10 @@
     }
   },
   "author": "咕咕",
-  "version": "0.2.91",
-  "apiVersion": 68,
+  "version": "0.2.97",
+  "apiVersion": 74,
   "platforms": ["desktop", "phone"],
   "entry": "index.html",
-  "icon": "icon.png",
   "permissions": {
     "capabilities": ["files:read:all-machines", "files:write", "agents:tools", "chat:read"]
   },
@@ -22,13 +21,11 @@
       {
         "name": "main",
         "title": "文件",
-        "icon": "icon.png",
         "sideWidth": 480
       },
       {
         "name": "file",
         "title": "文件",
-        "icon": "icon.png",
         "opensFiles": { "chat": [".md", ".json", ".txt"], "session": ["*"] },
         "sideWidth": 480
       }
@@ -37,6 +34,6 @@
     "prompts": [
       { "name": "tidy-folder", "title": "群文件整理", "prompt": "请整理本群文件夹：先用 workspace__list 列出全部文件，按主题提出新的子文件夹结构（不超过 6 个），指出重复、过期、命名不清的文件，各给一句理由。先把方案发给我确认，我同意后再移动或改名，不要删除任何文件。" }
     ],
-    "instructions": "Chat files: workspace__list(chat_id), edit(item_id,name) renames/moves, delete(item_id). In: file_put (new or next version); out: message_download_file."
+    "instructions": "Chat files: workspace__list(chat_id), edit(item_id,name) renames/moves, delete(item_id). In: file_put (new, or new content for a file); out: download_file."
   }
 }

@@ -21,9 +21,10 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { quoteShellArg } from '../../sessionpage/host-api/server'
+import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
-import { desktopServerChannel, remoteServerPaths } from '../server-names'
+import { remoteServerPaths } from '../server-names'
+import { desktopServerChannel } from '../../foundation/server-channel'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
 
 // ── 用户填的地址 ───────────────────────────────────────────────────────────────
@@ -119,12 +120,8 @@ function parseDestination(text: string): { user?: string; host: string; port?: n
     if (bracket[2]) port = Number(bracket[2])
   } else {
     const colon = rest.match(/^([^:]+):(\d+)$/)
-    if (colon) {
-      host = colon[1]
-      port = Number(colon[2])
-    } else {
-      host = rest
-    }
+    host = colon?.[1] ?? rest
+    if (colon) port = Number(colon[2])
     if (!HOST_RE.test(host)) return null
   }
   return { user, host, port }
@@ -154,7 +151,7 @@ export function parseSshCommand(input: string): SshTarget | SshTargetProblem {
 
   const takeValue = (index: number, inline: string): { value: string; next: number } | null => {
     if (inline) return { value: inline, next: index }
-    const value = tokens[index + 1]
+    const value = tokens.at(index + 1)
     return value === undefined ? null : { value, next: index + 1 }
   }
 
@@ -257,18 +254,11 @@ export function isSafeSshOptionList(options: readonly unknown[]): boolean {
 
 /** isSafeSshOptionList 的一对:`-i` / `-J` / `-o` 后面的值收不收;别的选项一律不收。 */
 function isSafeSshOptionValue(flag: string, value: string): boolean {
-  if (flag === '-i') {
-    if (value.startsWith('-')) return false
-  } else if (flag === '-J') {
-    if (!JUMP_RE.test(value)) return false
-  } else if (flag === '-o') {
-    const key = value.match(/^([A-Za-z]+)=/)?.[1]
-    const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
-    if (!known || known !== key || key === 'Port' || key === 'User') return false
-  } else {
-    return false
-  }
-  return true
+  if (flag === '-i') return !value.startsWith('-')
+  if (flag === '-J') return JUMP_RE.test(value)
+  if (flag !== '-o') return false
+  const key = value.match(/^([A-Za-z]+)=/)?.[1]
+  return !!key && SAFE_OPTION_KEYS.get(key.toLowerCase()) === key && key !== 'Port' && key !== 'User'
 }
 
 /** 只要一个能用的目的地;看不懂就是 null。 */
@@ -303,8 +293,7 @@ export function includePatterns(line: string): string[] | null {
 function hostBlock(value: string, seen: Set<string>, hosts: SshConfigHost[]): SshConfigHost[] {
   const current: SshConfigHost[] = []
   for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
-    if (!alias || /[*?!]/.test(alias)) continue
-    if (seen.has(alias)) continue
+    if (!alias || /[*?!]/.test(alias) || seen.has(alias)) continue
     seen.add(alias)
     const host: SshConfigHost = { alias }
     hosts.push(host)
@@ -348,6 +337,12 @@ export function parseSshConfigHosts(content: string): SshConfigHost[] {
 
 // ── ssh 参数 ───────────────────────────────────────────────────────────────────
 
+const sshKeepalive = ['-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3']
+
+function sshTargetOptions({ port, options }: SshTarget): string[] {
+  return [...(port === undefined ? [] : ['-p', String(port)]), ...(options?.length ? options : [])]
+}
+
 /**
  * #6264 一台机器一条认证过的连接,咕咕开着就一直在(照 VS Code Remote-SSH:一个窗口连一台机器只认证一次,
  * 之后的终端、文件、端口转发都走这条连接)。所以复用连接不设空闲超时(ControlPersist=yes):
@@ -387,17 +382,14 @@ export function buildSshArgs(
     '-o', 'ConnectTimeout=20',
     // 心跳:每 5 秒问一声,连着 3 声没回就判断线(约 15 秒,对齐 VS Code 的 5s 心跳 / 20s 超时)——
     // 这条主连接也被直连终端复用;睡眠醒来、换 Wi-Fi 之后要靠它尽快发现链路已经死了,再由桌面自动重连。
-    '-o', 'ServerAliveInterval=5',
-    '-o', 'ServerAliveCountMax=3',
+    ...sshKeepalive,
     '-o', 'LogLevel=VERBOSE',
   ]
   if (options.controlPath) {
     args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${options.controlPath}`, '-o', `ControlPersist=${options.persist ?? '120'}`)
   }
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
   // `--` 之后才是目的地:即便地址校验漏了什么,它也不可能再被当成 ssh 的选项。
-  args.push('--', target.destination)
+  args.push(...sshTargetOptions(target), '--', target.destination)
   if (options.remoteCommand) args.push(options.remoteCommand)
   else args.push('sh', '-s')
   return args
@@ -405,15 +397,12 @@ export function buildSshArgs(
 
 // ── SSH 的提问 ─────────────────────────────────────────────────────────────────
 
-/** 主机指纹的提问:从中读出主机与指纹(读不出就只带原话)。 */
 function hostKeyPrompt(message: string): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
-  const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
+  const host = message.match(/authenticity of host '([^']+)'/)?.[1].replace(/\s*\(.*\)$/, '') ?? ''
   const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
-  return {
-    kind: 'hostKey',
-    message,
-    ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
-  }
+  return host || key
+    ? { kind: 'hostKey', message, hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } }
+    : { kind: 'hostKey', message }
 }
 
 /**
@@ -421,9 +410,9 @@ function hostKeyPrompt(message: string): Omit<ServerSshInstallPrompt, 'id' | 're
  * `none` = 只是提醒人去做件事(碰一下安全密钥),ssh 不等回答。`home` 用来把密钥路径缩成 `~/…`。
  */
 export function describePrompt(message: string, mode = '', home = ''): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
-  const firstLine = message.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? ''
-  const lastLine = message.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).pop() ?? ''
-  if (mode === 'none') return { kind: 'notice', message, label: firstLine }
+  const lines = message.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  if (mode === 'none') return { kind: 'notice', message, label: lines.at(0) ?? '' }
+  const lastLine = lines.at(-1) ?? ''
   // Windows 上 askpass 经 .cmd 转一手,cmd 在第一个换行处截断参数:主机指纹的提问只剩「authenticity of host」那一行。
   if (/continue connecting|\(yes\/no|Please type 'yes', 'no'|authenticity of host/i.test(message)) {
     return hostKeyPrompt(message)
@@ -435,9 +424,9 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
   }
   const password = lastLine.match(/^(?:\(([^)]+)\)\s*)?(?:(\S+?)'s\s+)?password:?\s*$/i)
   if (password && (password[1] || password[2] || /^password/i.test(lastLine))) {
-    return { kind: 'password', message, ...(password[1] || password[2] ? { subject: password[1] ?? password[2] } : {}) }
+    return { kind: 'password', message, ...(password[1] || password[2] ? { subject: password[1] || password[2] } : {}) }
   }
-  return { kind: 'otp', message, label: lastLine || firstLine }
+  return { kind: 'otp', message, label: lastLine }
 }
 
 // ── 远端脚本(经标准输入喂给 sh -s)──────────────────────────────────────────────
@@ -553,10 +542,7 @@ function probeFields(section: string): Map<string, string> {
   const fields = new Map<string, string>()
   for (const line of section.split(/\r?\n/)) {
     const eq = line.indexOf('=')
-    if (eq <= 0) continue
-    const key = line.slice(0, eq).trim()
-    const value = line.slice(eq + 1).trim()
-    fields.set(key, value)
+    if (eq > 0) fields.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim())
   }
   return fields
 }
@@ -572,27 +558,11 @@ function probeAccountState(stdout: string, begin: number, end: number, fields: R
 
 /** 装着的那份说哪一版协议,以及问它的结果(见 ProbeResult.protocolCheck)。 */
 function probeProtocol(fields: ReadonlyMap<string, string>) {
-  const installedProtocol = /^\d{1,6}$/.test(fields.get('protocol') ?? '') ? Number(fields.get('protocol')) : null
-  const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed')
-    ? null
-    : installedProtocol !== null
-      ? 'ok'
-      : fields.get('protocol_unknown') === '1'
-        ? 'unknownCommand'
-        : 'failed'
+  const protocol = fields.get('protocol') ?? ''
+  const installedProtocol = /^\d{1,6}$/.test(protocol) ? Number(protocol) : null
+  const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed') ? null : installedProtocol !== null ? 'ok'
+    : fields.get('protocol_unknown') === '1' ? 'unknownCommand' : 'failed'
   return { installedProtocol, protocolCheck }
-}
-
-/** 这是哪台机器:系统、架构、用户、主机名、发行版、libc。 */
-function probeIdentity(fields: ReadonlyMap<string, string>): Pick<ProbeResult, 'os' | 'arch' | 'user' | 'hostname' | 'distro' | 'libc'> {
-  return {
-    os: fields.get('os') ?? '',
-    arch: fields.get('arch') ?? '',
-    user: fields.get('user') ?? '',
-    hostname: fields.get('hostname') ?? '',
-    distro: fields.get('distro') ?? '',
-    libc: fields.get('libc') ?? '',
-  }
 }
 
 export function parseProbeOutput(stdout: string): ProbeResult | null {
@@ -605,8 +575,10 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
   const freeKb = Number(fields.get('freekb'))
   const { installedProtocol, protocolCheck } = probeProtocol(fields)
   const exec = fields.get('exec')
+  const text = (field: string) => fields.get(field) ?? ''
   return {
-    ...probeIdentity(fields),
+    os: text('os'), arch: text('arch'), user: text('user'),
+    hostname: text('hostname'), distro: text('distro'), libc: text('libc'),
     installedVersion: fields.get('installed') || null,
     supportsGrant: fields.get('grant') === '1',
     installedProtocol,
@@ -1000,6 +972,13 @@ export function liveLine(chunk: string): string | null {
   return lines.length ? lines[lines.length - 1].slice(0, 200) : null
 }
 
+function loopbackForward({ localPort, remotePort }: { localPort: number; remotePort: number }): string {
+  for (const port of [localPort, remotePort]) {
+    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
+  }
+  return `127.0.0.1:${localPort}:localhost:${remotePort}`
+}
+
 /**
  * #6264 会话右侧工作区的「浏览器」打开 localhost:<端口> 时:把这台电脑的 localPort 经 SSH 转到那台机器的 remotePort
  * (照 VS Code 的端口转发)。只监听本机回环地址,❌ 让局域网里的别人经这台电脑摸到那台机器。
@@ -1014,23 +993,12 @@ export function buildForwardSshArgs(
   target: SshTarget,
   options: { localPort: number; remotePort: number },
 ): string[] {
-  for (const port of [options.localPort, options.remotePort]) {
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
-  }
-  const args = [
-    '-N',
-    '-T',
-    '-o', 'ExitOnForwardFailure=yes',
-    '-o', 'ConnectTimeout=15',
-    '-o', 'ServerAliveInterval=5',
-    '-o', 'ServerAliveCountMax=3',
-    '-o', 'LogLevel=ERROR',
-    '-o', 'ControlPath=none',
+  const forward = loopbackForward(options)
+  return [
+    '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=15',
+    ...sshKeepalive, '-o', 'LogLevel=ERROR', '-o', 'ControlPath=none',
+    ...sshTargetOptions(target), '-L', forward, '--', target.destination,
   ]
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('-L', `127.0.0.1:${options.localPort}:localhost:${options.remotePort}`, '--', target.destination)
-  return args
 }
 
 /**
@@ -1041,38 +1009,28 @@ export function buildForwardSshArgs(
  * 只绑本机回环地址,与 buildForwardSshArgs 相同。
  */
 export function buildEnsureMasterArgs(target: SshTarget, controlPath: string | null): string[] {
-  const args = ['-T', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', '-o', 'LogLevel=ERROR']
+  const args = ['-T', '-o', 'ConnectTimeout=15', ...sshKeepalive, '-o', 'LogLevel=ERROR']
   // 没有共享连接(Windows):只认证一次(记下新指纹、装上钥匙),❌ 留连接。
   if (controlPath) args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${controlPath}`, '-o', `ControlPersist=${SHARED_CONTROL_PERSIST}`)
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination, 'exit 0')
-  return args
+  return [...args, ...sshTargetOptions(target), '--', target.destination, 'exit 0']
+}
+
+function muxCommand(target: SshTarget, controlPath: string, op: 'forward' | 'cancel' | 'exit' | 'check', forward: string[] = []): string[] {
+  // %C 按主机、端口、用户、跳板算，必须沿用创建共享连接时的选项。
+  return ['-o', `ControlPath=${controlPath}`, '-o', 'LogLevel=ERROR', '-O', op, ...forward, ...sshTargetOptions(target), '--', target.destination]
 }
 
 export function buildMuxForwardArgs(
   target: SshTarget,
   options: { controlPath: string; localPort: number; remotePort: number; op: 'forward' | 'cancel' },
 ): string[] {
-  for (const port of [options.localPort, options.remotePort]) {
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
-  }
-  const args = ['-o', `ControlPath=${options.controlPath}`, '-o', 'LogLevel=ERROR', '-O', options.op]
-  args.push('-L', `127.0.0.1:${options.localPort}:localhost:${options.remotePort}`)
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  // %C 按主机、端口、用户、跳板算:选项少一个就找不到那条连接。
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination)
-  return args
+  const forward = loopbackForward(options)
+  return muxCommand(target, options.controlPath, options.op, ['-L', forward])
 }
 
 /** 收掉(或看一眼)这台机器那条共享连接。 */
 export function buildMuxControlArgs(target: SshTarget, controlPath: string, op: 'exit' | 'check'): string[] {
-  const args = ['-o', `ControlPath=${controlPath}`, '-o', 'LogLevel=ERROR', '-O', op]
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination)
-  return args
+  return muxCommand(target, controlPath, op)
 }
 
 /**

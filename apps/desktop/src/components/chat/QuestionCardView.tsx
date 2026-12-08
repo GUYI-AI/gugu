@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import type { QuestionCard } from '@gugu/core/shared/ui/taskCardModels'
+import type { QuestionCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { Settlement, SettlementQuestion } from '@gugu/session-core/session-record/contract'
 import { parseQuestionAnswers, questionAnswerError } from '@gugu/session-core/session-record/question-answer'
 import { useTimelineSession } from '@/components/session-watch/use-timeline-session'
@@ -16,14 +16,14 @@ import { unknownMemberName } from '../../lib/memberFallbackName'
 import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { AgentHarnessIcon } from '../AgentHarnessIdentity'
 import { Button } from '../ui/Button'
-import { openTaskCardSession } from './openTaskCardSession'
+import { openAgentCardSession } from './openAgentCardSession'
 import { AgentQuestionCard } from './AgentQuestionCard'
 import { AgentQuestionAnswers } from './AgentQuestionAnswers'
 import { Markdown } from '../markdown/Markdown'
 import '../../i18n/registerQuestionsCatalog'
 
 /**
- * gugu-dev#181 ⑨ 问题卡:agent 在群里问它的主人,引用它正回的那一条。与任务卡同一个面:是什么(右上时刻)、问题、选项、一行状态。
+ * gugu-dev#181 ⑨ 问题卡:agent 在群里问它的主人,引用它正回的那一条。与 Agent 卡 同一个面:是什么(右上时刻)、问题、选项、一行状态。
  * 待答时主人读会话结算；结束后宿主更新原消息，让同事及离线回来的设备读取同一份结果。
  * 主人的完整题目沿用同一宿主结算口,统一核对后提交；旧宿主没有完整题目时保留原有引用回答路径。
  * 群里的同事不读取主人的私有会话,仍只展示消息中公开的题目和选项。
@@ -133,7 +133,7 @@ function renderPublicQuestion({ agentUserId, head, time, t, questions, mobile, r
 function openLegacyQuestionFromKeyboard(event: KeyboardEvent<HTMLElement>, card: QuestionCard): void {
   if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
     event.preventDefault()
-    void openTaskCardSession(card)
+    void openAgentCardSession(card)
   }
 }
 
@@ -157,18 +157,18 @@ function renderLegacyQuestion({ agentUserId, time, t, card, chatId, messageId, s
       data-openable={openable || undefined}
       data-testid="composer-card"
       data-card-type="question"
-      title={openable ? t('message.taskCard.open', { ns: 'messaging' }) : undefined}
-      onClick={openable ? () => openTaskCardSession(card) : undefined}
-      className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
+      title={openable ? t('message.agentCard.open', { ns: 'messaging' }) : undefined}
+      onClick={openable ? () => openAgentCardSession(card) : undefined}
+      className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
     >
       <span className="flex h-6 items-center gap-2">
         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)]">
           <AgentHarnessIcon agentId={agentUserId} size={13} />
         </span>
-        <span className="text-[var(--font-body)] font-semibold">{t(composerCardCopy.question.head, { ns: 'messaging' })}</span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
+        <span className="text-[length:var(--font-body)] font-semibold">{t(composerCardCopy.question.head, { ns: 'messaging' })}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
-      <span className="line-clamp-6 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{card.text}</span>
+      <span className="line-clamp-6 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{card.text}</span>
       {card.options.length > 0 && <QuestionCardOptions card={card} chatId={chatId} messageId={messageId} answerable={mine && settlement?.state === 'pending'} />}
       {mine && <QuestionCardState settlement={settlement} inSession={card.options.length === 0} />}
     </Root>
@@ -215,16 +215,16 @@ function QuestionCardState({ settlement, inSession }: { settlement: Settlement |
   if (!settlement) return null
   if (settlement.state === 'pending') {
     return (
-      <span className="flex h-5 items-center gap-2 text-[var(--font-caption)] text-[var(--muted-fg)]">
+      <span className="flex h-5 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
         <AgentMarkGlyph kind="warn" className="mx-[3px]" />
-        {inSession ? t('message.taskCard.questionInSession', { ns: 'messaging' }) : t('waiting')}
+        {inSession ? t('message.agentCard.questionInSession', { ns: 'messaging' }) : t('waiting')}
       </span>
     )
   }
   const answered = settlement.state === 'resolved' ? questionAnsweredText(settlement.optionId) : ''
   return (
-    <span className="truncate text-[var(--font-caption)] text-[var(--muted-fg)]">
-      {answered ? t('message.taskCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('withdrawn')}
+    <span className="truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+      {answered ? t('message.agentCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('withdrawn')}
     </span>
   )
 }

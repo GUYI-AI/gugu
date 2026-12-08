@@ -3,7 +3,7 @@
 // 已开会话的草稿不在这里 —— 那一份跟着会话走(AcpChatStore → runtime 会话格)。
 import type { ComposerAttachmentDraft } from './composer-attachment-draft';
 import { action, makeAutoObservable, observable } from 'mobx';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import type { SessionFailure } from './stores/session-failure';
 import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
@@ -13,10 +13,8 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 export interface PendingCreationMessage {
   projectId: string;
   sessionId: string;
-  clientMessageId: string;
   prompt: string;
   text: string;
-  files?: TurnFileRef[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
@@ -47,13 +45,21 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
+  failedCreationInput: string | null = null;
+  attachmentRevision = 0;
   pendingMessage: PendingCreationMessage | null = null;
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
+  /**
+   * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
+   * that failed, so the next send places only the files not in that chat yet (❌ these again).
+   */
+  private readonly cardFiles = new Map<string, Map<File, LinkedFolderFile>>();
 
   constructor() {
-    makeAutoObservable(this, {
+    makeAutoObservable<ComposerDraft, 'cardFiles'>(this, {
+      cardFiles: false,
       pending: observable.ref,
       pendingMessage: observable.ref,
       deliveryError: observable.ref,
@@ -68,15 +74,22 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
+    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
     this.clearEmptyRetry();
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
+    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
+      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
+      this.attachmentRevision++;
+      this.failedCreationInput = null;
+    }
     this.pending = pending;
     this.deliveryError = null;
     this.clearEmptyRetry();
   }
+  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
   setPendingMessage(message: PendingCreationMessage | null): void { this.pendingMessage = message; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
@@ -85,8 +98,14 @@ export class ComposerDraft {
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
   }
-  /** The task this draft became exists: the handed-over turn is done. */
-  completeHandoff(): void { this.handoff = null; }
+  /** The files already in this chat's folder for a card; a placement records each one there as it goes in. */
+  cardFilesIn(chatId: string): Map<File, LinkedFolderFile> {
+    let files = this.cardFiles.get(chatId);
+    if (!files) { files = new Map(); this.cardFiles.set(chatId, files); }
+    return files;
+  }
+  /** The task this draft became exists: the handed-over turn is done, and the files its card placed went with it. */
+  completeHandoff(): void { this.handoff = null; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
@@ -110,10 +129,6 @@ const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
 /** 新建会话页(home / new-task 两个视图、手机全屏新建)共用一格:换机器、换项目都带着走。 */
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
 
-export function projectDraftKey(projectId: string): string {
-  return `projectRoot:${projectId}`;
-}
-
 const forKey = action((key: string): ComposerDraft => {
   let draft = drafts.get(key);
   if (!draft) { draft = new ComposerDraft(); drafts.set(key, draft); }
@@ -135,6 +150,10 @@ export const composerDrafts = {
     drafts.delete(key);
   }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
+  /** Unsent words or files are in this box. */
+  hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),
+  /** Whether the draft under this key is being sent; reading it never makes one. */
+  creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
   /** Move the object itself: a running request keeps the same lock, retry and error destination. */
   moveToEmpty: action((from: string, to: string): void => {

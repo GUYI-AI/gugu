@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 import { listedIn } from './folderList'
 import { until } from '../../../support/awaitCondition'
 import { fakeSharedMenu } from './sharedMenu'
@@ -15,7 +16,7 @@ const zhang = { id: 'u1', name: '张三', kind: 'human' }
 const b = { id: 'u2', name: 'B 号', kind: 'human' }
 const file = (id: string, name: string, contentType: string, at: string, more: Record<string, unknown> = {}) => ({
   id, name, displayName: name, suffix: name.slice(name.lastIndexOf('.')), contentType, type: 'binary', size: 1000, parentId: null, path: name,
-  systemRole: null, version: 1, createdAt: at, updatedAt: at, createdBy: zhang, sourceMessageIds: [], canDelete: true, ...more,
+  systemRole: null, readOnly: false, createdAt: at, updatedAt: at, createdBy: zhang, sourceMessageIds: [], canDelete: true, ...more,
 })
 const ENTRIES = [
   file('a', 'a.pdf', 'application/pdf', ago(100), { keep: { expiresAt: null, mine: true }, sourceMessageIds: ['m-a'] }),
@@ -64,6 +65,8 @@ const barButton = (text: string) => [...bar().querySelectorAll<HTMLButtonElement
 const banner = () => [$('banner'), $('list-banner')].filter((node) => !node.hidden).map((node) => node.textContent).join('')
 const pressEscape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 
+let leavePage = () => {}
+afterAll(() => leavePage())
 beforeAll(async () => {
   vi.spyOn(Date, 'now').mockReturnValue(now)
   localStorage.clear()
@@ -71,10 +74,10 @@ beforeAll(async () => {
   const page = new DOMParser().parseFromString(html, 'text/html')
   document.body.innerHTML = page.body.innerHTML
   for (const attr of Array.from(page.body.attributes)) document.body.setAttribute(attr.name, attr.value)
-  Object.assign(globalThis, { gugu })
-  Object.assign(window, { gugu, matchMedia: (query: string) => ({ get matches() { return touch && query.includes('pointer: coarse') } }) })
+  vi.stubGlobal('gugu', gugu)
+  vi.stubGlobal('matchMedia', (query: string) => ({ get matches() { return touch && query.includes('pointer: coarse') } }))
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the list drawn', () => ids().length === 4)
 })
 

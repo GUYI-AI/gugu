@@ -1,6 +1,8 @@
 {
   "englishCatalogAllowed": [
     { "text": "简体中文", "reason": "A language's own name, shown in the language picker in every UI language." },
+    { "text": "繁體中文", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
+    { "text": "日本語", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
     { "text": "for 咕咕", "reason": "The installed phone app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "find 咕咕", "reason": "The installed app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "Apps → 咕咕 →", "reason": "Android settings path; the installed app is labelled 咕咕." },
@@ -34,18 +36,13 @@
     },
     {
         "file": "packages/core/src/local/agent/modelAccess.ts",
-        "text": "'这个 Agent 不在当前设备上运行'",
+        "text": "'这个智能体不在当前设备上运行'",
         "reason": "Existing local-agent selection error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     },
     {
         "file": "packages/core/src/local/agent/transcriptSources/index.ts",
         "text": "`未接通的 transcript 来源：${String(source)}`",
         "reason": "Existing unknown-source diagnostic still listed in the #3447 checklist."
-    },
-    {
-        "file": "packages/core/src/shared/ui/agentModels.ts",
-        "text": "'项目目录必须是设备上的绝对路径，请等待目录加载完成后再选择。'",
-        "reason": "Existing project-path validation error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     }
 ],
   "exceptions": [
@@ -54,7 +51,7 @@
     { "file": "apps/desktop/src/session/app-runtime/ui/ui-core.ts", "class": "C", "reason": "App-page runtime bundle: relative time chosen by locale with its English beside it." },
     { "file": "apps/desktop/src/components/connections/connection-integrations.ts", "class": "C", "reason": "Fallback name chosen by locale ('应用' / 'Application')." },
     { "file": "apps/desktop/src/pages/login/SignupConsentStep.tsx", "class": "C", "reason": "Policy link token chosen by the signup language ('《隐私政策》' / 'Privacy Policy')." },
-    { "file": "apps/desktop/src/session/renderer/features/extensions/panel/desktop-extension-market.tsx", "class": "C", "reason": "Replacement applied only when the locale is Chinese." },
+    { "file": "apps/desktop/src/session/renderer/features/apps/panel/desktop-app-market.tsx", "class": "C", "reason": "Replacement applied only when the locale is Chinese." },
 
     { "file": "apps/desktop/src/mobile/phone-device/phoneActionCatalog.ts", "class": "D", "reason": "Phone device-action tool descriptions, argument validation errors and confirmation questions, read by the calling agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneDataActions.ts", "class": "D", "reason": "Phone data-action tool descriptions and validation errors, read by the calling agent." },
@@ -62,7 +59,7 @@
     { "file": "apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost.ts", "class": "D", "reason": "RPC errors returned to the calling computer's agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneHealth.ts", "class": "D", "reason": "Exercise names inside health data returned to the agent." },
     { "file": "apps/desktop/src/mobile/local-agent/phoneAgentWebAction.ts", "class": "D", "reason": "Device-action outcome messages returned to the phone agent." },
-    { "file": "apps/desktop/src/session/shared/extensions/task-message.ts", "class": "D", "reason": "Words sent to the agent on a person's behalf, chosen by locale." },
+    { "file": "apps/desktop/electron/session/main/core/apps/task-message.ts", "class": "D", "reason": "Words sent to the agent on a person's behalf, chosen by locale." },
     { "file": "apps/desktop/src/session/shared/extensions/authoring-guide.ts", "class": "D", "reason": "App authoring guide read by agents; the Chinese is example content." },
     { "file": "apps/desktop/src/session/shared/extensions/app-listing.ts", "class": "D", "reason": "Listing checks for App authors (agents); quotes the product page's Chinese section names." },
     { "file": "apps/desktop/src/session/shared/extensions/app-files-core.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },
@@ -81,7 +78,7 @@
     { "file": "apps/desktop/src/lib/contactsListSort.ts", "class": "E", "reason": "Pinyin boundary characters for sorting." },
     { "file": "apps/desktop/src/components/connections/connected-apps.ts", "class": "E", "reason": "Search alias for WeChat." },
     { "file": "apps/desktop/src/components/productTour/FeatureTour.tsx", "class": "E", "reason": "Caption track label: the language's own name." },
-    { "file": "apps/desktop/src/session/renderer/features/extensions/panel/agent-market-content.tsx", "class": "E", "reason": "Matches the publisher value the market data uses for open-source agents." },
+    { "file": "apps/desktop/src/session/renderer/features/apps/panel/agent-market-content.tsx", "class": "E", "reason": "Matches the publisher value the market data uses for open-source agents." },
     { "file": "apps/desktop/src/session/renderer/features/sessions/session-config/model-provider.ts", "class": "E", "reason": "Vendor display names are proper nouns kept out of i18n by design (see ModelProvider.name)." },
     { "file": "apps/desktop/src/session/shared/core/projects/session-home-project.ts", "class": "E", "reason": "Persisted project name, fixed so that switching the language never changes a stored value." }
   ]

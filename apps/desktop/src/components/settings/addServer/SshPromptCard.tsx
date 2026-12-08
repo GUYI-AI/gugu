@@ -109,17 +109,17 @@ function SshPromptBody({
       <dl className={cn(caption, 'm-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1')}>
         {key.host && (
           <>
-            <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.host')}</dt>
+            <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.host')}</dt>
             <dd className="m-0 break-all font-mono text-[var(--fg)]">{key.host}</dd>
           </>
         )}
         {key.keyType && (
           <>
-            <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.keyType')}</dt>
+            <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.keyType')}</dt>
             <dd className="m-0 font-mono text-[var(--fg)]">{key.keyType}</dd>
           </>
         )}
-        <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.fingerprint')}</dt>
+        <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.fingerprint')}</dt>
         <dd className="m-0 select-all break-all font-mono text-[var(--fg)]" data-testid="add-server-fingerprint">{key.fingerprint}</dd>
       </dl>
     ) : (
@@ -175,36 +175,24 @@ function SshPromptBody({
       <div className={calloutClassName('ask')} data-testid="add-server-prompt-notice">
         {title}
         {label}
-        <div className={cn(caption, 'text-[var(--faint-fg)]')}>{waiting}</div>
+        <div className={cn(caption, 'text-[var(--muted-fg)]')}>{waiting}</div>
       </div>
     )
   }
 
-  const title =
-    prompt.kind === 'password'
-      ? prompt.subject
-        ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
-        : t('devices.addServer.prompt.passwordTitle')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.passphraseTitle')
-        : t('devices.addServer.prompt.otpTitle')
+  const title = prompt.kind === 'password' && prompt.subject
+    ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
+    : t(`devices.addServer.prompt.${prompt.kind}Title`)
   const subtitle =
     prompt.kind === 'passphrase' && prompt.subject
       ? t('devices.addServer.prompt.passphraseFor', { subject: prompt.subject })
       : prompt.kind === 'otp'
         ? prompt.label
         : null
-  const retry =
-    prompt.retry &&
-    (prompt.kind === 'password'
-      ? t('devices.addServer.prompt.retryPassword')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.retryPassphrase')
-        : t('devices.addServer.prompt.retryOtp'))
+  const kindSuffix = { password: 'Password', passphrase: 'Passphrase', otp: 'Otp' } as const
+  const retry = prompt.retry && t(`devices.addServer.prompt.retry${kindSuffix[prompt.kind]}`)
   const note = prompt.kind !== 'otp' ? t('devices.addServer.prompt.secretNote') : null
-  const submit = !busy && (
-    <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>
-  )
+  const actions = <>{cancelButton}{!busy && <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>}</>
 
   const input = (
     <Field.Input
@@ -212,13 +200,7 @@ function SshPromptBody({
       variant={floating ? 'bare' : 'default'}
       type={visible ? 'text' : 'password'}
       value={value}
-      placeholder={
-        prompt.kind === 'password'
-          ? t('devices.addServer.prompt.placeholderPassword')
-          : prompt.kind === 'passphrase'
-            ? t('devices.addServer.prompt.placeholderPassphrase')
-            : t('devices.addServer.prompt.placeholderOtp')
-      }
+      placeholder={t(`devices.addServer.prompt.placeholder${kindSuffix[prompt.kind]}`)}
       disabled={busy}
       spellCheck={false}
       autoCapitalize="off"
@@ -278,12 +260,7 @@ function SshPromptBody({
         testId={`add-server-prompt-${prompt.kind}`}
         onKeyDown={onEscape}
         status={connecting || note}
-        actions={
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        }
+        actions={actions}
       >
         <Field.Root className="gap-1">
           <Field.Label className={cn(text, 'font-semibold text-[var(--fg)]')}>{title}</Field.Label>
@@ -317,13 +294,8 @@ function SshPromptBody({
       </Field.Root>
       {keyOption}
       {/* 添加机器:不要了就点底下那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
-      <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--faint-fg)]')}>
-        {connecting || (
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        )}
+      <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--muted-fg)]')}>
+        {connecting || actions}
       </div>
     </form>
   )
@@ -375,7 +347,7 @@ export function SshPromptFrame({
       <div className="flex flex-col gap-2">{children}</div>
       {(status || actions) && (
         <div className="flex min-h-[var(--control-h-sm)] items-center justify-between gap-3">
-          <div className={cn(caption, 'min-w-0 flex-1 text-[var(--faint-fg)]')}>{status}</div>
+          <div className={cn(caption, 'min-w-0 flex-1 text-[var(--muted-fg)]')}>{status}</div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </div>
       )}

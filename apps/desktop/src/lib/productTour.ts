@@ -2,10 +2,11 @@ import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from './ownSetti
 import type { Reading } from './replica'
 
 /**
- * 功能栏导览(规范 4.1 第 6 步):六个功能,按功能栏从上到下的顺序。每一步指着一个真实存在的入口;
+ * 功能栏导览(规范 4.1 第 6 步):七步,按侧栏从上到下的顺序。每一步指着一个真实存在的入口;
  * 当前界面上找不到的那一步跳过,总步数跟着少(规范 2.3)。咕咕是 App 那一组的第一个(owner 11-12),紧跟「App」。
+ * 第 2 步「按项目建群」指着侧栏的「+」(新建群聊引导,owner 12-05)。
  */
-export const TOUR_STEPS = ['tasks', 'chats', 'contacts', 'apps', 'assistant', 'settings'] as const
+export const TOUR_STEPS = ['tasks', 'group', 'chats', 'contacts', 'apps', 'assistant', 'settings'] as const
 export type TourStepId = (typeof TOUR_STEPS)[number]
 /** The order the first version's progress counted its bubbles in (`index`). */
 const V1_STEPS: readonly TourStepId[] = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings']
@@ -49,8 +50,8 @@ export async function saveProductTourState(userId: string, state: ProductTourSta
   await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 2, ...state }))
 }
 
-/** 「帮助与导览」发来的请求(UI_EVENTS.reopenProductTour 的 detail)。 */
-export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId } | { mode: 'films' }
+/** 「帮助与导览」发来的请求(UI_EVENTS.reopenProductTour 的 detail)。`group` = 群导览(lib/groupTour)。 */
+export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId } | { mode: 'films' } | { mode: 'group' }
 
 /** 「帮助与导览」能不能「从第 n 步继续」:读 ownSettings 的 `user`;格式坏了是 error(❌ 当成没看过)。 */
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {

@@ -187,7 +187,7 @@ describe('createTask', () => {
       expect((captured[0] as Record<string, unknown>).workspaceId).toBe('ws-repo-1');
     });
 
-    // #7341 点项目首页里挂上的那个文件夹 ⇒ 会话的工作区就是那个文件夹(会话在它的路径里开工)。
+    // #7341 点群页里挂上的那个文件夹 ⇒ 会话的工作区就是那个文件夹(会话在它的路径里开工)。
     it('accepts a folder attached to the project and keeps its workspace id', async () => {
       const { captured } = setupTransactionMock();
       mocks.resolveProjectFolder.mockResolvedValue({
@@ -258,8 +258,13 @@ describe('createTask', () => {
       await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: true } });
       expect(config()).not.toHaveProperty('birthJoinAnnounced');
       expect(birthGroupOfConfig(config())).toEqual({ chatId: 'chat-group-1', asTask: true });
+      const folder = { deviceId: 'device-1', path: '/work/selected' };
+      const group = { chatId: 'chat-group-1', asTask: true, folder };
+      await createSession({ ...params, birthGroup: group });
+      expect(birthGroupOfConfig(config())).toEqual(group);
       await createSession(params);
       expect(config()).not.toHaveProperty('birthChatId');
+      expect(config()).not.toHaveProperty('birthFolder');
     });
 
   });

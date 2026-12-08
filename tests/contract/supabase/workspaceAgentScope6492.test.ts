@@ -20,8 +20,11 @@ interface DatabaseClient {
   query<Row = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; fields: Array<{ name: string }> }>
 }
 const { Client } = createRequire(import.meta.url)('pg') as {
-  Client: new (config: { connectionString: string }) => DatabaseClient
+  Client: new (config: { connectionString: string; types: { getTypeParser: (oid: number) => (value: string) => unknown } }) => DatabaseClient
 }
+const { getTypeParser } = createRequire(import.meta.url)('pg').types as { getTypeParser: (oid: number) => (value: string) => unknown }
+// Timestamps stay the text PostgREST answers with (a stamp is an opaque string handed back as given), not a JS Date.
+const TIMESTAMPTZ = 1184
 const connectionString = (process.env.GUGU_INTEGRATION_DATABASE_URL ?? '').trim()
 let db: DatabaseClient
 beforeAll(async () => {
@@ -30,7 +33,7 @@ beforeAll(async () => {
     || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
     throw new Error('workspaceAgentScope6492 requires loopback PostgreSQL')
   }
-  db = new Client({ connectionString })
+  db = new Client({ connectionString, types: { getTypeParser: (oid) => (oid === TIMESTAMPTZ ? (value: string) => value : getTypeParser(oid)) } })
   await db.connect()
 })
 afterAll(async () => { await db?.end() })
@@ -80,6 +83,7 @@ async function world(peerOwnsGroup = false): Promise<World> {
 /** The signed-in person this case runs as: their token is what every *_as door judges (the person owns the agent). */
 let current: World | null = null
 const removed: string[] = []
+const warned: unknown[][] = []
 
 /**
  * The client the App runtime uses, answered by this database: an RPC by parameter name as the person (PostgREST's
@@ -133,10 +137,10 @@ const client = {
   },
 }
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => client }))
-vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
-vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: { ensureFor: () => undefined } }))
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
+vi.mock('@main/core/apps/file-sync', () => ({ fileSync: { ensureFor: () => undefined } }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }))
-const { handedChatsAs } = await import('../../../apps/desktop/electron/session/main/core/extensions/extension-program-surface')
+const { handedChatsAs } = await import('../../../apps/desktop/electron/session/main/core/apps/app-program-surface')
 
 /** Staged uploads (the bytes the attachments function would read back from OSS), by staging key. */
 const staged = new Map<string, Uint8Array>()
@@ -163,18 +167,20 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async (importOriginal) => {
         [current!.owner, key, createHash('sha256').update(bytes).digest('hex'), bytes.byteLength, args.content_type ?? 'application/octet-stream'])
       await db.query('RESET role')
       // The function's registration: a text file the shared classifier makes a document is placed as one (registerStaged).
-      const kind = args.file_name ? workspaceUploadKind(String(args.file_name), String(args.content_type ?? ''), bytes) : null
+      const kind = args.file_name ? workspaceUploadKind(String(args.file_name), bytes) : null
       if (kind?.kind === 'document') {
         await db.query('UPDATE chat.file_blob_uploads SET document=$2 WHERE staging_key=$1', [key, { text: kind.text, content_type: kind.contentType }])
       }
       const as = args.as_user_id ?? current!.owner
       const { data, error } = args.item_id
-        ? await client.rpc('file_replace_as', { p_staging_key: key, p_item_id: args.item_id, p_as_user_id: as, p_expected_version: args.expected_version })
-        : await client.rpc('file_place_as', { p_staging_key: key, p_chat_id: args.chat_id, p_as_user_id: as, p_file_name: args.file_name, p_folder: args.folder ?? null, p_source_message_ids: args.source_message_ids ?? [] })
+        ? await client.rpc('file_replace_as', { p_staging_key: key, p_item_id: args.item_id, p_as_user_id: as, p_expected_updated_at: args.expected_updated_at })
+        : await client.rpc('file_place_as', { p_staging_key: key, p_chat_id: args.chat_id, p_as_user_id: as, p_file_name: args.file_name, p_folder: args.folder ?? null, p_source_message_ids: args.source_message_ids ?? [], p_read_only: args.read_only ?? false })
       if (error) {
+        // The folder's own refusals pass through with their hint as the code and what they say besides (refusalFromDb).
         const [status, code] = error.hint === 'workspace_version_conflict' ? [409, 'version_conflict']
+          : error.hint.startsWith('workspace_') ? [400, error.hint]
           : /not a chat you are a member of|Not allowed to act as|permission denied/i.test(error.message) ? [403, 'denied'] : [400, 'invalid']
-        throw new real.AttachmentsError('place', status, code, error.message)
+        throw new real.AttachmentsError('place', status, code, error.message, error.details || undefined)
       }
       return (data as Array<Record<string, unknown>>)[0]
     },
@@ -193,7 +199,7 @@ function agentFiles(w: World) {
     identities: async () => [],
     faces: async () => ({}),
     filesUrl: () => 'http://files.invalid',
-    warn: () => undefined,
+    warn: (...args: unknown[]) => { warned.push(args) },
   })
   const surface = { pageId: -1, extensionId: 'workspace', itemId: null, asAgent: w.agent }
   const bytes = (data: string | number[]) => {
@@ -300,11 +306,11 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const { files, surface } = agentFiles(w)
     // 库的拒绝原文随私聊放开(gugu-supabase #97)从「a group or topic」改成「a chat」:这里只核不变的那半句。
     await expect(files.groupFiles(w.group, { asAgent: w.agent })).rejects.toMatchObject({ code: 'denied', message: expect.stringMatching(/you are a member of/) })
-    await expect(files.versions(surface, { ref: { id: doc } })).rejects.toMatchObject({ code: 'not-found' })
+    await expect(files.openTarget(surface, { ref: { chat: w.group, id: doc } })).rejects.toMatchObject({ code: 'not-found' })
 
     await join(w)
     expect((await files.groupFiles(w.group, { asAgent: w.agent })).map((entry) => entry.id)).toEqual([doc])
-    expect(await files.versions(surface, { ref: { id: doc } })).toEqual([])
+    expect(await files.openTarget(surface, { ref: { chat: w.group, id: doc } })).toMatchObject({ chatId: w.group, itemId: doc })
   })
 
   it('a folder past 1,000 items reads whole when the database leaves total out (gugu-supabase workspace_list_recent_page): every row, once', async () => {
@@ -320,6 +326,34 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const listed = await files.groupFiles(w.group, { asAgent: w.agent, folder })
     expect(listed).toHaveLength(1201)
     expect(new Set(listed.map((entry) => entry.id)).size).toBe(1201)
+  })
+
+  it('an App opened in a chat keeps its chatFile in .appdata/<App id>: an older chat\'s first-made file of that name is moved in and said; a new chat gets {} there', async () => {
+    const w = await world()
+    const { files } = agentFiles(w)
+    const manifest = { id: 'board', contributes: { tabs: [{ name: 'main', title: 'Board', chatFile: 'x.board.json', opensFiles: { chat: ['.board.json'] } }] } } as never
+    const opened = (chatId: string, as = files) => (as.appInChat.call({ groupFile: async (_chat: string | undefined, itemId: string) => ({ itemId }) } as never, chatId, manifest) as Promise<{ open: { itemId: string } }>)
+      .then((answer) => answer.open.itemId)
+    const pathOf = async (id: string) => (await db.query<{ path: string }>('SELECT chat.workspace_path_of($1) AS path', [id])).rows[0]?.path
+    // An older chat: the data in a subfolder, and a later empty one an older build made at the top.
+    const data = await files.create(w.group, { name: 'x.board.json', content: '{"cards":3}', folder: 'Other files' })
+    const later = await files.create(w.group, { name: 'x.board.json', content: '{}' })
+    await db.query('RESET role')
+    await db.query("UPDATE chat.workspace_items SET created_at = now() + interval '1 minute' WHERE id = $1", [later.id])
+    warned.length = 0
+    expect(await opened(w.group)).toBe(data.id)
+    expect(await pathOf(data.id)).toBe('.appdata/board/x.board.json')
+    expect(warned).toEqual([[expect.any(String), expect.objectContaining({ moved: data.id, from: 'Other files/x.board.json', others: [later.id] })]])
+    // Opened again: that file where it now is, nothing moved.
+    warned.length = 0
+    expect(await opened(w.group)).toBe(data.id)
+    expect(warned).toEqual([])
+    expect(await pathOf(later.id)).toBe('x.board.json')
+
+    const empty = await world()
+    const made = await opened(empty.group, agentFiles(empty).files)
+    expect(await pathOf(made)).toBe('.appdata/board/x.board.json')
+    expect((await db.query('SELECT inline_text FROM chat.workspace_items WHERE id = $1', [made])).rows).toEqual([{ inline_text: '{}' }])
   })
 
   it('*_as 按 uuid 查行:不是 uuid 的串与不存在同一句话;get_as 仍带正文给已发出的 MCP,其余只回元数据', async () => {
@@ -338,7 +372,7 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
       await db.query('RESET role')
       return fields.map((field) => field.name).sort()
     }
-    const meta = ['chat_id', 'content_type', 'created_at', 'created_by', 'filename', 'id', 'kind', 'pointer', 'size_bytes', 'source_message_ids', 'updated_at', 'version']
+    const meta = ['chat_id', 'content_type', 'created_at', 'created_by', 'filename', 'id', 'kind', 'pointer', 'size_bytes', 'source_message_ids', 'updated_at']
     // get_as also hands back the file's epoch: the agent opens <id>@<epoch> on the file service (gugu-supabase 20260929192000, F16).
     // 子文件夹(gugu-supabase 20261016012659)起 get / list 每行还带 parent_id / system_role / path:这两条只钉「至少有这些」,新旧库都过。
     expect(await columnsOf('SELECT * FROM chat.workspace_get_as($1, $2)', [created.id, w.agent])).toEqual(expect.arrayContaining([...meta, 'inline_text', 'epoch']))
@@ -446,42 +480,134 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
   })
 })
 
-/** G1(gugu-supabase 20261011011000):agent 的 edit(item_id, path)经 files.replace 换版本 —— 和人在 App 里换版本同一个 RPC。 */
-describe('G1 files.replace acting for an agent: a stored file\'s next version', () => {
-  it('同一个条目、version 2、历史两版(各是一份 blob);文本文件不换;删掉时客户端不删字节', async () => {
+/** G1(gugu-supabase 20261011011000):agent 的新内容经 files.replace 换进同一个文件 —— 和人在 App 里换内容同一个 RPC。一个文件就是一个对象:没有历史版本。 */
+describe('G1 files.replace acting for an agent: new content for a stored file', () => {
+  it('same item, new bytes in place, no versions kept; a stale or missing stamp is refused; a text file is not replaced; removing it deletes no bytes here', async () => {
     const w = await world()
     await join(w)
     const { files, surface, bytes } = agentFiles(w)
     const [uploaded] = await files.upload(w.group, [{ name: 'deck.pptx', contentType: '', bytes: bytes([1, 2, 3]) }], { asAgent: w.agent })
     const blobOf = async () => (await db.query<{ blob_id: string }>('SELECT blob_id FROM chat.workspace_items WHERE id = $1', [uploaded!.id])).rows[0]!.blob_id
     const first = await blobOf()
-    const replaced = await files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([4, 5, 6, 7]) }, expectedVersion: uploaded!.version })
-    expect(replaced).toMatchObject({ id: uploaded!.id, name: 'deck.pptx', version: 2 })
+    const replaced = await files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([4, 5, 6, 7]) }, expectedUpdatedAt: uploaded!.updatedAt })
+    expect(replaced).toMatchObject({ id: uploaded!.id, name: 'deck.pptx', readOnly: false })
+    expect(replaced).not.toHaveProperty('version')
     expect(Number(replaced.size)).toBe(4)
     const second = await blobOf()
     expect(second).not.toBe(first)
-    const versions = await db.query<{ n: number; blob_id: string; made_by: string }>(
-      'SELECT n, blob_id, made_by FROM chat.workspace_item_versions WHERE item_id = $1 ORDER BY n', [uploaded!.id])
-    expect(versions.rows).toEqual([
-      { n: 1, blob_id: first, made_by: w.agent },
-      { n: 2, blob_id: second, made_by: w.agent },
-    ])
-    // 10-13 换版本要说清从哪里改起(updatedAt,旧 App 给版本):都没说 ⇒ 拒,一个字节都不传;说的是旧版 ⇒ 库里拒,条目还是第 2 版。
+    // 10-13 换内容要说清从哪里改起(updatedAt):没说 ⇒ 拒,一个字节都不传;说的是旧的 ⇒ 库里拒,内容还是刚换的那份。
     const before = staged.size
-    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: undefined }))
+    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) } }))
       .rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs what you started from/) })
     expect(staged.size).toBe(before)
-    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: 1 }))
+    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedUpdatedAt: '2000-01-01T00:00:00Z' }))
       .rejects.toMatchObject({ code: 'content-changed', message: expect.stringMatching(/changed after it was read/) })
     expect(await blobOf()).toBe(second)
-    // A text document's next version goes to the server's door too (API 67), never refused here: the database takes it only
+    // A text document's new content goes to the server's door too (API 67), never refused here: the database takes it only
     // once the file service has checked it against the live text (prepared), which this fixture has no service for.
     const doc = await files.create(w.group, { name: 'Notes.md', content: 'x' }, { asAgent: w.agent })
-    await expect(files.replace(surface, { ref: { id: doc.id }, file: { name: '', contentType: '', bytes: bytes('# y') }, expectedVersion: doc.version }))
+    await expect(files.replace(surface, { ref: { id: doc.id }, file: { name: '', contentType: '', bytes: bytes('# y') }, expectedUpdatedAt: doc.updatedAt }))
       .rejects.toThrow(/Document replacement is not prepared/)
 
     removed.length = 0
     await files.remove(surface, { ref: { id: uploaded!.id } })
     expect(removed).toEqual([])
+  })
+})
+
+/**
+ * Folder rules (gugu-supabase 20261205010000_folder_rules): the App SDK's `files.rules` / `files.setRules` against the
+ * database's `workspace_rules_*_as`, and a write a rule refuses as an App reads it, whichever door refused.
+ */
+describe('folder rules through the real App SDK and database', () => {
+  const RULES = `match "/contracts/**" {
+  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.md$") : "Name contracts 20261204-title.md"
+  deny delete unless actor.kind == "human"
+}`
+  const NAMING = 'deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.md$") : "Name contracts 20261204-title.md"'
+
+  it('the group owner saves rules at the revision read; a member agent reads them and may not change them', async () => {
+    const w = await world()
+    await join(w)
+    const { files } = agentFiles(w)
+    expect(await files.rules(w.group)).toEqual({ chat: w.group, rules: '', revision: 0, updatedAt: null, canEdit: true })
+    const saved = await files.setRules(w.group, { rules: RULES, revision: 0 })
+    expect(saved).toMatchObject({ chat: w.group, rules: RULES, revision: 1, canEdit: true, updatedAt: expect.any(String) })
+    expect(await files.rules(w.group, { asAgent: w.agent })).toEqual({ ...saved, canEdit: false })
+    await expect(files.setRules(w.group, { rules: '' }, { asAgent: w.agent })).rejects.toMatchObject({ code: 'denied' })
+    // Someone else saved since revision 0 was read: nothing is written.
+    await expect(files.setRules(w.group, { rules: '', revision: 0 })).rejects.toMatchObject({ code: 'content-changed' })
+    await expect(files.setRules(w.group, { rules: 'match "/a" {\n  allow create\n}', revision: 1 })).rejects.toMatchObject({
+      code: 'invalid', detail: { reason: 'rules-syntax', line: 2, column: 3, message: expect.stringContaining('expected a statement: deny') },
+    })
+    await expect(files.setRules(w.group, { rules: 7 })).rejects.toMatchObject({ code: 'invalid' })
+    expect((await files.rules(w.group)).revision).toBe(1)
+    // A topic's folder is its source chat's, and so are its rules.
+    expect(await files.rules(await topicOf(w.group, w.owner))).toMatchObject({ chat: w.group, revision: 1 })
+  })
+
+  it('an agent in its private chat with its owner changes that chat\'s rules', async () => {
+    const w = await world()
+    const dm = randomUUID()
+    await db.query("INSERT INTO chat.chats (id,kind,creator_user_id) VALUES ($1,'dm',$2)", [dm, w.owner])
+    await db.query("INSERT INTO chat.chat_members (chat_id,user_id,role) VALUES ($1,$2,'member'),($1,$3,'member')", [dm, w.owner, w.agent])
+    const { files } = agentFiles(w)
+    expect(await files.setRules(dm, { rules: 'match "/notes/**" { deny delete }', revision: 0 }, { asAgent: w.agent })).toMatchObject({ chat: dm, revision: 1, canEdit: true })
+    const note = await files.create(dm, { name: 'n.md', content: 'kept', folder: 'notes' }, { asAgent: w.agent })
+    await expect(files.remove({ pageId: -1, extensionId: 'workspace', itemId: null, asAgent: null }, { ref: { id: note.id } }))
+      .rejects.toMatchObject({ code: 'denied', detail: { reason: 'folder-rule', op: 'delete', path: '/notes/n.md', rule: 'deny delete' } })
+  })
+
+  it('a write a rule refuses says which statement, through every door: create, upload, move, rename, delete', async () => {
+    const w = await world()
+    await join(w)
+    const { files, surface, bytes } = agentFiles(w)
+    await files.setRules(w.group, { rules: RULES })
+    const refusal = (op: string, path: string, line: number, rule: string, more: Record<string, unknown> = {}) =>
+      ({ code: 'denied', detail: { reason: 'folder-rule', op, path, match: '/contracts/**', line, rule, ...more } })
+
+    await expect(files.create(w.group, { name: 'draft.md', content: 'x', folder: 'contracts' }, { asAgent: w.agent })).rejects.toMatchObject({
+      ...refusal('create', '/contracts/draft.md', 2, NAMING, { message: 'Name contracts 20261204-title.md' }),
+      message: expect.stringContaining('A folder rule of this chat does not allow putting /contracts/draft.md there: Name contracts 20261204-title.md.'),
+    })
+    // An upload goes through attachments/place: the same refusal, with the file it stopped at.
+    await expect(files.upload(w.group, [{ name: 'scan.bin', contentType: '', bytes: bytes([1, 2, 3]) }], { asAgent: w.agent, folder: 'contracts' })).rejects.toMatchObject({
+      ...refusal('create', '/contracts/scan.bin', 2, NAMING), message: expect.stringMatching(/^Upload stopped at scan\.bin \(.*A folder rule of this chat/),
+    })
+    const kept = await files.create(w.group, { name: '20261204-lease.md', content: 'x', folder: 'contracts' }, { asAgent: w.agent })
+    const loose = await files.create(w.group, { name: 'notes.md', content: 'x' }, { asAgent: w.agent })
+    await expect(files.move(surface, { ref: { id: loose.id }, folder: 'contracts' })).rejects.toMatchObject(refusal('create', '/contracts/notes.md', 2, NAMING))
+    await expect(files.rename(surface, { ref: { id: kept.id }, name: 'lease.md' })).rejects.toMatchObject(refusal('rename', '/contracts/lease.md', 2, NAMING))
+    // Leaving the folder is delete there, and an agent may not delete: the person may.
+    const leaving = refusal('delete', '/contracts/20261204-lease.md', 3, 'deny delete unless actor.kind == "human"')
+    await expect(files.move(surface, { ref: { id: kept.id }, folder: '' })).rejects.toMatchObject(leaving)
+    await expect(files.remove(surface, { ref: { id: kept.id } })).rejects.toMatchObject(leaving)
+    await files.remove({ ...surface, asAgent: null }, { ref: { id: kept.id } })
+    const left = await db.query<{ path: string }>('SELECT chat.workspace_path_of(id) AS path FROM chat.workspace_items WHERE chat_id = $1 ORDER BY 1', [w.group])
+    expect(left.rows.map((row) => row.path)).toEqual(['contracts', 'notes.md'])
+  })
+
+  // The Files App says in Chinese why rules do not parse, by the database's own sentence (rules-messages.js): every
+  // sentence the database's parser can say is read from its functions here, so one it gains or rewords turns this red.
+  it('every sentence the database says about rules that do not parse is one the Files App has in Chinese', async () => {
+    const { RULES_MESSAGES_ZH, rulesMessageZh } = await import('../../../apps/desktop/preinstalled-apps/workspace/rules-messages.js')
+    const sources = await db.query<{ prosrc: string }>(
+      "SELECT prosrc FROM pg_proc WHERE pronamespace = 'chat'::regnamespace AND proname LIKE 'folder\\_rules\\_%' AND proname <> 'folder_rules_fail'")
+    const sentences = new Set<string>()
+    for (const { prosrc } of sources.rows) {
+      for (const call of prosrc.matchAll(/folder_rules_fail\(([\s\S]*?)\);\n/g)) {
+        // Its literals with a space in them are sentences; the others are what a CASE compares with.
+        for (const literal of call[1]!.matchAll(/'((?:[^']|'')*)'/g)) if (literal[1]!.includes(' ')) sentences.add(literal[1]!.replaceAll("''", "'"))
+      }
+    }
+    expect(sentences.size).toBeGreaterThan(40)
+    expect([...sentences].filter((sentence) => !(sentence in RULES_MESSAGES_ZH))).toEqual([])
+    expect(Object.keys(RULES_MESSAGES_ZH).filter((sentence) => !sentences.has(sentence))).toEqual([])
+    // And as the database fills one in, through the real refusal.
+    const w = await world()
+    await join(w)
+    const { files } = agentFiles(w)
+    const refused = await files.setRules(w.group, { rules: 'match "/a" { deny create if size == "big" }' }).then(() => null, (error: { detail?: { message?: string } }) => error)
+    expect(rulesMessageZh(refused?.detail?.message ?? '')).toBe('== 两边得是同一类的值，这里是数字和文字。')
   })
 })

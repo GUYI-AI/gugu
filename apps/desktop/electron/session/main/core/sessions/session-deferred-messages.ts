@@ -222,7 +222,7 @@ export function sessionIsWorking(sessionId: string): boolean {
   return row?.status === 'working';
 }
 
-/** 开机收残那一步(与 `claimInterruptedDispatches` 同一道闸、同一条规则):上一个进程投到一半的附带认领为 `outcome-unknown`。 */
+/** 开机收残那一步(与 session-life 认领投到一半的消息同一条规则):上一个进程投到一半的附带认领为 `outcome-unknown`。 */
 export function claimInterruptedDeferredMessages(): number {
   const interrupted = db.select({ id: messages.id, sessionId: messages.sessionId })
     .from(messages)

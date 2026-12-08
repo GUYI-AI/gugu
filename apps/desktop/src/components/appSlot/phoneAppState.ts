@@ -1,9 +1,9 @@
 import { appStateOf, type ReportedAppView } from '../../session/shared/extensions/app-state'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
-import { liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { platform } from '../../platform'
 
-const EMPTY: ReportedAppView = { activeSessionId: null, activeProjectId: null, panes: [] }
+const EMPTY: ReportedAppView = { activeSessionId: null, panes: [] }
 const views: ReportedAppView[] = []
 let windowFocused = typeof document !== 'undefined' && document.visibilityState === 'visible'
 const listeners = new Set<() => void>()

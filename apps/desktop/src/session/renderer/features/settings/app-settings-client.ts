@@ -1,7 +1,7 @@
-import { reportHandledError } from '@/lib/errorSummaryReporting';
+import { reportHandledError } from '../../../../lib/diagnostics/errorSummaryReporting';
 import { rendererLogger } from '@/lib/log';
 import { replica } from '@/lib/replica';
-import { writeOver } from '@/lib/replicaWrite';
+import { writeOver } from '../../../../lib/messages/replicaWrite';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { newSessionMemoryChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
@@ -40,16 +40,9 @@ export const appSettingsModel = replica({
 });
 
 type SettingsRpc = Pick<ReturnType<typeof rpcOn>, 'appSettings'>;
-let remoteSettingsRoute: (host: string) => SettingsRpc = (host) => rpcOn(host);
-
-/** The phone has no machine client (`rpcOn`): it routes through its session-page channel. */
-export function routeRemoteSettings(route: (host: string) => SettingsRpc): void {
-  remoteSettingsRoute = route;
-}
-
 /** The one route to a host's settings: reads, writes and resets all go through it (❌ a write on another pipe than its read). */
 export function settingsRpcOn(host: string): SettingsRpc['appSettings'] {
-  return (host === LOCAL_SETTINGS_HOST_KEY ? rpc : remoteSettingsRoute(host)).appSettings;
+  return (host === LOCAL_SETTINGS_HOST_KEY ? rpc : rpcOn(host)).appSettings;
 }
 
 let startupRead: Promise<void> | null = null;

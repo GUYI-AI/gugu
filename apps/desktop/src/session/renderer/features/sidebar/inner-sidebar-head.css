@@ -26,7 +26,7 @@
    hover below stays. */
 /* Paint the hover independently of the two-line button, over the block only (not the collapse button). The collapse button
    sits inside [data-inner-head] but is not part of the block: pointing at it or focusing it lights the button alone. */
-.gg-inner-head-double [data-inner-head]:is(:hover, :focus-within, :has([aria-expanded='true'])):not(:has([data-inner-head-fold]:is(:hover, :focus)))::before {
+.gg-inner-head-double [data-inner-head]:is(:hover, [data-kbd-focus-within], :has([aria-expanded='true'])):not(:has([data-inner-head-fold]:is(:hover, :focus-visible:not([data-pointer-focus]))))::before {
   content: '';
   position: absolute;
   inset: 0 32px 0 0;
@@ -40,7 +40,14 @@
   padding-top: 4px;
   gap: 0;
   line-height: 23px;
+  flex-wrap: wrap;
+  overflow: hidden;
 }
+/* The name comes first (design 12-06): it keeps at least 88px (about 「Weekend…」 or four CJK characters). The chip shows only
+   when it fits whole after that; otherwise it wraps onto a second line the fixed height hides (never half a chip). The
+   sample's own row in the list already says 「Sample」. */
+.gg-inner-head-double [data-inner-head-open] > span > .truncate { flex: 1 0 0; min-width: 88px; max-width: max-content; }
+.gg-inner-head-double [data-inner-head-open] > span > .gg-chip { flex-shrink: 0; }
 .gg-inner-head-double [data-inner-head-open] > span > span:first-child {
   position: absolute;
   inset-inline-start: 6px;
@@ -100,26 +107,24 @@
   pointer-events: none;
 }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] { margin-bottom: 14px; }
+/* Three kinds of line, quietest last: a section's title row (body, muted), the 「From other groups」 sub-title inside the
+   agents section (caption, muted, regular like the titles so it never outweighs them; same left edge, set off from the
+   block above by its own top space) and an empty section's hint (innerSectionEmptyClass:
+   caption, passive, at the rows' name column, so it reads as the section's content and not as another title). */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child {
   height: 29px;
   padding: 4px 12px 6px 26px;
 }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child,
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child * { font-size: var(--font-body); font-weight: 400; }
+[data-region='inner-sidebar'] [data-inner-joined-agents] > :first-child { height: 28px; padding: 10px 12px 0 26px; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child { gap: 12px; }
 /* The design has the count 12px after the label; the fold chevron hangs in the gutter left of the label instead of between them. */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child { position: relative; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child > svg { position: absolute; inset-inline-start: -17px; }
 [data-region='inner-sidebar'] [data-inner-rows] { padding-inline: 8px 6px; }
-/*
- * Rows (design .lrow: 9px in, padding 0 8, 7px between icon and text, 18px agent face). A row with no sub-sessions has
- * no expand arrow, so its arrow lane is dropped and it sits flush like the design; a row that can expand keeps the
- * arrow and its indent.
- */
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id]:not([aria-expanded]) > :first-child { display: none; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id][data-depth='0']:not([aria-expanded]) { padding-inline-start: 8px !important; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-session-id] > button { gap: 7px; }
-[data-region='inner-sidebar'] [data-inner-rows] [data-row-agent-avatar] > * { width: 18px !important; height: 18px !important; }
+/* Rows (design .lrow): 8px in, 18px face, 8px to the name — set by the row itself (sidebar-row-metrics, SessionRowShell's
+   LeadingCell), not overridden here. */
 [data-region='inner-sidebar'] [data-topic-row] { gap: 7px; }
 /* The design's row (.lrow): radius 9 and 8px on both sides, for agent and topic rows alike (the shared row is a pill). */
 [data-region='inner-sidebar'] [data-inner-rows] :is([data-session-id], [role='listitem']) { border-radius: 9px; padding-inline-end: 8px; }

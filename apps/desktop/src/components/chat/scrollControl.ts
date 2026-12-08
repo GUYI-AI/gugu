@@ -39,7 +39,5 @@ export function classifyFeedChange(
   if (feed.length === 0) return { pin: false }
 
   const lastId = feed[feed.length - 1].id
-
-  const pin = lastId !== prev.lastId && lastId != null && isAtBottom
-  return { pin }
+  return { pin: lastId !== prev.lastId && isAtBottom }
 }

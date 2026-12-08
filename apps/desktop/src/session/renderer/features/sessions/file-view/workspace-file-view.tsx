@@ -3,10 +3,9 @@ import { MessageFilePreview, type HostedPreviewFile } from '@/components/chat/Me
 import { downloadBlob } from '@/lib/download';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpc } from '@renderer/lib/ipc';
-import { openInMenuApps, type OpenInAppId } from '@shared/openInApps';
-import { useReplica, type Reading } from '@/lib/replica';
-import { useOpenInApps } from '@renderer/lib/hooks/useOpenInApps';
-import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY, type SettingsMeta } from '@renderer/features/settings/app-settings-client';
+import { replica, useReplica } from '@/lib/replica';
+import { platformModel } from '@renderer/lib/hooks/useOpenInApps';
+import { getResolvedLabel, OPEN_IN_APPS } from '@shared/openInApps';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { downloadSessionFile } from '@renderer/features/remote-hosts/workspace/remote-file-actions';
 import { Button } from '@renderer/lib/ui/button';
@@ -28,16 +27,13 @@ import { getFileKind } from '@renderer/lib/editor/fileKind';
 import { FOLDER_APP_FILE_TAB, openFolderInTab } from './file-view-kinds';
 import { OpenWithSystemButton } from './open-with-system-button';
 
+/** Root and tab keep navigation in the workspace; session or chat owns the selection. */
 interface WorkspaceFileViewProps {
-  /** The working copy's root: a folder of it in the path is a way to its list. */
   root?: string;
-  /** The tab it is drawn in: editing goes to the folder App in this tab, and reading comes back to it. */
   tabId?: string;
   projectId: string;
   workspaceId: string;
-  /** The session whose file this is: its selection's Cite and Annotate go into its conversation. */
   sessionId?: string;
-  /** The chat it is opened in (a group's folder beside the group's page): with no session, the selection's conversation. */
   chatId?: string;
   path: string;
   absolutePath: string;
@@ -48,24 +44,53 @@ interface WorkspaceFileViewProps {
   onClose: () => void;
 }
 
-/**
- * A file of a workspace in the preview a chat's file opens in: its bytes through that workspace (whichever machine it is
- * on), read again when the file changes there. A session's file tab and an App's peek both draw this.
- */
+/** Session tabs and App peeks read in the host workspace and follow its change feed. */
 export function WorkspaceFileView({ root, tabId, projectId, workspaceId, sessionId, chatId, path, absolutePath, inWorkspace, takeBegunRead, onClose }: WorkspaceFileViewProps) {
   const { translate } = useSessionMessages();
   const { toast } = useToast();
-  // 「打开方式」lists this computer's programs as the project tab's menu does (shared `openInMenuApps`).
-  const openInApps = useOpenInMenu();
-  const revision = useWorkspacePreviewRevision({ projectId, workspaceId, path, absolutePath, inWorkspace });
+  const openInApps = useFileOpenIn(workspaceBackend(projectId).elsewhere ? null : absolutePath);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    // Watch the host path so Linux sends changes; Windows peeks keep their separators.
+    if (!inWorkspace || !/[\\/]/.test(absolutePath)) return;
+    return watchWorkspaceDirectory(projectId, workspaceId, parentOf(absolutePath));
+  }, [projectId, workspaceId, absolutePath, inWorkspace]);
+  useEffect(() => workspaceEvents.on(fileChangesChannel, ({ workspaceId: changed, update }) => {
+    if (changed !== workspaceId) return;
+    if (update.kind === 'resync' || update.changes.some((change) => change.path === path)) setRevision((n) => n + 1);
+  }), [workspaceId, path]);
   const file = useMemo<HostedPreviewFile>(() => {
     const fileName = fileBaseName(path);
     const conversation = selectionConversationOf({ session: sessionId, chat: chatId });
-    // Named where it is: its path on the machine it is on (file-selection.ts), the same for a cite and a comment.
     const reference = { name: fileName, target: absolutePath };
     const { elsewhere } = workspaceBackend(projectId);
-    const kind = getFileKind(path);
-    const editable = !!sessionId && (kind === 'html' || kind === 'csv' || kind === 'svg');
+    const workspace = inWorkspace ? { projectId, workspaceId } : undefined;
+    const localOpenActions = () => ({
+      openExternal: () => void openPathWithFailureToast(absolutePath, workspace),
+      ...(openInApps ? { openIn: openInApps.map(({ id, label, reveal }) => ({
+        key: id,
+        label: translate('titlebar.openIn', { app: label }),
+        open: () => void (reveal ? rpc.app.openIn({ app: 'finder', path: absolutePath }) : rpc.app.openFileWith({ path: absolutePath, handler: id })).then((result) => {
+          if (!result?.success) toast({
+            title: translate('titlebar.openInFailed', { app: label }),
+            description: messageForUser(result?.error),
+            variant: 'destructive',
+          });
+        }),
+      })) } : {}),
+    });
+    const folders = absolutePath.split(/[\\/]/).slice(0, -1).map((name, index, parts) => {
+      const here = parts.slice(0, index + 1).join('/');
+      const inside = root !== undefined && sessionId && tabId && inWorkspace && (here === root || here.startsWith(`${root}/`));
+      if (!inside) return { name };
+      return {
+        name,
+        open: () => {
+          const view = getSessionView(projectId, sessionId);
+          if (view) openFolderInTab(view.paneLayout, tabId, here.slice(root.length + 1));
+        },
+      };
+    });
     const download = () => {
       // A session's file is copied to disk by main, any size; only a project's own folder (no session) is read here.
       if (sessionId) void downloadSessionFile(sessionId, inWorkspace ? path : absolutePath, fileName);
@@ -81,20 +106,17 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
         key: `${workspaceId}:${path}@${revision}`,
         read: () => readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace, takeBegunRead?.()),
         registerHtml: (documentHtml) => registerHtmlPreview(documentHtml, (content) => workspaceRpc(projectId).files.createPreview(projectId, workspaceId, absolutePath, content)),
-        // One cite for a selection and the file menu's 引用: the session's draft, the file named by its path on its machine.
         quote: (selection) => conversation ? citeIntoConversation(conversation, selectionCite(conversation, reference, selection && viewerPick(selection))) : Promise.resolve(),
         selectable: { conversation, file: reference, cite: (cite) => conversation ? citeIntoConversation(conversation, cite) : undefined, sends: true },
         ...(sessionId ? { annotation: { sessionId, path } } : {}),
-        // On another machine this computer's programs cannot reach it: it is downloaded instead.
-        ...(elsewhere ? {} : localWorkspaceFileOpenActions(
-          { projectId, workspaceId, absolutePath, inWorkspace }, openInApps, translate, toast,
-        )),
-        // On this computer the system's program takes it; from another machine it is downloaded (outside the workspace there: read back here).
+        // The local system cannot open a path on another machine. Offer downloading its bytes instead.
+        ...(elsewhere ? {} : localOpenActions()),
         unreadableAction: elsewhere
           ? <Button size="sm" variant="outline" className="mt-4" onClick={download}>{translate('file.downloadInstead')}</Button>
-          : <OpenWithSystemButton absolutePath={absolutePath} {...(inWorkspace ? { workspace: { projectId, workspaceId } } : {})} />,
-        folders: workspacePreviewFolders({ root, tabId, projectId, sessionId, absolutePath, inWorkspace }),
-        ...(editable ? { edit: () => getSessionView(projectId, sessionId!)?.paneLayout.open(FOLDER_APP_FILE_TAB, { filePath: absolutePath }, { from: tabId ?? null, intent: 'navigate' }) } : {}),
+          : <OpenWithSystemButton absolutePath={absolutePath} {...(workspace ? { workspace } : {})} />,
+        folders,
+        // A file outside the working copy is only read (`@@@outside-file`): no edit.
+        ...(sessionId && inWorkspace && ['html', 'csv', 'svg'].includes(getFileKind(path)) ? { edit: () => getSessionView(projectId, sessionId)?.paneLayout.open(FOLDER_APP_FILE_TAB, { filePath: absolutePath }, { from: tabId ?? null, intent: 'navigate' }) } : {}),
         download,
       },
     };
@@ -102,78 +124,26 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
   return <MessageFilePreview fill tabbed readOnly={!sessionId} file={file} onClose={onClose} />;
 }
 
-function useWorkspacePreviewRevision(
-  { projectId, workspaceId, path, absolutePath, inWorkspace }: Pick<WorkspaceFileViewProps, 'projectId' | 'workspaceId' | 'path' | 'absolutePath' | 'inWorkspace'>,
-): number {
-  const [revision, setRevision] = useState(0);
-  // What it re-reads on: the change feed, which on Linux only carries directories someone watches.
-  useEffect(() => {
-    // A peek's path is the machine's own (a Windows one keeps its backslashes); one with no separator names no directory.
-    if (!inWorkspace || !/[\\/]/.test(absolutePath)) return;
-    return watchWorkspaceDirectory(projectId, workspaceId, parentOf(absolutePath));
-  }, [projectId, workspaceId, absolutePath, inWorkspace]);
-  useEffect(
-    () =>
-      workspaceEvents.on(fileChangesChannel, ({ workspaceId: changed, update }) => {
-        if (changed !== workspaceId) return;
-        if (update.kind === 'resync' || update.changes.some((change) => change.path === path)) setRevision((n) => n + 1);
-      }),
-    [workspaceId, path],
-  );
-  return revision;
-}
+/** What this computer opens the file with, as its system says for the file's type (@@@file-handlers), its default first. */
+const fileHandlersModel = replica({
+  name: 'fileOpenHandlers',
+  scope: 'device',
+  read: (_owner, path: string) => rpc.app.fileHandlers({ path }),
+  fresh: 5 * 60 * 1000,
+});
 
-function localWorkspaceFileOpenActions(
-  { projectId, workspaceId, absolutePath, inWorkspace }: Pick<WorkspaceFileViewProps, 'projectId' | 'workspaceId' | 'absolutePath' | 'inWorkspace'>,
-  openInApps: ReturnType<typeof useOpenInMenu>,
-  translate: ReturnType<typeof useSessionMessages>['translate'],
-  toast: ReturnType<typeof useToast>['toast'],
-): Pick<HostedPreviewFile['source'], 'openExternal' | 'openIn'> {
-  return {
-    openExternal: () => void openPathWithFailureToast(absolutePath, inWorkspace ? { projectId, workspaceId } : undefined),
-    // 「用 VS Code、访达、终端打开」: this computer's programs, as the project tab's menu lists them.
-    ...(openInApps ? { openIn: openInApps.map(({ id, label }) => ({
-      key: id,
-      label: translate('titlebar.openIn', { app: label }),
-      open: () => void rpc.app.openIn({ app: id, path: absolutePath }).then((result) => {
-        if (!result?.success) toast({
-          title: translate('titlebar.openInFailed', { app: label }),
-          description: messageForUser(result?.error),
-          variant: 'destructive',
-        });
-      }),
-    })) } : {}),
-  };
-}
-
-function workspacePreviewFolders(
-  { root, tabId, projectId, sessionId, absolutePath, inWorkspace }: Pick<WorkspaceFileViewProps, 'root' | 'tabId' | 'projectId' | 'sessionId' | 'absolutePath' | 'inWorkspace'>,
-) {
-  return absolutePath.split(/[\\/]/).slice(0, -1).map((name, index, parts) => {
-    const here = parts.slice(0, index + 1).join('/');
-    const inside = root !== undefined && sessionId && tabId && inWorkspace && (here === root || here.startsWith(`${root}/`));
-    if (!inside) return { name };
-    return {
-      name,
-      open: () => {
-        const view = getSessionView(projectId, sessionId);
-        if (view) openFolderInTab(view.paneLayout, tabId, here.slice(root.length + 1));
-      },
-    };
-  });
-}
-
-function useOpenInMenu(): { id: OpenInAppId; label: string }[] | null {
-  const apps = useOpenInApps();
-  const openIn = useReplica(appSettingsModel, ['openIn', LOCAL_SETTINGS_HOST_KEY]) as Reading<SettingsMeta<'openIn'>>;
-  const terminal = useReplica(appSettingsModel, ['terminal', LOCAL_SETTINGS_HOST_KEY]) as Reading<SettingsMeta<'terminal'>>;
+/** 「用…打开」 for a file: the file manager that shows it, then the programs its type opens in. ❌ The folder's IDE list (openInApps.ts). */
+function useFileOpenIn(path: string | null): { id: string; label: string; reveal?: true }[] | null {
+  const platform = useReplica(platformModel, []);
+  const handlers = useReplica(fileHandlersModel, path ? [path] : null);
   return useMemo(() => {
-    if (apps.state !== 'value' || openIn.state !== 'value' || terminal.state !== 'value') return null;
-    return openInMenuApps({
-      installed: apps.value.availability,
-      hidden: openIn.value.value.hidden,
-      terminalEnabled: terminal.value.value.enabled === true,
-      defaultApp: openIn.value.value.default,
-    }).map((app) => ({ id: app.id, label: apps.value.labels[app.id] ?? app.label }));
-  }, [apps, openIn, terminal]);
+    if (!path || platform.state !== 'value') return null;
+    const files = { id: 'finder', label: getResolvedLabel(OPEN_IN_APPS.finder, platform.value), reveal: true as const };
+    switch (handlers.state) {
+      case 'value': return [files, ...handlers.value];
+      // The file manager row is there at once; the programs join it when the system answers. A failed lookup leaves the
+      // file manager row (the failure is main's log line).
+      case 'unknown': case 'error': return [files];
+    }
+  }, [path, platform, handlers]);
 }

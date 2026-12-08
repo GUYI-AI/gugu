@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../foundation/engine-downloader';
+import { DOWNLOAD_RETRY, withConfiguredNpmRegistry } from '../../../../../foundation/registry-download';
+import { installerEnvironment } from '../../../../../foundation/egress/installer';
 import { CLAUDE_BRIDGE_KEY, type ClaudeBridgeDeps } from './claude-bridge';
 import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';
@@ -35,6 +37,24 @@ function execText(command: string, args: string[], env: Record<string, string>, 
       else resolve(String(stdout));
     });
   });
+}
+
+type NpmInvocation = Awaited<ReturnType<typeof resolveBundledNpmInvocation>>;
+
+/** The npm settings the user supplied (including user/global npmrc and scope overrides); built-in defaults are omitted. Keep out of logs. */
+function npmConfigListing(npm: NpmInvocation, prefixArgs: string[] = []): Promise<string> {
+  return execText(npm.command, [...npm.args, 'config', 'list', '--no-long', '--no-json', '--no-color', ...prefixArgs],
+    npm.env as Record<string, string>, 30_000);
+}
+
+/** Extra args and the environment for an npm command against `registry`; none = the user's own npm config. */
+async function npmRegistryRun(npm: NpmInvocation, sourceEnv: NodeJS.ProcessEnv, registry?: string): Promise<{ args: string[]; env: NodeJS.ProcessEnv }> {
+  if (!registry) return { args: [], env: npm.env };
+  return {
+    args: ['--registry', registry, `--fetch-retries=${DOWNLOAD_RETRY.retries}`, `--fetch-retry-factor=${DOWNLOAD_RETRY.factor}`,
+      `--fetch-retry-mintimeout=${DOWNLOAD_RETRY.minTimeout}`, `--fetch-retry-maxtimeout=${DOWNLOAD_RETRY.maxTimeout}`],
+    env: { ...await installerEnvironment(registry, sourceEnv), ELECTRON_RUN_AS_NODE: '1' },
+  };
 }
 
 function compatFromPackageJson(pkg: { version?: unknown; gugu?: { compat?: unknown } }): VersionedCompat {
@@ -64,9 +84,14 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
     return { bridgeVersion: bridgePkg.version, compat: compatFromPackageJson(compatPkg) };
   },
   async fetchLatestCompat(env) {
-    // 走随包的 npm:用户的 registry / 镜像 / 代理配置(.npmrc、npm_config_*)照常生效。
-    const npm = await resolveBundledNpmInvocation({ ...process.env, ...env }, app.getAppPath());
-    const out = await execText(npm.command, [...npm.args, 'view', `${COMPAT_PACKAGE}@latest`, 'version', 'gugu', '--json'], npm.env as Record<string, string>, 60_000);
+    // 走随包的 npm,与装桥同一个 registry 判断:用户配了 registry 就用他的,没配先镜像。
+    const sourceEnv = { ...process.env, ...env };
+    const npm = await resolveBundledNpmInvocation(sourceEnv, app.getAppPath());
+    const spec = `${COMPAT_PACKAGE}@latest`;
+    const out = await withConfiguredNpmRegistry(await npmConfigListing(npm), spec, async (registry) => {
+      const run = await npmRegistryRun(npm, sourceEnv, registry);
+      return execText(npm.command, [...npm.args, 'view', spec, 'version', 'gugu', '--json', ...run.args], run.env as Record<string, string>, 60_000);
+    });
     return compatFromPackageJson(JSON.parse(out) as { version?: unknown; gugu?: { compat?: unknown } });
   },
   readCache(cacheDir) {
@@ -88,24 +113,27 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
   async installBridge(spec, destDir, env) {
     const parent = join(destDir, '..');
     mkdirSync(parent, { recursive: true });
-    const staging = join(parent, `.staging-${CLAUDE_BRIDGE_KEY}-${randomUUID()}`);
-    mkdirSync(staging, { recursive: true });
-    const npmCache = join(staging, '.npm-cache');
+    const sourceEnv = { ...process.env, ...env };
+    const npm = await resolveBundledNpmInvocation(sourceEnv, app.getAppPath());
+    const root = join(parent, `.staging-${CLAUDE_BRIDGE_KEY}-${randomUUID()}`);
+    mkdirSync(root);
     try {
-      const npm = await resolveBundledNpmInvocation({ ...process.env, ...env }, app.getAppPath());
-      // --omit=optional:不要 SDK 自带的那份原生 claude(~200MB)—— 桥接跑的是用户自己那份。
-      await execWithStallWatch(
-        npm.command,
-        [...npm.args, 'install', '--prefix', staging, '--no-save', '--no-package-lock', '--omit=optional', '--omit=dev',
-          '--no-audit', '--no-fund', '--cache', npmCache, spec],
-        { env: npm.env },
-        staging,
-      );
-      rmSync(npmCache, { recursive: true, force: true });
+      const staging = await withConfiguredNpmRegistry(await npmConfigListing(npm, ['--prefix', root]), spec, async (registry) => {
+        const staging = join(root, randomUUID());
+        mkdirSync(staging);
+        const npmCache = join(staging, '.npm-cache');
+        const run = await npmRegistryRun(npm, sourceEnv, registry);
+        // The paired bridge runs the user's Claude; omit the SDK's optional native binary.
+        await execWithStallWatch(npm.command,
+          [...npm.args, 'install', '--prefix', staging, '--no-save', '--no-package-lock', '--omit=optional', '--omit=dev',
+            '--no-audit', '--no-fund', '--cache', npmCache, ...run.args, spec], { env: run.env }, staging);
+        rmSync(npmCache, { recursive: true, force: true });
+        return staging;
+      });
       if (existsSync(destDir)) rmSync(destDir, { recursive: true, force: true });
       renameSync(staging, destDir);
     } finally {
-      rmSync(staging, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   },
   exists: (p) => existsSync(p),

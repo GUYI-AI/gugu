@@ -24,6 +24,8 @@ function wire() {
   let receive: ((result: TimelineAfterResult) => void) | undefined
   let onLink: ((open: boolean) => void) | undefined
   const client = {
+    pages: { lean: 'folded' },
+    keeps: true,
     fetchSnapshot: vi.fn<SessionpageTimelineClient['fetchSnapshot']>().mockResolvedValue(snapshot('a', 'tail')),
     fetchAfter: vi.fn<SessionpageTimelineClient['fetchAfter']>(),
     fetchOlder: vi.fn<SessionpageTimelineClient['fetchOlder']>(),
@@ -51,7 +53,7 @@ afterEach(() => { harness.cleanup(); vi.useRealTimers() })
 function reader(client: SessionpageTimelineClient, name: string) {
   let current: AgentWatchSession | undefined
   function Reader({ sessionId, firstPrompt }: { sessionId: string | null; firstPrompt?: FirstPrompt }) {
-    current = useTimelineSession(client, 'reader', name, sessionId, true, firstPrompt, true)
+    current = useTimelineSession(client, 'reader', name, sessionId, true, firstPrompt)
     return null
   }
   return {
@@ -75,6 +77,19 @@ it('reads a folded snapshot, registers events before subscribing, and stops that
   expect(client.subscribeSessionEvents.mock.invocationCallOrder[0]).toBeLessThan(client.subscribeSession.mock.invocationCallOrder[0])
   await view.render(null)
   expect(client.unsubscribeSession).toHaveBeenCalledWith('folded-device', id)
+})
+
+it('drops a snapshot that arrives after detaching', async () => {
+  const { client } = wire()
+  const request = deferred<TimelineSnapshot>()
+  client.fetchSnapshot.mockReturnValue(request.promise)
+  const view = reader(client, 'late-snapshot-device')
+  await view.render()
+  await vi.waitFor(() => expect(client.fetchSnapshot).toHaveBeenCalledOnce())
+  await view.render(null)
+  await act(async () => { request.resolve(snapshot('a', 'late')) })
+  expect(client.subscribeSession).not.toHaveBeenCalled()
+  expect(client.unsubscribeSession).toHaveBeenCalledOnce()
 })
 
 it('keeps a first prompt and removes only the optimistic row for a rejected send', async () => {
@@ -111,7 +126,7 @@ it('shares an older-page request and prepends the result only once', async () =>
     request.resolve({ epoch: 'a', turns: [{ ...snapshot('a', 'older').turns[0], seq: 2 }], hasOlder: false })
     await Promise.all(reads)
   })
-  expect(client.fetchOlder).toHaveBeenCalledExactlyOnceWith('older-device', 'session', 'tail', undefined, 'folded')
+  expect(client.fetchOlder).toHaveBeenCalledExactlyOnceWith('older-device', 'session', 'tail', undefined, 'folded', undefined)
   expect(view.read().timeline.turns.map((turn) => turn.id)).toEqual(['older', 'tail'])
   await act(async () => { await view.read().loadOlder() })
   expect(client.fetchOlder).toHaveBeenCalledTimes(1)
@@ -153,16 +168,19 @@ it('keeps the cursor through a link loss and subscribes again when the link open
   expect(view.read().link).toBe('ok')
 })
 
-it('retries while a new session has no record and clears the wait on the first snapshot', async () => {
+it('a new session whose record is not written yet shows its stand-in and takes the record its subscription pushes, with no clock', async () => {
+  // The host answers with the stand-in and pushes the record, reset and whole, the moment it is written (@@@record-arrival).
   vi.useFakeTimers()
-  const { client } = wire()
-  client.fetchSnapshot.mockRejectedValueOnce(Object.assign(new Error('No record yet'), { code: 'record_not_found' }))
+  const { client, push } = wire()
+  client.fetchSnapshot.mockResolvedValueOnce(snapshot('stand-in:session', 'first-message'))
   const view = reader(client, 'new-session-device')
   await view.render()
   await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-  expect(view.read()).toMatchObject({ waitingForRecord: true, phase: 'loading', error: null })
-  expect(client.fetchSnapshot).toHaveBeenCalledTimes(1)
-  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(view.read()).toMatchObject({ waitingForRecord: true, phase: 'ready', error: null })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(client.fetchSnapshot, 'nothing reads again on a clock').toHaveBeenCalledTimes(1)
+  await act(async () => { push({ ok: false, reset: 'epoch_changed', snapshot: snapshot('record', 'tail') }) })
   expect(view.read()).toMatchObject({ waitingForRecord: false, phase: 'ready', link: 'ok' })
-  expect(client.fetchSnapshot).toHaveBeenCalledTimes(2)
+  expect(view.read().timeline.cursor).toEqual({ epoch: 'record', seq: 10 })
+  expect(client.fetchSnapshot).toHaveBeenCalledTimes(1)
 })

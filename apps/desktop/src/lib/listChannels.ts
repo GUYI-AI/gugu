@@ -8,7 +8,7 @@
  *   as of its `head_seq`. `row`: re-read that line. Both first check the group's head_seq for a gap.
  * - `user:` `call`: a message calling me, with the preview (a direct conversation takes it; a group's comes from its
  *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
- *   for me; a whisper I sent changes no list row. `self`: my seat from any device (read, pin, mute, hidden, activity). `list`, `row`:
+ *   for me; a whisper I sent changes no list row. `self`: my seat from any device (read, pin, mute, activity). `list`, `row`:
  *   re-read that line.
  * Once a channel is subscribed (first time and after every reconnect) the rows it covers are read once (contract §5.2).
  */
@@ -32,11 +32,11 @@ export type LineEvent =
   /** My read position in this conversation. */
   | { kind: 'read'; chat_id: string; last_read_seq: number; version: number }
   /**
-   * My seat changed (from any of my devices): pin or mute at the seat's `version`; hidden (its time, null when shown
-   * again) and my activity in a native conversation (at its own revision) carry no seat version.
+   * My seat changed (from any of my devices): pin or mute at the seat's `version`; my activity in a native
+   * conversation (at its own revision) carries no seat version.
    */
   | { kind: 'seat'; chat_id: string; version: number | null; is_pinned?: boolean; notification_level?: string
-    conversation_hidden_at?: string | null; activity?: { at: string | null; revision: string } }
+    activity?: { at: string | null; revision: string } }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
@@ -149,10 +149,6 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
         return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), is_pinned: raw.value }]
       }
       if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), notification_level: text(raw, 'value', what) }]
-      if (raw.kind === 'hidden') {
-        if (raw.value !== null && typeof raw.value !== 'string') throw new Error(`${what} hidden requires a time or null`)
-        return [{ kind: 'seat', chat_id: chatId, version: null, conversation_hidden_at: raw.value }]
-      }
       if (raw.kind === 'activity') {
         if (raw.value !== null && typeof raw.value !== 'string') throw new Error(`${what} activity requires a time or null`)
         const revision = typeof raw.version === 'number' && Number.isSafeInteger(raw.version) ? String(raw.version)
@@ -170,7 +166,7 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
   }
 }
 
-export type ListChannels = {
+type ListChannels = {
   /** Subscribe the head channels of exactly these groups. */
   groups: (groupIds: readonly string[]) => void
   stop: () => void

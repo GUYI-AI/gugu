@@ -1,5 +1,4 @@
 import { storedMessageLink } from '../../shared/ui/guguLink'
-import { SESSION_ATTACHMENTS_MARKER } from '../../cloud/sessionAttachments'
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import { findMentionSpans } from '../../shared/mentionToken.mjs'
 import type { ChatKind, ListenMode } from '../../shared/types/chat'
@@ -104,9 +103,6 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
 }
 
-/** A session message's files are references (`withSessionAttachments`): the next step is said where they arrive. */
-const SESSION_FILES_ARRIVAL = 'Its files are references: message_download_file {source_attachment_id} saves one on this computer.'
-
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
 type DeliveryMode = 'notice' | 'task'
 
@@ -155,8 +151,7 @@ type CommonEnvelopeFacts = {
    */
   messageContext?: string | null
   /**
-   * 群/话题的群规,只在 group-rules 系统通知那一条上有(agent 入群、群规改了时由后端写,GUYI-AI/gugu-dev#1992):
-   * 原文,不砍字不翻译;null = 这里现在没有群规。
+   * 群/话题的群规原文,不砍字不翻译;null = 这里现在没有群规。
    */
   groupRules?: { text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */
@@ -263,7 +258,7 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   // ⚠️ 批量外框 `renderDeliveryEnvelopes` 的 arrival 位置**不在本次改动内**(归 delivery-routing 治理)。
   lines.push(
     `<![CDATA[${toCdata(facts.content)}]]>`,
-    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}${facts.route === 'session-direct' && facts.content.includes(SESSION_ATTACHMENTS_MARKER) ? ` ${SESSION_FILES_ARRIVAL}` : ''}</arrival>`,
+    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}</arrival>`,
     '</gugu_delivery>',
   )
   return lines.join('\n')

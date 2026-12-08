@@ -107,8 +107,6 @@ export type CrossMachineDeps = {
     deviceId: string | null
   }>>
   requester: Pick<DeviceRpcRequester, 'call'>
-  /** An action about to leave this machine: throws when it names a local project id of this machine (project-public-id). */
-  outbound(action: Action): Promise<void>
   now?: () => number
   /** #7199 这个账号的云电脑此刻怎样(云电脑管家 /state);拿不到管家地址 = null。session_devices 据此标出哪台是它、睡没睡。 */
   cloudComputerState?(): Promise<CloudComputerSnapshot | null>
@@ -278,7 +276,6 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
   }
 
   const call = async (deviceId: string, caller: RemoteCaller, action: Action, signal?: AbortSignal): Promise<unknown> => {
-    await deps.outbound(action)
     const sessionCaller = 'kind' in caller ? null : caller
     // Older hosts understand default/spawner and root through nest. The new parent field stays authoritative.
     const wire = sessionCaller && action.action === 'spawn' ? { ...action, nest: action.parent_session_id !== null } : action
@@ -304,16 +301,6 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       }
     }
     return result
-  }
-
-  const assertFileHandoffSupported = async (deviceIds: string[]) => {
-    for (const id of new Set(deviceIds)) {
-      const device = await reachable(id, true, undefined, true)
-      const protocol = device.capabilities.remote_protocol
-      if (typeof protocol !== 'number' || protocol < 11) throw new CrossMachineError(
-        'SESSION_DEVICE_OUTDATED', `Update 咕咕 on ${describe(device)} before sending session files; nothing was uploaded or sent there`,
-      )
-    }
   }
 
   /** 本机库里没有的 `session:` id 各在哪台机器:先查记下的,再并发问在线的机器。 */
@@ -666,7 +653,6 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     appSpawn,
     messageDeps,
     sessionOfAgent,
-    assertFileHandoffSupported,
     answer,
   }
 }
@@ -688,15 +674,15 @@ export function parseAgentSessionRequest(
     if (name !== 'message' && name !== 'spawn' && name !== 'app_call') {
       return { error: `an App may only send a message, start an agent, or have a page's call done on another machine, not ${name}` }
     }
-    const extensionId = text('extensionId')
-    const extensionName = text('extensionName')
-    if (!extensionId || !extensionName) return { error: 'an App caller needs extensionId and extensionName' }
+    const appId = text('extensionId')
+    const appName = text('extensionName')
+    if (!appId || !appName) return { error: 'an App caller needs extensionId and extensionName' }
     if (name === 'spawn') {
       try {
         const checked = dispatchCallOf({ text: action.prompt, to: { new: true }, spawn: action.spawn })
         if (checked.spawn.device !== undefined) return { error: 'an App spawn is already routed to its device; spawn.device must be absent' }
         return {
-          caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+          caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
           action: { action: 'spawn', prompt: checked.text, spawn: checked.spawn },
         }
       } catch (error) {
@@ -717,7 +703,7 @@ export function parseAgentSessionRequest(
         return { error: 'app_call handed is the file a person opened in the page: { workspace, id }' }
       }
       return {
-        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
         action: {
           action: 'app_call', call_id: callId, ...target, version, method, args: args as Record<string, unknown>,
           ...(file ? { handed: { workspace: file.workspace as string, id: file.id as string } } : {}),
@@ -732,7 +718,7 @@ export function parseAgentSessionRequest(
     if (delivery !== undefined && delivery !== 'queue' && delivery !== 'defer') return { error: 'delivery is queue or defer' }
     if (key !== undefined && (typeof key !== 'string' || !key)) return { error: 'key is a non-empty string' }
     return {
-      caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+      caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
       action: {
         action: 'message',
         session_ids: [ids[0]],

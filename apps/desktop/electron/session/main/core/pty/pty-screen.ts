@@ -97,16 +97,11 @@ export class PtyScreen {
   private reply: ((data: string) => void) | null = null;
 
   constructor(
-    size: PtyDimensions,
+    { cols, rows }: PtyDimensions,
     private readonly stallMs = SNAPSHOT_STALL_MS,
     private readonly scrollback = SCREEN_SCROLLBACK_LINES,
   ) {
-    this.terminal = new Terminal({
-      cols: size.cols,
-      rows: size.rows,
-      scrollback: this.scrollback,
-      allowProposedApi: true,
-    });
+    this.terminal = new Terminal({ cols, rows, scrollback: this.scrollback, allowProposedApi: true });
     this.terminal.loadAddon(this.serializer);
     // xterm.js 6.0 的 DECRQM(`CSI ? Ps $ p`)在发布产物里抛 ReferenceError(#4904),抛在解析里 ⇒ 写入循环就此停住。
     // 渲染层在 pty.ts 绕过同一处;这里只吞掉,❌ 应答 —— 应答是看得见终端的那个视图的事。
@@ -211,7 +206,7 @@ export class PtyScreen {
           }
           this.stall(`snapshot: parser made no progress for ${this.stallMs}ms`);
         }, this.stallMs);
-        timer.unref?.();
+        timer.unref();
       };
       watch();
       this.terminal.write('', () => {

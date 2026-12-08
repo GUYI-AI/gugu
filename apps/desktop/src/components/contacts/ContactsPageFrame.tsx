@@ -12,7 +12,7 @@ import { ct } from './contactsPanelStyles'
 
 // data-pane-close: the drawer is the window's right column, so headers inside it leave the corner its room (tokens.css, next to
 // atWindowEdge). data-drawer: they also leave its back (below) its room on the left (desktop-shell.css).
-const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg-primary)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
+const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
 // 点在正文的空白处才关抽屉:点到行、卡片或任何控件是在用它们(点另一行 = 抽屉直接换成那一份)。
 const IN_USE = '.gg-row, button, a, input, textarea, select, [role=button], [role=option], [contenteditable], [data-contact-id], [data-group-id]'
 
@@ -55,11 +55,11 @@ export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDra
   return (
     // --contacts-drawer-w: the drawer's one width.
     <div className="relative flex h-full min-w-0 flex-1 overflow-hidden [--contacts-drawer-w:400px]">
-      {/* data-contacts-page / -body / -card: the page in its modal takes Settings' page layout (desktop-shell.css @@@page-modal). */}
+      {/* The modal centers this page's content column (desktop-shell.css @@@page-modal). */}
       <Pane paneRole="detail" data-testid={testId} data-contacts-page="">
         <PaneHeader divider atWindowEdge title={title} subtitle={subtitle} actions={actions} />
         <div className="flex-1 overflow-y-auto !px-6 !pb-6" data-contacts-body="" onPointerDown={closeOnBlank}>
-          <div data-contacts-card=""><DrawerContext.Provider value={slot}>{children}</DrawerContext.Provider></div>
+          <div data-contacts-content=""><DrawerContext.Provider value={slot}>{children}</DrawerContext.Provider></div>
         </div>
       </Pane>
       <div ref={setEl} data-testid="contacts-detail-drawer" data-pane-close="" data-drawer="" className={drawerClass}>

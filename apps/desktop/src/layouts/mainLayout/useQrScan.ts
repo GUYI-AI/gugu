@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import type { useToast } from '../../components/toastContext'
 import { resolveQrScanRoute, type QrScanRoute } from '../../lib/qrScanRoute'
-import { describeBarcodeScanError } from '../../lib/barcodeScanError'
+import { describeBarcodeScanError } from '../../lib/session/barcodeScanError'
 import { platform } from '../../platform'
 import { PlatformError } from '../../platform/errors'
 

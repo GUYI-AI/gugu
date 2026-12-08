@@ -1,0 +1,926 @@
+/*
+ * 左栏「App」= App 市场(#7059)。版面照 Google Play(owner 10-10 指着它的应用首页说「这个是我想要的」):
+ *   · 市场:顶上一张精选大卡(照它「活动进行中」那种);下面一类一排大图标格子,放不下就横着翻,两头一颗圆的翻页钮。
+ *   · 产品页:大字名字、发布方、一排要点(数在上、名目在下、格子之间一根短竖线)、宽的主按钮,右边大图标;
+ *     下面左栏 截图一排 → 关于此 App → 对 agent 说 → 新功能 → 装上后多了什么 → 权限(一张框),右栏 审核卡、链接、类似 App。
+ *     左右两栏的小节标题同一档字号(只有头上的名字是大字)。
+ * 颜色、字体、控件仍是咕咕的:单色(❌ Google 的绿),按钮 / 分段 / 菜单用咕咕现成的,字号只用咕咕允许的那几档。
+ * 能看 / 能做照 Slack;工具清单照 Claude 的连接器目录;不画安装数、评分(spec)。
+ */
+.mk {
+  /* 版本历史那几行还是 apps-panel.css 的 xp-history,它读这几样。 */
+  --xp-fast: 120ms ease-out;
+  --xp-hover: var(--color-row-hover);
+  --xp-press: var(--color-row-press);
+  --xp-hairline: var(--border);
+  --xp-radius: var(--radius-control);
+  --mk-field: color-mix(in oklab, var(--foreground) 3%, transparent);
+  /* 浮在格子上面的翻页钮那层影子(照 Google Play)。图标 ❌ 影子:图标图片四周常带透明边,影子会描出一圈白框。 */
+  --mk-float-shadow: 0 1px 2px color-mix(in oklab, black 22%, transparent),
+    0 1px 3px 1px color-mix(in oklab, black 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: var(--font-body);
+  /* 窄了(左栏页签分屏、小窗口)按这一栏自己的宽度排,❌ 按窗口宽度。 */
+  container-type: inline-size;
+}
+
+/* ── 「市场 / 已安装」+ 装本地文件夹 ─────────────────────────────────── */
+.mk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+/* 选中那一格要看得出一块底(咕咕规范:分段选中 = 实底色块)。会话页皮肤里 ToggleGroup 的选中底
+   (--background-2)在白底内容区上是 0.995,几乎就是白的;这里铺一层前景色 6%。 */
+.mk-bar [data-slot='toggle-group-item'][data-pressed] {
+  background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/* ── 图标:一个规矩,几个尺寸(圆角都是边长的 20%,照 Google Play)。
+   ❌ 照搬 Google Play 的 140px:owner 10-10 认为图标过大—— 咕咕的图标多是一个字,放大就是一块字砖。 */
+.mk-icon {
+  flex: none;
+  display: grid;
+  border-radius: 20%;
+  /* 深色图标放在深色底上也有边。 */
+  box-shadow: 0 0 0 1px var(--border);
+}
+.mk-icon > img,
+.mk-icon > span {
+  width: 40px;
+  height: 40px;
+  border-radius: inherit;
+}
+.mk-icon.is-hero > img,
+.mk-icon.is-hero > span {
+  width: 112px;
+  height: 112px;
+  font-size: 44px;
+}
+.mk-icon.is-56 > img,
+.mk-icon.is-56 > span {
+  width: 56px;
+  height: 56px;
+  font-size: 22px;
+}
+
+/* ── 精选那一排(owner 10-19「参考 app store 首页」= App Store 首页顶上的大卡):几张就横着翻,一张时铺满 ─────── */
+/* 精选下面那排页码点(App Store 首页大图下面那排):此刻翻到的那一颗实心。 */
+.mk-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.mk-dots > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+.mk-dots > i.is-on {
+  background: var(--foreground);
+}
+
+/* ── 一类一排 ─────────────────────────────────────────────────────────── */
+.mk-sec {
+  margin-top: 40px;
+}
+/* 分区标题比页标题(20px)小一档,照 App Store:页标题最大,分区标题 17px,名字 15px。 */
+.mk-sec > h3 {
+  margin: 0 0 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--font-title);
+  line-height: 24px;
+  font-weight: 600;
+}
+/* 「上次更新于 …」:后台没取到目录时,标题这一行的最右边一句小字。 */
+.mk-stale {
+  margin-left: auto;
+  font-size: var(--font-caption);
+  font-weight: 400;
+  color: var(--muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+.mk-shelf {
+  position: relative;
+}
+/* 一排横着滚;四周让出 12px,格子悬停时那层底色才不会被裁掉。 */
+.mk-shelf-row {
+  display: flex;
+  gap: 24px;
+  margin: 0 -12px;
+  padding: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding: 12px;
+  scrollbar-width: none;
+  /* 左右那 12px 让出来的边只给悬停底色用:露出一半的下一列裁在内容区的边上,❌ 滚到吸顶的页头外面去。 */
+  clip-path: inset(0 12px);
+}
+.mk-shelf-row::-webkit-scrollbar {
+  display: none;
+}
+/* 翻页钮:鼠标放在这一排上才出来,压在图标那一截的正中(照 Google Play)。它浮在格子上面,所以有影子。 */
+.mk-shelf-arrow {
+  position: absolute;
+  top: calc(50% - 24px);
+  z-index: 2;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  box-shadow: var(--mk-float-shadow);
+  opacity: 0;
+  transition: opacity var(--xp-fast);
+}
+.mk-shelf-arrow.is-prev {
+  left: -24px;
+}
+.mk-shelf-arrow.is-next {
+  right: -24px;
+}
+.mk-shelf:hover .mk-shelf-arrow,
+.mk-shelf-arrow:focus-visible:not([data-pointer-focus]) {
+  opacity: 1;
+}
+
+/* ── 一个按钮走完一生:进行中那一格占按钮的位,字跟着走 ─────────────────── */
+.mk-primary-action {
+  min-width: 200px;
+}
+.mk-word {
+  flex: none;
+  padding: 0 4px;
+  color: var(--foreground-passive);
+  white-space: nowrap;
+}
+.mk-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(
+    currentColor calc(var(--p) * 1%),
+    color-mix(in oklab, currentColor 18%, transparent) 0
+  );
+  -webkit-mask: radial-gradient(circle, transparent 4.5px, black 5px);
+  mask: radial-gradient(circle, transparent 4.5px, black 5px);
+}
+.mk-foot {
+  margin-top: 24px;
+  font-size: var(--font-caption);
+  color: var(--foreground-passive);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.mk-empty {
+  margin-top: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--foreground-muted);
+}
+.mk-status {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground-muted);
+}
+
+/* ── 产品页:头 ───────────────────────────────────────────────────────── */
+.mk-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--foreground-muted);
+  cursor: default;
+}
+.mk-back:hover {
+  color: var(--foreground);
+}
+/* 头部照 App Store:图标在左、名字三行紧挨在右;要点和按钮在下面占满整行。 */
+.mk-dh {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: center;
+  margin-top: 24px;
+}
+.mk-dh > .mk-facts,
+.mk-dh .mk-acts {
+  grid-column: 1 / -1;
+}
+.mk-dh-main {
+  min-width: 0;
+}
+.mk-dh-title {
+  margin: 0;
+  font-size: 40px;
+  line-height: 48px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.mk-dh-title.is-deprecated {
+  text-decoration: line-through;
+}
+.mk-dh-sub {
+  margin: 4px 0 0;
+  font-size: var(--font-title);
+  color: var(--foreground-muted);
+}
+.mk-dh-by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--font-title);
+  font-weight: 500;
+  color: var(--foreground-muted);
+}
+/* 一排要点:数在上、名目在下;格子之间一根 24px 高的短竖线(照 Google Play)。 */
+.mk-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 24px 0 0;
+}
+.mk-facts > div {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 24px;
+  min-width: 0;
+}
+.mk-facts > div:first-child {
+  padding-left: 0;
+}
+.mk-facts > div:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 24px;
+  transform: translateY(-50%);
+  background: var(--border);
+}
+.mk-facts dd {
+  margin: 0;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mk-facts dt {
+  font-size: var(--font-caption);
+  line-height: 16px;
+  color: var(--foreground-muted);
+  white-space: nowrap;
+}
+.mk-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+}
+.mk-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--mk-field);
+  color: var(--foreground-muted);
+}
+.mk-banner.is-warn {
+  color: var(--foreground);
+}
+
+/* ── 产品页:下面一栏 ───────────────────────────────────────────────── */
+.mk-dbody {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  margin-top: 40px;
+}
+.mk-dsec > h3,
+.mk-sec-h h3 {
+  margin: 0 0 12px;
+  font-size: var(--font-heading);
+  line-height: 24px;
+  font-weight: 600;
+}
+.mk-sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.mk-sec-h h3 {
+  margin: 0;
+}
+/* 截图一排:每张一样高、宽跟着图走;桌面截图多是白底,落一根细线。 */
+.mk-dsec.is-shots .mk-shelf-row {
+  gap: 12px;
+}
+.mk-shot {
+  flex: none;
+  margin: 0;
+  scroll-snap-align: start;
+}
+.mk-shot img {
+  display: block;
+  height: 260px;
+  width: auto;
+  max-width: none;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+.mk-asks {
+  display: flex;
+  flex-direction: column;
+}
+.mk-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0 -10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  color: var(--foreground);
+  text-align: left;
+  cursor: default;
+}
+.mk-ask:hover {
+  background: var(--color-row-hover);
+}
+.mk-ask:active {
+  background: var(--color-row-press);
+}
+.mk-ask:disabled {
+  color: var(--foreground-muted);
+}
+.mk-ask > span {
+  flex: 1;
+  min-width: 0;
+}
+.mk-ask > svg {
+  flex: none;
+  color: var(--foreground-passive);
+}
+.mk-about {
+  margin: 0 0 6px;
+  line-height: 20px;
+  color: var(--foreground-muted);
+}
+/* 关于默认折叠到四行(照 App Store 产品页):「展开」看全文。 */
+.mk-about.is-clamped {
+  max-height: 80px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--foreground) 55%, transparent);
+}
+/* 它给 agent 的那一行:原文照引,人看得到 agent 读的是哪句。 */
+.mk-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: var(--font-caption);
+  color: var(--foreground-muted);
+}
+.mk-instructions > q {
+  color: var(--foreground);
+  quotes: '「' '」';
+}
+.mk-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--foreground-muted);
+  cursor: default;
+}
+.mk-link:hover {
+  color: var(--foreground);
+}
+.mk-link:disabled {
+  color: var(--foreground-passive);
+}
+.mk-new {
+  color: var(--foreground-muted);
+}
+.mk-new > span {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--font-caption);
+  color: var(--foreground-passive);
+}
+.mk-vers {
+  margin-top: 12px;
+}
+/* 「装上后多了什么」:一项一行,左边图标、右边名目(粗)和一句话;不套框(整页唯一的框是权限那张)。 */
+.mk-adds {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mk-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mk-add > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--foreground-muted);
+}
+.mk-add > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 20px;
+}
+.mk-add b {
+  font-weight: 600;
+}
+.mk-add i {
+  font-style: normal;
+  color: var(--foreground-muted);
+}
+.mk-tools {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+}
+.mk-tools code {
+  width: max-content;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--mk-field);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-caption);
+}
+.mk-note {
+  margin: 0 0 12px;
+  color: var(--foreground-muted);
+}
+/* 权限那一张框(照 Google Play「数据安全」那张):整页唯一一个框,里面不再套框。 */
+.mk-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+.mk-perm-k {
+  display: block;
+  margin: 16px 0 4px;
+  font-size: var(--font-caption);
+  color: var(--foreground-passive);
+}
+.mk-card > div:first-child > .mk-perm-k {
+  margin-top: 0;
+}
+.mk-pl {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  line-height: 20px;
+}
+.mk-pl > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--foreground-muted);
+}
+.mk-pl > span {
+  flex: 1;
+  min-width: 0;
+}
+.mk-pl.is-revoked > span {
+  color: var(--foreground-passive);
+  text-decoration: line-through;
+}
+.mk-pl pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-caption);
+  color: var(--foreground-passive);
+}
+.mk-ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--foreground);
+  text-align: left;
+  cursor: default;
+}
+.mk-ext:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mk-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+}
+.mk-info-grid dt {
+  font-weight: 600;
+}
+.mk-info-grid dd {
+  margin: 4px 0 0;
+  color: var(--foreground-muted);
+  overflow-wrap: anywhere;
+}
+
+/* ── 窄:放在最后,压过上面同级的版面规则 ───────────────────────────────── */
+@container (max-width: 600px) {
+  /* 版本历史:一版两行,说明另起一行。 */
+  .mk .xp-history-row {
+    flex-wrap: wrap;
+  }
+  .mk .xp-history-note {
+    order: 3;
+    flex: 0 0 100%;
+    min-height: 0;
+  }
+  .mk-dh {
+    column-gap: 16px;
+  }
+  .mk-dh-title {
+    font-size: 28px;
+    line-height: 36px;
+  }
+  .mk-icon.is-hero > img,
+  .mk-icon.is-hero > span {
+    width: 88px;
+    height: 88px;
+    font-size: 34px;
+  }
+  .mk-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mk-facts > div {
+    padding: 0 14px;
+  }
+  .mk-shot img {
+    height: 200px;
+  }
+}
+
+/* Desktop marketplace. The header sits in the window's top band, edge to edge (the Apps view). */
+.mk-market-header {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  padding-block: 12px;
+  background: var(--background);
+}
+.mk-shell > .mk-market-header { margin-bottom: 0; }
+
+/* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
+   content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
+   list's tools and the Add button never move between sections or between Market and Installed. */
+.mk { min-height: 100%; }
+.mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
+.mk-shell-body {
+  display: grid;
+  grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
+  margin-inline: calc(var(--spacing-2xl) * -1);
+  border-top: 1px solid var(--border);
+}
+/* Stays under the tabs row while the content scrolls, as tall as the scroller below it (@@@fit-in-scroller); a rail
+   longer than that scrolls inside itself. */
+.mk-rail {
+  position: sticky;
+  top: var(--fit-top);
+  display: flex;
+  height: var(--fit-height);
+  min-width: 0;
+  flex-direction: column;
+  align-self: start;
+  gap: var(--spacing-md);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--border);
+  padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
+}
+.mk-rail-list { display: flex; min-height: 0; flex-direction: column; gap: var(--spacing-md); }
+.mk-rail-group { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
+.mk-rail-title {
+  padding-inline: var(--spacing-sm);
+  padding-block-end: var(--spacing-xs);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+}
+/* One row for every list in the rail: Market/Installed, Experts/Teams, a market's categories, the devices. */
+.mk-rail-row {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding-inline: var(--spacing-sm);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--font-body);
+  text-align: start;
+}
+.mk-rail-row-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-rail-row .mk-rail-count { flex: none; color: var(--foreground-passive); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.mk-rail-dot { flex: none; width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--text-secondary); }
+.mk-rail-dot[data-online] { background: var(--ok); }
+.mk-shell-main { display: flex; min-width: 0; flex-direction: column; padding: var(--spacing-lg) var(--spacing-2xl) 0; container-type: inline-size; }
+.mk-shell-bar {
+  display: flex;
+  height: var(--control-h-md);
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-bottom: 18px;
+}
+.mk-shell-search { width: 320px; flex: none; }
+/* The two places keep their width while empty, so a section without them leaves a gap instead of moving the rest. */
+.mk-shell-tools { margin-inline-start: auto; display: flex; width: 184px; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
+.mk-shell-add { display: flex; width: 148px; flex: none; justify-content: flex-end; }
+.mk-shell-add > * { width: 100%; }
+/* Wide: the rail stands beside the content and its button is not drawn. */
+.mk-rail-button { display: none; }
+
+/* @@@market-narrow — the bar gives up the search box's width first; below that the rail folds into the button and
+   opens as a panel over the content (the design's two steps). Both are the shell's own width, not the window's.
+   An App's page with the market list beside it (.mk-browse[data-browsing]) folds the rail at any width: the list already
+   stands where the rail would, and the two columns together leave the content too narrow for the list. */
+@container market-shell (width < 1008px) {
+  .mk-shell-search { width: 200px; }
+}
+.mk-shell:has(.mk-browse[data-browsing]) { --mk-rail-folded: 1; }
+@container market-shell (width < 888px) or style(--mk-rail-folded: 1) {
+  /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
+     child, so making the column relative never governed it. */
+  .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .mk-rail {
+    position: absolute;
+    z-index: 4;
+    /* Under the button: the bar's top padding, the bar itself, then 4. Its start edge is the button's. */
+    top: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
+    inset-inline-start: var(--spacing-2xl);
+    width: var(--mk-rail-w, 272px);
+    height: auto;
+    max-height: 60vh;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--popover);
+    box-shadow: var(--shadow-lift);
+    padding: var(--spacing-md);
+  }
+  .mk-rail:not([data-open]) { display: none; }
+  .mk-rail-button {
+    display: flex;
+    width: 200px;
+    height: var(--control-h-md);
+    flex: none;
+    align-items: center;
+    gap: var(--spacing-xs);
+    padding-inline: var(--spacing-sm);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: var(--font-body);
+  }
+  .mk-rail-button-scope { flex: none; color: var(--foreground-muted); }
+  .mk-rail-button-value { min-width: 0; flex: 1; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+}
+.mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'] {
+  display: inline-flex;
+  gap: 6px;
+  padding-inline: 0;
+  font-size: calc(var(--font-title) * 1.125);
+  color: var(--foreground-muted);
+}
+.mk-market-header > [data-slot='toggle-group'] [data-slot='toggle-group-item'][data-pressed] {
+  color: var(--foreground);
+  font-weight: 600;
+  background: transparent;
+}
+.mk-scope {
+  gap: 0;
+  height: 32px;
+  padding: 2px;
+  background: var(--background-2);
+  overflow: visible;
+}
+.mk-scope [data-slot='toggle-group-item'] {
+  min-width: 65px;
+  border-radius: calc(var(--radius-control) - 2px);
+}
+.mk-scope [data-slot='toggle-group-item'][data-pressed] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.mk-market-section > h3 {
+  font-size: var(--font-title);
+  font-weight: 600;
+}
+.mk-market-section {
+  margin-top: 12px;
+}
+.mk-market-section > h3,
+.mk-market-section > .mk-stale {
+  margin-bottom: 12px;
+}
+.mk-market-grid {
+  display: grid;
+  /* Three columns only where each card still gets 300 (3 * 300 + 2 * 16 gap); else two, and one when even that is tight. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mk-market-grid > li {
+  min-width: 0;
+}
+.mk-market-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 118px;
+  padding: 20px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  text-align: start;
+  transition: box-shadow var(--xp-fast);
+}
+.mk-market-card:hover {
+  box-shadow: var(--shadow-lift);
+}
+.mk-market-card:focus-visible:not([data-pointer-focus]) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.mk-market-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+.mk-market-card-header .mk-icon > img,
+.mk-market-card-header .mk-icon > span {
+  width: 44px;
+  height: 44px;
+}
+.mk-market-extension-icon {
+  grid-template: 'icon' / 1fr;
+}
+.mk-market-extension-icon > * {
+  grid-area: icon;
+}
+.mk-market-extension-icon > img[data-loaded='false'] {
+  visibility: hidden;
+}
+.mk-market-card-identity {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.mk-market-card-name {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--font-title);
+  font-weight: 600;
+  line-height: var(--lh-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mk-market-card-name[data-deprecated] {
+  color: var(--foreground-muted);
+  text-decoration: line-through;
+}
+.mk-market-card-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+}
+.mk-market-card-mark[data-installed='false'] {
+  color: var(--foreground);
+  background: var(--selected);
+}
+.mk-market-card-meta {
+  display: flex;
+  gap: 8px;
+  color: var(--foreground-muted);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+}
+.mk-market-card-meta > span {
+  white-space: nowrap;
+}
+.mk-market-card-installed {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.mk-market-card-description {
+  overflow: hidden;
+  color: var(--foreground-muted);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (width >= 932px) {
+  .mk-market-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (width < 492px) {
+  .mk-market-header {
+    gap: 8px;
+  }
+  .mk-market-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── 「应用」里点开一个 App:清单收到左边,它的市场页在右边(照 Obsidian 的插件浏览);窄了只放市场页 ── */
+.mk-browse[data-browsing] {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  /* The page's end space is its own: in the grid it would push the stuck list up at the bottom of the page. */
+  padding-bottom: 0;
+}
+.mk-browse[data-browsing] > .mk-browse-page {
+  padding-bottom: 56px;
+}
+.mk-browse[data-browsing] > .mk-browse-list {
+  /* 清单自己一栏:卡片按这一栏的宽度排成一列(上面的容器查询),和右边的页分开滚。它钉在起点不动,高度正好到滚动区
+     底边(use-browse-list 量出起点和高度);滚到头也不带动外面那层,❌ 一边滚、另一边跟着走。 */
+  container-type: inline-size;
+  position: sticky;
+  top: var(--fit-top, 0);
+  height: var(--fit-height, auto);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 24px 0;
+}
+.mk-market-card[aria-current] {
+  background: var(--selected);
+}
+@container (width < 900px) {
+  .mk-browse[data-browsing] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mk-browse[data-browsing] > .mk-browse-list {
+    display: none;
+  }
+}

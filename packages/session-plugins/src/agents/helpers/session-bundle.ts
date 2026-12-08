@@ -18,12 +18,41 @@ import { sessionMcpProtocolServers } from './session-mcp';
  * ❌ 不落进用户的工作区或这一家自己的配置根。拿不到 `GUGU_HOME` 就抛:那意味着调用方没给会话根,
  * 而把文件写到别处 = 在用户机器上留残留。
  */
-export function sessionRunHome(bundle: SessionCapabilityBundle, adapterId: string, slug: string): string {
+export function sessionRunHome(bundle: Pick<SessionCapabilityBundle, 'env'>, adapterId: string, slug: string): string {
   const guguHome = bundle.env.GUGU_HOME?.trim();
   if (!guguHome) {
     throw new Error(`${adapterId} session adapter requires bundle.env.GUGU_HOME`);
   }
   return join(guguHome, 'runtime-sessions', slug, randomUUID());
+}
+
+/**
+ * @@@config-root-view - A harness that reads its MCP servers or model from fixed files in its config root, with no
+ * flag to point elsewhere, gets this session's own copy of that root: a run-scoped dir (`sessionRunHome`) where the
+ * files this session writes are its own and every other entry links to the shared root. Two sessions starting
+ * together no longer read each other's token or model; history, sign-in and caches stay shared through the links.
+ *
+ * `sharedDirs` are created in the shared root before linking: a directory the harness makes on its first run would
+ * otherwise be made inside this view and be gone for the next session (its session history, its locks).
+ */
+export function sessionConfigRootView(
+  bundle: Pick<SessionCapabilityBundle, 'env'>,
+  adapterId: string,
+  slug: string,
+  sharedRoot: string,
+  sharedDirs: readonly string[],
+): Pick<Required<SessionMaterialization>, 'symlinks' | 'directorySymlinkOverlays'> & { dir: string } {
+  const dir = sessionRunHome(bundle, adapterId, slug);
+  return {
+    dir,
+    symlinks: sharedDirs.map((name) => ({
+      sourcePath: join(sharedRoot, name),
+      path: join(dir, name),
+      optionalSource: false,
+      ensureSourceDirectory: true,
+    })),
+    directorySymlinkOverlays: [{ sourcePath: sharedRoot, path: dir, optionalSource: false }],
+  };
 }
 
 /** 平台块 + 身份块拼成的那段自述,以及实际送出了哪几块。一块都没有时是 `undefined`。 */
@@ -51,6 +80,14 @@ export const UNVERIFIED_SESSION_BUNDLE_DELIVERY = {
     reason: 'Session bundle delivery has not been verified for this adapter.',
   },
 } as const;
+
+export const UNVERIFIED_SESSION_BUNDLE_UNITS = {
+  mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+} satisfies SessionBundleDescriptor['units'];
 
 function degraded(degradation: Degradation) {
   return { status: 'degraded' as const, reason: degradation };

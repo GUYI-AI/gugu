@@ -61,7 +61,7 @@ describe('shared ACP prompt admission', () => {
     state.client = { promptDetached, waitPromptDetached };
     const result = await injectEmdashPromptDetached('conv-1', 'new state', {
       clientMessageId: 'client-state', sentAt: 0, steerIfBusy: true, coalesceKey: 'state',
-      origin: 'typed', hiddenContext: 'details', attachments: [], files: [], annotations: [],
+      origin: 'typed', hiddenContext: 'details', attachments: [], annotations: [],
     });
     expect(promptDetached).toHaveBeenCalledExactlyOnceWith({
       sessionId: 'conv-1',

@@ -7,7 +7,7 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { BlockEdgeActions } from '@renderer/app/block-grip';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { homeColumnAway } from '@renderer/features/sidebar/home-column';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SampleComposer } from './sample-composer';
 import { SampleProjectTranscript, sampleFileBytes } from './sample-project-transcript';
@@ -17,8 +17,8 @@ import { openSamplePane, samplePane } from './sample-project-view';
 import { sampleProjectContent, useSampleProject } from './use-sample-project';
 
 /**
- * 示例项目「周末去杭州」那一块(#709):和项目那一块同一条页签条(项目名 + 「示例」),下面是项目群里那段真跑过、固化下来的对话。
- * 点文件卡 = 右边看这份文件(群聊同一块预览);点任务卡(或内层侧栏里那个智能体)= 整块换成这一趟它做了什么(#2548)。
+ * 示例群「周末去杭州」那一块(#709):页签条是群名 + 「示例」,下面是群里那段真跑过、固化下来的对话。
+ * 点文件卡 = 右边看这份文件(群聊同一块预览);点 Agent 卡(或内层侧栏里那个智能体)= 整块换成这一趟它做了什么(#2548)。
  * 底下是和项目里一样的新任务框(#2569):发出第一句,示例就变成这个人自己的项目(SampleComposer)。示例本身全在包里,❌ 读网络、
  * ❌ 调模型。账号上的键读到「不在了」(删了,或已经让给它变成的那个项目),这一块自己收掉。
  */
@@ -38,7 +38,7 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={homeColumnAway(blockId)}
+        reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
         frameStart
         actionsSlot={<BlockEdgeActions />}
       >

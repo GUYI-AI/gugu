@@ -3,8 +3,9 @@ import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentCo
 import type { RunningToken } from '../runningToken'
 import { latestRecentAction } from '../agentRecentActionModel'
 import type { AgentRecentActivity } from '../../hooks/useAgentDisplayStatus'
-import { kindToRunningState } from '../agentRunningVerb'
+import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from '../displayIdentity'
+import { isOwnedAgent } from './ownedAgentConversation'
 
 /**
  * 群的运行条 token。群聊页与从它长出来的话题页(手机)画的是同一份。
@@ -13,7 +14,7 @@ import type { DisplayIdentity } from '../displayIdentity'
 export function groupRunningTokens(input: {
   agents: readonly { id: string }[]
   statuses: Readonly<Record<string, AgentDisplayStatus>>
-  identities: Readonly<Record<string, Pick<DisplayIdentity, 'owner_user_id' | 'display_name' | 'avatar'> | undefined>>
+  identities: Readonly<Record<string, Pick<DisplayIdentity, 'type' | 'owner_user_id' | 'display_name' | 'avatar'> | undefined>>
   currentUserId: string | null | undefined
   recentActivity: Readonly<Record<string, AgentRecentActivity | undefined>>
   spokeAt?: Readonly<Record<string, number>>
@@ -28,7 +29,7 @@ export function groupRunningTokens(input: {
       stateKey: kindToRunningState(latestRecentAction(activity?.actions ?? [], activity?.lastActiveAt ?? null)),
       toolCount: activity?.actions.length ?? 0,
       lastActiveAt: activity?.lastActiveAt ?? null,
-      mine: isOwnAgent(input, agent.id),
+      mine: isOwnedAgent(input.identities[agent.id], input.currentUserId),
     }
   })
 }
@@ -42,24 +43,18 @@ export function groupRunningTokens(input: {
 function selectGroupRunningAgents<T extends { id: string }>(input: {
   agents: readonly T[]
   statuses: Readonly<Record<string, AgentDisplayStatus>>
-  identities: Readonly<Record<string, Pick<DisplayIdentity, 'owner_user_id'> | undefined>>
+  identities: Readonly<Record<string, Pick<DisplayIdentity, 'type' | 'owner_user_id'> | undefined>>
   currentUserId: string | null | undefined
   /** Each agent's latest message in the timeline on screen (ms). */
   spokeAt?: Readonly<Record<string, number>>
 }): T[] {
-  const isOwn = (id: string) => isOwnAgent(input, id)
+  const isOwn = (id: string) => isOwnedAgent(input.identities[id], input.currentUserId)
   const spoke = (id: string) => input.spokeAt?.[id] ?? -Infinity
   return input.agents
     .filter((agent) => isTransientAgentConversationStatus(input.statuses[agent.id] ?? 'offline'))
-    .sort((a, b) => (spoke(b.id) - spoke(a.id) || 0) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
+    .sort((a, b) => spoke(b.id) - spoke(a.id) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
 }
 
-function isOwnAgent(input: {
-  identities: Readonly<Record<string, Pick<DisplayIdentity, 'owner_user_id'> | undefined>>
-  currentUserId: string | null | undefined
-}, id: string): boolean {
-  return Boolean(input.currentUserId && input.identities[id]?.owner_user_id === input.currentUserId)
-}
 
 /** Each sender's latest message (ms) in a timeline: what the running bar orders by. */
 export function latestSpokeAt(messages: readonly { sender_user_id: string | null; created_at: string }[]): Record<string, number> {

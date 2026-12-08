@@ -1,3 +1,4 @@
+import previous from '../../../tests/fixtures/session-input-with-files.json' with { type: 'json' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +7,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
+
+test('replaying an attachment admitted before update confirms the same stored job', async () => {
+  const { ownerId, input, job } = previous
+  const store = { state: { jobs: { [job.id]: structuredClone(job) } }, save: async () => {} }
+  const api = createPhoneTaskApi({ ownerId, store, admit: () => assert.fail('already admitted') })
+  const replay = request => api('sessionTimeline.sessionSend', [request], input.clientRequestId)
+  assert.deepEqual((await replay(input)).value, { accepted: true, admission: 'accepted', messageId: job.id })
+  assert.deepEqual(Object.keys(store.state.jobs), [job.id])
+  await assert.rejects(replay({ ...input, text: 'different request' }), { admission: 'uncertain' })
+  await assert.rejects(replay({ ...input, files: [{ ...input.files[0], itemId: randomUUID() }] }), { admission: 'uncertain' })
+})
 
 test('local history remains readable without live identity ownership while mutations remain denied', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), ownershipError: 'identity moved' }
@@ -25,25 +37,27 @@ test('local history remains readable without live identity ownership while mutat
   assert.equal(admitted, 0)
 })
 
-test('admission retains raw caption and files without resolving bytes, permits replay and following text', async () => {
+test('admission sends the words as written (file links included); a legacy client\'s file lines follow its words; replays and following text', async () => {
   const store = { state: { jobs: {} }, save: async () => {} }
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
   const inputs = []
-  let resolutions = 0
   const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
-    turnFiles: async () => { resolutions++; return { text: '[File not saved: File is no longer available]' } },
     admit: async input => { if (!store.state.jobs[input.id]) { store.state.jobs[input.id] = input; inputs.push(input) } },
   })
-  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [{ itemId: randomUUID(), version: 1 }] }
+  const itemId = randomUUID()
+  const input = { conversationId: agent.sessionId, text: `original caption\n\n[brief.txt](gugu-file://${itemId})`, clientRequestId: randomUUID() }
   const first = await api('sessionTimeline.sessionSend', [input], randomUUID())
   assert.deepEqual(Object.keys(first.value).sort(), ['accepted', 'admission', 'messageId'])
-  assert.equal(inputs[0].prompt, 'original caption')
-  assert.deepEqual(inputs[0].files, input.files)
+  assert.equal(inputs[0].prompt, input.text)
+  assert.equal('files' in inputs[0], false)
   assert.equal(inputs[0].clientMessageId, input.clientRequestId)
   assert.deepEqual(await api('sessionTimeline.sessionSend', [input], randomUUID()), first)
-  assert.equal(resolutions, 0)
+  const legacy = { conversationId: agent.sessionId, text: 'old caption', clientRequestId: randomUUID(), files: [{ itemId, name: 'brief.txt', promptText: '[附件] brief.txt (text/plain)' }] }
+  const old = await api('sessionTimeline.sessionSend', [legacy], randomUUID())
+  assert.equal(inputs[1].prompt, 'old caption\n\n[附件] brief.txt (text/plain)')
+  assert.deepEqual(await api('sessionTimeline.sessionSend', [legacy], randomUUID()), old)
   await api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'following text', clientRequestId: randomUUID() }], randomUUID())
-  assert.equal(inputs[1].prompt, 'following text')
+  assert.equal(inputs[2].prompt, 'following text')
 })
 
 test('admission keeps comments beside the words, refuses a malformed one, and a replay with other comments is not the same input', async () => {
@@ -145,7 +159,7 @@ test('unsupported steering is rejected before admission instead of becoming an o
   assert.deepEqual(store.state.jobs, {})
 })
 
-test('changes a model only after the session queue is clear and returns the persisted selection', async () => {
+test('changes the model while a job is queued and returns the persisted selection', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), modelId: 'old', status: 'idle' }
   const calls = []
   const store = {
@@ -164,13 +178,9 @@ test('changes a model only after the session queue is clear and returns the pers
     publish: () => { calls.push(['publish', agent.modelId]) },
   })
   const setModel = model => api('sessionTimeline.sessionSetOption', [{ conversationId: agent.sessionId, dimension: 'model', value: model }])
-  await assert.rejects(setModel('next'), { code: 'session_busy' })
-  assert.equal(agent.modelId, 'old')
-  assert.deepEqual(calls, [])
-
-  delete store.state.jobs.queued
   const result = await setModel('next')
-  assert.equal(result.value.model.selected, 'platform:next')
-  assert.deepEqual(result.value.model.available, [{ id: 'platform:next', name: 'Next model' }])
+  // Catalog ids as they are, the same id the setter takes: the composer switches them in place.
+  assert.equal(result.value.model.selected, 'next')
+  assert.deepEqual(result.value.model.available, [{ id: 'next', name: 'Next model' }])
   assert.deepEqual(calls, [['resolve', 'platform:next'], ['save', 'next'], ['publish', 'next']])
 })

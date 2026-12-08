@@ -61,9 +61,8 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
   switch (event.type) {
     case 'user.message': {
       if (typeof data.source === 'string' && data.source.startsWith('agent-')) return [];
-      const text = typeof data.content === 'string' ? data.content : '';
-      if (!text) return [];
-      return [{ key: key(0), ...stamp, event: { kind: 'message', role: 'user', messageId: key(0), text } }];
+      if (typeof data.content !== 'string' || !data.content) return [];
+      return [{ key: key(0), ...stamp, event: { kind: 'message', role: 'user', messageId: key(0), text: data.content } }];
     }
     case 'assistant.message': {
       if (data.parentToolCallId !== undefined) return [];
@@ -93,9 +92,7 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
     case 'tool.execution_complete': {
       if (data.parentToolCallId !== undefined || typeof data.toolCallId !== 'string') return [];
       const failed = data.success !== true;
-      const text = failed
-        ? (asRecord(data.error)?.message ?? asRecord(data.result)?.content)
-        : asRecord(data.result)?.content;
+      const text = (failed ? asRecord(data.error)?.message : undefined) ?? asRecord(data.result)?.content;
       return [
         {
           key: key(0),
@@ -110,15 +107,14 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
       // One compaction, paired by `compactionAttemptId` (schemas/session-events.schema.json, copilot 1.0.117).
       const compactionId = typeof data.compactionAttemptId === 'string' && data.compactionAttemptId ? data.compactionAttemptId : id;
       const reading = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-      const trigger = data.trigger === 'manual' ? 'manual' as const : typeof data.trigger === 'string' ? 'automatic' as const : undefined;
+      const trigger = typeof data.trigger === 'string' ? { trigger: data.trigger === 'manual' ? 'manual' as const : 'automatic' as const } : {};
       if (event.type === 'session.compaction_start') {
-        return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId, status: 'in_progress', ...(trigger ? { trigger } : {}) } }];
+        return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId, status: 'in_progress', ...trigger } }];
       }
       const preTokens = reading(data.preCompactionTokens), postTokens = reading(data.postCompactionTokens);
       const durationMs = reading(asRecord(data.attemptMetrics)?.durationMs);
       return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId,
-        status: data.success === true ? 'completed' : 'failed',
-        ...(trigger ? { trigger } : {}),
+        status: data.success === true ? 'completed' : 'failed', ...trigger,
         ...(preTokens !== undefined ? { preTokens } : {}), ...(postTokens !== undefined ? { postTokens } : {}),
         ...(durationMs !== undefined ? { durationMs } : {}),
         ...(typeof data.summaryContent === 'string' && data.summaryContent ? { summary: data.summaryContent } : {}),

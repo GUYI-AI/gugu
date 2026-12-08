@@ -65,7 +65,7 @@ type TestFiles = Omit<Files, 'onChanged' | 'openWith'> & {
     origin?: Record<string, number | string>;
   }): Promise<void>;
 };
-type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'projects' | 'sessions';
+type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'sessions';
 type Request = (...args: unknown[]) => Promise<unknown>;
 type Readers = Record<ReaderArea, Record<string, Request>>;
 type CodedHost = Pick<GuguHost, 'onFilesChanged' | 'appFiles' | 'reportError'>;
@@ -143,8 +143,7 @@ function build<
       draft: vi.fn(async (_args: FileCall<'draft'>) => null),
       writeText: vi.fn(async (_args: FileCall<'writeText'>) => ({ entry: ENTRY })),
       canDelete: vi.fn(async (_args: FileCall<'canDelete'>) => [true]),
-      versions: vi.fn(async (_args: FileCall<'versions'>) => [{ n: 1 }]),
-      readVersion: vi.fn(async (_args: FileCall<'readVersion'>): Promise<unknown> => ({ text: 'first' })),
+      copy: vi.fn(async (_args: FileCall<'copy'>) => ENTRY),
       upload: vi.fn(async (_args: FileCall<'upload'>) => [ENTRY]),
       writeChunk: vi.fn(async (part: { offset: number; data: string; final: boolean }) =>
         ({ received: part.offset + atob(part.data).length, ...(part.final ? { entry: ENTRY } : {}) })),
@@ -183,10 +182,6 @@ async function refused(pending: Promise<unknown>): Promise<{ code?: string; mess
   expect(reason).toBeInstanceOf(Error);
   const { code, message } = reason as Error & { code?: string };
   return { code, message };
-}
-
-function expectBlob(value: unknown): asserts value is Blob {
-  expect(value).toBeInstanceOf(Blob);
 }
 
 const stringMatcher = (): unknown => expect.any(String);
@@ -228,7 +223,7 @@ describe('the gugu object', () => {
         clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
         messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
         prompts: { list: vi.fn<Spy>(), save: vi.fn<Spy>(), delete: vi.fn<Spy>() }, credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>() },
-        projects: { list: vi.fn<Spy>() }, sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
+        sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
         onDownloadProgress: vi.fn<Spy>(),
       },
       appFiles: pageFiles(),
@@ -237,12 +232,12 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual([
       'apiVersion', 'reportError', 'getContext', 'showContextMenu', 'dispatch', 'onContext', 'themeColors',
       'files', 'navigation', 'pages', 'surfaces', 'projection', 'modal', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text',
-      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'projects', 'sessions', 'cloud',
+      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'sessions', 'cloud',
       'markdown',
     ]);
     expect(Object.keys(gugu.files)).toEqual([
-      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged',
-      'viewPreferences', 'replace', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'versions', 'readVersion', 'upload',
+      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
+      'viewPreferences', 'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
     expect(Object.isFrozen(gugu)).toBe(true);
@@ -253,8 +248,8 @@ describe('the gugu object', () => {
     const { gugu } = build({ host: { program: true } });
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
-      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged', 'viewPreferences',
-      'replace', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'versions', 'readVersion', 'upload',
+      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
+      'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
     ]);
   });
 
@@ -319,15 +314,15 @@ describe('gugu.files: open', () => {
     expect(menu.remember).toHaveBeenCalledWith(ENTRY, MENU);
   });
 
-  it('names the snapshot a stored file’s entry is, and opens read-only when asked', async () => {
+  it('opens a file as it is now, read-only when asked', async () => {
     const { gugu, raw } = build({ host: { program: true } });
-    await gugu.files.open({ ...ENTRY, version: 3, type: 'pdf' });
-    await gugu.files.open({ ...ENTRY, version: 3, type: 'text' }, { readOnly: true });
-    await gugu.files.open({ ...REF, entry: { version: 4, type: 'image' } }, { readOnly: false });
+    await gugu.files.open({ ...ENTRY, type: 'pdf' });
+    await gugu.files.open({ ...ENTRY, type: 'text' }, { readOnly: true });
+    await gugu.files.open({ ...REF, entry: { type: 'image' } }, { readOnly: false });
     expect(raw.appFiles.open.mock.calls.map(([args]) => args)).toStrictEqual([
-      { ref: REF, expectedVersion: 3 },
+      { ref: REF },
       { ref: REF, readOnly: true },
-      { ref: REF, expectedVersion: 4 },
+      { ref: REF },
     ]);
   });
 
@@ -394,14 +389,14 @@ describe('gugu.files: straight to the host', () => {
     expect(await refused(gugu.files.viewPreferences({ chat: 'not-an-id' }))).toMatchObject({ code: 'invalid' });
   });
 
-  it('replaces a file with a Blob’s bytes, with the version it expects', async () => {
+  it('replaces a file with a Blob’s bytes, with the stamp it expects', async () => {
     const { gugu, raw } = build();
     await gugu.files.replace(ENTRY, new Blob(['new'], { type: 'text/plain' }));
-    await gugu.files.replace(ENTRY, new Blob(['newer']), { expectedVersion: 3, expectedUpdatedAt: 'then' });
+    await gugu.files.replace(ENTRY, new Blob(['newer']), { expectedUpdatedAt: 'then' });
     const [first, second] = raw.appFiles.replace.mock.calls.map(([args]) => args);
-    expect(first).toMatchObject({ ref: REF, file: { name: '', contentType: 'text/plain' }, expectedUpdatedAt: null, expectedVersion: null });
+    expect(first).toMatchObject({ ref: REF, file: { name: '', contentType: 'text/plain' }, expectedUpdatedAt: null });
     expect(new TextDecoder().decode(first.file.bytes)).toBe('new');
-    expect(second).toMatchObject({ ref: REF, file: { name: '', contentType: '' }, expectedUpdatedAt: 'then', expectedVersion: 3 });
+    expect(second).toMatchObject({ ref: REF, file: { name: '', contentType: '' }, expectedUpdatedAt: 'then' });
     expect(await refused(gugu.files.replace(ENTRY, 'text'))).toMatchObject({ code: 'invalid' });
     expect(raw.appFiles.replace).toHaveBeenCalledTimes(2);
   });
@@ -428,7 +423,7 @@ describe('gugu.files: straight to the host', () => {
     expect(progress.off).toHaveBeenCalledTimes(1);
   });
 
-  it('asks whether a file exists, its draft, writes text, may delete, its versions', async () => {
+  it('asks whether a file exists, its draft, writes text, may delete, copies it', async () => {
     const { gugu, raw } = build();
     await expect(gugu.files.exists(ENTRY)).resolves.toBe(true);
     await gugu.files.draft(ENTRY);
@@ -436,24 +431,13 @@ describe('gugu.files: straight to the host', () => {
     await gugu.files.draft(ENTRY, 'unsaved');
     await expect(gugu.files.writeText(ENTRY, 'saved')).resolves.toEqual({ entry: ENTRY });
     await expect(gugu.files.canDelete([ENTRY])).resolves.toEqual([true]);
-    await expect(gugu.files.versions(ENTRY)).resolves.toEqual([{ n: 1 }]);
+    await expect(gugu.files.copy(ENTRY, { name: 'mine.md' })).resolves.toEqual(ENTRY);
     expect(raw.appFiles.exists).toHaveBeenCalledWith({ ref: REF });
     expect(raw.appFiles.draft.mock.calls).toStrictEqual([[{ ref: REF }], [{ ref: REF, text: null }], [{ ref: REF, text: 'unsaved' }]]);
     expect(raw.appFiles.writeText).toHaveBeenCalledWith({ ref: REF, text: 'saved' });
     expect(raw.appFiles.canDelete).toHaveBeenCalledWith({ refs: [REF] });
-    expect(raw.appFiles.versions).toHaveBeenCalledWith({ ref: REF });
+    expect(raw.appFiles.copy).toHaveBeenCalledWith({ ref: REF, name: 'mine.md' });
     expect(await refused(gugu.files.exists({ name: 'nowhere' }))).toMatchObject({ code: 'invalid' });
-  });
-
-  it('reads a version: a text file’s as text, a stored file’s as a Blob of its type', async () => {
-    const { gugu, raw } = build();
-    await expect(gugu.files.readVersion(ENTRY, 1)).resolves.toBe('first');
-    raw.appFiles.readVersion.mockImplementationOnce(async () => ({ bytes: new TextEncoder().encode('png').buffer, contentType: 'image/png' }));
-    const blob = await gugu.files.readVersion(ENTRY, 2);
-    expectBlob(blob);
-    expect(blob.type).toBe('image/png');
-    expect(await blob.text()).toBe('png');
-    expect(raw.appFiles.readVersion.mock.calls).toEqual([[{ ref: REF, n: 1 }], [{ ref: REF, n: 2 }]]);
   });
 });
 
@@ -783,11 +767,11 @@ describe('gugu.bind and gugu.codemirror', () => {
   });
 });
 
-describe('the host’s readers: clipboard, messages, chats, prompts, credentials, projects, sessions', () => {
+describe('the host’s readers: clipboard, messages, chats, prompts, credentials, sessions', () => {
   it('passes each through coded, frozen, with only the members the host has', async () => {
     const members = [
       ['clipboard', ['writeText']], ['messages', ['history', 'search']], ['chats', ['list', 'members']],
-      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['projects', ['list']], ['sessions', ['index', 'read']],
+      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['sessions', ['index', 'read']],
     ] satisfies [ReaderArea, string[]][];
     type ReaderMocks = Record<string, Mock<(...args: unknown[]) => Promise<string>>>;
     const { gugu, raw } = build({

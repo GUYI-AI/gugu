@@ -13,7 +13,6 @@ import type {
   ToolCallLocation,
 } from '@agentclientprotocol/sdk';
 import type { AttachmentRef } from '../models/attachments';
-import type { TurnFileRef } from '../models/turn-files';
 import type { TurnAnnotation } from '../models/turn-annotations';
 import type { SessionCommandDefinition, SessionUsage } from '../models/config';
 import type { PlanEntryInput } from '../models/plan';
@@ -56,7 +55,6 @@ export type NormalizedEvent =
       steering?: boolean;
       /** Attachment references for user messages submitted with images. */
       attachments?: AttachmentRef[];
-      files?: TurnFileRef[];
       annotations?: TurnAnnotation[];
       /** The runtime has the complete confirmed list; ordinary provider chunks still append. */
       attachmentsMode?: 'replace';

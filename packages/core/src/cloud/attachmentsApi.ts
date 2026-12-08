@@ -4,16 +4,16 @@
 // build's config (`configuredEndpoint`).
 //   upload → the bytes go straight to OSS (a signed form), then
 //   commit → sent as a chat message (the file lands in the chat's 「附件」), or
-//   place  → only put in the chat's folder (a new file, or a new version of one) — no message;
+//   place  → only put in the chat's folder (a new file, or new content for one) — no message;
 //   forward → a new-kind attachment message forwarded (the server makes the target's item);
-//   urls   → signed links for items' versions or whisper messages.
+//   urls   → signed links for items or whisper messages.
 import { egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import { blobSha256, fileSha256 } from '../shared/fileCipher'
+import { blobSha256, fileSha256 } from '../shared/fileDigest'
 
 type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
@@ -86,7 +86,10 @@ async function storeAnswer(url: string, response: Response): Promise<string> {
 
 /** A refusal from the function, with its code (upload_used, version_conflict, too_large, denied, …) — said, never swallowed. */
 export class AttachmentsError extends Error {
-  /** `details`: only on recipient_not_member — the refused ids, comma-separated in to_user_ids order (gugu-supabase#242). */
+  /**
+   * `details`: on recipient_not_member, the refused ids, comma-separated in to_user_ids order (gugu-supabase#242); on
+   * upload_needed, the file kept on a device that its device uploads before it is copied (gugu-dev#2137).
+   */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
   /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
@@ -241,7 +244,7 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
 
 /**
  * An image's preview: a small image its sender uploads with no chat and offers for the original's bytes (`sha256`), so
- * any version of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
+ * any file of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
  */
 export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
   const drawer = previewDrawerFor(contentType)
@@ -457,7 +460,7 @@ function requireUploadSize(size: number, maximum: number, name = 'file'): void {
   if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
 }
 
-/** Ordinary and temporary uploads execute the same scoped provider plan; signing remains server-side. */
+/** One upload under a plan the server already gave; signing remains server-side. */
 export async function uploadAttachmentPlan(endpoint: AttachmentsEndpoint, form: AttachmentUploadPlan, file: { bytes: Uint8Array | Blob; name: string; contentType: string }, allowExisting = false, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal): Promise<void> {
   await uploadWithPermit(endpoint, form, file, allowExisting, new Map(), onProgress, signal)
 }
@@ -800,13 +803,13 @@ export interface CommitArgs {
   /** 图配文字:服务端接在信封后面(首尾空白去掉;空的就没有)。 */
   caption?: string
   /**
-   * The upload is this folder file's next version. `expected_updated_at`: the stamp the writer read it at, as given (a
-   * change since ⇒ refused, version_conflict, with the stamp now); `expected_version` only from a link that names a
-   * version (clients released before the stamp; gugu-dev#1865).
+   * The upload is this folder file's new content. `expected_updated_at`: the stamp the writer read it at, as given (a
+   * change since ⇒ refused, version_conflict, with the stamp now; gugu-dev#1865).
    */
   item_id?: string
-  expected_version?: number
   expected_updated_at?: string
+  /** A new file that refuses every change once sent (refused with `item_id`). */
+  read_only?: boolean
   /** How long this copy stays: part of its declaration (temporary | permanent); not given, the chat's rule. */
   keep?: FileKeep
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
@@ -818,11 +821,24 @@ export interface CommitArgs {
 /** The most files one send holds (the backend refuses a larger send_group_size); more files at once go as consecutive sends. */
 export const SEND_GROUP_MAX_FILES = 10
 
+/**
+ * One send's files as messages, written together (the server's chat.attachment_send): a reader receives the whole send
+ * at once. `files` are one send's, in order (one file is a send of one); answers their rows as `messages_view` has them,
+ * in the same order.
+ */
+export async function sendAttachments<Args extends { message_id: string }>(endpoint: AttachmentsEndpoint, route: 'commit' | 'forward' | 'share',
+  files: readonly Args[], signal?: AbortSignal): Promise<Record<string, unknown>[]> {
+  const answer = await call(endpoint, route, { files }, signal) as { messages?: (Record<string, unknown> | null)[] }
+  return files.map((file, index) => {
+    const message = answer.messages?.[index]
+    if (!message) throw new AttachmentsError(route, 500, 'failed', `no message came back for ${file.message_id}`)
+    return message
+  })
+}
+
 /** Sends the upload as an attachment message: the message row as `messages_view` has it. */
 export async function commitAttachment(endpoint: AttachmentsEndpoint, args: CommitArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'commit', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('commit', 500, 'failed', `no message came back for ${args.message_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'commit', [args]))[0]!
 }
 
 /**
@@ -859,17 +875,28 @@ export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: Owner
 }
 
 type PlaceArgs =
-  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep }
-  | { staging_key: string; item_id: string; expected_version?: number; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
+  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep; read_only?: boolean }
+  | { staging_key: string; item_id: string; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
 
-/** Puts the upload in a chat's folder — a new file, or (item_id) a new version of one: the item row, as the *_as functions answer. */
+/** Puts the upload in a chat's folder — a new file (`read_only`: one that refuses every change), or (item_id) new content for one: the item row, as the *_as functions answer. */
 export async function placeAttachment(endpoint: AttachmentsEndpoint, args: PlaceArgs): Promise<Record<string, unknown>> {
   const answer = await call(endpoint, 'place', { ...args }) as { item: Record<string, unknown> | null }
   if (!answer.item) throw new AttachmentsError('place', 500, 'failed', 'no item came back')
   return answer.item
 }
 
-interface ForwardArgs {
+/**
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
+ * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
+ * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ */
+export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
+  const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }
+  if (answer?.status !== 'stored' || answer.item_id !== args.item_id) throw new AttachmentsError('file-upload-settle', 500, 'failed', `${args.item_id} was not settled as stored`)
+  return answer as { status: 'stored'; item_id: string; updated_at: string }
+}
+
+export interface ForwardArgs {
   source_message_id: string
   message_id: string
   chat_id: string
@@ -885,15 +912,16 @@ interface ForwardArgs {
 
 /** Forwards an attachment message of the new kind (its own item in the target's folder, the same bytes): the new message row. */
 export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: ForwardArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'forward', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('forward', 500, 'failed', `no message came back for ${args.source_message_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'forward', [args]))[0]!
 }
 
-interface ShareArgs {
+export interface ShareArgs {
   item_id: string
-  /** A stored file's version (none = its current one); a text document is always sent as its text is now. */
-  version?: number | null
+  /**
+   * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in
+   * another chat the new file is read-only (it inherits a read-only source's either way).
+   */
+  read_only?: boolean
   message_id: string
   chat_id: string
   sender_user_id: string
@@ -902,13 +930,14 @@ interface ShareArgs {
   thread_root_id?: string | null
   /** The message's text under the file card (首尾空白去掉;空的就没有). */
   caption?: string
+  /** #2581 Files sent at once by reference: one id for the send and how many files it holds, as on commit and forward. */
+  send_group_id?: string
+  send_group_size?: number
 }
 
 /** Sends a file of a chat's folder by reference — no bytes from here; the one way a folder file becomes a file card: the new message row. */
 export async function shareAttachment(endpoint: AttachmentsEndpoint, args: ShareArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'share', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('share', 500, 'failed', `no message came back for ${args.item_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'share', [args]))[0]!
 }
 
 /** Shared authenticated transport for additional private attachment scopes. */

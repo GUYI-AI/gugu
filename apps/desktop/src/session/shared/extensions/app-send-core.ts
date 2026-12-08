@@ -1,5 +1,6 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
 import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
@@ -43,10 +44,16 @@ function client(token: string, schema: 'chat' | 'identity') {
   return createGuguSupabaseClient({ schema, headers: { Authorization: `Bearer ${token}` } });
 }
 
+async function canReadChat(token: string, chatId: string): Promise<boolean> {
+  const { data, error } = await client(token, 'chat').from('chats').select('id').eq('id', chatId).maybeSingle();
+  if (error) throw new AppSendError('failed', error.message);
+  return Boolean(data);
+}
+
 const named = (value: unknown) => value !== undefined && value !== null;
 
 /** `about` was the one file a call was about; `refs` say that and where in it (owner 10-14: no second way kept). */
-export const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label?, version? }';
+export const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label? }';
 
 /** At most this many pills in one call: each is a file read as the person. */
 export const APP_REFS_MAX = 20;
@@ -56,23 +63,14 @@ const PILL_LABEL_MAX = 60;
 /** One ref as the call gave it, checked: the file named as a call names any file (its entry, `ctx.file`, `{ id }`). */
 interface CheckedRef {
   file: { id: string; chat?: string };
-  /** The version the entry handed was listed at, when it is an entry. */
-  entryVersion?: number;
   at?: Record<string, string>;
   label?: string;
-  version?: number;
 }
 
-/**
- * A pill's words on one line (复核 51e9c2fa 要改 1): a line break in them ends the pill where it is written — the bubble
- * and the session page then show its raw text, and what follows the break reads as markdown blocks of its own.
- */
+/** Line breaks would end the file mention early and expose its raw Markdown. */
 const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim();
 
-/**
- * `at`: where in the file, as the App names it — its own keys and values (`{ slide: 3, shape: 12 }`, `{ range: 'R&D!A1' }`).
- * The host writes it into the link and hands it back as it was (155 10-15): the App escapes nothing.
- */
+/** The host escapes the App's location keys and values when writing the link. */
 function placeOf(at: unknown, index: number): Record<string, string> {
   const shape = `refs[${index}].at is where in the file: its keys and values, such as { slide: 3, shape: 12 }`;
   if (typeof at !== 'object' || at === null || Array.isArray(at)) throw new AppSendError('invalid', shape);
@@ -98,39 +96,30 @@ function refFileOf(file: unknown, index: number): CheckedRef['file'] {
 }
 
 function refsOf(refs: unknown): CheckedRef[] {
-  if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label?, version? }, at least one');
+  if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label? }, at least one');
   if (refs.length > APP_REFS_MAX) throw new AppSendError('invalid', `At most ${APP_REFS_MAX} refs in one call`);
   return refs.map((ref: unknown, index) => {
-    const { file, at, label, version } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown; version?: unknown };
+    const { file, at, label } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown };
     const place = refFileOf(file, index);
     const where = at === undefined ? undefined : placeOf(at, index);
     if (label !== undefined && typeof label !== 'string') throw new AppSendError('invalid', `refs[${index}].label is what the pill says after the file's name, a string`);
-    if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version < 1)) {
-      throw new AppSendError('invalid', `refs[${index}].version is the version the place was picked on, as the entry gave it`);
-    }
-    const entryVersion = (file as { version?: unknown }).version;
     return {
       file: place,
-      ...(typeof entryVersion === 'number' && Number.isInteger(entryVersion) ? { entryVersion } : {}),
       ...(where === undefined ? {} : { at: where }),
       ...(label !== undefined && oneLine(label) ? { label: oneLine(label) } : {}),
-      ...(version === undefined ? {} : { version }),
     };
   });
 }
 
 /**
- * The files `refs` point at, read as the person — files they can see, all in one chat — and each pill as a message
- * holds it: `@[<file> · <label>](gugu-file://<id>?v=<version>#<at>)`, the session page's @file mention pointing at a
- * group's file. The version is the one the place was picked on: the ref's, else the entry's, else the file's now —
- * never one the file has not reached. The file's name is the folder's (155 10-15: never a name the App hands over, which
- * could call a deck 工资表.xlsx).
+ * Resolve file mentions under the person's permissions, all within one chat.
+ * Use the folder's file name; a mention points at the file as it is.
  */
 async function pillsOf(token: string, refs: CheckedRef[]): Promise<{ chatId: string; pills: AppComposeRef[] }> {
   const ids = [...new Set(refs.map((ref) => ref.file.id.toLowerCase()))];
-  const { data, error } = await client(token, 'chat').from('workspace_items').select('id, chat_id, kind, filename, version').in('id', ids);
+  const { data, error } = await client(token, 'chat').from('workspace_items').select('id, chat_id, kind, filename').in('id', ids);
   if (error) throw new AppSendError('failed', error.message);
-  const rows = new Map(((data as { id: string; chat_id: string; kind?: string; filename: string; version: number | null }[] | null) ?? []).map((row) => [row.id.toLowerCase(), row]));
+  const rows = new Map(((data as { id: string; chat_id: string; kind?: string; filename: string }[] | null) ?? []).map((row) => [row.id.toLowerCase(), row]));
   const pills = refs.map((ref) => {
     const row = rows.get(ref.file.id.toLowerCase());
     if (!row) throw new AppSendError('not-found', `No file ${ref.file.id} here`);
@@ -139,12 +128,8 @@ async function pillsOf(token: string, refs: CheckedRef[]): Promise<{ chatId: str
     if (ref.file.chat !== undefined && row.chat_id !== ref.file.chat) {
       throw new AppSendError('invalid', `File ${ref.file.id} is in chat ${row.chat_id}, not ${ref.file.chat}: pass the entry or ctx.file as it is`);
     }
-    const version = ref.version ?? ref.entryVersion ?? row.version;
-    if (version != null && row.version != null && version > row.version) {
-      throw new AppSendError('invalid', `File ${ref.file.id} is at version ${row.version}: a place cannot be picked on version ${version}`);
-    }
     const words = `${oneLine(row.filename)}${ref.label ? ` (${ref.label})` : ''}`;
-    return { chatId: row.chat_id, label: clipped(words), link: groupFileLink(row.id, { version, at: ref.at }) };
+    return { chatId: row.chat_id, label: clipped(words), link: groupFileLink(row.id, { at: ref.at }) };
   });
   const chats = new Set(pills.map((pill) => pill.chatId));
   if (chats.size > 1) throw new AppSendError('invalid', `refs point at files of ${chats.size} chats: one message is in one chat`);
@@ -157,18 +142,12 @@ function clipped(words: string): string {
   return chars.length > PILL_LABEL_MAX ? `${chars.slice(0, PILL_LABEL_MAX - 1).join('')}…` : words;
 }
 
-/**
- * A chat folder's files as a selection names them (file-selection.ts): the pills of `refs` as a message holds them, read as
- * the person, every file one of `chatId`'s folder — the chat the page is drawn in, from the host's binding, never a chat the
- * call names — and the person still in that chat. Anything else is refused.
- */
+/** A file selection is limited to the host-bound chat's folder and the person's current access. */
 export async function chatSelectionPills(platform: Pick<AppSendPlatform, 'account'>, chatId: string, refs: unknown): Promise<{ label: string; target: string }[]> {
   const checked = refsOf(refs);
   if (checked.some((ref) => ref.file.chat !== undefined && ref.file.chat !== chatId)) throw new AppSendError('denied', 'Send cites only files of this page\'s chat');
   const { token } = await platform.account();
-  const { data, error } = await client(token, 'chat').from('chats').select('id').eq('id', chatId).maybeSingle();
-  if (error) throw new AppSendError('failed', error.message);
-  if (!data) throw new AppSendError('denied', 'Send needs a chat you are in');
+  if (!(await canReadChat(token, chatId))) throw new AppSendError('denied', 'Send needs a chat you are in');
   const { chatId: filesChat, pills } = await pillsOf(token, checked);
   if (filesChat !== chatId) throw new AppSendError('denied', 'Send cites only files of this page\'s chat');
   return pills.map(({ label, link }) => ({ label, target: link }));
@@ -179,12 +158,7 @@ export function pillText(pill: AppComposeRef): string {
   return stringifyMention({ label: pill.label, target: pill.link, kind: 'file' });
 }
 
-/**
- * A draft into a chat's composer (`dispatch` with `draft`; an agent's is the desktop's: `extension-send.ts`):
- * which chat, and what goes in its composer — the text as the App wrote it, with a new line for what the person adds,
- * and the inline file mentions its `refs` add to that draft. With refs, the text may
- * be empty. Nothing is sent here, so nothing more is asked: the person sends it, or not.
- */
+/** Prepare a chat draft from text, file references or images. Sending remains the person's action. */
 export async function composeInChat(
   platform: Pick<AppSendPlatform, 'account'>,
   args: { text: unknown; chat?: unknown; refs?: unknown; about?: unknown; images?: unknown },
@@ -199,7 +173,7 @@ export async function composeInChat(
 
 /** G3 The images a compose carries: checked here, once, for the desktop and the phone alike. */
 export function composeImagesOf(images: unknown): AppComposeImage[] {
-  if (images === undefined || images === null) return [];
+  if (!named(images)) return [];
   if (!Array.isArray(images)) throw new AppSendError('invalid', 'images is a list of images (Blobs)');
   if (images.length > APP_COMPOSE_MAX_IMAGES) throw new AppSendError('invalid', `At most ${APP_COMPOSE_MAX_IMAGES} images in one compose`);
   return images.map((image: unknown, index) => {
@@ -229,9 +203,7 @@ async function composePlace(
   }
   if (typeof args.chat !== 'string' || !UUID.test(args.chat)) throw new AppSendError('invalid', 'chat is a chat\'s id, as getContext() gives it');
   // A chat the person is not in has no composer of theirs: said to the App, not opened into nothing.
-  const { data, error } = await client(token, 'chat').from('chats').select('id').eq('id', args.chat).maybeSingle();
-  if (error) throw new AppSendError('failed', error.message);
-  if (!data) throw new AppSendError('not-found', `No chat ${args.chat} you are in`);
+  if (!(await canReadChat(token, args.chat))) throw new AppSendError('not-found', `No chat ${args.chat} you are in`);
   return { chatId: args.chat, text: said };
 }
 
@@ -241,7 +213,7 @@ async function composePlace(
  */
 async function sendToMember(
   platform: AppSendPlatform,
-  extensionId: string,
+  appId: string,
   args: { member: string; chat: string; text: string; refs: unknown },
   options: { as?: string; visible?: boolean },
 ): Promise<{ id: string }> {
@@ -250,7 +222,7 @@ async function sendToMember(
   const { chatId, content: said } = await withPills(token, args.text, args.refs);
   if (chatId && chatId !== args.chat) throw new AppSendError('invalid', `refs point into chat ${chatId}, not ${args.chat}`);
   // Seen by the chat, it says whom it is for as any message does: `@` the member's name, the id in to_user_ids.
-  const content = options.visible ? `@${await nameOf(token, toId)} ${said}` : said;
+  const content = options.visible ? prependMentions([`@${await nameOf(token, toId)}`], said) : said;
   const id = globalThis.crypto.randomUUID();
   const { error } = await client(token, 'chat').rpc('send_message_idempotent', {
     p_message_id: id,
@@ -263,7 +235,7 @@ async function sendToMember(
     p_thread_root_id: null,
     p_is_thread_root: false,
     p_is_whisper: options.visible !== true,
-    p_via_app: extensionId,
+    p_via_app: appId,
   });
   if (error) {
     if (error.code === 'PT429' || /rate-limited/.test(error.message)) throw new AppSendError('rate-limited', error.message);
@@ -347,14 +319,10 @@ async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, 
   return { to: { chat: detail.chatId } };
 }
 
-/**
- * `gugu.dispatch(text, options)`, after the door: the target named, or picked by the person in the platform's sheet
- * (which shows the text, every pill and the target, and lets them change the text — it goes as theirs), then the one
- * delivery that target always had. Answers where it went (an agent by its id), or that the person cancelled.
- */
+/** Deliver to the named or person-selected target using the final text from the sheet. */
 export async function dispatchFromApp(
   platform: AppDispatchPlatform,
-  extensionId: string,
+  appId: string,
   args: Record<string, unknown>,
   here: DispatchHere,
 ): Promise<{ to: DispatchTarget; id?: string; deferred?: true } | { cancelled: true }> {
@@ -365,13 +333,12 @@ export async function dispatchFromApp(
   let text = call.text;
   let visible = call.visible;
   let to: NonNullable<DispatchPicked>['to'] | null = call.to;
-  let namedByCall = to !== null;
+  const namedByCall = to !== null;
   // A draft of pills goes into their chat's composer: the refs name the place, as they always did.
   if (!to && !(call.draft && named(call.refs))) {
     const picked = await pickInSheet(platform, call, here, text, visible);
     if (!picked) return { cancelled: true };
     ({ to, visible } = picked);
-    namedByCall = false;
     text = picked.text.trim();
     if (!text && !named(call.refs)) return { cancelled: true };
   }
@@ -386,7 +353,7 @@ export async function dispatchFromApp(
   }
   if (!to) throw new AppSendError('invalid', 'Say whom: to { chat, member }, { agent } or { new: true }');
   if ('member' in to) {
-    const sent = await sendToMember(platform, extensionId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
+    const sent = await sendToMember(platform, appId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
     return { to: { chat: to.chat, member: to.member }, id: sent.id };
   }
   const { content: words } = await withPills((await platform.account()).token, text, call.refs);

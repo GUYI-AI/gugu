@@ -1,12 +1,11 @@
 import z from 'zod';
-import { GUGU_PERMISSION_MODES, turnFileRefSchema, promptInputSchema } from '@gugu/session-core/acp/client';
+import { GUGU_PERMISSION_MODES, promptInputSchema } from '@gugu/session-core/acp/client';
 import { defineVersionedSchema } from '@shared/lib/versioned-schema/versioned-schema';
 import { linkedIssue } from '../linked-issue';
-import { sessionContextChoiceSchema } from './session-config';
+import { sessionModelFields, sessionStartupFields } from './session-config';
 
 const initialQueuePromptSchema = z.object({
   text: z.string(),
-  files: z.array(turnFileRefSchema).optional(),
   hiddenContext: z.string().optional(),
   origin: promptInputSchema.shape.origin.unwrap(),
 });
@@ -35,24 +34,15 @@ const v1Schema = z.object({
       origin: z
         .discriminatedUnion('kind', [
           z.object({ kind: z.literal('create'), firstUtterance: z.string() }),
-          z.object({ kind: z.literal('import'), providerSessionId: z.string() }),
+          z.object({ kind: z.literal('import'), providerSessionId: z.string(), recordPath: z.string().optional() }),
         ])
         .optional(),
-      /** Product surface that originated this startup intent. */
-      startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
-      /** Stable id for a startup-delivered first user message. */
-      initialMessageId: z.string().optional(),
-      /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
-      taskChatId: z.string().optional(),
+      ...sessionStartupFields,
       /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
       initialPrompt: z.string().optional(),
       /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
       initialQueue: z.array(initialQueuePromptSchema).optional(),
-      model: z.string().optional(),
-      /** Reasoning-effort level picked alongside the model. Absent for effort-less models. */
-      effort: z.string().optional(),
-      fastMode: z.boolean().optional(),
-      contextChoice: sessionContextChoiceSchema.optional(),
+      ...sessionModelFields,
       /**
        * composer 里选中的「咕咕提供的模型」。**三态**,完整口径见
        * `@shared/core/agents/platform-model` 的 SessionPlatformModel:

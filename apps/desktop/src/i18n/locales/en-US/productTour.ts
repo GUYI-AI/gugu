@@ -5,7 +5,6 @@ export default {
   "previous": "Back",
   "next": "Next",
   "done": "Done",
-  "saveFailed": "Could not save tour progress. Try again.",
   "featureHeader": "Three common features",
   "featuresProgress": "Feature films ({{current}}/{{total}})",
   "filmProgress": "Film progress",
@@ -14,8 +13,12 @@ export default {
   "pause": "Pause",
   "replay": "Replay",
   "retry": "Retry",
-  "filmFailed": "The film cannot play right now. Try again.",
   "close": "Close",
+  "star": {
+    "title": "Tour complete",
+    "body": "If you like Gugu, a star on GitHub helps more people discover it.",
+    "star": "Star on GitHub"
+  },
   "steps": {
     "assistant": {
       "title": "Gugu: your assistant",
@@ -25,13 +28,13 @@ export default {
       "title": "Create agent",
       "body": "Describe what you need in one line to create an agent. New agents appear in the list on the left."
     },
-    "tasksSample": {
-      "title": "Projects: one thing at a time",
-      "body": "Open the sample project on the left, or choose Next to continue."
+    "group": {
+      "title": "Groups: one per project",
+      "body": "Put people, agents, devices and folders in the same group."
     },
     "chats": {
       "title": "Chats",
-      "body": "Agents, groups, projects and contacts appear in one list, sorted by latest activity. Items that need you show a red number."
+      "body": "Agents, groups and contacts appear in one list, sorted by latest activity. Items that need you show a red number."
     },
     "contacts": {
       "title": "Contacts: find collaborators",
@@ -46,11 +49,28 @@ export default {
       "body": "Check your credits and adjust the app."
     }
   },
+  "group": {
+    "endGuide": "End guide",
+    "build": {
+      "menu": { "title": "Start a group", "body": "Click +, then choose New group chat." },
+      "name": { "title": "Name the group", "body": "Name it after the work. You can change it anytime." },
+      "members": { "title": "Add members", "body": "Add agents or contacts. You can skip this for now." }
+    },
+    "inside": {
+      "agent": { "title": "Create an agent in the group", "body": "It joins as a member, and anyone can @ it to give it work." },
+      "mention": { "title": "@ an agent to hand off work", "body": "Type @, pick an agent and say what needs doing." },
+      "topic": { "title": "One topic per piece of work", "body": "Have the agent open a topic; progress and discussion stay in it." },
+      "details": { "title": "Click the group name for details", "body": "Add people and folders from the details." }
+    },
+    "doneTitle": "Group tour complete",
+    "doneBody": "To see it again: Settings → Help & tour.",
+    "addMembers": "Add members"
+  },
   "help": {
     "label": "Help & tour",
     "resume": "Continue the tour {{current}} / {{total}}",
     "restart": "Start the tour over",
-    "films": "Watch feature films"
+    "group": "Group tour"
   },
   "feature": {
     "split": {

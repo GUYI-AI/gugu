@@ -67,3 +67,13 @@ it('tracks exact-edge entry and exit before and after the reading line', async (
     await vi.waitFor(() => expect(harness.container.querySelector('nav')?.getAttribute('data-reading-turn')).toBe(expected));
   }
 });
+
+it('at the bottom the turn being read is the last one; a row short of it, the reading line decides again', async () => {
+  // 白石 2026-12-05: the reading line sits near the top, so once scrolled to the end the last turns never reach it.
+  const scroller = await mount();
+  const end = scroller.scrollHeight - scroller.clientHeight;
+  await act(async () => { scroller.scrollTop = end; });
+  await vi.waitFor(() => expect(harness.container.querySelector('nav')?.getAttribute('data-reading-turn')).toBe('turn-63'));
+  await act(async () => { scroller.scrollTop = end - 80; });
+  await vi.waitFor(() => expect(harness.container.querySelector('nav')?.getAttribute('data-reading-turn')).toBe('turn-61'));
+});

@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -35,7 +36,7 @@ const sessionBundle = codebuddySessionBundleDescriptor satisfies SessionBundleDe
  * CodeBuddy Code —— 腾讯的终端 agent。命令行、hooks、settings、stream-json 的形状几乎就是 Claude Code,
  * 实现是它自己的(原生 ACP、自己的转录格式)。调研与实测在 2026-10-19。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codebuddy',
     name: 'CodeBuddy',
@@ -62,10 +63,7 @@ export const plugin = definePlugin(
       kind: 'selectable',
       effortOptions: {
         minimal: { name: '最低', description: '几乎不做额外推理' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
       },
     },
@@ -80,12 +78,13 @@ export const plugin = definePlugin(
        * 留在旧模型上,而平台令牌在网关上只白名单一个 ⇒ 按新模型重新物化 `--settings` 文档(所有槽位一起)再
        * `session/load`:实测换进程后 `session/load` 跟随新的 `CODEBUDDY_MODEL`(读回 model-b、下一轮请求也是 model-b)。
        *
-       * 忙时一律 `reject`:运行中改配置这一层没量过,❌ 先声明更松的。
+       * 一轮在跑时(#4846 矩阵,codebuddy 2.189.0,按效果量):effort 当轮下一个请求就带上 ⇒ `apply`;
+       * permission 切到 plan 后这一轮的写文件照跑,plan 提示从下一轮才有 ⇒ 当场发,下一轮用上。
        */
       liveSettings: {
-        model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none', allowStartupDowngrade: true },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     /**

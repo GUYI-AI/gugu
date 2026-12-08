@@ -93,7 +93,7 @@ async function openLink(links: Pick<HeldFileSshLinks, 'open'>, deviceId: string)
  */
 export async function openProjectFileStream(revision: FileRevision, line: StreamLine, progress?: FileContext['progress']): Promise<FileBytes> {
   requireFileRevision(revision)
-  const ref = { item_id: revision.item_id!, version: revision.version! }
+  const ref = { item_id: revision.item_id! }
   return openLinkStream(line, PROJECT_FILE_STREAM, (offset, stream, etag) => ({ ref, offset, stream, ...(etag ? { etag } : {}) }), { size: revision.size_bytes }, progress)
 }
 
@@ -128,7 +128,7 @@ function streamHead(message: unknown, type: string, stream: string): StreamVersi
  * A link that drops, or a stream that stalls, starts again from the bytes already here, pinned to the head's version.
  * Sequential reads only, as its consumers do.
  */
-export function openLinkStream(line: StreamLine, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>,
+function openLinkStream(line: StreamLine, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>,
   pin: { size?: number; etag?: string }, progress?: FileContext['progress'], from = 0): Promise<LinkStream> {
   const pieces: Buffer[] = []
   let version: StreamVersion | null = null
@@ -179,9 +179,11 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
             if (reply?.requestId !== requestId) return
             // An answer that is an error is the machine refusing this read (its streamer threw: changed, gone, outside,
             // denied): said at once, never retried as if the line had dropped. A dropped link answers nothing (onClosed).
+            // The refusal keeps its code: a link to a server below MIN_SERVER_PROTOCOL answers `server_outdated` itself
+            // (ssh-link.ts), and the preview says that one as "update Gugu there".
             if (reply.error) return finish(/changed/i.test(reply.error.message ?? '')
               ? new Error('Local file changed during read') : !here && OLD_SERVER_REFUSAL.test(reply.error.message ?? '') ? serverOutdated()
-                : new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`))
+                : Object.assign(new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`), reply.error.code ? { code: reply.error.code } : {}))
             finish(here && received === here.size ? 'done' : new Error('File stream ended before its size'))
           },
           onClosed() { finish('again') },
@@ -193,9 +195,8 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
           if (result !== 'done') send(`${type}.cancel`, { stream })
           if (result instanceof Error) reject(result); else resolve(result)
         }
-        const sent = line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
-          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })
-        if (!sent) finish('again')
+        if (!line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
+          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })) finish('again')
       })
       if (outcome === 'done') break
     }
@@ -207,7 +208,7 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
     if (offset !== consumed) throw new Error('A file stream is read front to back')
     while (buffered < length) {
       if (failure) throw failure
-      if (finished && buffered < length) throw new Error('File stream ended before its size')
+      if (finished) throw new Error('File stream ended before its size')
       await new Promise<void>(resolve => { wake = resolve })
     }
     const out = new Uint8Array(length)

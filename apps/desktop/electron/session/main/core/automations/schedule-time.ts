@@ -66,7 +66,7 @@ export function resolveScheduleTrigger(
   let atMs: number | undefined;
   try {
     // croner 把不带偏移的 ISO 按 timezone 读、带偏移的按偏移读(10.0.1 实测);from = 0 让过去的时刻也读得出来。
-    atMs = new Cron(`${match[1]}${match[2] ?? ':00'}${match[3] ?? ''}`, { timezone: tz })
+    atMs = new Cron(`${match[1]}${match.at(2) ?? ':00'}${match.at(3) ?? ''}`, { timezone: tz })
       .nextRun(new Date(0))
       ?.getTime();
   } catch {

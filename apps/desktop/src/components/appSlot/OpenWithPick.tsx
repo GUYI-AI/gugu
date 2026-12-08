@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { noteOpenWithDefault, useInstalledApps, type InstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { noteOpenWithDefault, useInstalledApps, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { ReadingSlot } from '../ui/ReadingSlot'
 import type { AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf, openWithKey, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
@@ -45,7 +45,7 @@ function OpenWithChoices({ detail, onPick, onCancel, testId = 'group-app-open-wi
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
       {/* The name as the file list says it (摩擦单 F73 / F39), not the raw one with the suffix it is claimed by. */}
-      <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">
+      <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">
         {t('chatArea.openWith.title', { name: displayNameOf(detail.name, detail.choice.suffix) })}
       </div>
       {detail.choice.candidates.map((candidate) => (

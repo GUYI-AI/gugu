@@ -29,6 +29,8 @@ const SINGLE: ChatLayout = { preset: 'single', userGutter: 0 };
 const DOUBLE: ChatLayout = { preset: 'double', userGutter: GUTTER };
 
 const SHORT: ChatMessage = { kind: 'message', id: 'u-short', role: 'user', text: 'Hello, can you help me?' };
+const KEPT = '83f78a54-dd2e-464e-a3f2-63830653f64c';
+const BRIEF = 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11';
 const LONG: ChatMessage = {
   kind: 'message',
   id: 'u-long',
@@ -224,7 +226,7 @@ describe('user message × layout preset contract (#4874)', () => {
 /**
  * 正文里的 `@[name](path)` 是引用:路径绝对也好、相对也好,都留在正文里画成胶囊,不升格成附件条上的
  * 一枚 chip(11-14 owner:引用文件那条消息「有点粗糙然后 layout 也不对」)。附件条只画结构化的附件
- * (`attachments` / `files`,11-01 起附件都走这条)。更早那些靠绝对路径送达的附件,如今也是正文里一枚胶囊。
+ * (`attachments`,以及正文末尾链到文件夹文件的那几行)。更早那些靠绝对路径送达的附件,如今也是正文里一枚胶囊。
  */
 describe('a cite stays in the words; the strip draws attachments only', () => {
   it.each([
@@ -254,45 +256,69 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     }
   });
 
-  it('a picture placed in the words is drawn above them at the size it was sent with, the words without its place; measure === offsetHeight', async () => {
-    const file = (itemId: string, name: string, imageDimensions?: { width: number; height: number }) =>
-      ({ itemId, version: 1, name, mimeType: 'image/png', sizeBytes: 1, ...(imageDimensions ? { imageDimensions } : {}) });
-    const item = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user',
-      text: 'First: ![Image 1](gugu-file://red?v=1) then: ![Image 2](gugu-file://blue?v=1)',
-      files: [file('red', 'red.png', { width: 1600, height: 900 }), file('blue', 'blue.png', { width: 300, height: 1200 }), file('kept', 'kept.png')],
-      // The agent's echo carries the same pictures as images, by the file's name.
-      attachments: [{ id: 'acp-0', name: 'red.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }, { id: 'acp-1', name: 'blue.png' }] });
-    expect(item.text).toBe('First: then:');
-    expect(item.attachments?.map(file => [file.name, file.imageDimensions])).toEqual([
-      ['red.png', { width: 1600, height: 900 }], ['blue.png', { width: 300, height: 1200 }], ['kept.png', undefined]]);
+  it('a picture still being read is an empty frame, not the broken-picture mark; the mark only once its read came back with nothing', async () => {
+    const reads = new Map<string, (url: string | null) => void>();
+    const commands: ChatCommands = { resolveAttachment: (file) => new Promise((done) => reads.set(file.id, done)) };
+    const theme = buildChatTheme(DEFAULT_CONFIG, DOUBLE);
+    const caches = createChatCaches();
+    const measureCtx: MeasureCtx = { theme, width: WIDTH, isCollapsed: () => false, expanded: () => false, caches, expandedId: null };
+    const item = normalizeMessage({ kind: 'message', id: 'u-sending', role: 'user', text: 'hello',
+      attachments: [{ id: 'sent-1', name: 'sent.png' }, { id: 'lost-1', name: 'lost.png' }] });
+    const host = document.createElement('div');
+    host.style.width = `${WIDTH}px`;
+    host.dataset.chatLayout = DOUBLE.preset;
+    document.body.appendChild(host);
+    const Comp = messageUnitDef.Render;
+    const dispose = render(() => (
+      <ThemeContext.Provider value={() => theme}>
+        <CachesContext.Provider value={caches}>
+          <CommandsContext.Provider value={() => commands}>
+            <Comp data={item} ctx={{ viewState: { isCollapsed: () => false }, measureCtx: () => measureCtx }} vars={messageUnitDef.vars!} />
+          </CommandsContext.Provider>
+        </CachesContext.Provider>
+      </ThemeContext.Provider>
+    ), host);
+    const chips = () => [...host.querySelectorAll<HTMLElement>('[data-attachment-chip]')].map((chip) =>
+      chip.querySelector('img') ? 'picture' : chip.querySelector('.gg-file-row-icon svg') ? 'broken' : 'frame');
+    try {
+      await nextPaint();
+      expect(chips()).toEqual(['frame', 'frame']);
+      reads.get('sent-1')!('data:image/png;base64,iVBORw0KGgo=');
+      reads.get('lost-1')!(null);
+      await nextPaint();
+      expect(chips()).toEqual(['picture', 'broken']);
+    } finally {
+      dispose();
+      host.remove();
+    }
+  });
+
+  it('a picture placed in the words and each file linked after them are drawn above the words, at their files\' sizes once read; measure === offsetHeight', async () => {
+    const text = `First: ![Image 1](gugu-file://red) then: ![Image 2](gugu-file://blue)\n\n[kept.png](gugu-file://${KEPT})`;
+    const unread = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text });
+    expect(unread.text).toBe('First: then:');
+    expect(unread.attachments?.map(file => [file.id, file.name, file.kind])).toEqual([
+      ['gugu-file://red', 'Image 1', 'image'], ['gugu-file://blue', 'Image 2', 'image'], [`gugu-file://${KEPT}`, 'kept.png', 'image']]);
+    // The host read two of the three files' pixel sizes (`folderFileSize`); the third keeps the unknown size's box.
+    const sizes = new Map([['red', { width: 1600, height: 900 }], ['blue', { width: 300, height: 1200 }]]);
+    const read = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text }, undefined, itemId => sizes.get(itemId));
+    expect(read.attachments?.map(file => file.imageDimensions)).toEqual([{ width: 1600, height: 900 }, { width: 300, height: 1200 }, undefined]);
     for (const layout of [DOUBLE, SINGLE]) {
-      const mounted = await mountUser(item, layout);
       // A chat bubble's picture: its proportions inside 280 × 280; one of unknown size gets a box 160 high.
+      expect((await mountUser(unread, layout)).boxes).toEqual([[280, 160], [280, 160], [280, 160]]);
+      const mounted = await mountUser(read, layout);
       expect(mounted.boxes).toEqual([[280, 158], [70, 280], [280, 160]]);
       expect(mounted.text).not.toContain('Image 1');
       expect(mounted.computed).toBe(mounted.dom);
     }
-    const unsent = normalizeMessage({ kind: 'message', id: 'u-other', role: 'user', text: 'See ![Image 1](gugu-file://other?v=1)' });
-    expect(unsent.text).toBe('See ![Image 1](gugu-file://other?v=1)');
   });
 
-  it('two pastes of one name each keep their own size, echoed or not', () => {
-    const file = (itemId: string, width: number, height: number) =>
-      ({ itemId, version: 1, name: 'image.png', mimeType: 'image/png', sizeBytes: 1, imageDimensions: { width, height } });
-    const files = [file('wide', 1600, 900), file('tall', 300, 1200)];
-    const text = '![Image 1](gugu-file://wide?v=1)![Image 2](gugu-file://tall?v=1)';
-    const echoed = normalizeMessage({ kind: 'message', id: 'u-echo', role: 'user', text, files,
-      attachments: [{ id: 'acp-0', name: 'image.png' }, { id: 'acp-1', name: 'image.png' }] });
-    expect(echoed.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['acp-0', { width: 1600, height: 900 }], ['acp-1', { width: 300, height: 1200 }]]);
-    // One echo of the two: the other file is still drawn, with its own size.
-    const half = normalizeMessage({ kind: 'message', id: 'u-half', role: 'user', text, files, attachments: [{ id: 'acp-0', name: 'image.png' }] });
-    expect(half.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['acp-0', { width: 1600, height: 900 }], ['gugu-file://tall?v=1', { width: 300, height: 1200 }]]);
-    const live = normalizeMessage({ kind: 'message', id: 'u-live', role: 'user', text, files });
-    expect(live.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['gugu-file://wide?v=1', { width: 1600, height: 900 }], ['gugu-file://tall?v=1', { width: 300, height: 1200 }]]);
-    expect(live.text).toBe('');
+  it('a folder file is drawn once by its link; the record\'s own pictures are drawn beside it, not matched by name', () => {
+    const [wide, tall] = ['5d7f3c1a-0b2e-4c6d-8e9f-1a2b3c4d5e6f', '6e8a4d2b-1c3f-4d7e-9fa0-2b3c4d5e6f70'];
+    const text = `![Image 1](gugu-file://${wide})\n\n[image.png](gugu-file://${wide})\n[image.png](gugu-file://${tall})`;
+    const item = normalizeMessage({ kind: 'message', id: 'u-once', role: 'user', text, attachments: [{ id: 'acp-0', name: 'image.png' }] });
+    expect(item.attachments?.map(each => each.id)).toEqual(['acp-0', `gugu-file://${wide}`, `gugu-file://${tall}`]);
+    expect(item.text).toBe('');
   });
 
   it('draws each comment sent beside the words as a row naming its place and comment; measure === offsetHeight', async () => {
@@ -318,13 +344,13 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
   });
 });
 
-it('projects a task file reference as a file row that opens through its folder link, without changing the raw caption', () => {
-  const item = normalizeMessage({ ...SHORT, files: [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] });
+it('projects a file linked after the words as a file row that opens through its folder link, the words without the line', () => {
+  const item = normalizeMessage({ ...SHORT, text: `${SHORT.text}\n\n[brief.txt](gugu-file://${BRIEF})` });
   expect(item.text).toBe(SHORT.text);
-  expect(item.attachments).toEqual([{ id: 'gugu-file://brief?v=1', href: 'gugu-file://brief?v=1', name: 'brief.txt', kind: 'file' }]);
+  expect(item.attachments).toEqual([{ id: `gugu-file://${BRIEF}`, href: `gugu-file://${BRIEF}`, name: 'brief.txt', kind: 'file' }]);
 });
 
-it('projects a task image reference as an image the host can resolve', () => {
-  const item = normalizeMessage({ ...SHORT, files: [{ itemId: 'shot', version: 2, name: 'shot.jpg', mimeType: 'image/jpeg', sizeBytes: 3 }] });
-  expect(item.attachments).toEqual([{ id: 'gugu-file://shot?v=2', href: 'gugu-file://shot?v=2', name: 'shot.jpg', kind: 'image' }]);
+it('projects a linked image file as an image the host can resolve', () => {
+  const item = normalizeMessage({ ...SHORT, text: `${SHORT.text}\n\n[shot.jpg](gugu-file://${KEPT})` });
+  expect(item.attachments).toEqual([{ id: `gugu-file://${KEPT}`, href: `gugu-file://${KEPT}`, name: 'shot.jpg', kind: 'image' }]);
 });

@@ -35,14 +35,9 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
   return { loaded, refs: record.item?.kind === 'tool_call' ? contextToolRefs(record.item.name, record.item.input) : [] }
 }
 
-// Codex 的本机会话：`~/.codex/sessions/<年>/<月>/<日>/rollout-<时间>-<sessionId>.jsonl`。
-// 与 claude 的两处结构差异：
-//  ① 元信息只在**一条** `session_meta` 记录里（实测 d15 上 24 份 rollout，每份恰好一条），
-//     不像 claude 每行都带；
-//  ② 对话在 `response_item` 的 `payload` 里，用 `input_text` / `output_text` 分收发。
-//
-// 「记录里的一行是什么意思」只有 `readCodexRecord` 这一份：导入清单（下面的 readFrame）与会话页时间线
-// （session-core 的 codex-jsonl 记录源）都从它取，各自只做自己那一层映射。
+// 24 份真实 rollout 各只有一条 session_meta，不能像 Claude 那样逐行寻找通用元数据。
+// 导入清单和会话时间线共用 readCodexRecord。每份 rollout 有一条 session_meta，
+// 对话在 response_item 的 payload 中，以 input_text / output_text 区分收发。
 
 export type CodexRecordItem =
   | { kind: 'text'; role: 'user' | 'assistant'; text: string; id?: string }
@@ -52,6 +47,7 @@ export type CodexRecordItem =
   | { kind: 'file_change'; id: string; failed: boolean; changes: Array<{ path: string; kind: { type: 'add' | 'delete' } | { type: 'update'; move_path: string | null }; diff: string }> }
   | { kind: 'subagent'; id: string; threadId: string; name: string; activity: string }
   | { kind: 'mcp_call'; id: string; call: Record<string, unknown>; failed: boolean }
+  | { kind: 'image_generation'; id: string; status: 'in_progress' | 'completed' | 'failed'; result?: unknown; savedPath?: unknown }
   /** A context compaction Codex completed (`item_completed` `ContextCompaction`): `/compact` and automatic alike. */
   | { kind: 'compaction'; id: string }
 
@@ -115,21 +111,16 @@ function blockTexts(blocks: unknown): string[] {
   })
 }
 
-/**
- * 判失败只认 codex **自己写下来的**结论，❌ 不去猜 stderr 有没有内容。
- * 拿不准就报 completed：把成功的调用染红比漏掉一次失败更难查（红了以后没人再信这个标记）。
- */
+/** 只有明确的失败标记或退出码才能把调用判为失败。 */
 function failedFromOutput(payload: Record<string, unknown>): boolean {
   if (payload.success === false) return true
   const structured = asRecord(payload.output)
   if (structured?.success === false) return true
   const metadata = asRecord(structured?.metadata)
   if (typeof metadata?.exit_code === 'number' && metadata.exit_code !== 0) return true
-  if (typeof payload.output === 'string') {
-    const match = /^Exit code:\s*(\d+)/m.exec(payload.output)
-    if (match && match[1] !== '0') return true
-  }
-  return false
+  if (typeof payload.output !== 'string') return false
+  const exitCode = /^Exit code:\s*(\d+)/m.exec(payload.output)?.[1]
+  return exitCode !== undefined && exitCode !== '0'
 }
 
 /** A response_item message: user or assistant text (developer/system turns are injected runtime context). */
@@ -148,7 +139,8 @@ function readToolCallItem(payload: Record<string, unknown>): CodexRecordItem | n
   const bare = nonEmptyString(payload.name)
   // An MCP tool is recorded as `namespace: "mcp__<server>"` + its bare name; `mcp__<server>__<tool>` is the title shape the reducer reads as MCP.
   const namespace = nonEmptyString(payload.namespace)
-  const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}` : bare
+  const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}`
+    : bare === 'imagegen' && namespace === 'image_gen' ? 'image_gen.imagegen' : bare
   return id && name ? { kind: 'tool_call', id, name, input: payload.arguments ?? payload.input, ...(namespace === 'collaboration' ? { namespace } : {}) } : null
 }
 
@@ -200,15 +192,9 @@ function readMcpCall(item: Record<string, unknown>): Extract<CodexRecordItem, { 
   return id ? { kind: 'mcp_call', id, call: item, failed: item.status !== 'completed' } : null
 }
 
-/**
- * codex 把同一句话记两遍：`response_item`（喂给模型的历史）和 `event_msg`（给 TUI 看的事件）。
- * 本机 40 份 rollout 实测：`response_item/message` role=assistant 与 `event_msg/agent_message`
- * 都是 242 条，一一对应。两条都收就是每句话说两遍，所以内容**只认 response_item 这一路**，
- * event_msg 里只取 response_item 表达不了的东西：原生文件操作、子代理活动、回合起止（本机一份 54MB 真 rollout 实测
- * `task_started` 18 次 / `task_complete` 17 次 / `turn_aborted` 1 次，数得上）,以及 code mode 的 `exec` 脚本里调的
- * MCP 工具:模型那一路只记下 `exec` 和它的脚本输出,哪个服务器的哪个工具、参数和结果只在 `McpToolCall` 这一条里
- * (2026-11 gpu 与 mac1 上的真 rollout:每条 MCP 调用都是 `exec-…` id,没有一条对得上模型的 call_id)。
- */
+// response_item 和 event_msg 都记录了对话正文。取前者避免重复，将后者用于回合边界、
+// 原生文件操作、子代理活动和 code mode 中只由 McpToolCall 记录的真实 MCP 调用。
+// In 40 local rollouts, response_item/message and event_msg/agent_message each recorded 242 assistant messages. Reading both makes duplicate bubbles.
 export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   const payload = asRecord(entry.payload)
   const event = entry.type === 'event_msg' ? payload?.type : undefined
@@ -226,23 +212,48 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
   if (typeof failure === 'string' && failure.trim()) record.failure = failure
   if (event === 'item_completed') readCompletedItem(record, payload)
+  if (event === 'image_generation_begin' || event === 'image_generation_end') {
+    record.item = readImageGeneration(payload, event === 'image_generation_begin')
+  }
   if (entry.type === 'session_meta' && payload) {
     record.meta = { providerSessionId: nonEmptyString(payload.id), cwd: nonEmptyString(payload.cwd), sidechain: isCodexSubagent(payload) }
   }
   return record
 }
 
+function readImageGeneration(payload: Record<string, unknown> | null, starting: boolean): CodexRecordItem | null {
+  const id = nonEmptyString(payload?.call_id)
+  const status = starting ? 'in_progress' : payload?.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: payload?.result, savedPath: payload?.saved_path }
+}
+
+/**
+ * Codex 0.174 records a picture its `exec` code made (`tools.image_gen__imagegen`) as one completed `Extension` item,
+ * not as image_generation_begin/_end: the same result and saved file, keyed by the generation's own id
+ * (`generated_images/<thread>/<id>.png`), with no image tool call of its own before it.
+ */
+function readExtensionImage(item: Record<string, unknown>): CodexRecordItem | null {
+  const id = nonEmptyString(item.id)
+  const status = item.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: item.result, savedPath: item.savedPath }
+}
+
 /** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */
 function readCompletedItem(record: CodexRecord, payload: Record<string, unknown> | null): void {
   const item = asRecord(payload?.item)
-  if (item?.type === 'FileChange') record.item = readFileChange(item)
-  if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
-  if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
-  if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
-  if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
-  if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
-    record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
-  }
+  if (!item || typeof item.id !== 'string') return
+  const { id, type } = item
+  if (type === 'FileChange') record.item = readFileChange(item)
+  else if (type === 'McpToolCall') record.item = readMcpCall(item)
+  else if (type === 'Extension' && item.kind === 'image_gen.generation') record.item = readExtensionImage(item)
+  else if (type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string') {
+    record.item = { kind: 'subagent', id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
+  } else if (!id) return
+  else if (type === 'ContextCompaction') record.item = { kind: 'compaction', id }
+  else if (type === 'AgentMessage' || type === 'Reasoning') record.completedOutput = id
+  else if (type === 'UserMessage') record.completedInput = id
 }
 
 export const codexTranscriptSource: JsonlTranscriptSourceSpec = {

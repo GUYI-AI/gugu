@@ -24,13 +24,24 @@ export const dependencyStateSchema = z.object({
   updateAvailable: z.boolean().optional(),
 });
 
+/**
+ * 安装到哪一步了。顺序即先后，界面据此说人话，❌ 不许倒退。
+ * `starting` = 命令刚起来、安装器还没开口。
+ */
+export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
+
 /** 失败那一刻最后一次进度(见 InstallCommandError 的 lastProgress)。 */
 const lastInstallProgressSchema = z.object({
-  phase: z.enum(INSTALL_PHASES),
+  phase: agentInstallPhaseSchema,
+  /** 已经装进来的字节（实测落点目录的增长，不是推算）。 */
   bytesDone: z.number().nonnegative().optional(),
+  /** 一共该有多大。**缺席 = 不画百分比**。 */
   bytesTotal: z.number().positive().optional(),
+  /** 实测速度（字节/秒）。 */
   bytesPerSecond: z.number().nonnegative().optional(),
+  /** 按当前速度还要多久（秒）。只有分母已知时才有。 */
   etaSeconds: z.number().nonnegative().optional(),
+  /** 命令起来到现在多久。 */
   elapsedMs: z.number().nonnegative(),
 });
 
@@ -73,6 +84,9 @@ export const installCommandErrorSchema = z.union([
   z.object({
     type: z.literal('command-failed'),
     message: z.string(),
+    // @@@legacy-shim - hosts before this field send no cause; expires once the stable pin includes it and older
+    // clients are under 5% of 14-day active devices: then make it required and drop the renderer fallback.
+    cause: z.string().optional(),
     output: z.string(),
     exitCode: z.number().int().optional(),
     stage: z.string().optional(),
@@ -216,24 +230,12 @@ export const agentConfigEntrySchema = z.object({
   providerId: z.string(),
   name: z.string(),
   install: dependencyStateSchema,
-  /** 主程序的登录态(没有伴随程序的家就只有这一份)。 */
   auth: authStatusModelStateSchema,
-  /**
-   * 伴随程序各自的登录态(#6335),键是伴随程序的依赖 id(`auth.programs` 的键)。
-   * 两个程序不共享登录 ⇒ 各有各的读数与登录进程;只有声明了程序登录的家才会出现这一格。
-   */
-  programAuth: z.record(z.string(), authStatusModelStateSchema).optional(),
   connectionAuth: z.record(z.string(), authStatusModelStateSchema).optional(),
   installOptions: z.array(installOptionSchema),
 });
 
 export const agentConfigListSchema = z.record(z.string(), agentConfigEntrySchema);
-
-/**
- * 安装到哪一步了。顺序即先后，界面据此说人话，❌ 不许倒退。
- * `starting` = 命令刚起来、安装器还没开口。
- */
-export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
 
 /**
  * 一次安装的实时读数。
@@ -244,50 +246,22 @@ export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
  */
 export const agentInstallProgressSchema = z.object({
   providerId: z.string(),
-  phase: agentInstallPhaseSchema,
-  /** 已经装进来的字节（实测落点目录的增长，不是推算）。 */
-  bytesDone: z.number().nonnegative().optional(),
-  /** 一共该有多大。**缺席 = 不画百分比**。 */
-  bytesTotal: z.number().positive().optional(),
-  /** 实测速度（字节/秒）。 */
-  bytesPerSecond: z.number().nonnegative().optional(),
-  /** 按当前速度还要多久（秒）。只有分母已知时才有。 */
-  etaSeconds: z.number().nonnegative().optional(),
-  /** 命令起来到现在多久。 */
-  elapsedMs: z.number().nonnegative(),
+  ...lastInstallProgressSchema.shape,
   /** The installer gave up on the first download source and is now on the next one. */
   sourceSwitched: z.boolean().optional(),
-  /**
-   * 一次点击要装几个程序时(#6335:Antigravity 两条腿是两个程序),这一条读数属于第几个。
-   * 字节数与比例都只说**当前这个程序** —— 两个程序的分母不会同时知道,❌ 不拼一个合计百分比。
-   * 只有一个程序的家没有这一格。
-   */
-  part: z
-    .object({
-      index: z.number().int().positive(),
-      count: z.number().int().positive(),
-      name: z.string(),
-    })
-    .optional(),
 });
-
-/**
- * 登录相关的每一条命令都带上「登哪个程序」(#6335):缺席 = 主程序(与改之前逐字节一致),
- * 给了 = 那个伴随程序的依赖 id(`auth.programs` 的键)。一个程序一条登录进程、一份读数。
- */
-const authProgramField = { program: z.string().optional(), connectionId: z.string().optional() };
 
 export const startLoginCommandSchema = z.object({
   providerId: z.string(),
   methodId: z.string(),
   /** #6264 从别的电脑发起(浏览器不在这台机器上):跑这家声明的 `headlessArgs`。 */
   headless: z.boolean().optional(),
-  ...authProgramField,
+  manualBrowser: z.boolean().optional(),
+  connectionId: z.string().optional(),
 });
 
 export const providerCommandSchema = z.object({ providerId: z.string(), connectionId: z.string().optional() });
-export const authCommandSchema = providerCommandSchema.extend(authProgramField);
-export const sendLoginInputCommandSchema = authCommandSchema.extend({ data: z.string() });
+export const sendLoginInputCommandSchema = providerCommandSchema.extend({ data: z.string() });
 // product spec 默认预选规则的读数通道:「这个自家模型的 provider 有没有本机凭据」。
 export const modelCredentialCommandSchema = providerCommandSchema.extend({ modelId: z.string() });
 // product spec 的读数通道。`force`:只在「现在查」时才问的那几家(Claude),这一次真去问。
@@ -297,11 +271,11 @@ export const harnessModelCredentialStatusSchema = z.enum([
   'uncredentialed',
   'unknown',
 ]);
-export const resizeLoginCommandSchema = authCommandSchema.extend({
+export const resizeLoginCommandSchema = providerCommandSchema.extend({
   cols: z.number().int().positive(),
   rows: z.number().int().positive(),
 });
-export const markUrlHandledCommandSchema = authCommandSchema.extend({ urlId: z.string() });
+export const markUrlHandledCommandSchema = providerCommandSchema.extend({ urlId: z.string() });
 
 export const mcpServerListSchema = z.array(mcpServerSchema);
 export { mcpServerSchema };

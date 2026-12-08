@@ -19,11 +19,46 @@ export async function scaleImage(file: Blob, { fit, max, type, quality }: ScaleI
   } finally { bitmap.close() }
 }
 
-/** An image's own pixel size; none where this renderer cannot decode it (a local decoder need not read every uploadable format). */
-export async function imageSize(file: Blob): Promise<{ width: number; height: number } | undefined> {
-  const bitmap = await createImageBitmap(file).catch(() => null)
-  if (!bitmap) return undefined
+type ImageSize = { width: number; height: number }
+const measured = new WeakMap<Blob, Promise<ImageSize | undefined>>()
+
+/**
+ * An image's own pixel size; none where this renderer cannot decode it (a local decoder need not read every uploadable
+ * format). Decoded once per file: a picture picked into a composer starts at once (attachmentFileSelection), so a send
+ * that measures its pictures before drawing them (sendAttachmentBatch, holdTurnFile) finds the answer ready.
+ */
+export function imageSize(file: Blob): Promise<ImageSize | undefined> {
+  let size = measured.get(file)
+  if (!size) measured.set(file, size = decodedSize(file))
+  return size
+}
+
+async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
+  let bitmap: ImageBitmap
+  try { bitmap = await createImageBitmap(file) } catch { return undefined }
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
+}
+
+type LocalSource = { url: string; holders: number }
+const localSources = new WeakMap<Blob, LocalSource>()
+
+/** Drafts and sent attachments share the exact selected file's display address. Each holder releases once. */
+export function acquireFilePreview(file: Blob) {
+  let source = localSources.get(file)
+  if (!source) {
+    source = { url: URL.createObjectURL(file), holders: 0 }
+    localSources.set(file, source)
+  }
+  const current = source
+  current.holders++
+  let held = true
+  return { url: current.url, release() {
+    if (!held) return
+    held = false
+    if (--current.holders) return
+    localSources.delete(file)
+    URL.revokeObjectURL(current.url)
+  } }
 }
 
 export async function imagePreview(file: Blob): Promise<Blob> {

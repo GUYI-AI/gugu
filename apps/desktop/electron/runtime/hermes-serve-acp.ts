@@ -126,7 +126,7 @@ async function ensureGateway(mcpServers: AcpMcpServer[] | undefined): Promise<Ga
     starting = (async () => {
       serve = await startServe({
         bin: hermesBin as string,
-        overlay: managedOverlay(mcpServers ?? [], platformRelay),
+        overlay: managedOverlay(mcpServers ?? [], platformRelay, process.env),
         env: serveEnv(),
         onExit: (code, signal) => {
           // Before READY the failure reaches the request that started serve; after it, the session is gone.

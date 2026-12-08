@@ -5,11 +5,10 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 
-const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, home: '', mounted: false, groups: vi.fn(), task: vi.fn(), emit: vi.fn() }));
+const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, home: '', mounted: false, task: vi.fn(), emit: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('No fixture'); return state.db; } }));
 vi.mock('@gugu/core/local/state/paths', () => ({ resolveGuguHome: () => state.home }));
 vi.mock('@main/core/sessions/session-workspace-manager', () => ({ sessionWorkspaceManager: { getSession: () => state.mounted ? {} : undefined } }));
-vi.mock('../project-group-host', () => ({ projectGroupHost: () => ({ listBindings: state.groups }) }));
 vi.mock('./resolve-agent-session-project', () => ({ resolveAgentSessionProject: state.task }));
 vi.mock('../project-events', () => ({ projectEvents: { _emit: state.emit } }));
 
@@ -17,7 +16,7 @@ import { getAssistantProjectCleanupReport, migrateAssistantProject, noteAssistan
 import { recordProjectRegistration } from './project-registration-origin';
 import { readProjects } from './getProjects';
 import { resolveAssistantSessionWorkspace } from './session-directory-workspace';
-import { sessionHere } from '../../extensions/extension-show-session';
+import { sessionHere } from '../../apps/app-show-session';
 import { viewStateService } from '../../view-state/view-state-service';
 
 const TASKS = '00000000-0000-4000-8000-000000000001';
@@ -33,7 +32,7 @@ describe('assistant project registration removal', () => {
     path = join(state.home, 'assistant');
     // An existing, ordinary directory with real content, not a fake Git repository.
     const { mkdirSync } = await import('node:fs'); mkdirSync(path); writeFileSync(join(path, 'memory.md'), 'keep this memory\n');
-    state.mounted = false; state.groups.mockReset().mockResolvedValue({ success: true, data: [] }); state.emit.mockClear();
+    state.mounted = false; state.emit.mockClear();
     fixture.sqlite.prepare('INSERT INTO projects(id,name,path,kind,gitless,created_at) VALUES(?,?,?,?,?,?)').run('old', 'assistant', path, 'project', 1, '2026-01-01 00:00:00');
     fixture.sqlite.prepare('INSERT INTO projects(id,name,path,kind,gitless) VALUES(?,?,?,?,?)').run(TASKS, 'tasks', join(state.home, 'task-home'), 'workspace', 1);
     fixture.sqlite.prepare('INSERT INTO workspaces(id,kind,type,location,path,key) VALUES(?,?,?,?,?,?)').run('cwd', 'project-root', 'local', 'local', path, 'old-key');
@@ -60,7 +59,7 @@ describe('assistant project registration removal', () => {
   it('a view-state save during the cleanup counts as a concurrent change and is kept as saved', async () => {
     origin('automatic');
     const saved = { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } };
-    state.groups.mockImplementation(async () => { await viewStateService.save('navigation', saved); return { success: true, data: [] }; });
+    state.task.mockImplementationOnce(async () => { await viewStateService.save('navigation', saved); return { id: TASKS, type: 'local', path: join(state.home, 'task-home') }; });
     const result = await migrateAssistantProject(candidate());
     expect(result).toMatchObject({ status: 'retained', reason: 'concurrent-change' });
     expect(readProjects().map(row => row.id).sort()).toEqual(['old', TASKS].sort());

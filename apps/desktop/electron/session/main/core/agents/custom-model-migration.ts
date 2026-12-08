@@ -65,22 +65,20 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
     const automationRows = tx.select().from(automations).all();
     const sessionRows = tx.select().from(sessions).all();
     for (const row of legacyRows) {
-      const old = row.meta?.harnessConnection;
-      if (old?.kind !== 'api-key') continue;
+      const old = row.meta!.harnessConnection!;
       const providerId = row.providerId.slice('harness:'.length);
       const harnessDefault = harnessDefaults.get(providerId);
       if (vendorKeyProviders.has(providerId)) {
-        if (row.meta?.credentialSource !== 'vendor-key') {
-          tx.update(providerAccounts).set({ meta: { ...row.meta!, credentialSource: 'vendor-key' } })
-            .where(eq(providerAccounts.id, row.id)).run();
-          migrated.push({ namespace: row.providerId, from: row.accountId, sessions: 0, automations: 0 });
-        }
+        tx.update(providerAccounts).set({ meta: { ...row.meta!, credentialSource: 'vendor-key' } })
+          .where(eq(providerAccounts.id, row.id)).run();
+        migrated.push({ namespace: row.providerId, from: row.accountId, sessions: 0, automations: 0 });
         continue;
       }
       const legacy = legacyEndpoints[providerId];
       if (!legacy) throw new Error(`Cannot migrate the API connection for unknown harness ${providerId}`);
       const baseUrl = old.endpoint ?? legacy.baseUrl;
       if (!baseUrl) throw new Error(`The saved ${providerId} connection has no API address`);
+      const listed = old.models?.length ? old.models : old.model ? [old.model] : [];
       let id = byRef.get(row.credentialRef);
       if (!id) {
         id = randomUUID();
@@ -93,7 +91,7 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
             customModel: {
               preset: null,
               endpoints: [{ protocol: old.protocol ?? legacy.protocol, baseUrl }],
-              models: (old.models?.length ? old.models : old.model ? [old.model] : []).map((modelId) => ({ id: modelId })),
+              models: listed.map((modelId) => ({ id: modelId })),
               ...(old.removed ? { removed: true } : {}),
             },
           },
@@ -101,7 +99,6 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
         }).run();
         byRef.set(row.credentialRef, id);
       }
-      const listed = old.models?.length ? old.models : old.model ? [old.model] : [];
       if (old.migratedTo === id) continue;
       tx.update(providerAccounts).set({ meta: { ...row.meta!, harnessConnection: { ...old, migratedTo: id } } })
         .where(eq(providerAccounts.id, row.id)).run();

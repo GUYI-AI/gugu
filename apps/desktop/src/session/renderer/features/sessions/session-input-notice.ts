@@ -24,83 +24,82 @@ function describe(spec: SessionInputNotice): Notice['description'] {
       createElement('pre', null, spec.detail.text)));
 }
 
-/** Lifetime bookkeeping for the existing outlet, shared by composers reading the same resource. */
-function createSessionInputNotices(outlet: {
-  notify: (notice: Notice) => unknown;
-  dismiss: (key: string) => void;
-  diagnostic: (key: string, reason: unknown) => void;
-}) {
-  type Entry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; closed: boolean; shown?: string };
-  const entries = new Map<string, Entry>();
-  function entry(key: string): Entry {
-    let value = entries.get(key);
-    if (!value) { value = { owners: new Map(), diagnostics: new Map(), closed: false }; entries.set(key, value); }
-    return value;
-  }
-  function presentation(value: Entry) {
-    const active = [...value.owners.values()].filter((spec): spec is SessionInputNotice => !!spec)
-      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || Number(!!b.action) - Number(!!a.action));
-    const spec = active[0];
-    const action = spec?.action ?? (spec?.inheritAction === false ? undefined : active.find(item => item.action)?.action);
-    return { spec, action };
-  }
-  function show(key: string, value: Entry): void {
-    const { spec, action } = presentation(value);
-    if (!spec || value.closed) return;
-    const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
-    if (value.shown === signature) return;
-    value.shown = signature;
-    outlet.notify({
-      key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
-      action: action && { label: action.label, onClick: () => presentation(value).action?.onClick() },
-      ongoing: true,
-      onDismiss: () => { value.closed = true; value.shown = undefined; },
-    });
-  }
-  return {
-    attach(key: string, owner: symbol) {
-      entry(key).owners.set(owner, null);
-      return () => {
-        const value = entries.get(key);
-        value?.owners.delete(owner);
-        value?.diagnostics.delete(owner);
-        if (value && ![...value.owners.values()].some(Boolean)) {
-          outlet.dismiss(key);
-          value.shown = undefined;
-          // Unmounting is not recovery. Keep a dismissal across navigation/StrictMode.
-        } else if (value) show(key, value);
-      };
-    },
-    update(key: string, owner: symbol, spec: SessionInputNotice | null | undefined) {
-      if (spec === undefined) return; // A refresh in flight does not prove recovery.
-      const value = entry(key);
-      if (spec?.attempt !== undefined && spec.attempt !== value.owners.get(owner)?.attempt) value.closed = false;
-      value.owners.set(owner, spec);
-      if (!spec && ![...value.owners.values()].some(Boolean)) {
-        outlet.dismiss(key);
-        entries.delete(key);
-        return;
-      }
-      if (spec) {
-        const diagnostic = JSON.stringify(spec.diagnostic);
-        if (diagnostic !== undefined && diagnostic !== value.diagnostics.get(owner)) {
-          value.diagnostics.set(owner, diagnostic);
-          outlet.diagnostic(key, spec.diagnostic);
-        }
-      }
-      show(key, value);
-    },
+type Entry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; shown?: string };
+/** Composers reading the same resource share its notice and dismissal. */
+const entries = new Map<string, Entry>();
+
+function entry(key: string): Entry {
+  const existing = entries.get(key);
+  if (existing) return existing;
+  const value: Entry = { owners: new Map(), diagnostics: new Map() };
+  entries.set(key, value);
+  return value;
+}
+
+function presentation(value: Entry) {
+  const active = [...value.owners.values()].filter((spec): spec is SessionInputNotice => !!spec)
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || Number(!!b.action) - Number(!!a.action));
+  const spec = active[0];
+  const action = spec?.action ?? (spec?.inheritAction === false ? undefined : active.find(item => item.action)?.action);
+  return { spec, action };
+}
+
+function show(key: string, value: Entry): void {
+  const { spec, action } = presentation(value);
+  if (!spec) return;
+  const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
+  if (value.shown === signature) return;
+  value.shown = signature;
+  notify({
+    key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
+    action: action && { label: action.label, onClick: () => presentation(value).action?.onClick() },
+    ongoing: true,
+  });
+}
+
+function attachNotice(key: string, owner: symbol) {
+  entry(key).owners.set(owner, null);
+  return () => {
+    const value = entries.get(key);
+    if (!value) return;
+    value.owners.delete(owner);
+    value.diagnostics.delete(owner);
+    if ([...value.owners.values()].some(Boolean)) show(key, value);
+    else {
+      dismissNotice(key);
+      // Unmounting keeps a dismissal across navigation and StrictMode.
+      value.shown = undefined;
+    }
   };
 }
 
-const notices = createSessionInputNotices({
-  notify, dismiss: dismissNotice,
-  diagnostic: (key, reason) => log.error('Session input failure', { key, reason }),
-});
+function updateNotice(key: string, owner: symbol, spec: SessionInputNotice | null | undefined) {
+  if (spec === undefined) return;
+  const value = entry(key);
+  // A new attempt is a new failure: the old card is over (kept as history), the new one shows even if the old was closed.
+  if (spec?.attempt !== undefined && spec.attempt !== value.owners.get(owner)?.attempt && value.owners.get(owner)?.attempt !== undefined) {
+    value.shown = undefined;
+    dismissNotice(key);
+  }
+  value.owners.set(owner, spec);
+  if (!spec && ![...value.owners.values()].some(Boolean)) {
+    dismissNotice(key);
+    entries.delete(key);
+    return;
+  }
+  if (spec) {
+    const diagnostic = JSON.stringify(spec.diagnostic);
+    if (diagnostic !== undefined && diagnostic !== value.diagnostics.get(owner)) {
+      value.diagnostics.set(owner, diagnostic);
+      log.error('Session input failure', { key, reason: spec.diagnostic });
+    }
+  }
+  show(key, value);
+}
 
 /** null = verified recovery; undefined = still reading; unmount only hides the notice. */
 export function useSessionInputNotice(key: string, spec: SessionInputNotice | null | undefined): void {
   const owner = useRef(Symbol('session-input-notice'));
-  useEffect(() => notices.attach(key, owner.current), [key]);
-  useEffect(() => { notices.update(key, owner.current, spec); });
+  useEffect(() => attachNotice(key, owner.current), [key]);
+  useEffect(() => { updateNotice(key, owner.current, spec); });
 }

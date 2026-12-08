@@ -17,6 +17,7 @@ import { Avatar } from '../Avatar'
 import { ConversationCard } from './ConversationCard'
 import { TopicMark } from './TopicMark'
 import { useGroupChatSettings } from './useGroupChatSettings'
+import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 
 /**
  * The card of a chat (a person, a group, a topic). Mounted only while open: the group's settings are read then.
@@ -31,6 +32,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   onInvite: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const { setChatNotificationLevel } = useChatStore('setChatNotificationLevel')
   const room = isRoomChat(chat.kind)
   const { toast } = useToast()
@@ -61,5 +63,6 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
     action={{ icon: <Search size={16} />, label: t(room ? 'header.searchHistory' : 'header.searchChat'), testId: 'conversation-card-search',
       end: findHotkey ? formatHotkeyText(findHotkey) : undefined, run: () => { onClose(); searchInChat(chat.id) } }}
     onDetails={() => { onClose(); openInfoTab(chat.id, 'main') }}
+    detailsHint={showDetailsHint ? t('conversationCard.groupDetailsHint') : undefined}
   />
 }

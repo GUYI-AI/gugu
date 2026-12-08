@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -45,7 +46,7 @@ const hermesMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'hermes',
     name: 'Hermes Agent',
@@ -91,10 +92,7 @@ export const plugin = definePlugin(
       effortOptions: {
         none: { name: '关闭', description: '这一轮不做额外推理' },
         minimal: { name: '最低', description: '只做必要的简短推理' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
         ultra: { name: '超量', description: '比最高还深;线路不支持时 Hermes 压回它能送的最高一档' },
       },
@@ -107,28 +105,25 @@ export const plugin = definePlugin(
        * is one session-scoped `config.set` there, the call Hermes Desktop's composer makes; none writes the
        * user's config.yaml. The answer echoes the applied value ⇒ `ack-read-back`. Hermes applies all three from
        * the next model request; a model switch while a turn runs (or on a compute-host session) is `deferred`
-       * to the next turn ⇒ `busy: 'queue-next-turn'`. Phase 0 readings (v2026.9.24 and main ddde0670):
+       * to the next turn ⇒ sent at once. Phase 0 readings (v2026.9.24 and main ddde0670):
        * builds/hermes/SERVE-BRIDGE-DESIGN.md.
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -151,6 +146,10 @@ export const plugin = definePlugin(
             kind: 'proxied',
             prefix: 'mcp__gugu__',
             proxyTool: 'tool_call',
+            // `tool_call {calls: [{name, arguments}]}` (`tools/tool_search.py` bridge_tool_schemas, same commit).
+            callsArg: 'calls',
+            toolArg: 'name',
+            argsArg: 'arguments',
             evidence:
               'NousResearch/hermes-agent@6f7a7991bb `tools/tool_search.py`:MCP 工具只以名字出现在 tool_search 清单里,'
               + '经 tool_call 调用;裸 ACP 实测 0.21.0–0.21.5 与 main 均收到 tools/call(2026-09-28)',

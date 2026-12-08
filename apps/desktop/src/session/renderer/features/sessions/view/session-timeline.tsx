@@ -63,7 +63,7 @@ function useSessionTimelineProjection<T>(
   const store = sessionId ? findAcpChatStore(sessionId) : undefined;
   void store?.messageCount;
   // The turns older than the loaded ones come from their outline, so the rail covers the whole conversation.
-  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true);
+  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns, store?.canLoadOlderHistory === true);
   return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline);
 }
 
@@ -80,7 +80,7 @@ export function useSessionTimelinePresence(sessionId: string | undefined) {
 }
 
 /**
- * The turn under the reading line, read off the transcript DOM. The engine
+ * The turn under the reading line, read off the transcript DOM — the last turn once the transcript is scrolled to its end. The engine
  * owns scrolling and virtualisation and exposes no「current anchor」, so the
  * rail listens for scroll in the capture phase on its own parent — scroll
  * does not bubble, but it does capture, and this survives the chat root
@@ -119,7 +119,7 @@ function useReadingTurn(
         }
       }
     }
-    return observeReadingTurn(host, turnOfItem, setCurrent);
+    return observeReadingTurn(host, turnOfItem, setCurrent, turnsRef.current.at(-1)?.id ?? null);
   }, [navRef, signature]);
   return current;
 }

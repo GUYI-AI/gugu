@@ -20,10 +20,8 @@ export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sendi
   const currentKey = useRef(key)
   currentKey.current = key
   const restored = useRef<{ key: string; text: string } | null>(null)
-  const pending = saved?.key === key ? saved.pending : null
-  const error = saved?.key === key ? saved.error : null
-  const retrying = retryState?.key === key && retryState.busy
-  const retryError = retryState?.key === key ? retryState.error : null
+  const { pending, error } = saved?.key === key ? saved : { pending: null, error: null }
+  const { busy: retrying, error: retryError } = retryState?.key === key ? retryState : { busy: false, error: null }
 
   useEffect(() => () => {
     const injected = restored.current

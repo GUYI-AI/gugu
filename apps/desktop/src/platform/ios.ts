@@ -1,8 +1,9 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
-import { saveToDevice } from './capacitorShare'
+import { saveToDevice, shareToApps } from './capacitorShare'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { IOSSettings, NativeSettings } from 'capacitor-native-settings'
 import type { IOSOwnerBinding } from '../mobile/ios-runtime/iosOwnerClient'
 import { App } from '@capacitor/app'
 import { Clipboard } from '@capacitor/clipboard'
@@ -26,7 +27,7 @@ export const iosPlatform: AppPlatform = {
   ...base,
   accountClosure: nativeIOSAccountClosure,
   textSelection: nativeTextSelection,
-  capabilities: { ...base.capabilities, appVersion: true, clipboard: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
+  capabilities: { ...base.capabilities, appVersion: true, clipboard: true, shareToApps: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
     get phoneAgentHost() { return nativePhoneAgentHostAvailable('ios') },
     get calendarSettings() { return iosCalendarPermissionsAvailable() },
   },
@@ -44,6 +45,10 @@ export const iosPlatform: AppPlatform = {
     window.dispatchEvent(new Event('gugu:ios-push-permission'))
     return result.visibleAlertsAllowed ? 'granted' : 'blocked'
   },
+  async openSystemPermissionSettings(permission) {
+    if (permission !== 'notifications' && permission !== 'microphone') return false
+    return (await NativeSettings.openIOS({ option: IOSSettings.App })).status
+  },
   async showNotification(payload) {
     if ((await LocalNotifications.checkPermissions()).display !== 'granted') {
       return { success: false, displayed: false, error: 'NOTIFICATIONS_NOT_GRANTED' }
@@ -60,6 +65,7 @@ export const iosPlatform: AppPlatform = {
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
+  shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },
   subscribeAppForeground(listener, onError) {

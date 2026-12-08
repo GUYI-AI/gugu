@@ -1,4 +1,5 @@
 import { useMotionValue, useMotionValueEvent, type MotionValue } from 'framer-motion';
+import { flushSync } from 'react-dom';
 import { clampPaneWidth, definePaneWidth, readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
 import {
   createContext,
@@ -35,7 +36,7 @@ export const INNER_SIDEBAR_DEFAULT_WIDTH_PX = 220;
 /** 内层栏最多占这张卡片(内层栏 + 正文)宽的这个比例 —— 与列表占会话页的比例同一个口径,正文至少留六成。 */
 export const INNER_SIDEBAR_MAX_SHARE = 0.4;
 export const INNER_SIDEBAR_WIDTH_STORAGE_KEY = 'gugu.taskpage.innerSidebarWidth';
-/** 一块里内层栏旁边的正文少于这个宽时,那一块的这一列自己收起(home-column)。 */
+/** 整屏内层栏旁边的消息区少于这个宽时,这一列暂时收起(home-column)。 */
 export const INNER_SIDEBAR_BODY_MIN_PX = 480;
 export const INNER_SIDEBAR_PANE = definePaneWidth({ id: INNER_SIDEBAR_WIDTH_STORAGE_KEY, initial: INNER_SIDEBAR_DEFAULT_WIDTH_PX, min: INNER_SIDEBAR_MIN_WIDTH_PX, max: INNER_SIDEBAR_MAX_WIDTH_PX });
 
@@ -307,20 +308,27 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
 }
 
 /**
- * A block's inner column (home-column.tsx @@@block-home): one slot on a track of its own, going to or from nothing held in
+ * The screen's shared inner column (home-column.tsx @@@screen-home): one slot on a track of its own, going to or from nothing held in
  * place (`exit: 'clip'`, the column narrows from its right edge). `edge` = its drawn width, for the handle on that edge.
  */
-/** A block's inner column and its content (home-column.tsx): one track per block, the content its fill. */
+/** One track for the screen's shared column; the split message area is its fill. */
 export function useInnerColumnTrack(): PanelTrack {
   const [track] = useState(() => new PanelTrack([{ id: 'inner', at: { size: 0 }, exit: 'clip' }]));
   return track;
 }
 
-/** #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips. */
+/**
+ * #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips, and in the same
+ * task (flushSync): the flip is written in the frame the list's content takes the other width, as are the followers that
+ * drop their offsets then (useSidebarProgressFollow, @@@onto-rail); a render left for later drew that frame in neither
+ * layout (the bell a frame at its expanded place, outside the rail). The callback keeps its identity: a new one each render
+ * re-subscribed in the middle of the value's notifying, and the next subscriber was skipped.
+ */
 export function useLeftRailLayout(): boolean {
   const { leftRailLayout } = useWorkspaceLayoutContext();
   const [railLayout, setRailLayout] = useState(() => leftRailLayout.get());
-  useMotionValueEvent(leftRailLayout, 'change', setRailLayout);
+  const [flip] = useState(() => (next: boolean) => flushSync(() => setRailLayout(next)));
+  useMotionValueEvent(leftRailLayout, 'change', flip);
   return railLayout;
 }
 

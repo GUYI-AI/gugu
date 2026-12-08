@@ -2,7 +2,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@gugu/core/shared/sessionProject'
-import { deviceSessionsOf, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { ContactSearchField } from '../../lib/contactSearch'
 import { groupContacts } from '../../lib/contactsListSort'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
@@ -69,14 +69,16 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-export function pickerModel({ contacts, currentUserId, devices, live, recentChats, now, withPeople = true }: {
+export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
   contacts: ContactUser[]
   currentUserId: string | null
+  /** The retired personal assistant never starts again, so it is no one to add to a group (gugu-dev#2318). */
+  retiredAssistantId?: string | null
   devices: Device[]
   live: Readonly<Record<string, DeviceSessions>>
   recentChats: ReadonlyMap<string, number>
   now: number
-  /** false = 这里不能拉人进来(项目群 / 没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
+  /** false = 这里不能拉人进来(没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
   withPeople?: boolean
 }): PickerModel {
   const sessions = agentSessions(devices, live)
@@ -89,7 +91,7 @@ export function pickerModel({ contacts, currentUserId, devices, live, recentChat
       continue
     }
     // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。
-    if (isCloudAgentMarked(contact) || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
+    if (isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
     const session = sessions.get(contact.id)
     agents.push({
       contact,

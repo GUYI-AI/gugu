@@ -17,10 +17,10 @@ import {
 } from '@shared/core/automations/config';
 import { sessionConfig } from '@shared/core/sessions/session-config';
 import { linkedIssue } from '@shared/core/linked-issue';
-import { providerAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import { providerAccountMeta } from '@main/core/provider-accounts/provider-account-meta';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import { workspaceConfig } from '@shared/core/workspaces/workspace-config';
-import { workspaceProviderData } from '@shared/core/workspaces/workspace-provider-data';
+import { workspaceProviderData } from '@main/core/workspaces/workspace-provider-data';
 import type { Hold } from '@gugu/core/local/session-life/types';
 
 /** Durable local IM rows. Their original body is never part of the disposable search schema. */
@@ -66,7 +66,6 @@ export const imMessageChats = sqliteTable('im_message_chats', {
   membershipRevision: text('membership_revision'),
   chatRevision: text('chat_revision'),
   archived: integer('archived').notNull().default(0),
-  historyClearedAt: text('history_cleared_at'),
   viewV: integer('view_v'),
 }, table => ({
   key: primaryKey({ columns: [table.accountId, table.chatId] }),
@@ -410,7 +409,7 @@ export const automations = sqliteTable(
     deletedAt: integer('deleted_at'),
     /**
      * #7221 非空 = agent 给自己排的:到点把 prompt 送回这条会话,不新开会话。
-     * No FK cascade: true deletion uses the automation service's run cleanup/barrier; list load repairs older orphans.
+     * No FK cascade: permanently deleting the session deletes these first, through the automation service's run cleanup/barrier.
      * Archiving retains this identity and its schedule so Restore can show it again.
      */
     agentSessionId: text('agent_session_id'),

@@ -112,6 +112,11 @@ async function capture(name: string) {
   await page.screenshot({ path: `../../../../../../../test-results/model-machine-3517/${name}.png` });
 }
 it('uses the existing settings selection for local → A → B → local and captures the actual settings page', async () => {
+  const providers = page.getByTestId('settings-custom-models').element();
+  const style = getComputedStyle(providers);
+  expect(style.boxShadow).toBe('none');
+  expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(style.borderRadius).toBe('0px');
   await expect.element(heading()).toHaveTextContent('本机'); await capture('local');
   await click(heading().getByTestId('machine-picker')); await expect.element(page.getByRole('menuitem', { name: /开发机 A/ })).toBeVisible(); await capture('menu');
   await click(page.getByRole('menuitem', { name: /开发机 A/ }));
@@ -136,7 +141,8 @@ it('routes testing, editing and deleting to the selected device and drops an ope
   await act(async () => settingsDeviceStore.select('remote-b'));
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   await expect.element(page.getByTestId('settings-custom-models')).toHaveTextContent('远端 B 模型');
-  await click(page.getByRole('button', { name: '删除', exact: true }));
+  await click(page.getByRole('button', { name: '更多', exact: true }).last());
+  await click(page.getByRole('menuitem', { name: '删除', exact: true }));
   expect(state.calls).toContainEqual({ machine: 'remote-b', action: 'remove', input: { connectionId: 'remote-b' } });
 });
 it('keeps an unavailable remote selected instead of silently listing local data', async () => {

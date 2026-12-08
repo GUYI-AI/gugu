@@ -22,7 +22,7 @@ export function takeRuntimePage(store: HistoryHost, page: HistoryPage): void {
   store._runtimeTurns = page.turns;
   store._runtimeCursor = page.cursor;
   store._runtimeCount = page.count;
-  store._runtimeWindowStartSeq = page.turns[0]?.seq ?? 0;
+  store._runtimeWindowStartSeq = page.turns.at(0)?.seq ?? 0;
   store._olderHistoryTurns = [];
   store._olderCursor = page.nextCursor;
 }
@@ -35,21 +35,21 @@ export function takeRuntimePage(store: HistoryHost, page: HistoryPage): void {
  * ❌ 不弹 toast。真出错(线断了、记录读不了)也只记一行日志并停在原地 ——
  * spec `session-history-replay`:「会话能用 > 历史完整」,翻不到旧消息不该升级成一个坏掉的会话。
  */
-export async function loadOlderHistory(store: HistoryHost): Promise<TranscriptTurn[]> {
+export async function loadOlderHistory(store: HistoryHost, until?: string): Promise<TranscriptTurn[]> {
   if (store._loadingOlder || store._disposed || !store.canLoadOlderHistory) return [];
   const generation = store._historyGeneration;
   store._loadingOlder = true;
   try {
-    if (store._history) return await store._history.older();
+    if (store._history) return await store._history.older(until);
     const page = await runtimeOlderPage(store, store._olderCursor as number);
-    if (!page || store._disposed || generation !== store._historyGeneration) return [];
-    runInAction(() => {
+    return runInAction(() => {
+      if (!page || store._disposed || generation !== store._historyGeneration) return [];
       store._olderCursor = page.nextCursor;
       if (page.turns.length > 0) {
         store._olderHistoryTurns = [...page.turns, ...store._olderHistoryTurns];
       }
+      return sideChatOwnTurns(page.turns);
     });
-    return sideChatOwnTurns(page.turns);
   } catch (error) {
     log.warn('failed to load older session history', { sessionId: store.sessionId, error });
     return [];
@@ -58,15 +58,11 @@ export async function loadOlderHistory(store: HistoryHost): Promise<TranscriptTu
   }
 }
 
-async function runtimeOlderPage(
-  store: HistoryHost,
-  before: number
-): Promise<{ turns: TranscriptTurn[]; nextCursor: number | null } | null> {
+async function runtimeOlderPage(store: HistoryHost, before: number): Promise<HistoryPage | null> {
   const session = store.session;
   if (!session) return null;
   const history = await session.getHistory(before, 100);
-  if (!history.success) return null;
-  return { turns: history.data.turns, nextCursor: history.data.nextCursor };
+  return history.success ? history.data : null;
 }
 
 /**
@@ -82,11 +78,13 @@ async function runtimeOlderPage(
 export async function resyncHistoryInPlace(store: HistoryHost, session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> {
   const asked = store._runtimeCursor;
   const generation = store._historyGeneration;
+  const stale = () => store._disposed || generation !== store._historyGeneration
+    || store.session !== session || store._transcriptReleased;
   const head = await session.getHistory(undefined, 100);
   if (!head.success) throw resultError(head.error);
-  if (runtimeHistoryRequestStale(store, session, generation)) return 'stale';
+  if (stale()) return 'stale';
   if (asked && (asked.epoch !== head.data.cursor.epoch || asked.seq > head.data.cursor.seq)) return 'unsupported';
-  return resyncRuntimeHistoryWindow(store, session, head.data, generation);
+  return resyncRuntimeHistoryWindow(store, session, head.data, stale);
 }
 
 /** Re-read only the displayed runtime window. History invalidation does not revoke a healthy live handle. */
@@ -94,41 +92,45 @@ async function resyncRuntimeHistoryWindow(
   store: HistoryHost,
   session: AcpLiveSession,
   head: HistoryPage,
-  generation: number,
+  stale: () => boolean,
 ): Promise<'applied' | 'unsupported' | 'stale'> {
-  let floor = loadedRuntimeFloor(store);
+  const loadedFloor = () => {
+    const older = sideChatOwnTurns(store._olderHistoryTurns).at(0)?.seq;
+    const runtime = sideChatOwnTurns(store._runtimeTurns).at(0)?.seq;
+    return older === undefined ? runtime : runtime === undefined ? older : Math.min(older, runtime);
+  };
+  let floor: number | undefined;
   const rebuilt = new Map<number, TranscriptTurn>();
   let page = head;
   for (;;) {
     // A person can page farther back while this read is in flight. Include that newly displayed range too.
-    const now = loadedRuntimeFloor(store);
+    const now = loadedFloor();
     if (now !== undefined) floor = floor === undefined ? now : Math.min(floor, now);
     for (const turn of page.turns) rebuilt.set(turn.seq, turn);
-    const oldest = page.turns[0]?.seq;
+    const oldest = page.turns.at(0)?.seq;
     if (floor === undefined || oldest === undefined || oldest <= floor || page.nextCursor === null) break;
     const before = page.nextCursor;
     const older = await session.getHistory(before, 100);
     if (!older.success) throw resultError(older.error);
-    if (runtimeHistoryRequestStale(store, session, generation)) return 'stale';
+    if (stale()) return 'stale';
     if (!validOlderPage(older.data, head.cursor, before)) return 'unsupported';
     page = older.data;
   }
-  if (runtimeHistoryRequestStale(store, session, generation)) return 'stale';
+  if (stale()) return 'stale';
   const current = store._runtimeCursor;
   if (current && (current.epoch !== head.cursor.epoch || current.seq > head.cursor.seq)) return 'stale';
-  applyRebuiltRuntimeWindow(store, rebuilt, floor, page, head);
+  const turns = [...rebuilt.values()].filter(turn => floor === undefined || turn.seq >= floor).sort((a, b) => a.seq - b.seq);
+  runInAction(() => {
+    const first = turns.at(0)?.seq;
+    const hasOlder = page.nextCursor !== null || (first !== undefined && [...rebuilt.keys()].some(seq => seq < first));
+    store._runtimeWindowStartSeq = first ?? 0;
+    store._runtimeTurns = turns;
+    store._runtimeCursor = head.cursor;
+    store._runtimeCount = head.count;
+    store._olderHistoryTurns = [];
+    store._olderCursor = first !== undefined && hasOlder ? first : null;
+  });
   return 'applied';
-}
-
-function loadedRuntimeFloor(store: HistoryHost): number | undefined {
-  const older = sideChatOwnTurns(store._olderHistoryTurns)[0]?.seq;
-  const runtime = sideChatOwnTurns(store._runtimeTurns)[0]?.seq;
-  return older === undefined ? runtime : runtime === undefined ? older : Math.min(older, runtime);
-}
-
-function runtimeHistoryRequestStale(store: HistoryHost, session: AcpLiveSession, generation: number): boolean {
-  return store._disposed || generation !== store._historyGeneration
-    || store.session !== session || store._transcriptReleased;
 }
 
 function validOlderPage(page: HistoryPage, head: HistoryPage['cursor'], before: number): boolean {
@@ -137,26 +139,6 @@ function validOlderPage(page: HistoryPage, head: HistoryPage['cursor'], before: 
     throw new Error('Runtime history pagination did not move backwards');
   }
   return true;
-}
-
-function applyRebuiltRuntimeWindow(
-  store: HistoryHost,
-  rebuilt: ReadonlyMap<number, TranscriptTurn>,
-  floor: number | undefined,
-  page: HistoryPage,
-  head: HistoryPage,
-): void {
-  const turns = [...rebuilt.values()].filter(turn => floor === undefined || turn.seq >= floor).sort((a, b) => a.seq - b.seq);
-  const first = turns[0]?.seq;
-  const hasOlder = page.nextCursor !== null || (first !== undefined && [...rebuilt.keys()].some(seq => seq < first));
-  runInAction(() => {
-    store._runtimeWindowStartSeq = first ?? 0;
-    store._runtimeTurns = turns;
-    store._runtimeCursor = head.cursor;
-    store._runtimeCount = head.count;
-    store._olderHistoryTurns = [];
-    store._olderCursor = first !== undefined && hasOlder ? first : null;
-  });
 }
 
 /**

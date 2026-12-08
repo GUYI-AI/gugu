@@ -6,8 +6,8 @@ import './settings.css'
 import './settings-content.css'
 
 /**
- * @@@6436 设置内页的排版原语:页 → 说明 → 分组(标题 + 卡片 + 脚注)→ 行。
- * 桌面弹窗与手机「我的」用同一份标记;宽窄差别全在 settings.css,❌ 在内页里写 `mobile ?`。
+ * @@@6436 设置内页的排版原语:分组由标题、内容行和脚注组成。
+ * 桌面弹窗与手机「我的」用同一份标记，布局由设置样式表处理。
  */
 
 export function Toggle({

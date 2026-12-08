@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { notify } from '@/lib/notices';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import type { TabOpenIntent } from '@shared/view-state';
-import { closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
+import { browserTabId, closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { when } from 'mobx';
 import {
@@ -19,13 +19,12 @@ import { rendererLogger } from '../../../../../lib/log';
 import { fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import { pickSessionOpener } from '@renderer/features/extensions/open-with';
+import { pickSessionOpener } from '@renderer/features/apps/open-with';
 import { attachmentOpenTarget } from './attachment-open-target';
 import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { prepareBackgroundBrowserPage } from '../../live-window/background-browser-page';
 import { opensInImageViewer } from '@/lib/imageViewer';
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
 import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
@@ -73,7 +72,7 @@ export async function openPathWithFailureToast(
   const result = await rpc.app.openPath(filePath, workspace);
   if (!result.success) {
     sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
   }
 }
 
@@ -85,7 +84,7 @@ async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
   if (!result?.success) {
     sessionLog.error({ err: result?.error, dirPath }, 'openIn(finder) failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result?.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(dirPath) }), description: messageForUser(result?.error), tier: 'error' });
   }
 }
 
@@ -116,8 +115,8 @@ async function openResolvedFileInPane(
   const opener = await pickSessionOpener(resolvedPath, options.ask === true);
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
-  // The person's (or an App's) open of an image nothing claims: over the session in the image viewer, not a tab.
-  if (!claim && options.view && opensInImageViewer(resolvedPath, null, options.intent)) {
+  // A person's or an App's open of an image nothing claims (`view`): over the session in the image viewer, not a tab.
+  if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
     await viewImages(resolvedPath, options.view);
     return null;
   }
@@ -125,8 +124,8 @@ async function openResolvedFileInPane(
   // opens, so a page still opening finds it waiting. The file preview takes no place. Only plain ids cross: the
   // candidate holds the App's manifest.
   if (claim?.candidate && options.place) {
-    const { extensionId, tabKind } = claim.candidate;
-    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId, tabKind, at: { ...options.place.at } });
+    const { extensionId: appId, tabKind } = claim.candidate;
+    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId: appId, tabKind, at: { ...options.place.at } });
     if (!told.success) throw new Error(`The place in ${resolvedPath} could not be handed to the App that opens it: ${told.error}`);
   }
   const config = { from: options.from, intent: options.intent ?? 'navigate', activate: options.activate };
@@ -146,8 +145,7 @@ async function openResolvedFileInPane(
 }
 
 /**
- * Asked by the person or an App, never by an agent (`open_in_tab` opens beside the conversation, not over what the
- * person looks at): what an image opens in. `asked`: the path as asked, its place among the images an App page showed
+ * What an image opens in. `asked`: the path as asked, its place among the images an App page showed
  * (`among`, paths of this working copy, spelled as `asked` is); `origin`: the clicked picture on the window.
  */
 type ImageView = { projectId: string; workspaceId: string; asked: string; among?: string[]; origin?: ViewBox; first?: BegunRead };
@@ -155,7 +153,7 @@ type ImageView = { projectId: string; workspaceId: string; asked: string; among?
 async function viewImages(resolvedPath: string, view: ImageView): Promise<void> {
   const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
   const at = view.among?.indexOf(view.asked) ?? -1;
-  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null, undefined)) : [];
+  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null)) : [];
   const index = at >= 0 ? paths.indexOf(view.asked) : -1;
   const shown = index >= 0 ? paths.map((path, i) => (i === index ? resolvedPath : path)) : [resolvedPath];
   // The asked image's read, already begun (`@@@first-read-early`), is taken by its first read only.
@@ -191,8 +189,8 @@ function workspaceImageView(
   };
 }
 
-function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean, intent: TabOpenIntent): BegunRead | undefined {
-  return namedInside !== null && !ask && opensInImageViewer(namedInside, null, intent)
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean): BegunRead | undefined {
+  return namedInside !== null && !ask && opensInImageViewer(namedInside, null)
     ? beginWorkspaceRead(projectId, workspaceId, namedInside)
     : undefined;
 }
@@ -217,7 +215,7 @@ async function openSessionFile(
   const namedInside = resolveEditorFilePath(workspace.path, filePath);
   // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
   // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
-  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask, intent);
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask);
   // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
   // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
   // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
@@ -330,7 +328,7 @@ export async function openExternalFilePath(
   // owner 2026-09-10:「文件我点击可以是 tab 打开吧」——默认开在会话页的一个 tab 里,
   // 画不出来的那几种才交给系统(见 `attachmentOpenTarget`)。
   // An image the person opens from outside the working copy: in the image viewer too, its bytes read as its tab would.
-  if (provisioned?.workspaceId && opensInImageViewer(filePath, null, intent)) {
+  if (provisioned?.workspaceId && opensInImageViewer(filePath, null)) {
     const { workspaceId } = provisioned;
     const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
     await openViewerFromClick([workingCopyImageItem(fileBaseName(filePath), () => readWorkspaceFileBytes(projectId, workspaceId, filePath, false))], 0);
@@ -369,7 +367,7 @@ export function makeFileLinkHandlers(
       // A click on a link: what fails is said with the same toast an open that fails says, not left in the console.
       await openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
         sessionLog.error({ err: String(error), filePath }, 'opening a linked file failed');
-        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(error), tier: 'error' });
+        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(error), tier: 'error' });
       });
     },
     onOpenExternal: (filePath) => {
@@ -379,7 +377,7 @@ export function makeFileLinkHandlers(
 }
 
 export function manageSessionTabsWhenReady(request: {
-  projectId: string; sessionId: string; tabId?: string;
+  projectId: string; sessionId: string; tabId?: string; browserId?: string;
   onResult: (result: { success: boolean; tabs?: SessionPaneTab[]; closed?: boolean; error?: string }) => void;
 }): () => void {
   return when(sessionPaneReady(request.projectId, request.sessionId), () => {
@@ -387,9 +385,12 @@ export function manageSessionTabsWhenReady(request: {
     if (!view) { request.onResult({ success: false, error: 'target session pane is unavailable' }); return; }
     void (async () => {
       try {
-        const result = request.tabId === undefined
-          ? { tabs: sessionPaneTabs(view.paneLayout) }
-          : await closeSessionPaneTab(view.paneLayout, request.tabId);
+        const tabId = request.browserId === undefined ? request.tabId : browserTabId(view.paneLayout, request.browserId);
+        const result = request.browserId !== undefined && tabId === undefined
+          ? { closed: true, tabs: sessionPaneTabs(view.paneLayout) }
+          : tabId === undefined
+            ? { tabs: sessionPaneTabs(view.paneLayout) }
+            : await closeSessionPaneTab(view.paneLayout, tabId);
         request.onResult({ success: true, ...result });
       } catch (error) {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });
@@ -429,6 +430,17 @@ export function openHostRequestedFileInSessionWhenReady({
         // not land in a different tab depending on who asked for it. An outside path
         // is a read-only external file and consults nobody, which is also where the
         // click path draws the line.
+        // A picture the agent opens goes in a tab beside the conversation, as every file it opens does (owner 12-08: an
+        // agent's open_in_tab that popped the image viewer was broken); a person's own open of it is the viewer (`view`).
+        const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
+          (openedWith) =>
+            onResult(
+              openedWith === undefined
+                ? { success: false, error: 'The person did not pick an App to open it with' }
+                : { success: true, openedWith }
+            ),
+          (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
+        );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
         if (external) {
           // The tab a person's click opens an outside file in (`openExternalFilePath`), with the same reading rights: the
@@ -447,20 +459,12 @@ export function openHostRequestedFileInSessionWhenReady({
         } else {
           // Reported, not predicted: the host says what actually opened because the
           // renderer is the one that opened it — after the person picked, when they had to.
-          void openResolvedFileInPane(session.viewModel, path, {
+          reportOpened(openResolvedFileInPane(session.viewModel, path, {
             from: sessionConversationTabId(session.viewModel.paneLayout, sessionId),
             intent: 'beside',
             activate: false,
             ...(ask ? { ask } : {}),
-          }).then(
-            (openedWith) =>
-              onResult(
-                openedWith === undefined
-                  ? { success: false, error: 'The person did not pick an App to open it with' }
-                  : { success: true, openedWith }
-              ),
-            (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
-          );
+          }));
         }
       } catch (error) {
         onResult({
@@ -502,7 +506,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true };
+  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -550,7 +554,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true },
+  request: { tabId?: string; createIfMissing: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -561,12 +565,14 @@ async function acquireBrowserPage(
     .flatMap(({ pane }) => pane.resolvedTabs.filter((tab) => tab.kind === 'browser').map((tab) => ({ pane, tab })));
   checkDeadline();
   const existing = tabs();
-  let chosen = existing.find(({ tab }) => (tab.resource as BrowserTabResource).browserId === request.browserId)
-    ?? existing.find(({ tab }) => tab.isFocused)
+  // A named tab is that browser tab of this session, or nothing: never another one in its place.
+  if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
+    throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
+  }
+  let chosen = request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;
-  if (!chosen && request.mapped) return prepareBackgroundBrowserPage(view, url, request, signal);
   if (!chosen) {
     if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
     view.showPage(url, { reload: false, beside: true, activate: false });

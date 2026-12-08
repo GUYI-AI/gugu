@@ -152,7 +152,11 @@ export class PageSessionsStore implements IDisposable {
     return this.onEvent(sessionCreatedChannel, ({ session }) => {
       if (session.id !== this.id || session.projectId !== this.projectId) return;
       runInAction(() => {
-        this.addSession(session);
+        // A session this page made optimistically (its name not chosen yet: the host picks it) takes the host's row as
+        // `reconcile` does, so its title and the turn header's name are there from the first frame they are drawn.
+        const held = this.sessions.get(session.id);
+        if (held) held.applySession(session);
+        else this.addSession(session);
       });
     });
   }
@@ -180,8 +184,9 @@ export class PageSessionsStore implements IDisposable {
         // 引擎那边的状态同一个形状:`null` = 去掉了(#7223)。
         if ('providerSessionState' in event.changes) store.data.providerSessionState = providerSessionState ?? undefined;
         // spec session-graph:归档 = 这一行离开会话列表 ⇒ 事件到达就收起它,形状与删除那一条一致。
-        // 本机那次归档已经乐观移过行了,所以这里接的是**别处**发生的归档:另一个窗口点的,或主进程
-        // 递归到子树时连带的。❌ 只把字段抄进 data 然后等下一次 reload ——
+        // 本机那次归档要同时移出群和通讯录时(默认),archiveSession 要等主进程整个返回才收行,这个事件比它早到:
+        // 行在这里先收;别处发生的归档(另一个窗口点的、主进程递归到子树时连带的)也只走这里。
+        // 离开会话视图跟着同一个事件走(workspace-view-model)。❌ 只把字段抄进 data 然后等下一次 reload ——
         // 那期间这一行还在列表里点得到,而它的 runtime 已经停了。
         if (event.changes.archivedAt) {
           this.sessions.delete(event.sessionId);
@@ -264,10 +269,9 @@ export class PageSessionsStore implements IDisposable {
     void this.ptySessions.get(sessionId)?.connect();
   }
 
+  /** No page shows the session any more: its viewer lets go of the terminal. The engine runs on until idle reclaim rests it. */
   async dehydrateSession(sessionId: string): Promise<void> {
-    const session = this.ptySessions.get(sessionId);
-    session?.dispose();
-    await rpc.sessions.dehydrateSession(this.projectId, sessionId);
+    this.ptySessions.get(sessionId)?.dispose();
   }
 
   /**

@@ -129,7 +129,7 @@ export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<s
       refresh: async ({ accessToken }) => {
         if (!admitted) throw new Error('Native Codex refresh has no process admission');
         const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
-        const cli = await resolveLocalAgentCli('codex', 'primary');
+        const cli = await resolveLocalAgentCli('codex');
         let revoked = false;
         let failed = false;
         if (stopping) throw new Error('Native Codex credential service is stopping');

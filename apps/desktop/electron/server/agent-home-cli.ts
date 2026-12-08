@@ -10,7 +10,7 @@ export async function runAgentHome(
   io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
   deps = { account: readServerAccount, call: callAccountProcess },
 ): Promise<number> {
-  const [action, providerId, option, value] = args
+  const [action, providerId, option, value]: readonly (string | undefined)[] = args
   if (action === '--help' || action === '-h') { io.stdout.write(`${usage}\n`); return 0 }
   const groups = option === '--groups' ? value : option?.startsWith('--groups=') ? option.slice('--groups='.length) : undefined
   const validLength = action === 'status' ? args.length === 1

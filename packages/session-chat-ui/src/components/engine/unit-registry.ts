@@ -25,7 +25,7 @@ import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/ses
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def';
 import { messageFromItem, messageUnitDef } from '@session-chat/components/rows/message/message.def';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
-import { openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def';
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { agentSendToUnitDef } from '@session-chat/components/rows/agent-send/agent-send.def';
 import { planFromItem, planUnitDef } from '@session-chat/components/rows/plan/plan.def';
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def';
@@ -43,6 +43,8 @@ import {
 import { subagentFromItem, subagentUnitDef } from '@session-chat/components/rows/tools/subagent/subagent.def';
 import { toolGroupUnitDef } from '@session-chat/components/rows/tools/tool-group/tool-group.def';
 import { toolFromItem, toolUnitDef } from '@session-chat/components/rows/tools/tool/tool.def';
+import { toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { turnCompletionUnitDef } from '@session-chat/components/rows/turn-process/turn-completion.def';
@@ -190,6 +192,16 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
     chrome: COMPOSITE_CHROME,
     segment(item, ctx) {
       const tool = item as ToolNode;
+      // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
+      // error mark at the end and the `!` reason under it are one component, ❌ a second drawing in the step row. The
+      // row keeps the step's words: what it did, and the command or argument it did it with.
+      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && tool.status === 'error'
+        && !isQuestionOrPlanToolName(toolCallName(tool))) {
+        const detail = toolStepDetail(tool);
+        const data: ChatToolCall = { ...toolFromItem(tool, ctx), name: conversationStepData(tool, ctx.translate).actionLabel,
+          ...(detail ? { inputSummary: detail, request: detail } : {}) };
+        if (toolFailureText(data)) return [unit('tool', tool, data, { key: 'self' })];
+      }
       // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
       if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && !isQuestionOrPlanToolName(toolCallName(tool))) {
         const row = unit('conversation-step', tool, conversationStepData(tool, ctx.translate), { key: 'self' });
@@ -290,10 +302,10 @@ export const SEGMENTERS: Record<string, ItemSegmenter> = {
   'turn-completion': nativePassthrough<SyntheticItem>('turn-completion', (item) => item, MESSAGE_CHROME),
   'tool-run': nativePassthrough<SyntheticItem>('tool-run', (item) => item, COMPOSITE_CHROME),
   'file-change-summary': nativePassthrough<SyntheticItem>('file-change-summary', (item) => item, MESSAGE_CHROME),
-  'opened-output': {
-    kind: 'opened-output',
+  'turn-outputs': {
+    kind: 'turn-outputs',
     segment: (item, ctx) => [{
-      ...unit('opened-output', item, item, { key: 'self' }),
+      ...unit('turn-outputs', item, item, { key: 'self' }),
       chrome: ctx.agentConversation ? MESSAGE_CHROME : COMPOSITE_CHROME,
     }],
   },
@@ -338,6 +350,6 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
-  'opened-output': openedOutputUnitDef as unknown as RegistryUnitDef,
+  'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,
 };

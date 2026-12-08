@@ -12,7 +12,7 @@ import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome 
 import { err, ok, type Result } from '@gugu/session-shared';
 import { managedAgentBinDir, managedAgentNpmRoot, managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 import { resolveMiseDistribution, type MiseDistribution, type MiseTarget } from './mise-distribution';
-import { MISE_COMMAND_TIMEOUT_MS, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
+import { MISE_COMMAND_TIMEOUT_MS, MiseCommandError, miseLineActivity, miseProgress, runMiseProcess } from '../../../../foundation/mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
@@ -64,7 +64,7 @@ export async function warmBundledMise(): Promise<void> {
     await runMiseProcess(mise, ['--version'], { cwd: path.dirname(mise), env: miseEnvironment(root, path.join(root, 'global.toml')), signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
     log.info('[mise-installer] bundled mise warmed', { ms: Date.now() - started });
   } catch (error) {
-    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error).slice(0, 300) });
+    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error) });
   }
 }
 
@@ -309,7 +309,8 @@ class MiseInstallOperation {
   }
 
   private async failure(error: unknown): Promise<MiseOperationResult> {
-    let output = error instanceof Error ? error.message : String(error);
+    const cause = error instanceof Error ? error.message : String(error);
+    let output = error instanceof MiseCommandError ? error.log : cause;
     let recoveryFailed = false;
     if (this.candidate && !this.candidateExisted && !this.published) {
       try { await this.run(['uninstall', this.tool + '@' + this.candidate], false); }
@@ -324,10 +325,10 @@ class MiseInstallOperation {
     const last = this.lastProgress();
     const at = last ? { lastProgress: last } : {};
     const type = this.context.signal?.aborted ? 'cancelled' : this.idle ? 'stalled' : 'command-failed';
-    log.warn('[mise-installer] 安装没装成', { tool: this.tool, type, registry: this.attemptedSources.at(-1) ?? null, lastProgress: last ?? null, error: String(error).slice(0, 300) });
+    log.warn('[mise-installer] 安装没装成', { tool: this.tool, type, registry: this.attemptedSources.at(-1) ?? null, lastProgress: last ?? null, cause, output });
     if (type === 'cancelled') return err({ type, message: 'Installation cancelled.', output, artifacts, ...at });
     if (type === 'stalled') return err({ type, message: 'Installation stopped making progress.', output, idleMs: IDLE_MS, artifacts, ...stage, ...at });
-    return err({ type, message: 'Managed installation failed.', output, artifacts, ...stage, ...at });
+    return err({ type, message: 'Managed installation failed.', cause, output, artifacts, ...stage, ...at });
   }
 
   private resetAttempt(): void {
@@ -525,7 +526,7 @@ class MiseInstallOperation {
         ...sourceSelection.report, operation: this.operation, candidates: sourceSelection.attempts.map(({ registry }) => registry ?? null),
       });
       if (!sourceSelection.attempts.length) throw new Error('No compatible platform release is available from the installation sources');
-      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', output: 'No installation source' });
+      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', cause: 'No installation source', output: 'No installation source' });
       for (const selected of sourceSelection.attempts.slice(0, 2)) {
         this.operationSignal.throwIfAborted();
         this.attemptedSources.push(selected.registry ?? null);
@@ -543,7 +544,7 @@ function lockCleanupFailure(result: MiseOperationResult, work: string, published
   const detail = 'Could not release the installation lock: ' + String(releaseError);
   const artifacts = [{ path: work + '.lock', bytes: null }];
   return result.success
-    ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
+    ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', cause: detail, output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
     : err({ ...result.error, message: result.error.message + ' ' + detail,
       ...('output' in result.error ? { output: result.error.output + '\n' + detail, artifacts: [...(result.error.artifacts ?? []), ...artifacts] } : {}) });
 }

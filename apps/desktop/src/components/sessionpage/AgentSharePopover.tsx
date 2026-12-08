@@ -58,7 +58,7 @@ const actionButton: React.CSSProperties = {
   borderRadius: 'var(--radius-control)',
   border: '1px solid var(--border-color)',
   background: 'var(--input-bg)',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
   cursor: 'pointer',
 }
 
@@ -110,7 +110,7 @@ const rowValue: React.CSSProperties = {
   whiteSpace: 'nowrap',
   fontSize: 'var(--font-body)',
   lineHeight: '20px',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
 }
 const rowIcon: React.CSSProperties = {
   display: 'flex',
@@ -138,10 +138,22 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setState(null), COPIED_MS)
   }
+  const { value } = row
+  const copyState = state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'
+  const valueStyle: React.CSSProperties = {
+    ...rowValue,
+    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
+    ...(value === null || copyState !== 'idle' ? { color: 'var(--text-secondary)' } : null),
+    ...(copyState === 'failed' ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
+  }
+  if (value === null) return <div data-share-row={row.key} style={rowBase}>
+    <span style={rowLabel}>{row.label}</span>
+    <span style={valueStyle}>{unassigned}</span>
+  </div>
+
   const copy = async () => {
-    if (row.value === null) return
     try {
-      await platform.writeClipboardText(row.value)
+      await platform.writeClipboardText(value)
       flash(copiedLabel)
     } catch (error) {
       const reason = String((error as Error)?.message ?? error)
@@ -149,26 +161,11 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       flash(safeFailureLine(reason))
     }
   }
-  const valueStyle: React.CSSProperties = {
-    ...rowValue,
-    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
-    ...(row.value === null || state !== null ? { color: 'var(--text-secondary)' } : null),
-    ...(state !== null && state !== copiedLabel ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
-  }
-
-  if (row.value === null) {
-    return (
-      <div data-share-row={row.key} style={rowBase}>
-        <span style={rowLabel}>{row.label}</span>
-        <span style={valueStyle}>{unassigned}</span>
-      </div>
-    )
-  }
   return (
     <button
       type="button"
       data-share-row={row.key}
-      data-copy-state={state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'}
+      data-copy-state={copyState}
       aria-label={copyLabel}
       onClick={() => void copy()}
       onMouseEnter={() => setHovered(true)}
@@ -181,10 +178,10 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       <span style={rowLabel}>{row.label}</span>
       {/* 反馈**就地替换值那一格**,不另占一列:右侧只留 16px 给图标(与侧栏身份卡同一形状)。 */}
       <span aria-live="polite" style={valueStyle}>
-        {state ?? row.value}
+        {state ?? value}
       </span>
       <span style={{ ...rowIcon, opacity: hovered || state !== null ? 1 : 0 }}>
-        {state === copiedLabel ? <Check size={13} /> : <Copy size={13} />}
+        {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
       </span>
     </button>
   )
@@ -272,9 +269,9 @@ export function AgentSharePopover({
               width: 320,
               maxWidth: 'calc(100vw - 32px)',
               // @@@share-popover-opaque 浮层底必须**不透明**(owner 实机:「现在透明有点影响观感」)。
-              // --bg-elevated 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
+              // --card 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
               // 与 ReadReceiptPopover、AgentRecentActionPopover 同一个 —— ❌ 别在这里另拍一个颜色。
-              background: 'var(--bg-elevated)',
+              background: 'var(--card)',
               // 举起来的物件:hairline + lift 影都在 --shadow-popover 里,按主题分值;圆角 12(design.md --radius-xl:floating card)。
               boxShadow: 'var(--shadow-popover)',
               borderRadius: 'var(--radius-xl)',
@@ -284,7 +281,7 @@ export function AgentSharePopover({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 8px 8px 12px' }}>
               <div
                 data-testid="agent-share-name"
-                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--text-primary)' }}
+                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)' }}
               >
                 {t('agentShare.dialog', { name })}
               </div>

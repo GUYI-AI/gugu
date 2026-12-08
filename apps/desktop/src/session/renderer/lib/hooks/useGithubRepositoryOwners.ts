@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { replica, useReplica, type Reading } from '@/lib/replica';
+import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 
 type RepositoryOwner = { value: string; label: string };
@@ -31,10 +31,8 @@ export function useGitHubRepositoryOwnerSelect(githubAccountId: string | null): 
     owner: RepositoryOwner;
   } | null>(null);
   const owners = useReplica(githubOwners, githubAccountId === null ? null : [githubAccountId]);
-  const owner = useMemo(() => {
-    if (ownerOverride && ownerOverride.githubAccountId === githubAccountId) return ownerOverride.owner;
-    return owners.state === 'value' ? (owners.value[0] ?? null) : null;
-  }, [ownerOverride, githubAccountId, owners]);
+  const owner = useMemo(() => ownerOverride?.githubAccountId === githubAccountId
+    ? ownerOverride.owner : valueOf(owners)?.[0] ?? null, [ownerOverride, githubAccountId, owners]);
 
   return {
     owners,

@@ -1,5 +1,3 @@
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
-import { clearedHistoryResult } from '@gugu/session-core/session-record/conversation-history-clear';
 import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { followSessionIndex } from '../session-index/session-index';
 import {
@@ -12,13 +10,13 @@ import {
   dropTimelineArchive,
 } from './archive-store';
 import { ensureJournal, journalLocator } from '../sessions/session-journal';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
-import { creationMessageId } from '@main/core/sessions/session-life-creation';
 import { attachInteractive } from './live-feed';
-import { timelineFactory } from './record-timeline';
+import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { journalOnly, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -90,14 +88,26 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
-export async function acquire(conversationId: string): Promise<SessionTimelineResult<TimelineEntry>> {
+/** The record file the session row names (`config.nativeRecord`), for the agent session it is on now. */
+function knownRecordPath(row: SessionRow): string | undefined {
+  const providerSessionId = row.providerSessionId?.trim();
+  return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
+}
+
+// Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
+// file when the row's file is not one it reads.
+function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
+  return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
+}
+
+export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
-  if (cached?.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) {
+  if (cached && recordMoved(cached, providerSessionId, knownRecordPath(row))) {
     evict(cached);
     cached = undefined;
   }
@@ -105,6 +115,8 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
     retainCachedEntry(cached);
     return { ok: true, value: cached };
   }
+
+  if (cachedOnly) return fail('timeline_unavailable', 'The session timeline is not loaded.');
 
   const location = locateRow(row);
   // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads.
@@ -181,11 +193,12 @@ function registerOpenedTimeline(
     runtimeRequests: [],
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
+    ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
   };
   entries.set(conversationId, entry);
   try {
     attachInteractive(entry, row);
-    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => indexSource(row, location));
+    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
   catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
   return entry;
@@ -200,33 +213,48 @@ function rowCreatedAt(row: SessionRow): number | null {
 }
 
 /**
- * 这个人发出去的第一句话:还没投出去的首轮(聊天腿),或者建会话时记下的那句(终端腿)。
- * 聊天腿的首轮一入队就是会话的 pending 行,各端从那一行画它(连同发送、启动、失败的状态);那一行还在时,
- * 替身 ❌ 再带一份 —— 同一句话会画成两个气泡。
+ * The person's first message, said by the stand-in only while nothing else draws it. On a chat leg the creation queue
+ * (`initialQueue`) becomes its first pending row at launch (`<id>:creation:0` or the id its creation surface minted), and
+ * every end draws it from that row: so with a pending row the stand-in ❌ says it again. Words recorded without a creation
+ * queue (a first turn with files: use-create-session-callback `filesAfterCreation`, the phone's alike) are sent afterwards
+ * as an ordinary input under the same id: until an agent session exists nothing has taken them, and their sender's own
+ * copy draws them. ❌ The stand-in saying them then: as a finished turn under that id, the sending page reads its first
+ * turn as already run and its status line steps back (gd#2493). A terminal leg has no pending rows: its stand-in says it.
  */
 function firstMessageOf(row: SessionRow): string | null {
   const session = mapSessionRowToSession(row);
-  const first = session.initialQueue?.[0];
-  if (!first) return session.firstUtterance ?? null;
-  const messageId = creationMessageId(session, 0);
-  return sessionLife().read(row.id).pending.items.some((item) => item.messageId === messageId) ? null : first.text;
+  const chat = session.runtime === 'acp';
+  const text = session.initialQueue?.[0]?.text ?? (chat && !session.providerSessionId ? null : session.firstUtterance) ?? null;
+  if (!text || !chat) return text;
+  return sessionLife().read(row.id).pending.items.length > 0 ? null : text;
+}
+
+/**
+ * A stand-in says the first message only while no pending row holds it, and it says what it read when it was made.
+ * The creation turns become pending rows at launch, which can come after a viewer opened the stand-in: then the stand-in
+ * still carries the message the pending row now draws too. True when a stand-in made now would say something else.
+ */
+export function standInOutdated(entry: TimelineEntry, row: SessionRow): boolean {
+  return !!entry.standIn && entry.standIn.firstMessage !== firstMessageOf(row);
 }
 
 function standInEntry(row: SessionRow): TimelineEntry {
+  const firstMessage = firstMessageOf(row);
   return {
     conversationId: row.id,
     timeline: createStandInTimeline({
       sessionId: row.id,
-      firstMessage: firstMessageOf(row),
+      firstMessage,
+      // The same id this message has everywhere else, so a viewer drawing it already cannot draw it twice.
+      firstMessageId: creationMessageId(mapSessionRowToSession(row), 0),
       createdAt: rowCreatedAt(row),
-      recordAvailable: () => recordReadable(row.id),
     }),
     refs: 1,
     idleTimer: null,
     pendingWatch: null,
     runtimeRequests: [],
     disposed: false,
-    standIn: true,
+    standIn: { firstMessage },
     providerSessionId: null,
   };
 }
@@ -261,6 +289,29 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   return fail(code, (error as Error)?.message ?? String(error));
 }
 
+/**
+ * What a viewer reads (snapshot, catch-up, subscription). A record its agent has not written yet (`record_not_found`) is
+ * no failure to a viewer: it gets the stand-in, which says the first message. `waiting` is the one file to wait for: the
+ * record the harness reported itself (`nativeRecord`, @@@record-arrival); a subscription follows it the moment it is
+ * written. A harness that reported none gives none: the subscription follows its session row's changes as before.
+ * Writers keep `acquire`: they act on the record itself.
+ */
+export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
+  const acquired = await acquire(conversationId, options);
+  if (acquired.ok || acquired.error.code !== 'record_not_found') return acquired;
+  const standIn = standInFor(conversationId);
+  if (!standIn.ok) return standIn;
+  const row = readSessionRow(conversationId);
+  const reported = row?.config?.nativeRecord?.providerSessionId === row?.providerSessionId ? row?.config?.nativeRecord?.path : undefined;
+  return { ...standIn, notWritten: true, ...(reported ? { waiting: reported } : {}) };
+}
+
+/** A stand-in made now (`standInOutdated` says when one made earlier no longer says the same). */
+function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry> {
+  const row = readSessionRow(conversationId);
+  return row ? { ok: true, value: standInEntry(row) } : fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
+}
+
 export function evict(entry: TimelineEntry): void {
   entries.delete(entry.conversationId);
   entry.evicted = true;
@@ -289,13 +340,13 @@ export function release(entry: TimelineEntry): void {
 
 export async function withTimeline<T>(
   conversationId: string,
-  use: (timeline: SessionTimeline, floor: string | null) => T | Promise<T>
+  use: (timeline: SessionTimeline) => T | Promise<T>,
+  options?: { cachedOnly?: boolean; reader?: boolean },
 ): Promise<SessionTimelineResult<T>> {
-  const acquired = await acquire(conversationId);
+  const acquired = await (options?.reader ? acquireForReader : acquire)(conversationId, options);
   if (!acquired.ok) return acquired;
   try {
-    const floor = await nativeConversationHistoryFloor(conversationId);
-    return { ok: true, value: clearedHistoryResult(await use(acquired.value.timeline, floor), floor) };
+    return { ok: true, value: await use(acquired.value.timeline) };
   } catch (error) {
     return fail('timeline_failed', (error as Error)?.message ?? String(error));
   } finally {

@@ -10,8 +10,8 @@ const result = (data, content) => ({ content: content ?? [{ type: 'text', text: 
 const failure = (code, message) => Object.assign(new Error(message), { code })
 const isFile = (name) => name === 'photos.read' || name === 'recordings.read'
 const phoneFileDescriptions = {
-  'recordings.read': "Reads the raw audio returned by recordings.list and saves it in chunks to the current phone task's App-private directory; returns the full file_path, mime_type, size and sha256 for sending with message_send_file. Pass the version from the list. Does not turn on the microphone and provides no transcription or understanding of the audio; if access is revoked, the connection drops or the file changes, no partial file is returned.",
-  'photos.read': "Reads the raw photo or video returned by photos.list and saves it in chunks to the current phone task's App-private directory; kind matches the list, pass version. Returns the full file path and metadata for sending with message_send_file; this does not mean the model has understood the image or video. Files outside the system-granted scope cannot be read.",
+  'recordings.read': "Reads the raw audio returned by recordings.list and saves it in chunks to the current phone task's App-private directory; returns the full file_path, mime_type, size and sha256 for sending with message_send (file_path). Pass the version from the list. Does not turn on the microphone and provides no transcription or understanding of the audio; if access is revoked, the connection drops or the file changes, no partial file is returned.",
+  'photos.read': "Reads the raw photo or video returned by photos.list and saves it in chunks to the current phone task's App-private directory; kind matches the list, pass version. Returns the full file path and metadata for sending with message_send (file_path); this does not mean the model has understood the image or video. Files outside the system-granted scope cannot be read.",
 }
 const confirmationOptions = [{ optionId: 'approve', name: '允许这一次', kind: 'allow_once' }, { optionId: 'cancel', name: '取消', kind: 'reject_once' }]
 
@@ -52,15 +52,14 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
   }
   await reconcile()
 
+  const requirePermit = (permit) => {
+    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+  }
   const check = async (agent, groups, signal, requirements = []) => {
-    if (!groups.length && !requirements.length) return
-    const permit = await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+    if (groups.length || requirements.length) requirePermit(await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId }))
   }
-  const preflight = async (agent, groups, signal) => {
-    const permit = await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
-  }
+  const preflight = async (agent, groups, signal) =>
+    requirePermit(await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId }))
   const input = (name, raw) => {
     const action = phoneActionByName(name)
     if (!action) throw failure('unknown_action', `This phone has no ${name} action`)
@@ -134,7 +133,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
           const inputSchema = { ...action.input_schema, properties: Object.fromEntries(Object.entries(action.input_schema.properties ?? {}).filter(([name]) => name !== 'confirmed')) }
           return { name: action.name, group: action.group, title: action.title, description: phoneFileDescriptions[action.name] ?? action.description({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, utcOffset: utcOffsetOf(new Date()) }), input_schema: inputSchema, confirm: action.confirm, available: registered?.available ?? false, unavailable_detail: registered?.unavailable_detail ?? null }
         }) }) },
-      { name: 'phone_call', label: 'Use phone capability', description: "Runs a controlled phone action listed by phone_actions. name is the action name; fill args per that action's parameters. For actions that need confirmation, the host asks the real owner to approve in the task timeline; you cannot confirm them yourself or fill in confirmed/approval. Media files are saved in this session's private directory and can be sent with message_send_file.", parameters: { type: 'object', required: ['name', 'args'], properties: { name: { type: 'string' }, args: { type: 'object', additionalProperties: true } } },
+      { name: 'phone_call', label: 'Use phone capability', description: "Runs a controlled phone action listed by phone_actions. name is the action name; fill args per that action's parameters. For actions that need confirmation, the host asks the real owner to approve in the task timeline; you cannot confirm them yourself or fill in confirmed/approval. Media files are saved in this session's private directory and can be sent with message_send (file_path).", parameters: { type: 'object', required: ['name', 'args'], properties: { name: { type: 'string' }, args: { type: 'object', additionalProperties: true } } },
         execute: async (callId, raw, signal) => {
           try {
             const { action, args } = input(raw.name, raw.args)
@@ -157,7 +156,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     },
 
     async respond(agent, input, source, admit) {
-      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他 Agent 不能代替主人批准')
+      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准')
       if (input.kind !== 'permission' || !confirmationOptions.some((option) => option.optionId === input.optionId)) throw failure('invalid_args', '这条手机操作的确认选项无效')
       const pending = store.state.confirmations[input.itemId]
       if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== (agent.contextEpoch ?? null)) throw failure('not_granted', '这条手机操作不属于当前主人和任务上下文')

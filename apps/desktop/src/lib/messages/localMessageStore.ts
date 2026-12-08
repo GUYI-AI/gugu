@@ -1,14 +1,17 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../../session/shared/core/im-messages'
 import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../../session/shared/core/im-message-store'
-import { createIndexedDbHandle } from '../indexedDbHandle'
+import { createIndexedDbHandle, requestResult, transactionDone } from '../indexedDbHandle'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
-import { requestResult, transactionDone } from '../indexedDbHandle'
 
 // @@@client-state-model - the phone's adapter of the one message storage contract (session/shared/core/im-message-store).
 // The contract runs synchronously over this account's rows held in memory; each batch then commits to IndexedDB in one
 // transaction before the call returns. A chat's rows are read from IndexedDB the first time anything touches that chat,
 // so opening the account costs the same whether it has ten conversations or a thousand.
+
+function requireActiveAccount(retired: unknown) {
+  if (retired) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
+}
 
 const DB_NAME = 'gugu.messages.v1'
 const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays'] as const
@@ -194,23 +197,22 @@ class AccountRows {
 function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accounts: Map<string, Promise<AccountRows>>,
   accountId: string): Promise<AccountRows> {
   requireId(accountId)
-  let opened = accounts.get(accountId)
-  if (!opened) {
-    opened = (async () => {
-      const db = await handle.get()
-      const transaction = db.transaction(['access', 'accounts'], 'readonly')
-      const [access, progress] = await Promise.all([
-        requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
-        requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
-      ])
-      const rows = new AccountRows(accountId)
-      for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
-      rows.through = progress?.through ?? null
-      return rows
-    })()
-    accounts.set(accountId, opened)
-    opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
-  }
+  const cached = accounts.get(accountId)
+  if (cached) return cached
+  const opened = (async () => {
+    const db = await handle.get()
+    const transaction = db.transaction(['access', 'accounts'], 'readonly')
+    const [access, progress] = await Promise.all([
+      requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
+      requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
+    ])
+    const rows = new AccountRows(accountId)
+    for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
+    rows.through = progress?.through ?? null
+    return rows
+  })()
+  accounts.set(accountId, opened)
+  opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
   return opened
 }
 
@@ -227,12 +229,13 @@ async function loadAccountMessages(handle: ReturnType<typeof createIndexedDbHand
       const db = await handle.get()
       const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
       const one = missing.length === 1 ? missing[0] : null
+      const range = one ? chatRange(rows.accountId, one) : accountRange(rows.accountId)
       const [messages, ranges, tombstones, overlays] = await Promise.all([
         requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
-          : transaction.objectStore('messages').getAll(accountRange(rows.accountId))) as Promise<MessageRecord[]>,
-        requestResult(transaction.objectStore('ranges').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<RangeRecord[]>,
-        requestResult(transaction.objectStore('tombstones').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<TombstoneRecord[]>,
-        requestResult(transaction.objectStore('overlays').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<OverlayRecord[]>,
+          : transaction.objectStore('messages').getAll(range)) as Promise<MessageRecord[]>,
+        requestResult(transaction.objectStore('ranges').getAll(range)) as Promise<RangeRecord[]>,
+        requestResult(transaction.objectStore('tombstones').getAll(range)) as Promise<TombstoneRecord[]>,
+        requestResult(transaction.objectStore('overlays').getAll(range)) as Promise<OverlayRecord[]>,
       ])
       const byChat = <T extends { chatId: string }>(records: T[]) => {
         const grouped = new Map<string, T[]>()
@@ -272,13 +275,12 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
   const loads = new Map<string, Promise<void>>()
 
   const account = (accountId: string) => openAccountRows(handle, accounts, accountId)
-  const load = (rows: AccountRows, chatIds: Iterable<string>) => loadAccountMessages(handle, loads, rows, chatIds)
 
   /** Runs the contract in memory, then commits its writes in one IndexedDB transaction. Any failure drops the memory copy. */
   async function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
     write = false, allowRetired = false): Promise<T> {
     const rows = await account(accountId)
-    await load(rows, chatIds(rows))
+    await loadAccountMessages(handle, loads, rows, chatIds(rows))
     rows.operations = []
     try {
       const db = await handle.get()
@@ -291,7 +293,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       const check = transaction.objectStore(RETIRED_ACCOUNTS).get(accountId)
       check.onsuccess = () => {
         try {
-          if (check.result && !allowRetired) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
+          if (!allowRetired) requireActiveAccount(check.result)
           result = body(rows)
           for (const operation of rows.operations) {
             const store = transaction.objectStore(operation.store)
@@ -305,7 +307,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       return result
     } catch (error) {
       // Memory may hold half of a batch, or a batch IndexedDB refused: it is a cache of disk, so read disk again.
-      if (accounts.get(accountId) !== undefined) accounts.delete(accountId)
+      accounts.delete(accountId)
       throw error
     }
   }
@@ -325,6 +327,19 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       run(accountId, rows => chatsOfBatch(batch, chatId => [...rows.children.get(chatId) ?? []],
         chatId => rows.access.get(chatId)?.sourceChatId ?? null),
         rows => operations(rows).ingest(batch), true),
+    async hiddenIds(accountId, messages) {
+      requireId(accountId)
+      // Search results can span the entire account. Read just their tombstone keys in one snapshot.
+      const db = await handle.get()
+      const tx = db.transaction([RETIRED_ACCOUNTS, 'tombstones'], 'readonly')
+      const tombstones = tx.objectStore('tombstones')
+      const [retired, keys] = await Promise.all([
+        requestResult(tx.objectStore(RETIRED_ACCOUNTS).get(accountId)),
+        Promise.all(messages.map(row => requestResult(tombstones.getKey([accountId, row.chat_id, row.id])))),
+      ])
+      requireActiveAccount(retired)
+      return messages.filter((_, index) => keys[index] !== undefined).map(row => row.id)
+    },
     windows: (accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]> =>
       run(accountId, () => chatIds, rows => operations(rows).windows(chatIds, limit)),
     async page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult> {

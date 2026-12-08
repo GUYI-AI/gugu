@@ -112,3 +112,12 @@ it('downloads a remote session file outside the workspace using its absolute pat
   source?.download?.();
   expect(h.downloadSessionFile).toHaveBeenCalledExactlyOnceWith('preview-session', '/elsewhere/notes.pdf', 'notes.pdf');
 });
+
+it('offers editing a page only for a file in the working copy: one outside it is only read', async () => {
+  await act(async () => root.render(<WorkspaceFileView projectId="p" workspaceId="w" sessionId="s"
+    path="report.html" absolutePath="/home/task/report.html" inWorkspace onClose={() => {}} />));
+  expect(h.source?.edit).toBeDefined();
+  await act(async () => root.render(<WorkspaceFileView projectId="p" workspaceId="w" sessionId="s"
+    path="/home/me/.gugu/file-store/sha/report.html" absolutePath="/home/me/.gugu/file-store/sha/report.html" inWorkspace={false} onClose={() => {}} />));
+  expect(h.source?.edit).toBeUndefined();
+});

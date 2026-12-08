@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite'
 import { Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
 import { previewViews } from '../preview-view-ports'
 import { useBackLayer } from '../ui/sheetStack'
 import { PeekCovered } from './peekCovered'
@@ -45,7 +45,7 @@ export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, cha
   const closing = !target && drawn !== null
   const covered = target !== null && !beside
   const peek = (over: boolean) => drawn && (
-    <div className={over ? 'absolute inset-0 flex flex-col bg-[var(--bg-primary)]' : 'flex min-h-0 flex-1 flex-col'} data-testid="app-peek" data-peek-kind={drawn.kind} inert={closing || undefined}>
+    <div className={over ? 'absolute inset-0 flex flex-col bg-[var(--bg)]' : 'flex min-h-0 flex-1 flex-col'} data-testid="app-peek" data-peek-kind={drawn.kind} inert={closing || undefined}>
       <Suspense fallback={null}>
         {PeekView && <PeekView target={drawn} slotKey={`${sessionId ?? ''}:${tabId}`} {...(chatId ? { chatId } : {})} beside={beside} onClose={close} />}
       </Suspense>

@@ -32,56 +32,52 @@ export function machineNotice(input: {
   /** 要先登录时提示条上那一段「登录」(登录的提问浮在窗口顶上那张卡片里)。 */
   signIn?: () => void;
   deviceId?: string;
+  /** The composer holds unsent words or files: the notice says they are kept, ❌ when there is nothing to keep. */
+  hasDraft?: boolean;
   translate: Translate;
 }): MachineNoticeSpec | null {
-  const { connection, label, dials, translate } = input;
-  const update = input.serverUpdate;
+  const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
-  if (versionNotice) return versionNoticeSpec(versionNotice, input.notices, update);
+  if (versionNotice) {
+    const updateReady = update?.state === 'ready' && !input.notices?.some(notice => notice.kind === 'desktop-too-old');
+    return { title: versionNotice, tier: updateReady ? 'info' : 'error', waiting: false, delayed: false };
+  }
   if (connection === 'connected' || connection === 'disconnected') return null;
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
   const retries = connection === 'connecting' ? dials - 1 : dials;
   return {
     title: machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt),
-    description: trying && retries >= 1 ? translate('remoteHost.status.attempt', { count: retries }) : undefined,
+    description: noticeDescription(trying ? retries : 0, input.hasDraft === true && sendWaitsFor(connection, input.signInExpiredAt), translate),
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
-    action: machineNoticeAction(connection, input, translate),
+    action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
+      : deviceId && (isSshAttention(connection) || connection === 'update-failed') ? {
+          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
+        } : undefined,
     delayed: trying,
   };
 }
 
-/** The server or this desktop is too old: updating it, or not. */
-function versionNoticeSpec(
-  title: string,
-  notices: readonly ServerMachineNotice[] | undefined,
-  update: DeviceServerUpdate | undefined,
-): MachineNoticeSpec {
-  const updateNotice = notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
-  return { title, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
+/** The second line: which retry this is while dialing, else that the words in the box are kept. */
+function noticeDescription(retries: number, draftKept: boolean, translate: Translate): string | undefined {
+  if (retries >= 1) return translate('remoteHost.status.attempt', { count: retries });
+  return draftKept ? translate('session.remoteDeviceDraftKept') : undefined;
 }
 
-/** The notice's one action: sign in first, or open the machine's SSH settings. */
-function machineNoticeAction(
-  connection: HostConnectionState | null,
-  input: { signIn?: () => void; deviceId?: string },
-  translate: Translate,
-): MachineNoticeSpec['action'] {
-  return connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn }
-    : input.deviceId && isSshAttention(connection) ? {
-        label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(input.deviceId!),
-      } : undefined;
+/** The machine will be back (or can be updated) and the send waits for it: the notice says the words are kept, ❌ over an empty box. */
+function sendWaitsFor(connection: HostConnectionState | null, signInExpiredAt: string | null | undefined): boolean {
+  if (connection === 'offline') return signInExpiredAt === undefined;
+  return connection === null || connection === 'waking' || connection === 'updating' || connection === 'update-failed' || connection === 'outdated';
 }
 
 const noticeKey = (deviceId: string) => `machine:${deviceId}`;
 
 /** 现在在屏幕上(或排着要出现)的机器提示的 key → 有几个新建框在用它。最后一个走了才收。 */
 const users = new Map<string, number>();
-/** 提示已经出现过、还没结束的机器:恢复时才说「已连上」;用户亲手关掉的不再打扰。 */
+/** 提示已经出现过、还没结束的机器:恢复时才说「已连上」。用户关过的同一状态不再回到卡片叠,由通知中心记(lib/notices)。 */
 const live = new Set<string>();
-const closedByUser = new Set<string>();
 /** 在等「会不会自己好」的机器:最新的内容 + 那一个计时。内容变了只换内容,❌ 重新计时(第几次每拨一次就变)。 */
 const pending = new Map<string, { spec: MachineNoticeSpec; timer: ReturnType<typeof setTimeout> }>();
 
@@ -102,11 +98,6 @@ function show(deviceId: string, spec: MachineNoticeSpec): void {
     waiting: spec.waiting,
     action: spec.action,
     ongoing: true,
-    // 只在用户亲手关时回调(我们自己收的不算,见 Notice.onDismiss)。
-    onDismiss: () => {
-      live.delete(deviceId);
-      closedByUser.add(deviceId);
-    },
   });
 }
 
@@ -127,7 +118,6 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       queueMicrotask(() => {
         if (users.has(deviceId)) return;
         clearPending(deviceId);
-        closedByUser.delete(deviceId);
         if (live.delete(deviceId)) dismissNotice(noticeKey(deviceId));
       });
     };
@@ -138,12 +128,10 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
     if (!deviceId) return;
     if (!spec) {
       clearPending(deviceId);
-      // 出现过的问题好了:在原来那一条上换成「已连上」。用户关掉了的、根本没出现过的(一眨眼就好了)不说。
+      // 出现过的问题好了:在原来那一条上换成「已连上」(换了状态,关过的也算新的一条)。根本没出现过的(一眨眼就好了)不说。
       if (live.delete(deviceId)) notify({ key: noticeKey(deviceId), title: translate('remoteHost.status.connected', { device: label }), tier: 'success' });
-      closedByUser.delete(deviceId);
       return;
     }
-    if (closedByUser.has(deviceId)) return;
     if (!spec.delayed || live.has(deviceId)) {
       clearPending(deviceId);
       return show(deviceId, spec);
@@ -160,6 +148,5 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
     }, CONNECTING_NOTICE_DELAY_MS);
     pending.set(deviceId, { spec, timer });
     // 按提示的内容重跑:spec 每次渲染都是新对象,signature 才是变没变。translate 只在切换语言时换(use-session-messages),
-    // 那时 signature 也变了;列上它,「已连上」那句才说新语言。
-  }, [deviceId, signature, translate]);
+      }, [deviceId, signature, translate]);
 }

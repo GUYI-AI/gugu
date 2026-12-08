@@ -18,67 +18,54 @@ export function sessionInputFailureText(failure: SessionInputFailure): string {
 }
 
 /** A short attempt status; custody is determined by the retained sender row, never this label. */
-export function sessionInputWaitingReason(failure: SessionInputFailure): string {
+function sessionInputWaitingReason(failure: SessionInputFailure): string {
   const key = failure.code === 'host-offline' ? 'transcript.waitingHostOffline'
     : failure.code === 'host-not-ready' ? 'transcript.waitingHostNotReady'
     : failure.code === 'send-failed' ? 'transcript.waitingSendInterrupted' : 'transcript.waitingAcknowledgement'
   return translateSessionMessage(key)
 }
 
-function ordinarySenderInput(previous: PendingPrompt | null, sender: readonly SessionInput[]): SessionInput | undefined {
-  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue)
-  const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
-  return ordinary.find(row => !previous?.delivery || row.id === previous.id)
-    ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
+function senderFields(input: SessionInput) {
+  return { id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
+    ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
+}
+
+/** The sender's own copy, wherever it is drawn: refused by its host it needs the person; anything else is still being
+ * sent, again on its own after a failure or once its host is back (undelivered too), with the reason to read. */
+export function senderInputDelivery(input: SessionInput): NonNullable<PendingPrompt['delivery']> {
+  if (input.admission === 'rejected') {
+    const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
+    return { state: 'failed', retryable: true, reason, error: reason }
+  }
+  return input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' }
 }
 
 function senderPrompt(input: SessionInput): PendingPrompt {
-  return {
-    id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-    attachments: input.files?.map(file => ({ id: file.itemId, name: file.name, href: `gugu-file://${file.itemId}?v=${file.version}`, kind: file.mimeType.startsWith('image/') ? 'image' : 'file' })),
-    ...(input.annotations?.length ? { annotations: input.annotations } : {}),
-    held: true, delivery: input.undelivered && input.failure ? { state: 'failed', retryable: true, reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(input.failure) }
-      : input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' },
-  }
+  return { ...senderFields(input), held: true, delivery: senderInputDelivery(input) }
 }
 
-function previousPrompt(previous: PendingPrompt | null, host: readonly HostPendingRow[]): PendingPrompt | null {
-  return previous?.delivery && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true && !host.some(row => row.messageId === previous.id))
-    ? { ...previous, held: true, delivery: { state: 'receiving' } } : null
-}
-
-function receiptPrompt(prompt: PendingPrompt, input: SessionInput | undefined, receipt: HostPendingRow | undefined): PendingPrompt {
-  if (receipt?.state === 'failed' || receipt?.state === 'unknown') {
-    return { ...prompt, delivery: { state: receipt.state, retryable: receipt.resendable === true, error: receipt.failure ? messageForUser(receipt.failure)
-      : i18n.t('message.sendStatus.unknownNotResent', { ns: 'messaging' }) } }
-  }
-  if (!input || receipt?.state === 'accepted' || (receipt && !input.failure)) {
-    return { ...prompt, delivery: { state: 'receiving' } }
-  }
-  return prompt
-}
-
-/** One ordinary input follows sender custody, host custody and its native echo without changing its row. */
-export function projectSessionPendingInput(previous: PendingPrompt | null, sender: readonly SessionInput[],
+/** The sender's copy of one ordinary input, until the host holds it: from then on its host row is its one owner
+ * (`projectSessionPendingDeliveries`), and this copy draws nothing. */
+export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
   host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt | null {
-  if (sender.some(row => row.id === previous?.id && row.admission === 'rejected')) previous = null
-  const input = ordinarySenderInput(previous, sender)
-  const prompt = input ? senderPrompt(input) : previousPrompt(previous, host)
-  if (!prompt) return null
-  const promptId = prompt.id
-  const next = receiptPrompt(prompt, input, host.find(row => row.messageId === promptId))
-  return pendingPromptLanded(next, turns) ? null : next
+  const hosted = (id: string) => host.some(row => row.messageId === id)
+  const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
+  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
+  const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
+  const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
+    ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
+  // Its sender row ended (the host acknowledged it), its host row not seen yet: the copy holds its place, receiving,
+  // until the host row takes it.
+  const prompt = input ? senderPrompt(input) : previous?.delivery && !hosted(previous.id)
+    && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
+    ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
+  return prompt && !pendingPromptLanded(prompt, turns) ? prompt : null
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */
 export function projectRejectedSessionInputs(sender: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
   return sender.filter(input => input.admission === 'rejected').flatMap(input => {
-    const prompt: PendingPrompt = { id: input.id, text: input.text, sentAt: input.createdAt, held: true, senderRejected: true,
-      baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-      attachments: input.files?.map(file => ({ id: file.itemId, name: file.name, href: `gugu-file://${file.itemId}?v=${file.version}`, kind: file.mimeType.startsWith('image/') ? 'image' : 'file' })),
-      ...(input.annotations?.length ? { annotations: input.annotations } : {}),
-      delivery: { state: 'failed', retryable: true, reason: input.failure ? sessionInputFailureText(input.failure) : undefined,
-        error: input.failure ? sessionInputFailureText(input.failure) : undefined } }
+    const prompt: PendingPrompt = { ...senderFields(input), held: true, senderRejected: true, delivery: senderInputDelivery(input) }
     return pendingPromptLanded(prompt, turns) ? [] : [prompt]
   })
 }

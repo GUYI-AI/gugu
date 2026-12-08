@@ -6,22 +6,22 @@ function entries(effect: ToolEffect, risk: ToolRisk['risk'], names: string): Rec
 }
 export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   ...entries('discovery', 'low', `app_search catalog_list device_actions guide_read
-    session_list_harnesses session_list_models`),
+    session_list_harnesses session_list_models media_models`),
   ...entries('read', 'medium', `activity_chat_list activity_context activity_list
-    message_conversations message_download_file message_history message_invitations message_search owner_friends_list
-    project_list group_folder_list group_folder_get schedule_list session_children session_get session_list_tabs session_peers group_join_requests
+    message_conversations download_file message_history message_invitations message_search owner_friends_list
+    group_folder_list schedule_list session_children session_get session_list_tabs session_peers session_search group_join_requests
     profile_lookup profile_whoami session_devices message_members message_rules topic_list topic_members group_info group_list
-    widget_get`),
-  ...entries('write', 'medium', `profile_update schedule_cancel schedule_create
+    widget_get expert_list expert_get`),
+  ...entries('write', 'medium', `profile_update expert_save expert_use schedule_cancel schedule_create
     session_close_tab session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
     group_announcement_delete group_announcement_post group_announcement_update topic_delete`),
   ...entries('send', 'medium', `message_send file_put session_message widget_send session_ask_user`),
   ...entries('execute', 'high', `app_check app_create app_pack session_spawn`),
   ...entries('owner', 'high', `message_send_as_owner`),
-  ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide project_get`),
+  ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide`),
   ...entries('permission', 'high', `app_install app_manage group_remove_member group_set_role group_update
     group_webhook
-    project_add_folder project_remove_folder project_add_device project_remove_device project_restore_device group_folder_add group_folder_remove group_device_add group_device_remove group_device_restore session_archive`),
+    group_folder_add group_folder_remove session_archive`),
   ...entries('send', 'medium', 'web_search'),
   // html_preview runs the agent's own page in a sandboxed, storage-less window; like a fence in chat, that page may
   // reach any https host, so it can send what the agent put in it.

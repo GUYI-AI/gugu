@@ -1,14 +1,9 @@
-import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
-import { PASSWORD_ASK_OPEN, PASSWORD_ASK_SOURCE } from '@gugu/core/shared/passwordBetaProtocol'
-import { loadAsks, loadSessionTimelineService } from '../sessionpage/host-api/password-vault-asks'
+import { PASSWORD_ASK_OPEN, PASSWORD_ASK_SOURCE, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
+import { loadAsks } from '../sessionpage/host-api/asks'
+import { loadSessionTimelineService } from '../sessionpage/host-api/password-vault-asks'
 
-/**
- * A pending password request (password_fill's approval, password_save's form) is an Ask of its Agent's session (source
- * `password`, asks/index.ts): the same chain an App install asks through, so it waits above the composer, on the chat's band,
- * the phone and the attention dot, never inside the turn that made the call. Its card (the form) is drawn from the Ask's
- * payload. The vault settles the request, not an answer to the Ask: the Ask ends when the outcome is delivered
- * (`endPasswordRequest`), and an option pressed on a surface that cannot show the card is refused with where to answer.
- */
+/** Password fill/save show a session Ask across composer, chat, phone and attention surfaces outside the turn.
+ * The vault settles the request; the Ask closes after delivery, and surfaces without the card direct users to it. */
 const open = new Map<string, AbortController>()
 
 export async function openPasswordRequest(view: PasswordRequestView): Promise<void> {

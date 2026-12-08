@@ -24,17 +24,19 @@ function PopoverContent({
   sideOffset = 4,
   anchor,
   collisionAvoidance,
+  keepMounted,
   children,
   ...props
 }: FixedDataSlotProps<PopoverPrimitive.Popup.Props> &
   Pick<
     PopoverPrimitive.Positioner.Props,
     'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor' | 'collisionAvoidance'
-  >) {
+  > &
+  Pick<PopoverPrimitive.Portal.Props, 'keepMounted'>) {
   const portalContainer = useUiPortalContainer();
   const zIndex = useUiPopupZIndex();
   return (
-    <PopoverPrimitive.Portal container={portalContainer}>
+    <PopoverPrimitive.Portal container={portalContainer} keepMounted={keepMounted}>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}

@@ -16,12 +16,12 @@ export type SessionAppPageEvent =
 
 export interface SessionAppPageHost {
   readonly pages?: {
-    acquire(args: { watchId: string; url?: string }): Promise<{ id: string; title: string; url: string }>;
+    acquire(args: { watchId: string; url?: string; tab?: string }): Promise<{ id: string; title: string; url: string }>;
     send(args: { id: string; method: string; params?: Record<string, unknown>; sessionId?: string }): Promise<unknown>;
     maintain?(args: { id: string; method: string; params?: Record<string, unknown>; sessionId?: string }): Promise<unknown>;
     presentation?(args: { id: string }): Promise<SessionAppPagePresentation | null>;
     filePayloads?(args: { id: string; refs: readonly SessionAppPageFileRef[] }): Promise<SessionAppPageFilePayload[]>;
-    release(args: { id: string }): Promise<void>;
+    release(args: { id: string; close?: boolean }): Promise<void>;
     mount(args: { id: string; rect: { x: number; y: number; width: number; height: number } }): Promise<void>;
     unmount(args: { id: string }): Promise<void>;
   };

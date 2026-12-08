@@ -13,7 +13,7 @@ import {
   isResolvedLocale,
   type WindowChromeLabels,
 } from '../../shared/host-localization'
-import type { ShellLocation } from '../lib/shellNavigationHistory'
+import type { ShellLocation } from '../lib/session/shellNavigationHistory'
 import { useShellNavigation } from '../hooks/useShellNavigation'
 import { WindowTitleBar } from './WindowTitleBar'
 import { useChatStoreReader } from '../store/chatContext'

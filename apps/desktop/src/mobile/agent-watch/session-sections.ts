@@ -12,9 +12,7 @@ import {
 } from '@/session/renderer/features/sessions/session-tree'
 import { sidebarStateGroup } from '@/session/renderer/features/sidebar/session-groups'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
-import { groupRowOrder } from '@/session/renderer/features/projects/stores/project-group-layout'
-import type { SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
-import type { AccountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 export type SessionNode = SessionTreeNode<{
   id: string
@@ -27,9 +25,7 @@ export type SessionNode = SessionTreeNode<{
 /**
  * `pinned` = 顶部的「置顶」分区;`cloudComputer` = 云电脑上的那一组(组名是云电脑的名字,不按项目 / 机器分);
  * `project` 为 null 的另一格是「任务」:所有机器上不属于项目的会话(workspace 里的、项目没报上来的)平铺一张(#609)。
- * 其余是一个账号项目的分区:绑着同一个项目群的各台机器上的本地项目并成一格(项目是账号上的,机器只是任务跑在哪);
- * 还没绑群的本地项目各是一格。`project` = 这一格的代表(第一台机器上的那个);`projectIds` = 并进来的全部本地项目 id。
- * `deviceId` = 这一格只在一台机器上时是那台;跨机器的项目格、其余几格为 null。
+ * 其余是一台机器上报的一个本地项目(一个目录)一格:`project` = 它,`projectIds` = [它的 id],`deviceId` = 那台;其余几格为 null。
  * `key` = 这一格在本机折叠记录里的键;`folded` = 收进「展开显示」的闲置家族数(置顶分区不折,恒为 0);
  * `count` = 整格的会话数(含收起的),分区折起来时页头标它。
  */
@@ -45,26 +41,8 @@ export type SessionSection = {
   count: number
 }
 
-/** 一台机器报上来的项目,带它属于的账号项目(accountProjectsStore.projectOfLocal 的项目群;不属于 = null / 缺席)。 */
-type SectionProject = SessionpageProjectSummary & { chatId?: string | null }
-
-/**
- * 一台机器报上来的项目,认成账号上的项目(accountProjectsStore.projectOfLocal,桌面侧栏同一份):属于同一个项目的
- * 各台机器上的本地项目并成一格,格名 = 项目名。不属于账号上任何项目的照旧是它那台机器上的一格。
- */
-export function sectionProjects(
-  deviceId: string,
-  projects: readonly SessionpageProjectSummary[],
-  accounts: Pick<AccountProjectsStore, 'projectOfLocal'>,
-): SectionProject[] {
-  return projects.map((project) => {
-    const account = accounts.projectOfLocal(project.id, deviceId)
-    return { ...project, name: account?.name || project.name, chatId: account?.chatId ?? null }
-  })
-}
-
 /** 页上列出的一台机器与它报上来的项目(次序 = 它们在页上的次序)。 */
-type SectionMachine = { deviceId: string; projects: readonly SectionProject[] }
+type SectionMachine = { deviceId: string; projects: readonly SessionpageProjectSummary[] }
 
 type SectionFold = {
   /** 点了「展开显示」的格(收起的闲置家族全露)。 */
@@ -74,20 +52,17 @@ type SectionFold = {
 
 const PINNED_SECTION_KEY = '\u0000pinned'
 // The value predates the name (a kept collapsed state is keyed by it).
-export const CLOUD_COMPUTER_SECTION_KEY = '\u0000assistant'
+const CLOUD_COMPUTER_SECTION_KEY = '\u0000assistant'
 // 哨兵键用转义写法,❌ 把裸 NUL 字节敲进源码:git 会判整个文件是二进制。
 const SESSIONS_SECTION_KEY = '\u0000tasks'
 
-/**
- * 一个项目的格键:绑了项目群 = 项目群(各台机器上的并成一格);没绑 = 那台机器上的那个本地项目
- * (两台机器上可以有同名甚至同 id 的项目,各是各的一格)。
- */
-export function projectSectionKey(deviceId: string, projectId: string, chatId?: string | null): string {
-  return chatId ? `project|${chatId}` : `${deviceId}|${projectId}`
+/** 一个项目的格键:那台机器上的那个本地项目(两台机器上可以有同名甚至同 id 的项目,各是各的一格)。 */
+export function projectSectionKey(deviceId: string, projectId: string): string {
+  return `${deviceId}|${projectId}`
 }
 
 /** #609 那台机器报上来的项目里真正是项目的(workspace 不成格,它的会话进「任务」)。 */
-const projectsOf = (machine: SectionMachine): readonly SectionProject[] =>
+const projectsOf = (machine: SectionMachine): readonly SessionpageProjectSummary[] =>
   machine.projects.filter((project) => project.kind !== 'workspace')
 
 const lastActive = (session: SessionpageSessionSummary): number =>
@@ -105,7 +80,7 @@ export function cloudComputerGroupIds(rows: readonly SessionDirectoryRow[], home
  * 手机「项目」页的分区,与桌面侧栏同一种结构:
  *   · 顶部「置顶」收拢置顶的子树(最近动静在前,不分机器);
  *   · 云电脑上的会话是**一组**(组名是云电脑的名字),❌ 再按项目 / 机器散进别的分区;
- *   · 其余每个账号项目一格(绑同一个项目群的各台机器并成一格,机器是行的属性,不是上一层):最近有动静的在前;workspace 里的、项目行没回来的
+ *   · 其余每台机器上的每个项目一格:最近有动静的在前;workspace 里的、项目行没回来的
  *     会话归最后那一格「任务」(所有机器平铺一张,#609),❌ 拿 projectId 当项目名冒充。
  * 树用所有机器的行一起建,一家子跟着根走(familiesByRoot,桌面同):画根所在的那一格,child 可以在别的项目、
  * 别的机器上(owner 2026-10-01 / 10-09)。项目分区按桌面同一条折法收起多出来的闲置家族(foldIdleFamilies),
@@ -128,7 +103,7 @@ export function sessionSections(
       deviceId,
       session,
     }))
-  const known = new Map(machines.map((machine) => [machine.deviceId, new Map(projectsOf(machine).map((project) => [project.id, projectSectionKey(machine.deviceId, project.id, project.chatId)]))]))
+  const known = new Map(machines.map((machine) => [machine.deviceId, new Map(projectsOf(machine).map((project) => [project.id, projectSectionKey(machine.deviceId, project.id)]))]))
   // 云电脑那组的根与列出机器上的根才画;别的行(同一台电脑上旧实例的那条设备行)只作子会话出现,与从前一样。
   const roots = buildSessionTree(items).filter(({ item }) => group.has(item.id) || known.has(item.deviceId))
   const pinned = pinnedSubtreeRoots(roots)
@@ -154,21 +129,8 @@ export function sessionSections(
   }
   type Cell = NonNullable<ReturnType<typeof cell>>
   const present = (list: (Cell | null)[]): Cell[] => list.filter((entry): entry is Cell => entry !== null)
-  // 一个项目一格:同一个格键的各台机器上的本地项目并进来,代表与桌面侧栏、手机项目页同一条 groupRowOrder(在线的在前,再按 id)。
-  const members = new Map<string, { project: SessionpageProjectSummary; deviceId: string; projectIds: string[]; deviceIds: Set<string> }>()
-  const order = (deviceId: string, id: string) => ({ id, machine: deviceId, online: fold.online(deviceId), createdAt: null })
-  for (const machine of machines) {
-    for (const project of projectsOf(machine)) {
-      const key = projectSectionKey(machine.deviceId, project.id, project.chatId)
-      const member = members.get(key) ?? { project, deviceId: machine.deviceId, projectIds: [], deviceIds: new Set<string>() }
-      if (groupRowOrder(order(machine.deviceId, project.id), order(member.deviceId, member.project.id)) < 0) Object.assign(member, { project, deviceId: machine.deviceId })
-      member.projectIds.push(project.id)
-      member.deviceIds.add(machine.deviceId)
-      members.set(key, member)
-    }
-  }
-  const projectCells = present([...members].map(([key, { project, projectIds, deviceIds }]) =>
-    cell(key, { cloudComputer: false, project, projectIds, deviceId: deviceIds.size === 1 ? [...deviceIds][0]! : null })))
+  const projectCells = present(machines.flatMap((machine) => projectsOf(machine).map((project) =>
+    cell(projectSectionKey(machine.deviceId, project.id), { cloudComputer: false, project, projectIds: [project.id], deviceId: machine.deviceId }))))
   const cloudComputerCell = cell(CLOUD_COMPUTER_SECTION_KEY, { cloudComputer: true, project: null, projectIds: [], deviceId: null })
   // 最近有动静的在前;同一刻的保持机器 / 宿主给的次序(Array.sort 稳定)。
   const ordered = present([...projectCells, cloudComputerCell]).sort((a, b) => b.latest - a.latest)

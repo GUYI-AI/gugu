@@ -64,10 +64,10 @@ const turns = (count: number): TimelineTurn[] =>
  * 挂上去 + 等几何**稳定**。⚠️ 不能只等两帧:轨高是 ResizeObserver 量出来的,量到之后
  * React 还要带着 2000 张预览卡重渲一遍,慢于两帧(实测那一刻量到的是首帧的 flex 挤压态)。
  */
-async function render(count: number): Promise<HTMLElement[]> {
+async function render(count: number, rows = turns(count), onJump: (anchorItemId: string) => void = () => {}): Promise<HTMLElement[]> {
   root.render(
     <SessionLocalizationProvider>
-      <SessionTimelineRail turns={turns(count)} currentTurnId={`t${count - 1}`} onJump={() => {}} />
+      <SessionTimelineRail turns={rows} currentTurnId={`t${count - 1}`} onJump={onJump} />
     </SessionLocalizationProvider>
   );
   let last = '';
@@ -148,11 +148,62 @@ describe('minimap 长会话几何 (#4874)', () => {
     );
   });
 
+  it('「你在这」那一格说的是正在读的那一轮,不是格子里最早的那条投递', async () => {
+    // owner 2026-12-05:一条几乎全是投递的长会话,最底下那格的预览却是 51 条输入之前的那条。正在读的是哪一轮
+    // (没到底时是阅读线上那一轮,到底时是最后一轮)由 session-timeline-reading 定,这里只判那一格跟着它。
+    const delivered = turns(260).map((turn) => ({ ...turn, sender: { kind: 'chat' as const, name: 'Avery' } }));
+    const jumps: string[] = [];
+    const ticks = await render(260, delivered, (anchorItemId) => jumps.push(anchorItemId));
+    const current = ticks.find((tick) => tick.dataset.tickCurrent === 'true')!;
+    expect(current.dataset.tickSpan).toBe('253-260');
+    expect(current.getAttribute('aria-label')).toContain('第 260 轮');
+    current.click();
+    expect(jumps).toEqual(['u259']);
+    // 别的格子照旧从头一轮起:轨还能带你回到会话开头。
+    expect(ticks[0].getAttribute('aria-label')).toContain('第 1 轮');
+  });
+
   it('轨自己不吃指针事件 —— 那条空白车道不许替 transcript 挡掉点击', async () => {
     await render(20);
     const rail = column.querySelector<HTMLElement>('[data-region="session-timeline"]')!;
     expect(getComputedStyle(rail).pointerEvents).toBe('none');
     const tick = column.querySelector<HTMLElement>('[data-tick-index]')!;
     expect(getComputedStyle(tick).pointerEvents).toBe('auto');
+  });
+});
+
+describe('minimap 从第 2 轮起才画', () => {
+  const nav = () => column.querySelector<HTMLElement>('nav[data-region=session-timeline]');
+  const frames = async (count: number) => {
+    for (let i = 0; i < count; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+
+  it('1 轮不画轨(孤零零一格读起来像回复下面一道蓝横);2 轮照常画两格', async () => {
+    root.render(
+      <SessionLocalizationProvider>
+        <SessionTimelineRail turns={turns(1)} currentTurnId="t0" onJump={() => {}} />
+      </SessionLocalizationProvider>
+    );
+    await frames(3);
+    expect(nav()).toBeNull();
+    expect(await render(2)).toHaveLength(2);
+  });
+
+  it('轨在第 2 轮才出现,之后改列高也量得到新高度(observer 挂回去了)', async () => {
+    root.render(
+      <SessionLocalizationProvider>
+        <SessionTimelineRail turns={turns(1)} currentTurnId="t0" onJump={() => {}} />
+      </SessionLocalizationProvider>
+    );
+    await frames(3);
+    expect(nav()).toBeNull();
+    // 860px 的列放得下:两轮两格,一格一轮。
+    expect(await render(2)).toHaveLength(2);
+    expect(nav()!.dataset.timelineStride).toBe('1');
+    // 列矮到只站得下一格:量到新高度,两轮并进一格。observer 没挂上的话,轨高还停在旧值,照旧两格。
+    column.style.height = '20px';
+    for (let frame = 0; frame < 120 && nav()!.dataset.timelineStride !== '2'; frame += 1) await frames(1);
+    expect(nav()!.dataset.timelineStride).toBe('2');
+    expect(column.querySelectorAll('[data-tick-index]')).toHaveLength(1);
   });
 });

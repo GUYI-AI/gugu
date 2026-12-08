@@ -1,10 +1,10 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, PeekTarget, ViewBox } from './app-runtime-protocol';
+import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
-import type { ExtensionOrigin } from './upgrade';
+import type { AppOrigin } from './upgrade';
 import type { AppModalPage } from './app-modal';
 
 /**
@@ -29,7 +29,7 @@ import type { AppModalPage } from './app-modal';
 export const INSTALLED_NOT_SHOWN_NOTE =
   'It is installed; the gugu window has not confirmed it yet (it may be busy), so the App shows there in a moment or after a reload.';
 
-export interface ExtensionHostActionOrigin {
+export interface AppHostActionOrigin {
   extensionId: string;
   /** null: a slot in no session (a group's side panel) — only what a page says about itself comes from one. */
   sessionId: string | null;
@@ -40,7 +40,15 @@ export interface ExtensionHostActionOrigin {
   chatId: string | null;
 }
 
-export type ExtensionHostAction =
+/** Where a link was clicked: the message it is in, or the agent session page it is on. */
+export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace };
+/**
+ * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
+ * page itself is the place — whether a private chat with the agent exists has no say in it.
+ */
+export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
+
+export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
   | { kind: 'openAppModal'; page: AppModalPage }
@@ -50,6 +58,7 @@ export type ExtensionHostAction =
   | { kind: 'setTabBadge'; badge: number | string | null }
   | { kind: 'setTabDirty'; tabId: string; dirty: boolean; webContentsId: number }
   | { kind: 'openBrowserTab'; url: string }
+  | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
   | { kind: 'reportError'; message: string }
   /** The page loaded another document (a reload, another of the App's pages): what the old one said about itself goes. */
   | { kind: 'newDocument' }
@@ -63,16 +72,19 @@ export type ExtensionHostAction =
   | { kind: 'openWith'; detail: AppOpenWithDetail }
   /** A session's working-copy file (`files.openWith`): opened in that session's pane as a click there opens it. */
   | { kind: 'openSessionFolder'; folder: string }
-  /** `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page. */
-  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
+  /**
+   * `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page.
+   * `person`: the person pressed it in the Folder App's list above the working copy (`@@@above-the-copy`): opened as their click.
+   */
+  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
   /** `files.forward`: the window's forward page for chat files (ChatFileForwardHost). */
   | { kind: 'forwardFiles'; detail: AppForwardFilesDetail }
   /** G1 Beside the page that asked, in its own slot (the origin's): the page stays as it is. */
-  | { kind: 'peek'; target: PeekTarget }
+  | { kind: 'peek'; target: PeekTarget | MountedFilePeek }
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
-  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: { message?: MessageItem } }
+  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: LinkClickSource }
   /** An install could not give the chat it was asked for (main's own, no page asks it): the window says so, with the App's page. */
   | { kind: 'notGivenAt'; extensionId: string; chat: { id: string; name: string } }
   /** A banner's click naming a chat's file: opened in its chat, as a link to it is. */
@@ -86,14 +98,14 @@ export type ExtensionHostAction =
   /** #1925 (44) `gugu.toast(text)`: the host's own toast, the text alone (main checked the page, its focus and the rate). */
   | { kind: 'toast'; text: string };
 
-export interface ExtensionHostActionCommand {
+export interface AppHostActionCommand {
   /** The page that asked; null for a link's or a banner's click, which no page made. */
-  origin: ExtensionHostActionOrigin | null;
-  action: ExtensionHostAction;
+  origin: AppHostActionOrigin | null;
+  action: AppHostAction;
 }
 
 /** The renderer-command method name these arrive under. */
-export const EXTENSION_HOST_ACTION_METHOD = 'extensions.hostAction';
+export const APP_HOST_ACTION_METHOD = 'extensions.hostAction';
 
 /**
  * 装完一个扩展之后,宿主用它告诉渲染端「已装的集合变了,重新登记 tab」。
@@ -101,23 +113,27 @@ export const EXTENSION_HOST_ACTION_METHOD = 'extensions.hostAction';
  * 需要它是因为登记只发生在会话页**挂载**时、从设置里装时、以及 open_in_tab 撞到未知 tab 时 ——
  * agent 自己装完之后一处都不经过,于是新 tab 要整页刷新才出现(owner 实测 #4135)。
  */
-export const EXTENSION_INSTALLED_CHANGED_METHOD = 'extensions.installedChanged';
+export const APP_INSTALLED_CHANGED_METHOD = 'extensions.installedChanged';
 
 /** Main asks the window for members' faces (`lib/memberFaces.ts`): `{ people: { id, avatar }[] }` → the faces by id. */
-export const EXTENSION_MEMBER_FACES_METHOD = 'extensions.memberFaces';
+export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
 
 /** #7158 Main asks the window which project its task list has a session under: `{ sessionId }` → the project id, or null. */
-export const EXTENSION_LISTED_SESSION_METHOD = 'extensions.listedSession';
+export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
+
+export const APP_FOLDER_TERMINAL_OFFER_METHOD = 'extensions.folderTerminalOffer';
+/** null: not offered (the terminal switch is off). */
+export type FolderTerminalOffer = { ok: true } | { ok: false; reason: string } | null;
 
 /**
  * `gugu.dispatch` naming no target: main asks the window that draws the page to let the person pick one (`DispatchSheet`):
  * `DispatchAsk` → `DispatchPicked`, or null when they cancel. It waits on a person, so it closes by itself after
  * `INSTALL_CONSENT_HUMAN_WINDOW_MS`, as an install's consent does (ipc-bridge's clock is longer).
  */
-export const EXTENSION_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
+export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
 /** API 65 `gugu.credentials.choose`: the host's dialog to pick or save the App's credential for a website, in this window. */
-export const EXTENSION_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
+export const APP_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
 
 /**
  * 留给**人**读完权限再决定的时间,谁发起的安装都是这一个。
@@ -131,7 +147,7 @@ export const INSTALL_CONSENT_HUMAN_WINDOW_MS = 280_000;
 /** #7290 The largest App package `app_install { device, source_dir }` sends to another machine: the sender checks it, the receiver caps the upload at it. */
 export const FOLDER_PACKAGE_MAX_BYTES = 25 * 1024 * 1024;
 
-export type ExtensionInstallConsentOutcome =
+export type AppInstallConsentOutcome =
   | 'confirmed'
   | 'declined'
   | 'dismissed'
@@ -143,7 +159,7 @@ export type ExtensionInstallConsentOutcome =
  * - `here`: this computer's agents, every one (`here:all`; an App nobody chose for reaches them, 125 10-06), kept with the
  *   install;
  * - `agent`: one of the person's agents — what the database keeps is the private chat with it (`id`);
- * - `group`: one of the person's groups, a project's marked (`project`).
+ * - `group`: one of the person's groups.
  */
 export interface EnablePlace {
   id: string;
@@ -151,7 +167,6 @@ export interface EnablePlace {
   name?: string;
   /** An agent's: who it is (its face's seed when it has no picture of its own). */
   agentId?: string;
-  project?: boolean;
   enabled: boolean;
   /** Drawn as the chat list draws it: an agent's face, a group's picture or the default group face. */
   avatar?: string | null;
@@ -167,7 +182,7 @@ export const HERE_ALL = 'here:all';
 
 /** An App installed here that did not come from a chat: where it came from (none when never kept) and its version. */
 export interface InstalledOver {
-  from: ExtensionOrigin | undefined;
+  from: AppOrigin | undefined;
   version: string;
 }
 
@@ -182,7 +197,7 @@ export interface AttachmentSheetSource {
   over?: InstalledOver;
 }
 
-export interface ExtensionInstallConsentRequest {
+export interface AppInstallConsentRequest {
   /** Removing one installed fork; the same human confirmation transport, never uninstall. */
   removeVariant?: { name: string; active: boolean };
   sourceDir: string;
@@ -193,13 +208,13 @@ export interface ExtensionInstallConsentRequest {
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;
   /** From the market (installExtensionFromMarket): where this version's code is, as the market recorded it, and what it changed. */
-  market?: { source: MarketCodeSource; releaseNotes?: string };
+  market?: { source: MarketCodeSource; releaseNotes?: string; releaseNotesLocalized?: Record<string, string> };
   /** Who gets its tools on the computer it installs on (architecture §4: an install writes this computer's half only). */
   given?: InstallGrant;
   /** D-31 The one ask, wherever it is drawn: its approval in the agent's session and this window's sheet share it. */
   requestId?: string;
   /** D-31 An agent asked for it: the sheet says 「〈agent〉要装 X」, with its face. */
-  requester?: ExtensionConsentRequester;
+  requester?: AppConsentRequester;
   /** D-31 The computer it installs on, when that is not the one asking (`app_install { device }`): its agents are that one's. */
   machine?: string;
 }
@@ -212,7 +227,7 @@ export interface ExtensionInstallConsentRequest {
 export type InstallGrant = { first: true } | { first: false; chat: { id: string; name: string } };
 
 /** The agent an install was asked for by: its name, and its id for its face (each surface draws it as its chat list does). */
-export interface ExtensionConsentRequester {
+export interface AppConsentRequester {
   name: string;
   agentUserId: string | null;
 }
@@ -222,7 +237,7 @@ export interface ExtensionConsentRequester {
  * or this one needs to draw its own sheet for it, and to answer it back through the session (the option, with the digest).
  */
 export interface AppInstallAsk {
-  request: ExtensionInstallConsentRequest;
+  request: AppInstallConsentRequest;
 }
 export const APP_INSTALL_OPTION = 'install';
 export const APP_INSTALL_DECLINE_OPTION = 'decline';
@@ -234,8 +249,8 @@ export function appInstallAskOf(origin: { source: string; payload?: unknown } | 
   return payload && typeof payload.request === 'object' && payload.request ? (payload as AppInstallAsk) : null;
 }
 
-export interface ExtensionInstallConsentResult {
-  outcome: ExtensionInstallConsentOutcome;
+export interface AppInstallConsentResult {
+  outcome: AppInstallConsentOutcome;
   /** owner 10-16: the person's other computers it also goes on, ticked in the same sheet (only when the sheet listed them). */
   alsoOn?: string[];
 }
@@ -255,9 +270,9 @@ export interface InstallAlsoOnMachine {
 export const alsoOnMachines = (devices: readonly { id: string; label: string; cloudComputerHost?: true }[], here: string | undefined, disabledReason?: string): InstallAlsoOnMachine[] =>
   devices.filter((device) => device.id !== here && !device.cloudComputerHost).map((device) => ({ id: device.id, label: device.label, ...(disabledReason ? { disabledReason } : {}) }));
 
-export const EXTENSION_INSTALL_CONSENT_METHOD = 'extensions.requestInstallConsent';
+export const APP_INSTALL_CONSENT_METHOD = 'extensions.requestInstallConsent';
 /** D-31 The ask was answered elsewhere (or ran out): this window's sheet for it goes. */
-export const EXTENSION_INSTALL_CONSENT_CLOSE_METHOD = 'extensions.closeInstallConsent';
+export const APP_INSTALL_CONSENT_CLOSE_METHOD = 'extensions.closeInstallConsent';
 
 /**
  * The consent is asked where the person is (摩擦单 F6): the group chat, its side panel, the session page —
@@ -265,26 +280,26 @@ export const EXTENSION_INSTALL_CONSENT_CLOSE_METHOD = 'extensions.closeInstallCo
  * so the ask goes to the window's shell as a window event; the shell's consent sheet, drawn over
  * whatever is on screen, marks it `shown` at once and answers with EXTENSION_CONSENT_ANSWER_EVENT.
  */
-export const EXTENSION_CONSENT_EVENT = 'gugu:extension-consent';
-export const EXTENSION_CONSENT_ANSWER_EVENT = 'gugu:extension-consent-answer';
+export const APP_CONSENT_EVENT = 'gugu:extension-consent';
+export const APP_CONSENT_ANSWER_EVENT = 'gugu:extension-consent-answer';
 /** What an install runs, word for word, folded under the plain sentence (「详情」): the programs' command lines. */
-export interface ExtensionConsentDetails {
+export interface AppConsentDetails {
   label: string;
   caption: string;
   lines: string[];
 }
 
-export type ExtensionConsentEventDetail =
+export type AppConsentEventDetail =
   | {
       type: 'ask';
       requestId: string;
       title: string;
       description: string;
-      details?: ExtensionConsentDetails;
+      details?: AppConsentDetails;
       /** Who gets its tools where it lands (`InstallGrant`). Absent: it gives agents no tools. */
       given?: InstallGrant;
       /** D-31: the agent that asked, drawn above the title with its face. */
-      requester?: ExtensionConsentRequester;
+      requester?: AppConsentRequester;
       /** D-31: the computer it installs on, when that is not the one showing the sheet — its agents are that computer's. */
       machine?: string;
       /** owner 10-16: the person's other computers it may also go on with this one yes, each by name. Absent: not asked. */
@@ -297,11 +312,11 @@ export type ExtensionConsentEventDetail =
     }
   /** The ask ran out (INSTALL_CONSENT_HUMAN_WINDOW_MS), or was answered on another surface (D-31): the sheet goes. */
   | { type: 'close'; requestId: string };
-export interface ExtensionConsentAnswerDetail {
+export interface AppConsentAnswerDetail {
   requestId: string;
-  outcome: Exclude<ExtensionInstallConsentOutcome, 'timeout'>;
+  outcome: Exclude<AppInstallConsentOutcome, 'timeout'>;
   /** owner 10-16: the other computers ticked, when the sheet listed them. */
   alsoOn?: string[];
 }
 
-export type ExtensionHostActionResult = LinkPlace | 'own' | { navigated: boolean } | void;
+export type AppHostActionResult = LinkPlace | 'own' | { navigated: boolean } | void;

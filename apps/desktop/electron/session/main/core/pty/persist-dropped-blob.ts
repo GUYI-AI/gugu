@@ -5,9 +5,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { app, clipboard, nativeImage } from 'electron';
-import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract';
+import { MAX_DROPPED_BLOB_BYTES } from '@gugu/session-core/session-record/contract';
 
-const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
 const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
 export const DROPPED_BLOB_DIRECTORY_NAME = 'gugu-dropped-blobs';
 export const DROPPED_BLOB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +55,7 @@ export function isHeicLike(args: { name?: string; mimeType?: string; ext?: strin
  * Claude Code and most vision models cannot read HEIC directly. macOS clipboard
  * and drag sources often supply HEIC — convert to PNG before persisting.
  */
-export async function normalizeDroppedImageBytes(
+async function normalizeDroppedImageBytes(
   bytes: Uint8Array,
   args: { name?: string; mimeType?: string }
 ): Promise<{ bytes: Uint8Array; ext: string }> {
@@ -177,7 +176,7 @@ export async function persistClipboardImagePath(): Promise<string | null> {
   const imageTypes = items.flatMap((item) =>
     item.types.filter((type) => type.startsWith('image/')).map((type) => ({ item, type })),
   );
-  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes[0];
+  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes.at(0);
   if (!picked) return null;
 
   const blob = (await picked.item.getType(picked.type)) as Blob;

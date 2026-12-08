@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
@@ -253,9 +253,6 @@ async function applyDirectorySymlinkOverlay(
   guguHome: string,
   overlay: DirectorySymlinkOverlay,
 ): Promise<void> {
-  if (overlay.conflict !== 'fail') {
-    throw new Error(`Unsupported directory overlay conflict policy for '${overlay.path}'`)
-  }
   const sourceKind = await sourcePathKind(overlay.sourcePath)
   if (sourceKind === 'missing') {
     if (overlay.optionalSource) return
@@ -269,11 +266,15 @@ async function applyDirectorySymlinkOverlay(
   const suffixes = overlay.includeSuffixes
   for (const entry of await readdir(overlay.sourcePath)) {
     if (suffixes && !suffixes.some((suffix) => entry.endsWith(suffix))) continue
-    await applySymlink(guguHome, {
-      sourcePath: resolve(overlay.sourcePath, entry),
-      path: resolve(target, entry),
-      optionalSource: false,
-    })
+    // The session's own file, or a link it already made.
+    if (await pathKind(resolve(target, entry)) !== 'missing') continue
+    const sourcePath = resolve(overlay.sourcePath, entry)
+    // Windows makes a file symlink only with developer mode; a hard link needs nothing and reads the same file.
+    if (process.platform === 'win32' && await sourcePathKind(sourcePath) === 'file') {
+      await link(sourcePath, within(guguHome, resolve(target, entry), 'Session directory overlay'))
+      continue
+    }
+    await applySymlink(guguHome, { sourcePath, path: resolve(target, entry), optionalSource: false })
   }
 }
 
@@ -310,7 +311,7 @@ async function retireArtifacts(
 }
 
 /** A skill link that could not be made: the session starts without that one skill. */
-export interface UnmountedSkill {
+interface UnmountedSkill {
   skill: string
   path: string
   /** The error as it was raised: the transcript row shows it on hover (owner 12-02 msg:d7980b6d, msg:54458bdc). */
@@ -360,9 +361,6 @@ export async function applySessionMaterialization(input: {
       unmountedSkills.push({ skill: link.skill, path: link.path, reason: error instanceof Error ? error.message : String(error) })
     }
   }
-  for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
-    await applyDirectorySymlinkOverlay(guguHome, overlay)
-  }
   for (const artifact of input.materialization.artifacts ?? []) {
     if (!isAbsolute(artifact.path)) {
       throw new Error(`Session artifact path must be absolute: ${artifact.path}`)
@@ -376,6 +374,10 @@ export async function applySessionMaterialization(input: {
   await retireArtifacts(cwd, guguHome, input.materialization.retiredArtifacts ?? [])
   for (const merge of input.materialization.configMerges ?? []) {
     await applyJsonMerge(cwd, merge)
+  }
+  // Last: a view links only what the session did not write itself.
+  for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
+    await applyDirectorySymlinkOverlay(guguHome, overlay)
   }
   return { unmountedSkills }
 }

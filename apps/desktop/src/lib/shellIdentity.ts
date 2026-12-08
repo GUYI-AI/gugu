@@ -3,7 +3,7 @@
 // subscribe). Only the shell installs it (ShellIdentityHost); the session page reads it, ❌ installs its own copy.
 import { useSyncExternalStore } from 'react'
 
-export type ShellRetiredAssistant = { id: string; display_name: string; avatar: string | null }
+type ShellRetiredAssistant = { id: string; display_name: string; avatar: string | null }
 
 export type ShellIdentity = {
   ownerId: string | null
@@ -19,7 +19,7 @@ export type ShellIdentity = {
   retiredAssistantChatId: string | null
 }
 
-export interface ShellIdentityBridge {
+interface ShellIdentityBridge {
   getSnapshot(): ShellIdentity | null
   subscribe(listener: () => void): () => void
 }

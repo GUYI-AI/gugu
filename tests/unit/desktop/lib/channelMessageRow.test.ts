@@ -10,8 +10,7 @@ const B = 'bbbbbbbb-0000-4000-8000-000000000002'
 const row = (extra: Record<string, unknown> = {}) => ({
   ev: 1, id: 'm-1', seq: 1, chat_id: 'chat-1', content: 'hello @Sample B', via_app: null, edited_at: null, reactions: [],
   created_at: '2026-11-29T06:01:38.506373+00:00', deleted_at: null, deliveries: [], is_whisper: false, annotations: null,
-  to_user_ids: [B], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null,
-  file_version: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
+  to_user_ids: [B], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
   sender_user_id: A, thread_root_id: null, delivery_blocks: [], send_group_size: null, reply_to_content: null, via_webhook_name: null,
   client_message_id: null, reply_to_message_id: null, reply_to_sender_user_id: null, forwarded_from_message_id: null, ...extra,
 })
@@ -29,6 +28,19 @@ describe('a message as its conversation\'s channel carries it', () => {
 
   it('a deleted message leaves the conversation', () => {
     expect(messageFromChannelRow(row({ ev: 7, deleted_at: '2026-11-29T07:00:00Z', content: '' }), B)).toEqual({ id: 'm-1', chat_id: 'chat-1', seq: 1, ev: 7, message: null })
+  })
+
+  it('a row with a field the client cannot read keeps its place and records why', () => {
+    const bad = row({ id: 'm-bad', content_type: 'attachment', file_metadata: { status: 'ready', source: 'managed-object', sha256: null } })
+    for (let read = 0; read < 2; read++) {
+      const { id, message } = messageFromChannelRow(bad, B)
+      expect(id).toBe('m-bad')
+      expect(message).toMatchObject({ id: 'm-bad', chat_id: 'chat-1', seq: 1, file_metadata: null })
+      expect(message?.unreadable).toEqual(expect.any(String))
+      expect(message?.unreadable).not.toBe('')
+    }
+    expect(messageFromChannelRow(row({ id: 'm-no-sender', sender_user_id: '' }), B).message).toMatchObject({ id: 'm-no-sender', sender_user_id: null, unreadable: 'sender_user_id is missing' })
+    expect(messageFromChannelRow(row(), B).message?.unreadable).toBeUndefined()
   })
 
   it('a row outside the contract fails loudly', () => {

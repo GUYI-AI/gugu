@@ -9,6 +9,7 @@ import { COMMANDS, getEffectiveHotkey, isHostCommandId, type CommandId, useShort
 import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-container';
 import { aModalIsOpen } from '@renderer/lib/modal/modal-open';
 import { commandRegistry } from './registry';
+import { isDom } from '@shared/dom-realm';
 
 type Overrides = ReturnType<typeof useShortcutOverrides>;
 /** Where the key came from. 'aux' = a popped-out window's document; 'terminal' = handed over by xterm's own key handler. */
@@ -20,12 +21,12 @@ let overrides: Overrides = null;
 
 /** The element the key really started on. The task page is in an open shadow root, so `event.target` is its host here. */
 function origin(event: KeyboardEvent): HTMLElement | null {
-  return event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement) ?? null;
+  return event.composedPath().find((node): node is HTMLElement => isDom(node, 'HTMLElement')) ?? null;
 }
 
 function inTextField(element: HTMLElement | null): boolean {
   if (!element) return false;
-  if (element instanceof HTMLInputElement) return !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(element.type);
+  if (isDom(element, 'HTMLInputElement')) return !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(element.type);
   return element.closest(TEXT_FIELD) !== null;
 }
 
@@ -37,13 +38,22 @@ function yieldsToText(id: CommandId, hotkey: Hotkey): boolean {
   return !(parsed.ctrl || parsed.meta || parsed.key === 'Escape');
 }
 
+let revealedFor: CommandId | null = null;
+/** Whether the command being dispatched was keyed while the task page was hidden, and brought it forward to run there. */
+export function keyRevealedTaskPage(): boolean {
+  return revealedFor !== null;
+}
+
 function runWhenVisible(id: CommandId): void {
   if (isEmbedVisible()) { commandRegistry.dispatch(id); return; }
   // The task page has to be on screen before its modal can take focus.
   const stop = subscribeEmbedVisibility(() => {
     if (!isEmbedVisible()) return;
     stop();
-    requestAnimationFrame(() => commandRegistry.dispatch(id));
+    requestAnimationFrame(() => {
+      revealedFor = id;
+      try { commandRegistry.dispatch(id); } finally { revealedFor = null; }
+    });
   });
   revealSessionpage();
 }
@@ -99,7 +109,7 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
     });
     if (!match) continue;
     if (def.workspaceShortcut && (source === 'aux' || source === 'terminal' || typing || inEditor || start?.isContentEditable ||
-      aModalIsOpen() || event.composedPath().some(node => node instanceof Element &&
+      aModalIsOpen() || event.composedPath().some(node => isDom(node, 'Element') &&
         node.matches('[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"], [cmdk-root], [data-slot="popover-content"], [data-slot="popover-popup"]')))) continue;
     if (typing && !def.capture && !inEditor && (typeof match !== 'string' || yieldsToText(id, match as Hotkey))) continue;
     // @@@native-editor-find — CodeMirror owns replacement, regex and selection search; only app.find yields.

@@ -1,10 +1,10 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   exec: vi.fn(),
@@ -25,6 +25,12 @@ const mocks = vi.hoisted(() => ({
   // 会把「产品码正确处理了异步」判成失败。
   clipboardWriteText: vi.fn(async () => {}),
 }));
+
+vi.mock('node:os', async importOriginal => {
+  const os = await importOriginal<typeof import('node:os')>();
+  // A 16-core machine: the installed-program check runs its cap of four at once.
+  return { ...os, homedir: vi.fn(os.homedir), availableParallelism: () => 16 };
+});
 
 vi.mock('node:child_process', () => ({
   exec: mocks.exec,
@@ -53,6 +59,7 @@ vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu:
 
 vi.mock('@main/app/window', () => ({
   getMainWindow: vi.fn(),
+  dialogWindowFor: (asker: unknown) => asker,
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -76,7 +83,7 @@ vi.mock('@main/lib/logger', () => ({
   },
 }));
 
-vi.mock('@main/utils/childProcessEnv', () => ({
+vi.mock('../../../../foundation/external-tool-env', () => ({
   buildExternalToolEnv: () => ({}),
 }));
 
@@ -88,6 +95,12 @@ vi.mock('./utils', async importOriginal => ({
   checkMacMdfindQuery: mocks.checkMdfind,
   checkWindowsVisualStudio: mocks.checkVisualStudio,
 }));
+
+const filePathsRoot = await mkdtemp(join(await realpath(tmpdir()), 'gugu-app-paths-'));
+afterAll(() => rm(filePathsRoot, { recursive: true, force: true }));
+const testHome = join(filePathsRoot, 'home');
+await mkdir(testHome);
+vi.mocked(homedir).mockReturnValue(testHome);
 
 const { appService } = await import('./service');
 
@@ -223,13 +236,13 @@ describe('AppService.showItemInFolder', () => {
   });
 
   it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
-    await appService.showItemInFolder(homedir());
+    await appService.showItemInFolder(testHome);
 
-    expect(mocks.showItemInFolder).toHaveBeenCalledWith(await realpath(homedir()));
+    expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);
   });
 
   it('rejects paths outside the user home directory', async () => {
-    await expect(appService.showItemInFolder(tmpdir())).rejects.toThrow(
+    await expect(appService.showItemInFolder(filePathsRoot)).rejects.toThrow(
       'Path must be inside the user home directory'
     );
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
@@ -248,7 +261,7 @@ describe('AppService.openPath 与工作区', () => {
   });
 
   async function outsideHomeWorkspace(): Promise<{ root: string; file: string }> {
-    const root = await mkdtemp(join(await realpath(tmpdir()), 'gugu-openpath-ws-'));
+    const root = await mkdtemp(join(filePathsRoot, 'workspace-'));
     const file = join(root, '报表.xlsx');
     await writeFile(file, 'x');
     return { root, file };
@@ -367,6 +380,31 @@ it('checks installed apps in probe order and shares a scan until the cache expir
     expect(await next).toMatchObject({ finder: true, xcode: false, 'visual-studio': true });
     expect(mocks.checkCommand).toHaveBeenCalledWith('devenv');
     expect(mocks.checkVisualStudio).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);
+  }
+});
+
+it('checks a few programs at once: faster than one after another, without a process per program at once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-02-01T00:00:00Z'));
+  setPlatform('darwin');
+  const pending: Array<() => void> = [];
+  mocks.checkBundle.mockReset();
+  mocks.checkBundle.mockImplementation(() => new Promise<boolean>((resolve) => { pending.push(() => resolve(false)) }));
+  mocks.checkAppName.mockImplementation(async () => false);
+  mocks.checkCommand.mockImplementation(async () => false);
+  mocks.checkMdfind.mockImplementation(async () => false);
+  try {
+    const scan = appService.checkInstalledApps();
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Several programs' first probes have started before any answered, and no more than the cap.
+    expect(pending).toHaveLength(4);
+    mocks.checkBundle.mockImplementation(async () => false);
+    while (pending.length) pending.shift()!();
+    expect(await scan).toMatchObject({ finder: true, vscode: false });
   } finally {
     vi.useRealTimers();
     if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);

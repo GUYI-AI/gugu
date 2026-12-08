@@ -1,20 +1,20 @@
 import { holdIOSImageViewerChrome } from '../platform/capacitorShellChrome'
 import { messageForUser } from '@/lib/userFacingError';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
 import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
 import 'photoswipe/style.css'
 import './imagePreview.css'
-import { X, Download, Copy, Check, ChevronLeft, ChevronRight, Pencil } from '@/lib/icons'
+import { X, Download, Copy, Check, ChevronLeft, Pencil, ArrowLeft, ArrowRight, LayoutGrid, Minus, Plus, Maximize2, RotateCcw, MoreHorizontal } from '@/lib/icons'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { DUR_SLOW_MS, EASE } from '@/styles/motion'
 import { useToast } from './toastContext'
 import { useBackLayer } from './ui/sheetStack'
+import { DropdownMenu, MenuItem } from './ui/Menu'
 import { IconButton } from './ui/IconButton'
 import { Button } from './ui/Button'
 import { bindFileViewerMenu } from './preview/file-viewer-menu'
@@ -32,10 +32,13 @@ import { useMobileShell } from '../hooks/useMobileShell'
 import { readRendererPlatform } from '../lib/window-chrome'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { bindFileZoom, showZoomRatio, zoomForCommand } from './preview/file-content-zoom'
-import { pinchZoom } from '@/session/shared/preview/pinch-zoom'
+import { bindImageRotation, canRotateViewedImage, rotateViewedImage } from './preview/image-rotation'
+import type { FileZoomCommand } from '@/session/shared/preview/file-zoom'
+import { clampZoom, pinchZoom } from '@/session/shared/preview/pinch-zoom'
 import { usesPhoneFlight, wirePhoneFlight } from './preview/image-viewer-phone-flight'
 import {
   decodedSizeOf,
+  thumbnailImage,
   downloadNameFor,
   isLongImage,
   registerImageViewerHost,
@@ -52,6 +55,7 @@ const log = rendererLogger('media/image-viewer')
 const AnnotateEditor = lazy(() => import('./imageAnnotate/AnnotateEditor'))
 /** PhotoSwipe 处理完的方向键不再冒泡到底下的页面。 */
 const VIEWER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+const VIEWER_BAR_HEIGHT = 41
 const PRELOADER_DELAY_MS = 300
 /**
  * 查看器的根铺在 Windows 标题栏行下面(tokens.css @@@window-layer),而 PhotoSwipe 默认把整个窗口当视口、
@@ -63,34 +67,27 @@ const viewerTop = (view: ViewerWindow) => parseFloat(view.getComputedStyle(view.
 async function fetchImageAsPngBlob(url: string): Promise<Blob> {
   const blob = await fetchBlob(url)
   if (blob.type === 'image/png') return blob
-  return new Promise<Blob>((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    const objectUrl = URL.createObjectURL(blob)
-    const settle = (fn: () => void) => {
-      URL.revokeObjectURL(objectUrl)
-      fn()
-    }
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas')
-        canvas.width = img.naturalWidth
-        canvas.height = img.naturalHeight
-        const ctx = canvas.getContext('2d')
-        if (!ctx) throw new Error('canvas getContext failed')
-        ctx.drawImage(img, 0, 0)
-        canvas.toBlob((b) => {
-          if (b) settle(() => resolve(b))
-          else settle(() => reject(new Error('canvas toBlob failed')))
-        }, 'image/png')
-      } catch (err) {
-        // onload 里抛出的异常不会传给 Promise executor,不显式 reject 调用方会永远挂起
-        settle(() => reject(err))
-      }
-    }
-    img.onerror = () => settle(() => reject(new Error('image load failed')))
-    img.src = objectUrl
-  })
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('image load failed'))
+      img.src = objectUrl
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('canvas getContext failed')
+    ctx.drawImage(img, 0, 0)
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(png => png ? resolve(png) : reject(new Error('canvas toBlob failed')), 'image/png')
+    })
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
 }
 
 type ViewerSlide = SlideData & { item: ImageViewerItem; sizeKnown: boolean; warmed?: boolean; upgraded?: boolean; original?: string; fraction?: number; stalled?: boolean; retry?: () => void; why?: string }
@@ -112,12 +109,12 @@ function slideFor(item: ImageViewerItem, view: ViewerWindow): ViewerSlide {
 }
 
 /** env(safe-area-inset-*) 在 JS 里读不到,借探针元素算成 px。 */
-function readSafeAreaInsets(): { top: number; bottom: number } {
+function readSafeAreaPadding() {
   const probe = document.createElement('div')
   probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'
   document.body.append(probe)
   const style = getComputedStyle(probe)
-  const insets = { top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 }
+  const insets = { top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0, left: 0, right: 0 }
   probe.remove()
   return insets
 }
@@ -129,8 +126,23 @@ function zoomOption(pick: 'initial' | 'secondary' | 'max'): PhotoSwipeOptions['i
   }
 }
 
+function zoomImageForCommand(pswp: PhotoSwipe, command: FileZoomCommand, duration: number) {
+  const slide = pswp.currSlide
+  if (!slide) return
+  const padding = pswp.options.paddingFn?.(pswp.viewportSize, slide.data, slide.index)
+  const center = { x: (padding?.left ?? 0) + slide.panAreaSize.x / 2, y: (padding?.top ?? 0) + slide.panAreaSize.y / 2 }
+  const initial = slide.zoomLevels.initial
+  slide.zoomTo(initial * zoomForCommand(slide.currZoomLevel / initial, command), center, duration)
+}
+
+function toggleImageSize(slide: PhotoSwipe['currSlide'], zoomSmallImage = false) {
+  if (!slide) return
+  // With no pointer anchor PhotoSwipe centres the picture in its available pan area.
+  const original = zoomSmallImage && slide.zoomLevels.initial === 1 ? slide.zoomLevels.secondary : 1
+  slide.zoomTo(slide.currZoomLevel === slide.zoomLevels.initial ? original : slide.zoomLevels.initial, undefined, DUR_SLOW_MS)
+}
+
 function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: boolean, errorMsg: string, ownWindow: boolean): PhotoSwipeOptions {
-  const safeArea = mobile ? readSafeAreaInsets() : null
   return {
     dataSource: request.items.map(item => slideFor(item, view)),
     // In the window the picture was asked for (patches/photoswipe@5.4.4.patch makes PhotoSwipe live in this element's window).
@@ -159,7 +171,14 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
     arrowPrev: false,
     arrowNext: false,
     preloaderDelay: PRELOADER_DELAY_MS,
-    padding: safeArea ? { top: safeArea.top, bottom: safeArea.bottom, left: 0, right: 0 } : { top: 64, bottom: 48, left: 16, right: 16 },
+    paddingFn: () => {
+      const gallery = view.document.querySelector('[data-gallery] .gg-image-viewer__gallery')?.getBoundingClientRect()
+      if (mobile) {
+        const padding = readSafeAreaPadding()
+        return { ...padding, bottom: Math.max(padding.bottom, gallery?.height ?? 0) }
+      }
+      return { top: VIEWER_BAR_HEIGHT, bottom: 0, left: 0, right: gallery?.width ?? 0 }
+    },
     getViewportSizeFn: () => ({ x: view.document.documentElement.clientWidth, y: view.innerHeight - viewerTop(view) }),
     initialZoomLevel: zoomOption('initial'),
     secondaryZoomLevel: zoomOption('secondary'),
@@ -167,24 +186,20 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
   }
 }
 
-function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, redraw: () => void, onFileError: (item: ImageViewerItem, error: unknown) => Promise<string | null>): void {
+function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialogLabel: string, redraw: () => void, onFileError: (item: ImageViewerItem, error: unknown) => Promise<string | null>): void {
+  bindImageRotation(pswp)
+  if (!mobile) pswp.on('zoomLevelsUpdate', ({ zoomLevels }) => { zoomLevels.min = Math.min(zoomLevels.min, zoomLevels.fit * 0.5) })
   // Every image opens whole: no ratio carries over to the next one (documents still keep theirs). A zoom to read by shows
   // its ratio for a moment (zoom B); the opening and a double click's peek do not.
   pswp.on('beforeZoomTo', ({ destZoomLevel }) => {
     const levels = pswp.currSlide?.zoomLevels
     if (!levels || !pswp.element || !pswp.opener.isOpen || destZoomLevel === levels.secondary) return
-    showZoomRatio(pswp.element, Math.min(levels.max, destZoomLevel) / levels.initial)
+    showZoomRatio(pswp.element, clampZoom(destZoomLevel, levels.min, levels.max) / levels.initial)
   })
   // Zoom keys and menu commands (Cmd + / - / 0) step from what is shown.
   pswp.on('afterInit', () => {
     if (!pswp.element) return
-    const offCommand = bindFileZoom(pswp.element, command => {
-      const slide = pswp.currSlide
-      if (!slide) return
-      const { initial } = slide.zoomLevels
-      slide.zoomTo(initial * Math.max(1, zoomForCommand(slide.currZoomLevel / initial, command)), undefined, 0)
-    })
-    pswp.on('destroy', offCommand)
+    pswp.on('destroy', bindFileZoom(pswp.element, command => zoomImageForCommand(pswp, command, 0)))
   })
   // 缩略图打开的那几张:翻到哪张,取哪张的原图,换上(取不到就留着缩略图;item.full 自己记着结果,不重复下)。
   // 打开动画期间不换:它从缩略图的状态飞向这张幻灯片,换图会改掉它的起点和终点。
@@ -205,8 +220,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
       if (index === pswp.currIndex) redraw()
     }
     const replace = (url: string) => {
-      if (pswp.isDestroying || !pswp.isOpen) return
-      if (data.src === url) return
+      if (pswp.isDestroying || !pswp.isOpen || data.src === url) return
       data.src = url
       data.item.url = url
       // Refreshing a slide destroys its zoom/pan. Only the existing image's bytes changed.
@@ -254,9 +268,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
   pswp.on('openingAnimationEnd', upgradeAround)
   pswp.on('change', upgradeAround)
   // A slide with no pixels yet (its bytes are being read) is not loaded: an <img> without a source is drawn broken.
-  // @@@unsized-first-frame - PhotoSwipe puts the current slide's <img> on screen before it loads, in the placeholder box
-  // (the whole viewport when the size is unknown): its first pixels would paint stretched to that box until `loadComplete`
-  // below sets the real one. Such an image stays invisible until then.
+  // @@@unsized-first-frame: hide the image until loadComplete sets its real box, so it never flashes at viewport size.
   pswp.on('contentLoadImage', (event) => {
     const { content } = event
     if (!(content.data as ViewerSlide).sizeKnown && content.element) content.element.style.visibility = 'hidden'
@@ -296,7 +308,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
   pswp.addFilter('thumbBounds', (_bounds, itemData) => {
     const data = itemData as ViewerSlide
     const thumb = data.item.thumb
-    const img = thumb instanceof view.HTMLImageElement ? thumb : thumb?.querySelector('img')
+    const img = thumbnailImage(thumb)
     const box = data.item.thumbRect
     if ((!img && !box) || !data.sizeKnown) return undefined as unknown as Bounds
     const size = { width: data.width ?? 0, height: data.height ?? 0 }
@@ -306,8 +318,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
     return thumbBoundsFor(inViewer, img ? view.getComputedStyle(img).objectFit : 'cover', size, { width: view.innerWidth, height: view.innerHeight - top }) as Bounds
   })
 
-  // 指针点 = pageY - offset.y:根下移了,offset 也跟着下移。PhotoSwipe 的 init 在派发 updateScrollOffset 之后
-  // 又直写了一次 offset.y(不派发),所以在紧跟着的 initialLayout 里再对齐一次。
+  // Keep pageY relative to the viewer's root; init rewrites offset after updateScrollOffset, so align again at initialLayout.
   const alignPointerOffset = () => { pswp.offset.y = view.pageYOffset + viewerTop(view) }
   pswp.on('updateScrollOffset', alignPointerOffset)
   pswp.on('initialLayout', alignPointerOffset)
@@ -315,12 +326,11 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
   const isLongSlide = (slide: NonNullable<PhotoSwipe['currSlide']>) =>
     Boolean(slide.width) && isLongImage(slide, { width: slide.panAreaSize.x, height: slide.panAreaSize.y })
 
-  // 长图从顶端开始读;桌面滚轮在长图上是往下读,按住 ctrl(触控板捏合)才缩放
+  // Long images start at the top; wheel pans and Ctrl-wheel zooms.
   pswp.on('initialZoomPan', ({ slide }) => {
     if (isLongSlide(slide)) slide.pan.y = slide.bounds.min.y
   })
-  // A pinch (ctrl wheel) follows the fingers 1:1 and a Ctrl+wheel notch is one 1.2× step, as every other view's pinch
-  // (`pinchZoom`). PhotoSwipe's own rate (2^(-deltaY·0.002)) is a seventh of that: a pinch barely moved the picture.
+  // Follow the shared pinchZoom rate: 1:1 for pinch and 1.2× per Ctrl-wheel step.
   pswp.on('wheel', (event) => {
     const slide = pswp.currSlide
     const wheel = event.originalEvent
@@ -335,18 +345,18 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
     slide.panTo(slide.pan.x - wheel.deltaX, slide.pan.y - wheel.deltaY)
   })
 
-  // 还没有像素的「图」(在下载的 img、空白占位)只是背景:PhotoSwipe 按 class 把它们算成点在图上,点了没反应
+  // An image without pixels counts as the backdrop, so clicking it closes the viewer.
   pswp.on('imageClickAction', ({ originalEvent: { target } }) => {
     if (!(target instanceof view.HTMLImageElement && target.naturalWidth)) pswp.close()
   })
 
-  // 鼠标双击缩放到光标处,连击归系统设置;手机的双击是 PhotoSwipe 自己的 doubleTap,这里不再算一次
+  // Native mouse double-click and the toolbar share the centred original-size/fit switch.
   pswp.on('bindEvents', () => {
     if (!pswp.element) throw new Error('PhotoSwipe bound its events without a root element')
     pswp.events.add(pswp.element, 'click', (event) => {
-      const { detail, pointerType, pageX, pageY, target } = event as PointerEvent
+      const { detail, pointerType, target } = event as PointerEvent
       if (!pswp.opener.isOpen || detail !== 2 || pointerType !== 'mouse' || !(target instanceof view.Element && target.classList.contains('pswp__img'))) return
-      pswp.currSlide?.toggleZoom({ x: pageX - pswp.offset.x, y: pageY - pswp.offset.y })
+      toggleImageSize(pswp.currSlide, true)
     })
   })
 
@@ -379,39 +389,16 @@ function windowOf(element: Element): ViewerWindow {
   return view as ViewerWindow
 }
 
-/**
- * @@@viewer-window - the viewer opens in the window the picture was asked for (aux-layers: the window a request came from).
- * A pop-out window (aux-window-host) is drawn by this same renderer; a viewer in the main window's body is behind it, and
- * nothing happens where the person clicked. The thumbnail says which window; without one, the window last used.
- */
-/** The image window's title: the picture's name, else the viewer's. */
-function imageWindowTitle(request: ImageViewerRequest, fallback: string): string {
-  const item = request.items[request.index]
-  return item?.file?.name || item?.alt || fallback
-}
-
-/** Below this, the window is a box around a small picture; above this share of the screen, it covers the work. */
-const IMAGE_WINDOW_MIN = { width: 480, height: 360 }
-const IMAGE_WINDOW_SCREEN_SHARE = 0.85
-
-/**
- * The image window's size: the picture at its own proportions (its size when known, else the thumbnail's), as large as
- * fits 85% of the screen, never below 480×360; centred on the window the picture was clicked in.
- */
-function imageWindowBounds(request: ImageViewerRequest, origin: ViewerWindow): { width: number; height: number; left: number; top: number } {
-  const item = request.items[request.index]
-  const size = item?.size ?? (item ? decodedSizeOf(item.thumb) : null) ?? { width: 1040, height: 760 }
-  const maxW = origin.screen.availWidth * IMAGE_WINDOW_SCREEN_SHARE
-  const maxH = origin.screen.availHeight * IMAGE_WINDOW_SCREEN_SHARE
-  const scale = Math.min(1, maxW / size.width, maxH / size.height)
-  const width = Math.max(IMAGE_WINDOW_MIN.width, Math.round(size.width * scale))
-  const height = Math.max(IMAGE_WINDOW_MIN.height, Math.round(size.height * scale))
-  return { width, height, left: Math.round(origin.screenX + (origin.outerWidth - width) / 2), top: Math.round(origin.screenY + (origin.outerHeight - height) / 2) }
-}
-
-function viewerWindow(request: ImageViewerRequest): ViewerWindow {
-  const thumb = request.items[request.index]?.thumb
-  return thumb ? windowOf(thumb) : windowOf(requestDocument().documentElement)
+/** Fit the picture within 85% of the available screen, centred on the opening window. */
+function imageWindowSettings(item: ImageViewerItem | undefined, origin: ViewerWindow, fallback: string) {
+  const size = item?.size ?? decodedSizeOf(item?.thumb) ?? { width: 1040, height: 760 }
+  const scale = Math.min(1, origin.screen.availWidth * 0.85 / size.width, (origin.screen.availHeight * 0.85 - VIEWER_BAR_HEIGHT) / size.height)
+  const width = Math.min(origin.screen.availWidth, Math.max(825, Math.round(size.width * scale)))
+  const height = Math.max(360, Math.round(size.height * scale) + VIEWER_BAR_HEIGHT)
+  return {
+    title: item?.file?.name || item?.alt || fallback,
+    bounds: { width, height, left: Math.round(origin.screenX + (origin.outerWidth - width) / 2), top: Math.round(origin.screenY + (origin.outerHeight - height) / 2) },
+  }
 }
 
 interface OpenViewer {
@@ -421,28 +408,58 @@ interface OpenViewer {
   index: number
 }
 
-function ViewerButton({ label, testId, className, side, onClick, children }: {
-  label: string
-  testId: string
-  className?: string
-  side?: 'prev' | 'next'
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <IconButton aria-label={label} data-testid={testId} data-side={side} className={`gg-image-viewer__btn ${className ?? ''}`} size="lg" onClick={onClick}>
-      {children}
-    </IconButton>
-  )
+function ViewerButton({ className, ...props }: ComponentProps<typeof IconButton>) {
+  return <IconButton title={props['aria-label']} {...props} className={`gg-image-viewer__btn ${className ?? ''}`} size="lg" />
 }
 
-function useImageViewerActions(
-  current: ImageViewerItem,
-  mobile: boolean,
-  t: TFunction<'main'>,
-  toast: ReturnType<typeof useToast>['toast'],
-) {
+function imageFailureLine(error: unknown): string {
+  return safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
+}
+
+function ViewerZoomControls({ pswp, mobile }: { pswp: PhotoSwipe; mobile: boolean }) {
+  const { t } = useTranslation('main')
+  const [isFit, setIsFit] = useState(true)
+  useEffect(() => {
+    const update = () => setIsFit(pswp.currSlide?.currZoomLevel === pswp.currSlide?.zoomLevels.initial)
+    update()
+    pswp.on('zoomPanUpdate', update)
+    return () => pswp.off('zoomPanUpdate', update)
+  }, [pswp])
+  return <>
+    {!mobile && <><span className="gg-image-viewer__divider" />
+      <ViewerButton aria-label={t('shell.titlebar.items.zoomOut')} onClick={() => zoomImageForCommand(pswp, 'zoomOut', DUR_SLOW_MS)}><Minus /></ViewerButton>
+      <ViewerButton aria-label={t('shell.titlebar.items.zoomIn')} onClick={() => zoomImageForCommand(pswp, 'zoomIn', DUR_SLOW_MS)}><Plus /></ViewerButton>
+    </>}
+    <ViewerButton aria-label={t(isFit ? 'shell.titlebar.items.actualSize' : 'shell.imagePreview.fit')} onClick={() => toggleImageSize(pswp.currSlide)}>{isFit ? <span className="gg-image-viewer__actual-size">1:1</span> : <Maximize2 />}</ViewerButton>
+  </>
+}
+
+function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
+  const { t } = useTranslation('main')
+  const { t: fileText } = useTranslation('messaging')
+  const { toast } = useToast()
   const [copying, setCopying] = useState(false)
+  const { pswp, items, index } = viewer
+  const current = items[index]
+  const [showGallery, setShowGallery] = useState(false)
+  const ownWindow = viewer.root.hasAttribute('data-own-window')
+  useLayoutEffect(() => {
+    if (!showGallery) return
+    const root = viewer.root
+    const view = ownWindow ? root.ownerDocument.defaultView : null
+    root.setAttribute('data-gallery', '')
+    const width = view?.outerWidth ?? 0
+    const panelWidth = root.querySelector('.gg-image-viewer__gallery')!.getBoundingClientRect().width
+    const expanded = view ? Math.min(view.screen.availWidth, width + panelWidth) : width
+    if (view && expanded > width) view.resizeTo(expanded, view.outerHeight)
+    pswp.updateSize(true)
+    return () => {
+      root.removeAttribute('data-gallery')
+      // A replacement request positions its own image window; only this live viewer owns the gallery width.
+      if (view && !view.closed && pswp.isOpen && !pswp.isDestroying && expanded > width) view.resizeTo(width, view.outerHeight)
+      if (pswp.isOpen && !pswp.isDestroying) pswp.updateSize(true)
+    }
+  }, [ownWindow, viewer.root, pswp, showGallery])
   const { copied, confirm } = useCopyConfirmation(current)
 
   const handleDownload = useCallback(async () => {
@@ -451,7 +468,7 @@ function useImageViewerActions(
       await downloadBlob(blob, downloadNameFor(current, blob.type))
     } catch (error) {
       rendererLogger('chat/file-open').error({ error }, 'image download failed')
-      toast(t('shell.imagePreview.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+      toast(t('shell.imagePreview.downloadFailed'), 'error', imageFailureLine(error))
     }
   }, [current, t, toast])
 
@@ -465,135 +482,123 @@ function useImageViewerActions(
     try {
       // blob-first(#1892):先 await 拿到 Blob 再写剪贴板
       await writeImageBlobToClipboard(await fetchImageAsPngBlob(current.full ? await current.full() : current.url))
-      if (mobile) confirm()
+      if (mobile || ownWindow) confirm()
       else toast(t('shell.imagePreview.copied'), 'success')
     } catch (error) {
-      toast(t('shell.imagePreview.copyFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+      toast(t('shell.imagePreview.copyFailed'), 'error', imageFailureLine(error))
     } finally {
       setCopying(false)
     }
-  }, [copying, current, t, toast, mobile, confirm])
+  }, [copying, current, t, toast, mobile, ownWindow, confirm])
 
-  return { copied, handleCopy, handleDownload }
-}
-
-function imageIsReading(slide: PhotoSwipe['currSlide'], data: ViewerSlide | undefined, current: ImageViewerItem) {
-  return data?.item === current && !slide?.content.isError()
-    && (slide?.content.state !== 'loaded' || (current.full && data.src !== data.original))
-}
-
-function imageReadStatus(data: ViewerSlide | undefined, reading: boolean | undefined, index: number, fileText: TFunction<'messaging'>) {
-  return data?.retry || reading ? <div key={index} className="gg-image-viewer__read" data-preview={data?.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
-    {data?.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
-      {fileText(data?.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
-      {data?.fraction !== undefined ? <progress className="gg-progress" max={1} value={data.fraction} /> : null}
-    </>}
-  </div> : null
-}
-
-function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
-  const { t } = useTranslation('main')
-  const { t: fileText } = useTranslation('messaging')
-  const { toast } = useToast()
-  const { pswp, items, index } = viewer
-  const current = items[index]
-  const slide = pswp.currSlide
-  const data = slide?.data as ViewerSlide | undefined
-  const reading = imageIsReading(slide, data, current)
-  const { copied, handleCopy, handleDownload } = useImageViewerActions(current, mobile, t, toast)
-
-  // 手机的出口是左上返回箭头,桌面是右上 ✕;手机上滑动切图,不画箭头
-  const close = (
-    <ViewerButton label={t('shell.imagePreview.close')} testId={AUTOMATION_TEST_IDS.imagePreviewClose} onClick={() => pswp.close()}>
-      {mobile ? <ChevronLeft /> : <X />}
-    </ViewerButton>
-  )
+  const readStatus = () => {
+    const slide = pswp.currSlide
+    if (!slide) return null
+    const data = slide.data as ViewerSlide
+    const reading = data.item === current && !slide.content.isError()
+      && (slide.content.state !== 'loaded' || (current.full && data.src !== data.original))
+    if (!data.retry && !reading) return null
+    return <div key={index} className="gg-image-viewer__read" data-preview={data.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
+      {data.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
+        {fileText(data.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
+        {data.fraction !== undefined && <progress className="gg-progress" max={1} value={data.fraction} />}
+      </>}
+    </div>
+  }
+  const close = <ViewerButton aria-label={t('shell.imagePreview.close')} data-testid={AUTOMATION_TEST_IDS.imagePreviewClose} onClick={() => pswp.close()}>
+    {mobile ? <ChevronLeft /> : <X />}
+  </ViewerButton>
+  const counter = items.length > 1 && <span className="gg-image-viewer__counter">{index + 1} / {items.length}</span>
   return (
     <div className="gg-image-viewer__chrome pswp__hide-on-close" data-mobile={mobile || undefined}>
-      <div className="gg-image-viewer__bar">
-        {mobile ? close : null}
-        <div className="gg-image-viewer__spacer" />
-        <ViewerButton label={t('imageAnnotate.edit')} testId="image-preview-edit" onClick={onEdit}><Pencil /></ViewerButton>
-        <ViewerButton label={t(mobile && copied ? 'shell.imagePreview.copied' : 'shell.imagePreview.copy')} testId={AUTOMATION_TEST_IDS.imagePreviewCopy} onClick={() => void handleCopy()}>
-          {mobile && copied ? <Check /> : <Copy />}
+      <div className="gg-image-viewer__bar" role="toolbar" aria-label={t('shell.imagePreview.dialog')}>
+        {mobile ? close : <>
+          <ViewerButton aria-label={t('shell.imagePreview.previous')} data-testid={AUTOMATION_TEST_IDS.imagePreviewPrev} disabled={!index} onClick={() => pswp.prev()}><ArrowLeft /></ViewerButton>
+          <ViewerButton aria-label={t('shell.imagePreview.next')} data-testid={AUTOMATION_TEST_IDS.imagePreviewNext} disabled={index === items.length - 1} onClick={() => pswp.next()}><ArrowRight /></ViewerButton>
+        </>}
+        {items.length > 1 && <ViewerButton aria-label={t('shell.imagePreview.thumbnails')} aria-expanded={showGallery} on={showGallery} onClick={() => setShowGallery(!showGallery)}><LayoutGrid /></ViewerButton>}
+        <ViewerZoomControls pswp={pswp} mobile={mobile} />
+        <span className="gg-image-viewer__divider" />
+        <ViewerButton aria-label={t('shell.imagePreview.rotate')} disabled={!canRotateViewedImage(pswp.currSlide)} onClick={() => rotateViewedImage(pswp)}><RotateCcw /></ViewerButton>
+        <ViewerButton aria-label={t('imageAnnotate.edit')} data-testid="image-preview-edit" onClick={onEdit}><Pencil /></ViewerButton>
+        <span className="gg-image-viewer__divider" />
+        <ViewerButton aria-label={t('shell.imagePreview.download')} className={ownWindow ? 'gg-image-viewer__save' : undefined} data-testid={AUTOMATION_TEST_IDS.imagePreviewDownload} onClick={() => void handleDownload()}><Download /></ViewerButton>
+        <ViewerButton className={ownWindow ? 'gg-image-viewer__copy' : undefined} aria-label={t(copied ? 'shell.imagePreview.copied' : 'shell.imagePreview.copy')} data-testid={AUTOMATION_TEST_IDS.imagePreviewCopy} onClick={() => void handleCopy()}>
+          {copied ? <Check /> : <Copy />}
         </ViewerButton>
-        <output aria-live="polite" className="sr-only">{mobile && copied ? t('shell.imagePreview.copied') : ''}</output>
-        <ViewerButton label={t('shell.imagePreview.download')} testId={AUTOMATION_TEST_IDS.imagePreviewDownload} onClick={() => void handleDownload()}>
-          <Download />
-        </ViewerButton>
-        {mobile ? null : close}
+        <output aria-live="polite" className="sr-only">{copied ? t('shell.imagePreview.copied') : ''}</output>
+        {!mobile && <><div className="gg-image-viewer__spacer" />{counter}
+          {ownWindow && <UiPortalContainerProvider value={viewer.root}>
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger render={<IconButton aria-label={t('shell.imagePreview.more')} title={t('shell.imagePreview.more')} className="gg-image-viewer__btn"><MoreHorizontal /></IconButton>} />
+              <DropdownMenu.Content zIndex="var(--z-overlay)">
+                <MenuItem onClick={() => void handleDownload()}>{t('shell.imagePreview.download')}</MenuItem>
+                <MenuItem onClick={() => void handleCopy()}>{t('shell.imagePreview.copy')}</MenuItem>
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          </UiPortalContainerProvider>}
+          {close}</>}
       </div>
-      {imageReadStatus(data, reading, index, fileText)}
-      {!mobile && index > 0 ? (
-        <ViewerButton label={t('shell.imagePreview.previous')} testId={AUTOMATION_TEST_IDS.imagePreviewPrev} className="gg-image-viewer__arrow" side="prev" onClick={() => pswp.prev()}>
-          <ChevronLeft />
-        </ViewerButton>
-      ) : null}
-      {!mobile && index < items.length - 1 ? (
-        <ViewerButton label={t('shell.imagePreview.next')} testId={AUTOMATION_TEST_IDS.imagePreviewNext} className="gg-image-viewer__arrow" side="next" onClick={() => pswp.next()}>
-          <ChevronRight />
-        </ViewerButton>
-      ) : null}
-      {items.length > 1 ? <div className="gg-image-viewer__counter">{index + 1} / {items.length}</div> : null}
+      {!mobile && items.length > 1 && <>
+        <ViewerButton aria-label={t('shell.imagePreview.previous')} className="gg-image-viewer__edge" data-side="prev" disabled={!index} onClick={() => pswp.prev()}><ArrowLeft /></ViewerButton>
+        <ViewerButton aria-label={t('shell.imagePreview.next')} className="gg-image-viewer__edge" data-side="next" disabled={index === items.length - 1} onClick={() => pswp.next()}><ArrowRight /></ViewerButton>
+      </>}
+      {readStatus()}
+      {mobile && !showGallery && counter}
+      {showGallery && <div className="gg-image-viewer__gallery" aria-label={t('shell.imagePreview.thumbnails')}>
+        {items.map((item, i) => {
+          const thumb = thumbnailImage(item.thumb)
+          const src = thumb?.currentSrc || thumb?.src || item.url
+          return <Button variant="ghost" key={i} aria-label={item.file?.name || item.alt || String(i + 1)} aria-current={i === index ? 'true' : undefined} onClick={() => pswp.goTo(i)}>
+            {src ? <img src={src} alt="" loading="lazy" /> : i + 1}
+          </Button>
+        })}
+      </div>}
     </div>
   )
 }
 
 export function ImagePreviewProvider({ children }: { children: ReactNode }) {
-  const { t, i18n } = useTranslation('main')
+  const { t } = useTranslation('main')
   const mobile = useMobileShell()
   const { toast } = useToast()
   const [viewer, setViewer] = useState<OpenViewer | null>(null)
   const [editing, setEditing] = useState<ImageViewerItem | null>(null)
   const annotating = editing !== null
-  useLayoutEffect(() => {
-    if (!annotating) return
-    return commandRegistry.pauseShortcuts()
-  }, [annotating])
+  useLayoutEffect(() => annotating ? commandRegistry.pauseShortcuts() : undefined, [annotating])
   // 宿主只登记一次,打开时读最新的形态与文案
-  const latest = useRef({ t, i18n, mobile, toast })
-  latest.current = { t, i18n, mobile, toast }
+  const latest = useRef({ t, mobile, toast })
+  latest.current = { t, mobile, toast }
 
   useEffect(() => {
     let active: PhotoSwipe | null = null
-    // @@@one-viewer - the viewer is modal, so a request that lands while one is loading or open is a repeat
-    // click (rapid clicks during the import / opening animation, where PhotoSwipe ignores destroy()) and is dropped.
+    // @@@one-viewer — drop repeated overlay opens while PhotoSwipe imports or animates (when destroy is ignored).
     let holding = false
     let disposed = false
-    // @@@image-window - on the desktop the viewer is a window of its own (owner 12-02, like WeChat's): the same pop-out
-    // windows as a conversation's (screen-layout-actions openImageWindow, through the session page's bridge). One window
-    // for the app: a picture opened while it is open replaces the one in it. Elsewhere (phone, web) it is the overlay.
+    // @@@image-window — desktop reuses one pop-out window through the session bridge. Phone and web use overlays.
     let windowed: { close: () => Promise<void> } | null = null
-    let replacing = false
     const unregister = registerImageViewerHost((request) => {
       const openWindow = latest.current.mobile ? undefined : readSessionpageViewRequestBridge()?.openImageWindow
       if (holding && !(openWindow && active)) return request.items.forEach(item => item.release?.())
       holding = true
-      // What had the keys before (an App page's <webview>, a list): it has them again once the viewer is closed.
-      const origin = viewerWindow(request)
+      // Return focus to the opener, in the thumbnail's window or the current request window.
+      const item = Number.isInteger(request.index) ? request.items.at(request.index) : undefined
+      const origin = windowOf(item?.thumb ?? requestDocument().documentElement)
       const { activeElement, body } = origin.document
       const focused = activeElement instanceof origin.HTMLElement && activeElement !== body ? activeElement : null
-      const ownWindow = openWindow ? openWindow({
-        title: imageWindowTitle(request, latest.current.t('shell.imagePreview.dialog')),
-        bounds: imageWindowBounds(request, origin),
-        onClosed: () => active?.destroy(),
-      }) : null
+      const ownWindow = openWindow?.({ ...imageWindowSettings(item, origin, latest.current.t('shell.imagePreview.dialog')),
+        onClosed: () => active?.destroy() }) ?? null
       Promise.all([import('photoswipe'), ownWindow])
         .then(([{ default: PhotoSwipeCtor }, handle]) => {
           if (disposed) return void handle?.close()
           const view = handle ? (handle.win as ViewerWindow) : origin
           // The window already showed a picture: that viewer goes, the window stays (it is this one's now).
-          if (active) {
-            replacing = true
-            active.destroy()
-            replacing = false
-          }
           windowed = handle
+          active?.destroy()
           const { t: translate, mobile: isMobile } = latest.current
           const pswp = new PhotoSwipeCtor(viewerOptions(request, view, isMobile, translate('shell.imagePreview.loadFailed'), handle !== null))
           if (handle) {
-            // Closed in its window (Esc, ×, a click on the backdrop): the window leaves the screen first, then the viewer is
-            // taken down in it (aux-windows @@@aux-window-closing) — ❌ a window left showing the page with the viewer gone.
+            // @@@aux-window-closing: hide the window before taking down the viewer (Esc, × or backdrop).
             const closeViewer = pswp.close.bind(pswp)
             pswp.close = () => {
               if (windowed !== handle) return closeViewer()
@@ -604,18 +609,16 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             pswp.on('loadComplete', (event) => { if (event.slide === pswp.currSlide) handle.drawn() })
           }
           if (usesPhoneFlight(isMobile, request.items[request.index])) wirePhoneFlight(pswp, request.items, request.index)
-          wireViewer(pswp, view, translate('shell.imagePreview.dialog'), () => {
+          wireViewer(pswp, view, isMobile, translate('shell.imagePreview.dialog'), () => {
             setViewer(open => open?.pswp === pswp ? { ...open } : open)
-          }, (item, error) => {
+          }, async (item, error) => {
             const target = item.resource?.target
-            return (async () => {
-              const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId, target.version) : null
-              if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return null
-              if (holder) return holderText(holder)
-              const { t, toast } = latest.current
-              toast(t('shell.imagePreview.loadFailed'), 'error', messageForUser(error))
-              return null
-            })()
+            const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId) : null
+            if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return null
+            if (holder) return holderText(holder)
+            const { t, toast } = latest.current
+            toast(t('shell.imagePreview.loadFailed'), 'error', messageForUser(error))
+            return null
           })
           let unbindMenu: (() => void) | undefined
           const bindMenu = () => {
@@ -624,7 +627,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             unbindMenu = (quote || resource) && pswp.element ? bindFileViewerMenu(pswp.element, () => ({ resource, quote: () => {
               pswp.close()
               if (quote) return quote()
-              if (resource?.target.kind === 'file' && resource.target.version !== undefined) return quoteChatFile(resource.target.itemId, resource.target.version, null)
+              if (resource?.target.kind === 'file') return quoteChatFile(resource.target.itemId, null)
               throw new Error('This image has no file reference to quote')
             } }), (error) => {
               log.error({ error: String(error) }, 'image citation failed')
@@ -643,7 +646,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             active = null
             holding = false
             // Closed in its window (Esc, ×, a click on the backdrop): the window goes too; replaced: the window stays.
-            if (handle && windowed === handle && !replacing) {
+            if (handle && windowed === handle) {
               windowed = null
               void handle.close()
             }
@@ -656,6 +659,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           pswp.init()
           if (!pswp.element) throw new Error('PhotoSwipe did not create its root element')
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
+          pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()
@@ -693,39 +697,31 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       viewer.root.focus()
     }
   }, [viewer, editing, t])
+  // @@@viewer-window: capture keys in the window that owns the viewer before its page or tabs handle them.
   useEffect(() => {
-    if (!viewer || editing) return
+    if (!viewer) return
     const view = windowOf(viewer.root)
-    const editKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== 'e' || !isTopLayer()) return
-      if (event.target instanceof view.HTMLElement && event.target.closest('input,textarea,[contenteditable="true"]')) return
-      event.preventDefault(); event.stopPropagation(); setEditing(viewer.items[viewer.index])
-    }
-    view.addEventListener('keydown', editKey, true)
-    return () => view.removeEventListener('keydown', editKey, true)
-  }, [viewer, editing, isTopLayer])
-  useEffect(() => {
-    if (!openPswp?.element) return
-    const view = windowOf(openPswp.element)
-    // 这扇窗(@@@viewer-window)的 window 捕获阶段先于 document 上的 Esc 和页签快捷键监听,
-    // 在这里沿同一条路径关闭并截住按键,避免关掉底下的对话框或页签。
-    const onCloseCapture = (event: KeyboardEvent) => {
-      const closeShortcut = matchesKeyboardEvent(event, 'Mod+W', readRendererPlatform() === 'mac' ? 'mac' : 'windows')
-      if ((event.key !== 'Escape' && !closeShortcut) || event.isComposing || !isTopLayer()) return
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.isComposing || !isTopLayer() || viewer.root.querySelector('[role="menu"]')) return
+      const target = event.target
+      const input = target instanceof view.HTMLElement && target.closest('input,textarea,[contenteditable="true"]') ? target : null
+      const close = event.key === 'Escape' || matchesKeyboardEvent(event, 'Mod+W', readRendererPlatform() === 'mac' ? 'mac' : 'windows')
+      const edit = !editing && !input && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'e'
+      if (!close && !edit) return
       event.stopPropagation()
       event.preventDefault()
-      if (editing && event.target instanceof view.HTMLElement && event.target.closest('input,textarea,[contenteditable="true"]')) {
-        event.target.blur()
-        viewer?.root.querySelector<HTMLElement>('.ia-editor')?.focus()
+      if (!close) setEditing(viewer.items[viewer.index])
+      else if (editing && input) {
+        input.blur()
+        viewer.root.querySelector<HTMLElement>('.ia-editor')?.focus()
       } else if (editing) setEditing(null)
-      else openPswp.close()
+      else viewer.pswp.close()
     }
-    view.addEventListener('keydown', onCloseCapture, { capture: true })
-    return () => view.removeEventListener('keydown', onCloseCapture, { capture: true })
-  }, [openPswp, editing, isTopLayer, viewer])
+    view.addEventListener('keydown', handleKey, true)
+    return () => view.removeEventListener('keydown', handleKey, true)
+  }, [viewer, editing, isTopLayer])
 
-  // @@@edit-no-flash - until the editor can show the picture, the viewer stays as it was: its chrome while the editor's code
-  // loads, its picture under the editor's loading page until that page is due (annotate.css `.ia-loading`).
+  // @@@edit-no-flash — keep the viewer while the editor loads and the picture beneath its delayed loading indicator.
   const chrome = viewer ? <ImageViewerChrome viewer={viewer} mobile={mobile} onEdit={() => setEditing(viewer.items[viewer.index])} /> : null
   return (
     <>

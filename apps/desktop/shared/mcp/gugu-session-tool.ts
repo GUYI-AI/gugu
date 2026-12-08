@@ -1,5 +1,5 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
-import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
+import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
 // 会话页会话。单 server 下「域」是架构一等公民(#4191):本文件只有这个域的定义,注册机制在
@@ -29,15 +29,9 @@ import {
 
 export type { SessionDispatcher } from './sessionpage-tool-registrar'
 
-export type SessionTransport = 'acp' | 'pty'
-
 // 参数从哪来只在一处写(上下文工程第一批 P5):session_id 在 session_get 上,device 在 session_spawn 上。
 const SESSION_ID_DESCRIPTION = 'session:<id>.'
 const sessionIdSchema = z.string().min(1)
-const arrayArgument = (value: unknown) => {
-  if (typeof value !== 'string' || !value.trim().startsWith('[')) return value
-  try { return JSON.parse(value) as unknown } catch { return value }
-}
 
 /** agent 的 session_* 跨机器(owner 2026-09-30 拍板):「在哪台机器上做」—— 只给还没有地址的动作;有地址的会话自己带路。 */
 const DEVICE_DESCRIPTION = 'device:<id> from session_devices; omit for this machine.'
@@ -101,7 +95,7 @@ function withoutActivityVersions(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'activityVersion').map(([key, entry]) => [key, withoutActivityVersions(entry)]))
 }
 
-export function presentSession(row: unknown): unknown {
+function presentSession(row: unknown): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
   const shown: Record<string, unknown> = { ...rest }
@@ -119,6 +113,10 @@ const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
   return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(presentSession) }
 }
+
+/** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
+const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
+  + 'For another machine, use SSH, or file_put the file into a group you are both in and send its gugu-file:// link in text (no group message needed).'
 
 export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
@@ -158,7 +156,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_list_models',
-    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it.',
+    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. Video and image generation models are not listed here: use media_models.',
     schema: z.object({
       harness: z.string().describe('Canonical harness id from session_list_harnesses. Omit it (or pass an empty string) to inspect the harness running this session.').optional(),
       transport: z.enum(['acp', 'pty']).describe('The shape the child would run as, because the Gugu-provided group is decided per harness AND per shape. Omit it to ask about this session\'s own shape — the same default session_spawn uses, so an omitted transport here matches an omitted transport there.').optional(),
@@ -177,14 +175,13 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      // #7331 先复用:描述只说「新目录当场登记」时,agent 把每个自己切的 worktree 都传进来,对方机器上一个 worktree 一个项目。
-      project: z.string().min(1).describe('Existing project:<id> or folder there. New projects only on request; worktrees/subfolders go in prompt. Omit: your project. Remote: that device\'s copy (missing: named fails, else task workspace; result says).').optional(),
+      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list); omit: yours when it is one, else its only one. Worktrees/subfolders go in prompt.').optional(),
       parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe('A group your owner is in, for the child to join.').optional(),
+      chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group: its cwd becomes its private chat's folder when that chat opens.`),
     }).strict(),
     action: 'spawn',
   },
@@ -217,8 +214,14 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     present: presentSessionList,
   },
   {
+    name: 'session_search',
+    description: 'Search what was said in your owner\'s sessions on this machine, as their task search finds it; newest first, each hit with session_id, title and the matched excerpt. Chats: message_search.',
+    schema: z.object({ query: z.string().trim().min(1), limit: z.number().int().min(1).max(100).optional() }).strict(),
+    action: 'session_search',
+  },
+  {
     name: 'session_message',
-    description: 'Message sessions across devices: session:<id>, aid:<Agent ID>, gugu:<number> from session_peers. Resumes stopped recipients (to stop one: catalog session_stop); reports delivery. Owner sees task exchanges. Chat members: message_send.',
+    description: 'Message sessions across devices: session:<id>, aid:<Agent ID>, gugu:<number> from session_peers. Resumes stopped recipients (to stop one: catalog session_stop); reports delivery. Owner sees task exchanges. Chat members: message_send. Files: write a path on the same computer; else file_put into a group you share and send its link.',
     schema: z.strictObject({
       // ACP XML/JSON bridges sometimes serialize array parameters as JSON strings。协议边界兼容是
       // im-mcp spec 的既有合同(「合法的 JSON 序列化数组继续在协议边界兼容,裸字符串或非法 JSON
@@ -248,7 +251,6 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       // 地址写法顶层描述已列,拒绝时 refine 的原话再说一遍 —— 字段上不重复(#7335 预算)。
       ),
       text: z.string().min(1),
-      files: z.preprocess(arrayArgument, z.array(z.object({ file_path: z.string().min(1), file_name: z.string().optional(), mime_type: z.string().optional() }).strict()).min(1).max(8)).optional(),
       source_link: sourceLinkSchema.optional(),
       // owner 10-17:发信方自己说发完以后去向,收件方在信封上读到(then="…")。是协议,不是程序推出的状态。
       then: z.enum(SESSION_MESSAGE_THEN).describe('Your next step as sender: continue/wait/stop; this never stops recipients.').optional(),
@@ -258,11 +260,13 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
         'reply_to_message_id must be a delivery\'s msg: id, whole or its first 8+ characters').optional(),
     }, {
       // #4562 破坏要响:旧的单数 session_id 入参被明确拒绝并说清新形状,❌ 不悄悄猜成 to:[x]。
-      error: (issue) => issue.code === 'unrecognized_keys'
-        ? ((issue as { keys?: string[] }).keys?.includes('session_id')
-            ? 'session_message no longer takes session_id — pass to: an array of typed addresses, e.g. {to:["session:<id>"], text:"..."}, {to:["aid:<Agent ID>"], text:"..."} or {to:["gugu:<number>"], text:"..."}'
-            : undefined)
-        : undefined,
+      // owner 12-02(gugu-dev#2033):会话之间不再传文件,带 files 的旧调用整条拒收,说清替代做法,❌ 静默丢掉附件照发。
+      error: (issue) => issue.code !== 'unrecognized_keys' ? undefined
+        : (issue as { keys?: string[] }).keys?.includes('session_id')
+          ? 'session_message no longer takes session_id — pass to: an array of typed addresses, e.g. {to:["session:<id>"], text:"..."}, {to:["aid:<Agent ID>"], text:"..."} or {to:["gugu:<number>"], text:"..."}'
+          : (issue as { keys?: string[] }).keys?.includes('files')
+            ? SESSION_MESSAGE_NO_FILES
+            : undefined,
     }),
     action: 'message',
   },
@@ -304,7 +308,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: project_id, transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,
@@ -317,7 +321,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_archive',
-    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity and only joins its project group. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
+    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
     schema: z.object({
       session_id: sessionIdSchema,
       remove_social_identity: z.boolean().describe('Default true: remove from all groups and contacts; restoring uses a new identity. False keeps the existing identity and seats, including when offline.').optional(),

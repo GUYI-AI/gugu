@@ -2,12 +2,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readAccountRuntime } from '../../../../apps/desktop/electron/server/server-account-runtime'
 import { accountLockDataDirs, accountLockHolder } from '../../../../apps/desktop/electron/server/server-account-lock'
 import { migrateAccountLayout } from '../../../../apps/desktop/electron/server/server-boot.cjs'
 import { AccountInstanceLock } from '../../../../apps/desktop/electron/server/server-account-instance-lock'
 import { createAccountLockProbe, type AccountLockInspector } from '../../../../apps/desktop/electron/server/server-account-lock-probe.cjs'
+
+const inspectFixture = vi.hoisted(() => vi.fn<AccountLockInspector>())
+vi.mock('../../../../apps/desktop/electron/server/server-account-lock', async () => {
+  const { createAccountLockProbe } = await import('../../../../apps/desktop/electron/server/server-account-lock-probe.cjs')
+  const { default: fs } = await import('node:fs')
+  const probe = createAccountLockProbe({ fs, spawnSync: inspectFixture, platform: 'darwin', kill: process.kill.bind(process) })
+  return {
+    accountLockHolder: probe.holder,
+    accountLockDataDirs: probe.directories,
+    sameAccountLockInode: probe.same,
+  }
+})
 
 const linuxProbe = createAccountLockProbe({ fs, spawnSync, platform: 'linux', kill: () => {} })
 
@@ -30,6 +42,33 @@ const hold = (dir: string, flags = 'wx') => {
 const inspection = (result: { status: number; stdout: string; stderr: string }) => vi.fn<AccountLockInspector>().mockReturnValue({
   ...result, pid: process.pid, output: [null, result.stdout, result.stderr], signal: null,
 })
+// Supply the OS inspector with the real inodes and access modes opened by this test.
+beforeEach(() => {
+  const descriptors = new Map<number, string>()
+  const open = fs.openSync.bind(fs), close = fs.closeSync.bind(fs)
+  vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    const fd = open(file, flags, mode)
+    if (typeof file === 'string' && /\/(?:server\.lock|\.server-lock-pending-[^/]+)$/.test(file)) {
+      descriptors.set(fd, flags === 'r' ? 'r' : 'w')
+    }
+    return fd
+  })
+  vi.spyOn(fs, 'closeSync').mockImplementation(fd => {
+    descriptors.delete(fd)
+    close(fd)
+  })
+  inspectFixture.mockImplementation((_command, args) => {
+    const pid = Number(args[3])
+    expect(pid).toBe(process.pid)
+    const fields = [...descriptors].map(([fd, access]) => {
+      const { dev, ino } = fs.fstatSync(fd, { bigint: true })
+      return `f${fd}\na${access}\ntREG\nD0x${dev.toString(16)}\ni${ino}\n`
+    })
+    const stdout = `p${pid}\nf1\ntPIPE\n${fields.join('')}`
+    return { status: 0, stdout, stderr: '', pid, output: [null, stdout, ''], signal: null }
+  })
+})
+
 afterEach(() => {
   release?.()
   release = undefined

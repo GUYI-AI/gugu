@@ -7,7 +7,7 @@ vi.mock('../../../../apps/desktop/src/components/Avatar', () => ({
   Avatar: () => <span data-avatar />,
 }))
 
-import { AppPlacesEditor, AppPlacesSummary } from '../../../../apps/desktop/src/components/extensionBundle/AppPlaces'
+import { AppPlacesEditor, AppPlacesSummary } from '../../../../apps/desktop/src/components/appBundle/AppPlaces'
 
 /**
  * 编号 2 (10-12, 148 评审): a first install now ticks every agent on this computer. The sheet then showed 「All agents」 on and,
@@ -44,13 +44,13 @@ describe('the places editor with every agent here given', () => {
 describe('the places of another machine are named as that machine\'s', () => {
   it('the folded line and the open editor say its name — and, as a control, 「本机」 / 「这台电脑」 for this one', async () => {
     await harness.render(createNode(AppPlacesSummary, { places, machineName: 'Mac 1' }))
-    expect(harness.container.textContent).toContain('「Mac 1」上所有 agent')
+    expect(harness.container.textContent).toContain('「Mac 1」上所有智能体')
     expect(harness.container.textContent).not.toContain('本机')
     await harness.render(createNode(AppPlacesEditor, { places, machineName: 'Mac 1', enabled: new Set([HERE_ALL]), onChange: () => {} }))
     expect(harness.container.textContent).toContain('Mac 1')
     expect(harness.container.textContent).not.toContain('这台电脑')
 
     await harness.render(createNode(AppPlacesSummary, { places }))
-    expect(harness.container.textContent).toContain('本机所有 agent')
+    expect(harness.container.textContent).toContain('本机所有智能体')
   })
 })

@@ -17,6 +17,8 @@ export type SessionMenuAction =
   | 'rename'
   | 'notifications'
   | 'archive'
+  | 'go-to-group'
+  | 'remove-from-group'
   | 'fork'
   | 'copy-id'
   | 'reload'
@@ -46,14 +48,12 @@ type SessionMenuState = {
   inSplit?: boolean
   /** The whole task can open in a window of its own (screen-layout openInWindow): the one entry for it, on its row. */
   canOpenWindow?: boolean
+  /**
+   * My agent from another group, on its row in this group (「其他群加入」, owner 12-06): it is not this group's to archive.
+   * It can be taken out of this group, and gone to in its own group (`homeName`; null = I am not in that group).
+   */
+  joined?: { homeName: string | null }
 }
-
-/**
- * What 置顶 pins: the row this agent shows as in the left list. A session with a row in a project's list is pinned in
- * that list (the session's pin); an agent that only shows as a chat-list row is pinned among the conversations (the
- * chat's pin). One 置顶 per menu, whichever entry opened it (#2548: 置顶 orders a row first within the list it is in).
- */
-export type SessionMenuPin = 'session' | 'chat'
 
 /**
  * The actions an entry leaves out, each with its reason. A test pins that every reason is non-empty; an entry with no
@@ -67,8 +67,8 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
   },
   'sidebar-row': {
     'open-chat': 'Clicking the row opens it.',
-    'mark-read': 'A project task row has no conversation of its own to mark read.',
-    notifications: 'A project task row has no conversation of its own to mute.',
+    'mark-read': 'This task row has no conversation of its own to mark read.',
+    notifications: 'This task row has no conversation of its own to mute.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',
     'legacy-history': 'The legacy history dialog lives with the open session page.',
   },
@@ -123,7 +123,12 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   if (state.inSplit) items.unshift({ id: 'leave-split', label: session('screen.leaveSplit'), icon: 'leave' })
   // Archive: how every finished task ends, so as frequent as tasks are started. Undone from its toast or history, so
   // not destructive: the last top-level row.
-  if (!state.archived) items.push({ id: 'archive', label: session('session.archiveTaskTitle'), icon: 'archive' })
+  if (state.joined) {
+    // My agent from another group: going to its own group takes archive's place; taking it out of this group removes a
+    // member (@@@menu-order 3), so it is the last row of 更多. The same words as its row's hover buttons.
+    if (state.joined.homeName !== null) items.push({ id: 'go-to-group', label: { ...session('sidebar.goToGroup'), params: { name: state.joined.homeName } }, icon: 'go' })
+    items.push({ id: 'remove-from-group', label: session('sidebar.removeFromThisGroup'), icon: 'leave', fold: true, danger: true })
+  } else if (!state.archived) items.push({ id: 'archive', label: session('session.archiveTaskTitle'), icon: 'archive' })
   // 更多 — pin to the sidebar: set once for an agent that lives in a group or project.
   if (state.sidebarPin) {
     items.push(state.sidebarPin === 'unpin'

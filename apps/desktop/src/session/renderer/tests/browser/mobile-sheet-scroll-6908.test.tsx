@@ -4,9 +4,8 @@
  *   · 好友 / 入群申请详情,60 行附言;
  *   · 从别的 App 分享 30 个文件进来的「发送到」页。
  * 10-07(owner「手机端创建新 agent……那些设置经常超出竖直长度,又没有滚动条」):放不下的部分改由 Sheet 自己滚
- * (sheetMotion.ts @@@sheet-scroll),❌ 再由调用方各自指定滚动区。新增两格:
- *   · 任意一张手机抽屉,内容里没有任何滚动区,也能滚到最后一行;
- *   · 新建任务的项目抽屉,12 个项目:项目列表不被压扁,头部一直在顶上,最后一个项目够得着。
+ * (sheetMotion.ts @@@sheet-scroll),❌ 再由调用方各自指定滚动区。新增一格:任意一张手机抽屉,内容里没有任何滚动区,
+ * 也能滚到最后一行。
  * 判滚动只用真滚轮(userEvent.wheel → page.mouse.wheel)。❌ 改 scrollTop:脚本连 overflow:hidden 的盒子也滚得动,人滚不动。
  */
 import { createRoot, type Root } from 'react-dom/client';
@@ -14,11 +13,10 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { CreateTarget } from '@/components/session-watch/CreateTarget';
 import { Sheet } from '@/components/ui/Sheet';
 import { MemberProfilePopover } from '@/components/MemberProfilePopover';
 import { RequestDetailSheet } from '@/components/requests/RequestDetailSheet';
-import { ShareIntakeContent } from '@/mobile/share-intake/ShareIntakeSheet';
+import { ShareIntakeSheet } from '@/mobile/share-intake/ShareIntakeSheet';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import type { ChatItem } from '@gugu/core/shared/types/chat';
 import '@/i18n';
@@ -65,38 +63,6 @@ it('any sheet: content with no scroll area of its own still scrolls to its last 
   await until('the last row is inside the sheet', () => inside(last, box));
 });
 
-// owner 10-07「手机端创建新 agent……那些设置经常超出竖直长度,又没有滚动条」。实测(14b6012e3e):12 个项目在 360×640 上
-// 被压成两行半的小窗;360×400 时项目列表压成 0 行。项目现在在新建页按钮排的底部面板里(CreateTarget)。
-for (const [w, h] of [[360, 640], [360, 400]] as const) {
-  it(`new task project picker, 12 projects at ${w}×${h}: the list keeps its rows, the head stays on top, the last project is reachable`, async () => {
-    await page.viewport(w, h);
-    const projects = Array.from({ length: 12 }, (_, i) => ({ chatId: `p${i + 1}`, name: `project-${i + 1}`, homes: new Map<string, string>() }));
-    mount(<CreateTarget projects={projects} project={null} onProject={() => {}} machines={[]} machine={undefined} onMachine={() => {}} machineLabel={() => ''} busy={false} />);
-    await userEvent.click(page.getByTestId('agent-watch-create-project'));
-    // 「不选项目」在最前,然后 12 个项目。
-    await until('13 choices in the sheet', () => document.querySelectorAll('[data-testid="agent-watch-create-controls-sheet"] [role="radio"]').length === 13);
-    const box = sheet('agent-watch-create-controls-sheet')!;
-    const group = box.querySelector<HTMLElement>('[role="radiogroup"]')!;
-    await Promise.all(box.getAnimations().map((animation) => animation.finished));
-    const head = box.querySelector<HTMLElement>('.gg-phone-composer-sheet-head')!;
-    const headTop = head.getBoundingClientRect().top;
-    const rows = [...group.querySelectorAll<HTMLElement>('[role="radio"]')];
-    const rowsHeight = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
-    expect.soft(group.getBoundingClientRect().height, 'the project list is not squashed into a small window').toBeGreaterThanOrEqual(rowsHeight - 1);
-    const lastProject = rows.at(-1)!;
-    await userEvent.wheel(group, { delta: { y: 400 }, times: 10 });
-    expect.soft(Math.abs(head.getBoundingClientRect().top - headTop), 'the head stays at the top of the sheet while its list scrolls').toBeLessThanOrEqual(1);
-    const hit = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect();
-      return inside(el, box) && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-    };
-    for (let step = 0; step < 40 && !hit(lastProject); step += 1) {
-      await userEvent.wheel(box, { delta: { y: lastProject.getBoundingClientRect().top < box.getBoundingClientRect().top + head.offsetHeight ? -40 : 40 } });
-    }
-    expect(hit(lastProject), 'the last project is reachable').toBe(true);
-  });
-}
-
 it('member profile: with a 995-character bio the owner still reaches the role select and remove', async () => {
   const bio = Array.from({ length: 15 }, (_, i) => `${i + 1}. 你好，我是做独立游戏的程序员，平时写引擎和工具链，也喜欢拍照、骑车和做饭。最近在研究实时战略游戏里的寻路和编队，欢迎一起聊。`).join(' ');
   const member = { id: 'member-b', guguNumber: 110356, displayName: 'B', avatar: null, bio, email: null, type: 'human', role: 'member', profileScope: 'group' } as MemberProfileCardModel;
@@ -128,10 +94,10 @@ it('request detail: a 60-line note keeps who sent it and the footer in the sheet
 
 it('share intake: 30 shared files leave the chat list on screen', async () => {
   const files = Array.from({ length: 30 }, (_, i) => new File(['x'], `weekly-${String(i + 1).padStart(2, '0')}.txt`, { type: 'text/plain' }));
-  mount(<Sheet open onClose={() => {}} fullScreenMobile testId="share-intake-sheet"><ShareIntakeContent share={{ text: null, files, failures: [] }} onDone={() => {}} /></Sheet>);
-  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-share-target]') != null);
+  mount(<ShareIntakeSheet share={{ text: null, files, failures: [] }} open onDone={() => {}} onClosed={() => {}} />);
+  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-pick-row]') != null);
   const box = sheet('share-intake-sheet')!;
-  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-share-target]')!, box));
+  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
 });
 
 // L11 复核:预览封顶以后它是 flex 列,放不下时先压里面最小高度为 0 的滚动容器(三行文字、横滑的缩略图) —— 同摘要组被压 53 px 那一条。
@@ -139,8 +105,8 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   const text = '周末出游的路线和预算，大家看一下有没有问题。'.repeat(8);
   const images = Array.from({ length: 3 }, (_, i) => new File(['x'], `photo-${i + 1}.png`, { type: 'image/png' }));
   const files = Array.from({ length: 25 }, (_, i) => new File(['x'], `weekly-${String(i + 1).padStart(2, '0')}.txt`, { type: 'text/plain' }));
-  mount(<Sheet open onClose={() => {}} fullScreenMobile testId="share-intake-sheet"><ShareIntakeContent share={{ text, files: [...images, ...files], failures: [] }} onDone={() => {}} /></Sheet>);
-  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-share-target]') != null);
+  mount(<ShareIntakeSheet share={{ text, files: [...images, ...files], failures: [] }} open onDone={() => {}} onClosed={() => {}} />);
+  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-pick-row]') != null);
   const box = sheet('share-intake-sheet')!;
   // A translating entrance can round a 56px DOMRect to 55.99993896484375.
   // Measure the settled surface; keep the exact minimum-size assertions below.
@@ -149,5 +115,5 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   const thumbs = box.querySelector<HTMLElement>('.gg-si-thumbs')!;
   expect.soft(textBox.getBoundingClientRect().height, 'the text keeps its three lines').toBeGreaterThanOrEqual(3 * parseFloat(getComputedStyle(textBox).fontSize));
   expect.soft(thumbs.getBoundingClientRect().height, 'the thumbnails keep their 56 px').toBeGreaterThanOrEqual(56);
-  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-share-target]')!, box));
+  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
 });

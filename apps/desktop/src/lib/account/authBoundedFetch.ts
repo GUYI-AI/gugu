@@ -32,17 +32,15 @@ function requestPath(input: RequestInfo | URL): string {
 async function fetchWithSignals(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
-  signals: AbortSignal[],
+  signals: ReadonlyArray<AbortSignal | null | undefined>,
   next: typeof globalThis.fetch,
 ): Promise<Response> {
   if (requestPath(input) === '/rest/v1/rpc/send_message_with_overlays' && typeof init?.body === 'string') {
     try { const timing = chatSendTimings.get(JSON.parse(init.body).p_message_id); if (timing) timing.http ??= performance.now() } catch { /* Diagnostics must not change request validation. */ }
   }
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
-  const complete = async (response: Response): Promise<Response> => requestPath(input).startsWith('/rest/v1/') && response.body
-    ? response.clone().arrayBuffer().then(() => response)
-    : response
-  return next(input, { ...init, signal: anySignal(signals) }).then(complete)
+  return next(input, { ...init, signal: anySignal(signals) }).then(response =>
+    requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response)
 }
 
 // @@@rejected-token-recovery (#6338) — 服务端不认这张登录通行证时(换了签名章、被提前作废),数据面请求
@@ -99,12 +97,25 @@ async function withLocalClockExpiry(response: Response): Promise<Response> {
   return new Response(JSON.stringify(localized), { status: response.status, statusText: response.statusText, headers })
 }
 
+/** End this read's wait without cancelling the coordinator's shared refresh. */
+async function waitForRecovery(recovery: Promise<string | null>, signals: AbortSignal[]): Promise<string | null> {
+  const signal = anySignal(signals)
+  let onAbort: () => void = () => {}
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try { return await Promise.race([recovery, aborted]) }
+  finally { signal.removeEventListener('abort', onAbort) }
+}
+
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch): Promise<Response> {
   const path = requestPath(input)
   if (path.startsWith('/auth/v1/')) {
     const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
     return observeLoginOtpFetch(input, init, () =>
-      fetchWithSignals(input, init, init?.signal ? [init.signal, timeout] : [timeout], transport).catch((error: unknown) => {
+      fetchWithSignals(input, init, [init?.signal, timeout], transport).catch((error: unknown) => {
         throw timeout.aborted && !init?.signal?.aborted
           ? Object.assign(new Error('Auth request timed out'), { name: 'TimeoutError' }) : error
       }).then(withLocalClockExpiry))
@@ -118,7 +129,7 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // 读重试(1/2/4s 退避 3 次)再叠三个 30s,见 restDeadlineError。storage 上传下载可以合法地很久,不在此列。
   const deadline = path.startsWith('/rest/v1/') ? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS) : null
   const send = (requestInit: RequestInit | undefined, sessionBoundary: AbortSignal) =>
-    fetchWithSignals(input, requestInit, [...(callerSignal ? [callerSignal] : []), sessionBoundary, ...(deadline ? [deadline] : [])], transport)
+    fetchWithSignals(input, requestInit, [callerSignal, sessionBoundary, deadline], transport)
       // 按「哪个 signal 触发了」认超时,不按 fetch 抛出的错误对象认:WebView <116 的 fetch 不管 signal.reason,
       // 一律抛「The user aborted a request.」的 AbortError(mac1 WebView 113 实测),超时会被当成生命周期取消悄悄吞掉。
       .catch((error: unknown) => {
@@ -129,7 +140,10 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   const sent = bearerOf(init?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
-  const next = await recoverRejectedAccessToken(sent)
+  const next = await waitForRecovery(recoverRejectedAccessToken(sent),
+    [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
+    throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
+  })
   // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
   // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
   if (boundary.aborted) throw new DOMException('Auth session ended during token recovery', 'AbortError')

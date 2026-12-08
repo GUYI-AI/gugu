@@ -243,10 +243,10 @@ it('says a place and quotes code as the Files App does, word for word', async ()
 })
 
 it("a chat file's words picked without places (a JSON view's lines are not the file's) are quoted beside its pill", () => {
-  const chatFile = { name: 'cfg.json', target: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71?v=2' }
+  const chatFile = { name: 'cfg.json', target: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71' }
   const cite = selectionCite({ kind: 'chat', chatId: 'group-1' }, chatFile, { places: [], text: '"a": 1', code: true })
   expect(cite.quote).toBe(selectedTextQuote({ text: '"a": 1', code: true }))
-  expect(cite.refs).toEqual([{ label: 'cfg.json', link: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71?v=2' }])
+  expect(cite.refs).toEqual([{ label: 'cfg.json', link: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71' }])
   expect(cite.draft.startsWith(cite.quote)).toBe(true)
   // The file whole (Quote File): its pill alone.
   expect(selectionCite({ kind: 'chat', chatId: 'group-1' }, chatFile, { places: [] }).quote).toBe('')

@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -21,7 +22,7 @@ import {
 import { copilotMcpAdapter } from './mcp';
 import { COPILOT_LOGIN_METHOD_ID, copilotAuthStatus } from './auth';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'copilot',
     name: 'GitHub Copilot',
@@ -79,10 +80,7 @@ export const plugin = definePlugin(
       effortOptions: {
         none: { name: '关闭', description: '这一轮不做额外推理' },
         minimal: { name: '极低', description: '几乎不推理，最快' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
       },
     },
@@ -101,16 +99,13 @@ export const plugin = definePlugin(
        *   ⇒ 那个不报的 id 由 `configId` 声明出来。
        * · 重开**兑现不了**:按新模型重设 `COPILOT_PROVIDER_MODEL_ID` → `session/load` → 下一轮仍是 `glm-5.3`
        *   (copilot 恢复会话时回到会话自己记的模型)。⇒ ❌ 别声明成 `reload-session`。
+       * · 1.0.121 复测(#4846,juma3,端点报两个模型):会话的模型清单只有起会话时那一个,换别的 `set_config_option`
+       *   当场 `-32602` 拒(「not one of this session's models」);`session/load` 回读报新模型,请求仍发旧模型。
+       *   ⇒ 会话里换不了、重开也换不了:`unsupported`,模型在新建时选,菜单里其余模型置灰并说明。
        */
       liveSettings: {
-        model: {
-          channel: 'acp-config-option',
-          configId: 'model',
-          ack: 'ack',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'none',
-        },
+        // `configId` stays: the model a session is created with is still asserted through it at startup.
+        model: { channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
       },
     },
     autoApprove: {

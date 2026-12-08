@@ -57,7 +57,7 @@ function toGroup(
   };
 }
 
-export function toSessionOptions(config: SessionConfigState): SessionpageSessionOptions {
+function toSessionOptions(config: SessionConfigState): SessionpageSessionOptions {
   return {
     mode: toGroup(config.modeOptions),
     model: toGroup(config.modelOptions),
@@ -66,15 +66,10 @@ export function toSessionOptions(config: SessionConfigState): SessionpageSession
   };
 }
 
-/**
- * 与活运行时打交道的那两件事。抽成一个可替换的实现 —— 与仓里 `setSessionTimelineFactory`
- * 同一种做法：这条路上的守卫（值必须在可选清单里、改完要回读）只有在能捏住运行时应答时
- * 才验得动，而真运行时会把整个 ACP 宿主拖进来。❌ 不是产品内测试探针：产品路径走的
- * 永远是下面那份默认实现。
- */
-export type SessionOptionsIo = {
+/** 读取和更新活会话的配置。 */
+type SessionOptionsIo = {
   readConfig(conversationId: string): Promise<SessionConfigState>;
-  canUseFast?(conversationId: string): Promise<boolean>;
+  canUseFast(conversationId: string): Promise<boolean>;
   apply(input: {
     conversationId: string;
     dimension: SessionOptionDimension;
@@ -86,16 +81,6 @@ export type SessionOptionsIo = {
     error?: { type: string; message?: string };
   }>;
 };
-
-let io: SessionOptionsIo | null = null;
-
-export function setSessionOptionsIo(next: SessionOptionsIo | null): void {
-  io = next;
-}
-
-function currentIo(): SessionOptionsIo {
-  return io ?? defaultIo;
-}
 
 /**
  * 一次性读一份当前配置。读完就把副本拆掉 —— 这是问一句，不是订一条流。
@@ -170,9 +155,9 @@ const defaultIo: SessionOptionsIo = {
 };
 
 export async function readSessionOptions(conversationId: string): Promise<SessionpageSessionOptions> {
-  const ops = currentIo();
+  const ops = defaultIo;
   const options = toSessionOptions(await ops.readConfig(conversationId));
-  if (options.fast && !(await (ops.canUseFast ?? defaultIo.canUseFast!)(conversationId))) options.fast = null;
+  if (options.fast && !(await ops.canUseFast(conversationId))) options.fast = null;
   return options;
 }
 
@@ -187,10 +172,10 @@ export async function setSessionOption(input: {
   dimension: SessionOptionDimension;
   value: string;
 }): Promise<SessionpageSessionOptions> {
-  const ops = currentIo();
+  const ops = defaultIo;
   const options = toSessionOptions(await ops.readConfig(input.conversationId));
   if (input.dimension === 'fast' || options.fast) {
-    if (!(await (ops.canUseFast ?? defaultIo.canUseFast!)(input.conversationId))) {
+    if (!(await ops.canUseFast(input.conversationId))) {
       options.fast = null;
       if (input.dimension === 'fast') throw new SessionOptionsError('option_unsupported', sessionHostCopy().sessionOptions.fastUnsupported);
     }

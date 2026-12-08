@@ -1,4 +1,4 @@
-import type { ComposerModelOption } from '@gugu/session-ui/react/components'
+import { modelMatchesSearch, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -22,7 +22,7 @@ import {
   type CreateSelection,
 } from './create-session-form'
 import { createModelOptions } from './session-model-menu'
-import { allGuguHidden, offeredInCreateMenu } from '../../../shared/create-model-default'
+import { allGuguHidden } from '../../../shared/create-model-default'
 import { PhoneComposerChoice } from '../../mobile/composer/PhoneComposerChoice'
 import { ModelMenuFooter } from './ModelMenuFooter'
 import { phoneModelDescription, phoneModelName } from './phone-model-copy'
@@ -347,8 +347,7 @@ function ChoiceList({
 }
 
 /**
- * 模型页顶部搜索，然后 harness 自家一组、咕咕平台一组。
- * (与桌面下拉同序)。哪一组缺席就在组名下写机器报来的原因,❌ 不藏:空列表说不出「为什么空」。
+ * Creation and live sessions render the same assembled options; an empty catalog keeps its host-reported reason.
  */
 export function ModelChoices({
   models,
@@ -363,7 +362,7 @@ export function ModelChoices({
   sessionOptions?: Record<string, ComposerModelOption>
   models: SessionpageSessionCreateModels | null
   platformOnly?: boolean
-  /** 「你的 X 模型」的 X。 */
+  /** Engine name supplied to the shared model assembly. */
   harnessName: string
   state: 'idle' | 'loading' | 'ready' | 'failed'
   selection: CreateSelection
@@ -374,30 +373,21 @@ export function ModelChoices({
   const { t } = useTranslation('main')
   const { t: controls } = useTranslation('mobileCreateControls')
   const [search, setSearch] = useState('')
-  const query = search.trim().toLocaleLowerCase()
-  const matches = (id: string, name: string, description?: string) =>
-    !query || [id, name, description ?? ''].some((value) => value.toLocaleLowerCase().includes(query))
+  const query = search.trim()
   const ownModelCopy = (id: string, name: string, description?: string) => ({
     name: phoneModelName(id, name, controls),
     description: phoneModelDescription(id, name, description, controls),
   })
-  const sessionRows = Object.entries(sessionOptions ?? {}).filter(([, option]) => !option.hiddenFromPicker).map(([id, option]) => ({
-    id, ...option, ...(composerModelSelection(id).source === 'platform' ? {} : ownModelCopy(id, option.name, option.description)),
-  })).filter(({ id, name, description }) => matches(id, name, description))
-  // 组头、倍率与桌面模型菜单同一份装配(session-model-menu)。
-  const options = models ? createModelOptions(models, harnessName) : {}
-  // A harness row the shared assembly hid or dropped (a `default` placeholder, owner 11-25) stays out of this list too.
-  const listed = (model: { id: string; source: string }) => model.source !== 'harness' || (!!options[model.id] && !options[model.id]!.hiddenFromPicker)
-  const offeredRows = models?.models.filter((model) => (!platformOnly || model.source === 'gugu') && offeredInCreateMenu(model) && listed(model)) ?? []
-  const filteredRows = offeredRows.map((model) => {
-    const name = options[model.id]?.name ?? model.name
-    return model.source === 'harness'
-      ? { ...model, ...ownModelCopy(model.id, name, options[model.id]?.description) }
-      : { ...model, name, description: options[model.id]?.description }
-  }).filter(({ id, name, description }) => matches(id, name, description))
+  const options = sessionOptions ?? (models ? createModelOptions(models, harnessName) : {})
+  const offeredRows = Object.entries(options).filter(([id, option]) => !option.hiddenFromPicker
+    && (!platformOnly || composerModelSelection(id).source === 'platform')).map(([id, option]) => ({
+      id, ...option, source: composerModelSelection(id).source === 'platform' ? 'gugu' as const : 'harness' as const,
+      ...(composerModelSelection(id).source === 'platform' ? {} : ownModelCopy(id, option.name, option.description)),
+    }))
+  const filteredRows = offeredRows.filter((row) => modelMatchesSearch(search, row))
   const searchField = <div className="gg-aw-model-search"><SearchField value={search}
-    placeholder={controls('searchModels')} onValueChange={setSearch}
-    clearLabel={controls('clearModelSearch')} onClear={() => setSearch('')} /></div>
+    placeholder={translateSessionMessage('composer.searchModels')} onValueChange={setSearch}
+    clearLabel={translateSessionMessage('composer.clearModelSearch')} onClear={() => setSearch('')} /></div>
   // 组空时写什么:harness 那组按探测状态措辞(状态码 ❌ 不给人看),`unavailable` 再附机器原话;
   // 咕咕那组机器报的是原因码,按界面语言说(老版本机器送来的原文认成「暂时用不了」,❌ 原样写)。
   const harnessEmptyText = (m: SessionpageSessionCreateModels): string => {
@@ -408,7 +398,7 @@ export function ModelChoices({
     const kind = guguCatalogReasonKind(raw)
     return kind ? guguReasonText(kind, translateSessionMessage) : null
   }
-  const groups: Array<{ source: 'harness' | 'gugu'; reason: string | null }> = [
+  const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : [
     { source: 'harness', reason: models ? harnessEmptyText(models) : null },
     { source: 'gugu', reason: guguEmptyText(models?.guguReason) },
   ]
@@ -417,40 +407,32 @@ export function ModelChoices({
       description={description} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
       testId="agent-watch-create-choice" source={source} onClick={() => onPick(id)} />
   )
-  if (sessionOptions) return <div className="gg-aw-model-choices">{searchField}
-    <div className="gg-aw-choice-group" role="radiogroup" data-dimension="model" data-state="ready">
-      {sessionRows.map((option) => choice(option.id, option.name, option.disabledReason ?? option.description, undefined, option.disabled))}
-    </div>
-    {query && !sessionRows.length && <p role="status" className="gg-aw-choice-note">{controls('noMatchingModels')}</p>}
-  </div>
   return (
     <div className="gg-aw-model-choices">{searchField}
-    <div className="gg-aw-choice-group" role="radiogroup" data-dimension="model" data-state={state}>
-      {state === 'loading' ? (
+    <div className="gg-aw-choice-group" role="radiogroup" data-dimension="model" data-state={sessionOptions ? 'ready' : state}>
+      {!sessionOptions && state === 'loading' ? (
         <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-note">
           {t('agentWatch.create.modelLoading')}
         </div>
-      ) : state === 'failed' ? (
+      ) : !sessionOptions && state === 'failed' ? (
         <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-note">
           {t('agentWatch.create.modelFailed')}
         </div>
       ) : null}
-      {models
-        ? groups.filter(({ source }) => (!platformOnly || source === 'gugu')
+      {(models || sessionOptions)
+        ? groups.filter(({ source }) => (!source || !platformOnly || source === 'gugu')
           && (source !== 'harness' || offeredRows.length === 0 || filteredRows.some((model) => model.source === source))
-          && (!query || filteredRows.some((model) => model.source === source))).map(({ source, reason }) => {
+          && (!query || filteredRows.some((model) => !source || model.source === source))).map(({ source, reason }) => {
             // 只列点得中、跑得起来的:要会员的、他在设置里关掉的都不列(#7056,与桌面下拉同一个判据)。
-            const rows = filteredRows.filter((m) => m.source === source)
+            const rows = filteredRows.filter((m) => !source || m.source === source)
             return (
-              <div key={source} className="gg-aw-choice-section" data-source={source}>
-                <div className="gg-aw-choice-section-title">
-                  {composerTierLabel(source === 'gugu' ? 'platform' : 'own', harnessName)}
-                </div>
+              <div key={source ?? 'session'} className="gg-aw-choice-section" data-source={source}>
+                {source === 'gugu' && <div className="gg-aw-choice-section-title">{composerTierLabel('platform', harnessName)}</div>}
                 {rows.length > 0
-                  ? rows.map((m) => choice(m.id, m.name, m.description, m.source))
+                  ? rows.map((m) => choice(m.id, m.name, m.disabledReason ?? m.description, source, m.disabled))
                   : (
                     <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-empty" data-source={source}>
-                      {source === 'gugu' && allGuguHidden(models)
+                      {source === 'gugu' && models && allGuguHidden(models)
                         ? t('agentWatch.create.modelGuguAllHidden')
                         : (reason ?? t('agentWatch.create.modelNone'))}
                     </div>
@@ -459,8 +441,8 @@ export function ModelChoices({
             )
           })
         : null}
-      {query && state === 'ready' && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{controls('noMatchingModels')}</p>}
-      {models && !query ? (
+      {query && (sessionOptions || state === 'ready') && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{translateSessionMessage('composer.noMatchingModels')}</p>}
+      {!sessionOptions && models && !query ? (
         <ModelMenuFooter
           lockedModels={models.models.filter((m) => m.source === 'gugu' && m.requires_membership).map((m) => m.name)}
           onLeave={onLeave}

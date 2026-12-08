@@ -13,7 +13,7 @@ import { personId, placeOf } from './app-runtime-protocol';
  * what came before they could see it are not there. ❌ No second filter here.
  */
 
-export interface AppMessage {
+interface AppMessage {
   /** What `gugu.showMessage(id)` takes. */
   id: string;
   seq: number;
@@ -26,10 +26,10 @@ export interface AppMessage {
   contentType: string;
   createdAt: string;
   /** Every file link in `text` (a pill, a link), read by the one reader of them (`parseGroupFileLink`). */
-  refs: { file: string; version?: number; at?: Record<string, string> }[];
+  refs: { file: string; at?: Record<string, string> }[];
 }
 
-export interface AppMessagesPage {
+interface AppMessagesPage {
   messages: AppMessage[];
   /** Pass it back as `before` for the page older than this one; null when there is none. */
   next: number | null;
@@ -56,7 +56,7 @@ function refsOf(text: string): AppMessage['refs'] {
   return [...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => {
     const link = parseGroupFileLink(href);
     if (!link) return [];
-    return [{ file: link.itemId, ...(link.version === undefined ? {} : { version: link.version }), ...(link.at ? { at: { ...link.at } } : {}) }];
+    return [{ file: link.itemId, ...(link.at ? { at: { ...link.at } } : {}) }];
   });
 }
 

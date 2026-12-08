@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFixture, type FixtureDb } from '@tooling/utils/db'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite, MessageKey } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
-import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../../src/lib/messages/localMessageStore'
 
 vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 
@@ -14,6 +14,7 @@ vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 // phone's IndexedDB store; a behaviour that differs between them is a failing case, not a platform note.
 
 type Store = {
+  hiddenIds(accountId: string, messages: readonly MessageKey[]): Promise<string[]>
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
@@ -27,6 +28,7 @@ const subjects: [string, () => Promise<Rig>][] = [
   ['sqlite', async () => {
     const fixture: FixtureDb = await openFixture('empty')
     const wrap = (store: ReturnType<typeof createImMessageStore>): Store => ({
+      hiddenIds: async (...args) => store.hiddenIds(...args),
       ingest: async (...args) => store.ingest(...args),
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
@@ -68,6 +70,21 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await store.ingest(account, batch(message('one', 'orchid revised')))
     const [row] = await store.windows(account, ['chat-a'], 1)
     expect(row).toMatchObject({ content: 'orchid revised', delivered: true, delivery_status: 'read', readers: ['agent-a'] })
+  })
+
+  it('keeps an image\'s known size when a later row leaves its file unresolved, through a reopen', async () => {
+    await setup()
+    const file = { content_type: 'attachment' as const, file_item_id: 'item-a', file_blob_id: null }
+    await store.ingest(account, batch(message('picture', 'wide.png', 1, { ...file, file_metadata: { status: 'pending', sha256: null, width: 1800, height: 600 } })))
+    // A channel row a server job wrote (the bytes arrived): the file's metadata unresolved.
+    await store.ingest(account, batch(message('picture', 'wide.png', 1, { ...file, file_metadata: null })))
+    for (const reader of [store, rig.reopen()]) {
+      const [row] = await reader.windows(account, ['chat-a'], 1)
+      expect(row).toMatchObject({ file_metadata: null, image_dimensions: { width: 1800, height: 600 } })
+    }
+    await store.ingest(account, batch(message('picture', 'other.png', 1, { ...file, file_item_id: 'item-b', file_metadata: null })))
+    const [replaced] = await store.windows(account, ['chat-a'], 1)
+    expect(replaced, 'another file does not inherit the size').not.toHaveProperty('image_dimensions')
   })
 
   it('applies an overlay patch to the stored row only, merged by the same rules', async () => {
@@ -117,6 +134,20 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect((await store.page(account, { chatId: 'chat-a', beforeSeq: 10, limit: 4 })).covered).toBe(false)
   })
 
+  it('keeps device hides across a reopen and isolates them by account', async () => {
+    await setup()
+    const mine = message('mine')
+    const theirs = message('theirs', 'from another member', 2, { sender_user_id: 'other' })
+    const rows = [mine, theirs, message('kept', 'still visible', 3)]
+    await store.ingest(account, batch(...rows))
+    await store.ingest(account, { writes: [mine, theirs].map(row => ({ type: 'delete', chatId: row.chat_id, id: row.id })), revisions: [] })
+    const reopened = rig.reopen()
+    await reopened.ingest(account, batch(...rows))
+    expect(await reopened.hiddenIds(account, rows)).toEqual(['mine', 'theirs'])
+    expect(ids(await reopened.windows(account, ['chat-a'], 10))).toEqual(['kept'])
+    expect(await reopened.hiddenIds('other', rows)).toEqual([])
+  })
+
   it('commits deletion and progress together, rejects late writes, and skips already consumed revision writes', async () => {
     await setup()
     await store.ingest(account, { ...batch(message('one')), throughRevision: '1' })
@@ -143,11 +174,11 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     }
   })
 
-  it('ignores optimistic sequences, removes local preview fields and claims a message on its first revision only', async () => {
+  it('ignores optimistic sequences, removes send state and claims a message on its first revision only', async () => {
     await setup()
     expect(await store.ingest(account, batch({ ...message('optimistic'), seq: -1 }))).toEqual([])
     const row = message('confirmed')
-    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending', image_dimensions: { width: 10, height: 20 } }))
+    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending' }))
     expect(accepted, 'a page fetch stores the body without claiming it').toEqual([{ type: 'put', message: row }])
     const page = (revision: string, message: MessageItem): ImMessageBatch => ({ writes: [], revisions: [{ revision, writes: [{ type: 'put', message }] }] })
     expect(await store.ingest(account, page('1', row)), 'its first revision claims it').toEqual([{ type: 'put', message: row, claimed: true }])
@@ -288,18 +319,6 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(ids((await store.page(account, { chatId: 'observer', limit: 10 })).rows)).toEqual(['observer-history'])
     await store.ingest(account, { writes: [], revisions: [{ revision: '7', writes: [{ type: 'deleteChat', chatId: 'source' }] }] })
     expect((await store.page(account, { chatId: 'observer', limit: 10 })).rows).toEqual([])
-  })
-
-  it('clears one account history durably without admitting an older in-flight page', async () => {
-    await setup()
-    await store.ingest(account, batch(message('old', 'orchid old', 1), message('new', 'orchid new', 2, { created_at: '2026-11-14T00:00:01Z' })))
-    await store.ingest('peer', batch(message('peer-old', 'orchid old', 1)))
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', clearedAt: '2026-11-14T00:00:00Z', revision: '9007199254740993' } }], revisions: [] })
-    expect(ids((await store.page(account, { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['new'])
-    expect(ids((await store.page('peer', { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['peer-old'])
-    const reopened = rig.reopen()
-    await reopened.ingest(account, batch(message('late-old', 'orchid resurrected', 3)))
-    expect(ids(await reopened.windows(account, ['chat-a'], 20))).toEqual(['new'])
   })
 
   // @@@range-ev

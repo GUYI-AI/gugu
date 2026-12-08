@@ -96,10 +96,9 @@ export function useAgentMessagePreview(
     let requested = false
     setState({ status: 'connecting' })
     const firstPayloadTimer = setTimeout(() => {
-      if (!latest) {
-        const host = silentHost(agentId)
-        fail(host.error, host.hostDeviceId)
-      }
+      if (latest) return
+      const { error, hostDeviceId } = silentHost(agentId)
+      fail(error, hostDeviceId)
     }, FIRST_PAYLOAD_TIMEOUT_MS)
 
     const accept = (payload: MessagePreviewPayload) => {
@@ -118,12 +117,10 @@ export function useAgentMessagePreview(
     // 请求串行:退订必须排在订阅之后,否则宿主会留一张没人续的租约。
     let chain: Promise<void> = Promise.resolve()
     const request = (op: Op) => {
-      chain = chain.then(() =>
-        relay(op, chatId, agentId, subscriptionId).then((error) => {
-          if (error && op !== 'unsubscribe') fail(error)
-        }),
-      )
-      return chain
+      chain = chain.then(async () => {
+        const error = await relay(op, chatId, agentId, subscriptionId)
+        if (error && op !== 'unsubscribe') fail(error)
+      })
     }
 
     const channel = subscribeAuthenticatedRealtimeChannel(

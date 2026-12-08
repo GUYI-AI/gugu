@@ -108,7 +108,7 @@ private final class Fixture {
         let source = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased()
         let rulesText = "Original inbox privacy rule"
         f.inboxSender = sender; f.inboxRules = rulesText
-        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_version": NSNull(), "file_blob_id": NSNull()]
+        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_blob_id": NSNull()]
         let projectionRuntime = try GuguJavaScriptRuntime(asset: asset, expectedSHA256: f.runtime.sha256, request: { _, done in done(["ok": false, "code": "unexpected", "message": "Projection has no tools"]) }, cancel: { _ in }, event: { _ in })
         func project(_ row: [String: Any]) throws -> GuguIOSInboxDelivery {
             let result: [String: Any] = try awaitResult { done in
@@ -116,9 +116,6 @@ private final class Fixture {
             }
             return try GuguIOSInboxDelivery(row: row, projection: result)
         }
-        // GUYI-AI/gugu-dev#1992 rules kept for the agent's next turn go in with the next input it starts, taken once.
-        try scheduler.keep(agent: try f.agent, key: "host:group-rules:\(chat)", text: "<group_rules>old</group_rules>")
-        try scheduler.keep(agent: try f.agent, key: "host:group-rules:\(chat)", text: "<group_rules>\(rulesText)</group_rules>")
         let delivery = try project(sourceRow)
         let inboxJob = try f.store.inboxJobID(agentId: f.agentId, sourceMessageId: source)
         var allPartsBeforeReceipt = false
@@ -132,10 +129,6 @@ private final class Fixture {
         } }; _ = try inbox.get(); try f.waitStatus(inboxJob, "done")
         try require(allPartsBeforeReceipt && f.model.calls == 3, "Inbox receipt preceded durable input/route/source or ran another source identity")
         cases.append("shared_inbox_projection_atomically_admits_recipient_execution_with_original_source_and_route_before_receipt")
-        let started = try f.store.record("inputs", id: inboxJob)
-        try require(started?["deferredTexts"] as? [String] == ["<group_rules>\(rulesText)</group_rules>"] && started?["prompt"] as? String == delivery.prompt
-            && ((try f.store.snapshot()["deferred"] as? [String: [String: String]])?[f.agentId] ?? [:]).isEmpty, "Kept rules did not go in once, latest only, with the next input")
-        cases.append("kept_rules_go_in_with_the_next_input_once_latest_per_key")
         sourceRow["sender_display_name"] = "Renamed sender"; sourceRow["chat_name"] = "Renamed group"
         let renamed = try project(sourceRow)
         try require(renamed.prompt != delivery.prompt, "Duplicate-projection negative control did not change rendered facts")

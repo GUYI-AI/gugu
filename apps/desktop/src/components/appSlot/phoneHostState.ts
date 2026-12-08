@@ -14,7 +14,7 @@ import { claimantOf } from '../../session/shared/extensions/file-openers'
 import { type ExtensionCapability, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { memberFaces } from '../../lib/memberFaces'
-import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
 import { phoneApps } from './phoneApps'
 import { rendererFileServiceUrl } from '../../lib/chatFolder'
@@ -43,7 +43,7 @@ export interface PhoneAppBinding {
    * owner 10-16 The session it is drawn in, on one of the person's computers (the phone has none of its own): what its
    * context says, and where its `callProgram` runs.
    */
-  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; online?: boolean }
+  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; chatId?: string; online?: boolean }
   itemId?: string
   /** What the App's manifest declares (preinstalled: reviewed with gugu, no consent asked). */
   capabilities: readonly ExtensionCapability[]
@@ -86,8 +86,8 @@ export const relay = new FileSyncRelay({
     }
   },
   token: async () => getRendererAccessToken(),
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
+  hasCapability: (appId, capability) =>
+    [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   warn: (message, data) => log.warn(data ?? {}, message),
 })
 
@@ -135,7 +135,11 @@ export const files = createAppFiles({
     if (options.localOnly) return null;
     if (!('id' in ref)) throw new AppFileError('invalid', 'A stored file must be resolved by its id');
     const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
-    return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
+    return resolveFile({ item_id: ref.id }, fileReader(actorId), { signal: fileReadSignal() });
+  },
+  async uploadKept(itemId, actorId) {
+    const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
+    await resolveFile.uploadKept({ item_id: itemId }, fileReader(actorId), fileReadSignal());
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
   async claimant(typedName) {
@@ -152,8 +156,8 @@ export const files = createAppFiles({
     if (!token || !userId) throw new AppFileError('failed', 'Not signed in')
     return { token, userId }
   },
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
+  hasCapability: (appId, capability) =>
+    [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   // Who people are, read the way the rest of this page reads them (the IM's one identity reader).
   identities: async (_token, ids) =>
     (await readDisplayIdentities(ids)).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),

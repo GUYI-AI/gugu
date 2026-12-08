@@ -13,7 +13,7 @@ import {
 } from './inner-sidebar-parts';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
-import { SidebarGroup, SidebarMenu, sidebarCountClass, sidebarGroupHeaderClass } from './sidebar-primitives';
+import { SidebarGroup, SidebarMenu, sidebarGroupHeaderClass } from './sidebar-primitives';
 import { SessionRowShell } from './sidebar-session-row';
 import { focusSessionComposer } from './session-keyboard-nav';
 
@@ -23,7 +23,7 @@ import { focusSessionComposer } from './session-keyboard-nav';
  * 它还不是项目,新智能体就从那一块底下的新任务框发(发了才变成项目,#2569),所以这支笔 = 回到那段对话、把光标放进那个框;移除在左边列表它那一行的菜单里;
  * 最右照样一枚收起这一列(收起是全局的,同群 / 项目那一列)。
  * 次序、分区头同群 / 项目那一列:「话题」(没有,写 0 并说一句没有)在上,「智能体」在下、标题旁 ❌ 数。
- * 「智能体」只列对话里真出现的那一个(内容里的 agent),行首是它在对话里那张脸,点它 = 点任务卡(右边看这一趟做了什么);❌ 画谁在跑。
+ * 「智能体」只列对话里真出现的那一个(内容里的 agent),行首是它在对话里那张脸,点它 = 点 Agent 卡(右边看这一趟做了什么);❌ 画谁在跑。
  * 「话题」:示例里没有,说一句没有。
  */
 export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
@@ -80,7 +80,6 @@ const SampleAgentsSection = observer(function SampleAgentsSection({ agent, activ
         <SidebarMenu className="pb-1" data-inner-rows="">
           <SessionRowShell
             sessionId={SAMPLE_AGENT_SEED}
-            rowVariant="section"
             depth={0}
             hasChildren={false}
             expanded={false}
@@ -116,7 +115,6 @@ const SampleTopicsSection = observer(function SampleTopicsSection() {
             onToggle={() => setSidebarFold('inner:topics', !collapsed)}
             ariaLabel={translate(collapsed ? 'sidebar.expandTopics' : 'sidebar.collapseTopics')}
           />
-          <span className={sidebarCountClass}>0</span>
         </span>
       </div>
       {collapsed ? null : <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>}

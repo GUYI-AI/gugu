@@ -11,7 +11,7 @@ import {
 
 type Platform = ReturnType<typeof detectPlatform>;
 
-const VISIBLE_KEY_LABELS: Record<string, string> = {
+const VISIBLE_KEY_LABELS: Partial<Record<string, string>> = {
   ArrowDown: '↓',
   ArrowLeft: '←',
   ArrowRight: '→',
@@ -158,7 +158,8 @@ export function describeShortcut(
   return parts.join(' ');
 }
 
-export function describeHotkey(hotkey: Hotkey, platform: Platform = detectPlatform()): string {
+export function describeHotkey(hotkey: Hotkey): string {
+  const platform = detectPlatform();
   return describeShortcut(parseHotkey(hotkey, platform), platform);
 }
 

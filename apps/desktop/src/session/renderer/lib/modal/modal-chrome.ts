@@ -24,4 +24,4 @@ export const DIALOG_SCROLL_BODY =
 
 /** The popup of a registered modal; its stacking comes from the layer it opens in (inline zIndex), the token is the floor. */
 export const MODAL_POPUP_CLASS =
-  'fixed left-1/2 z-[var(--z-modal)] flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-background-quaternary text-sm shadow-lift duration-[var(--dur-med,180ms)] data-closed:duration-[var(--dur-fast,120ms)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95';
+  'fixed left-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 duration-[var(--dur-med,180ms)] data-closed:duration-[var(--dur-fast,120ms)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95';

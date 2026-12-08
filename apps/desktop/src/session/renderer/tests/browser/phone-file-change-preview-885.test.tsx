@@ -26,8 +26,8 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({
   fetchBackgroundTasks: vi.fn(async () => []), readOpenedFileChunk: m.ledger,
 }));
 vi.mock('@/components/appSlot/phoneProgramCall', async original => ({ ...(await original<object>()), callOnComputer: m.call }));
-vi.mock('@renderer/features/extensions/installed-extensions', async original => {
-  const real = await original<typeof import('@renderer/features/extensions/installed-extensions')>();
+vi.mock('@renderer/features/apps/installed-apps', async original => {
+  const real = await original<typeof import('@renderer/features/apps/installed-apps')>();
   // The phone has the Files App installed (its working-copy reads go through it).
   const phone = { manifestFor: (id: string) => (id === 'workspace' ? { id: 'workspace', name: 'Files', version: '0.2.75' } : undefined) };
   return { ...real, fetchInstalledApps: async (host?: string) => (host === 'phone' ? phone : real.fetchInstalledApps(host)) };
@@ -80,7 +80,7 @@ it.each(scenarios.flatMap(scenario => (['zh-CN', 'en-US'] as const).flatMap(loca
       expect(document.body.textContent).not.toContain(contents);
     }
     // Never the opened-file ledger, and never "this session has not opened it".
-    expect(document.body.textContent).not.toContain(locale === 'zh-CN' ? '此 Agent 尚未打开该文件。' : 'This agent has not opened this file yet.');
+    expect(document.body.textContent).not.toContain(locale === 'zh-CN' ? '此智能体尚未打开该文件。' : 'This agent has not opened this file yet.');
     expect(m.ledger).not.toHaveBeenCalled();
     expect(m.call).toHaveBeenLastCalledWith(expect.objectContaining({ extensionId: 'workspace' }), expect.objectContaining({ id: sessionId, deviceId: 'host-device' }),
       'filesRead', expect.objectContaining({ ref: { workspace: `session:${sessionId}`, name: path }, offset: 0 }));

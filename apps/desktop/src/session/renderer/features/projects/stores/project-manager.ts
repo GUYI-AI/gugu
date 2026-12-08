@@ -1,5 +1,5 @@
 import { ensureProjectHostReady } from '@renderer/features/remote-hosts/ensure-cloud-host-ready';
-import { forgetProjectOnScreen, revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
+import { revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
 import { err, ok } from '@gugu/session-shared';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
@@ -40,37 +40,32 @@ export class ProjectManagerStore {
   /** ensureMounted 在等那台机器连上的项目(同一个项目只等一份)。 */
   private _awaitingLink = new Map<string, Promise<void>>();
   private _loadPromise: Promise<void> | null = null;
-  private _disposeProjectCreatedEvent: (() => void) | null = null;
-  private _disposeProjectDeletedEvent: (() => void) | null = null;
-  private _disposeProjectVisibilityEvent: (() => void) | null = null;
-  private _disposeProjectRootRestoredEvent: (() => void) | null = null;
-  private _disposeSessionCreatedEvent: (() => void) | null = null;
+  private readonly _stopEvents: Array<() => void> = [];
 
   /** `navigation`: appState.navigation, read when an event or a call needs it (appState creates it after this store). */
   constructor(private readonly navigation: () => NavigationStore) {
     makeObservable(this, { projects: observable, pendingCreationIds: observable });
 
     // 这条订阅只收这台电脑自己的(别的机器上建的项目由 remote-hosts-store 订那台的):是本机项目,认领不走。
-    this._disposeProjectCreatedEvent = events.on(projectCreatedChannel, ({ project }) => {
-      let added = false;
+    this._stopEvents.push(events.on(projectCreatedChannel, ({ project }) => {
       machineRegistry.claimLocal([project.id]);
-      runInAction(() => {
+      const added = runInAction(() => {
         const known = this.projects.get(project.id);
         // #609 已有的 workspace 被人亲手加成了项目:同一个 id,只换 kind。
         if (known?.data && known.data.kind !== project.kind) known.data = { ...known.data, kind: project.kind };
-        if (known) return;
+        if (known) return false;
         this.projects.set(project.id, createUnmountedProject(project, 'idle'));
-        added = true;
+        return true;
       });
       if (added) {
         void this.mountProject(project.id).catch((error: unknown) => {
           log.error('Failed to mount externally created project', { projectId: project.id, error });
         });
       }
-    });
+    }));
     // 项目在它那台机器上没了(那台自己的窗口删的、别的电脑撤销「接进来」时删的,#7341):这边跟着去掉。
     // 这个窗口自己删的早就乐观地拿掉了,这里找不到就什么都不做。
-    this._disposeProjectDeletedEvent = events.on(projectDeletedChannel, ({ projectId }) => {
+    this._stopEvents.push(events.on(projectDeletedChannel, ({ projectId }) => {
       const store = this.projects.get(projectId);
       if (!store) return;
       runInAction(() => {
@@ -78,8 +73,8 @@ export class ProjectManagerStore {
         this.projects.delete(projectId);
       });
       this.navigation().revalidate();
-    });
-    this._disposeProjectVisibilityEvent = events.on(projectVisibilityChangedChannel, ({ projectId, project }) => {
+    }));
+    this._stopEvents.push(events.on(projectVisibilityChangedChannel, ({ projectId, project }) => {
       if (project) {
         runInAction(() => {
           if (!this.projects.has(projectId)) this.projects.set(projectId, createUnmountedProject(project, 'idle'));
@@ -95,16 +90,16 @@ export class ProjectManagerStore {
         });
         this.navigation().revalidate();
       }
-    });
-    this._disposeProjectRootRestoredEvent = events.on(projectRootRestoredChannel, ({ project }) => {
+    }));
+    this._stopEvents.push(events.on(projectRootRestoredChannel, ({ project }) => {
       runInAction(() => {
         this.projects.get(project.id)?.mountedProject?.dispose();
         this.projects.set(project.id, createUnmountedProject(project, 'idle'));
       });
       void this.mountProject(project.id).catch(error => log.error('Failed to mount restored root', { projectId: project.id, error }));
-    });
+    }));
     // 会话建在一个还没挂载的项目里:先挂载项目(它读回来的列表里就有这一条),再交给项目的 sessionManager。
-    this._disposeSessionCreatedEvent = events.on(sessionCreatedChannel, ({ session }) => {
+    this._stopEvents.push(events.on(sessionCreatedChannel, ({ session }) => {
       const project = this.projects.get(session.projectId);
       if (project && isMountedProject(project)) return;
       void this.ensureProjectLoaded(session.projectId)
@@ -122,27 +117,15 @@ export class ProjectManagerStore {
             error,
           });
         });
-    });
+    }));
   }
 
   dispose(): void {
-    this._disposeProjectCreatedEvent?.();
-    this._disposeProjectCreatedEvent = null;
-    this._disposeProjectDeletedEvent?.();
-    this._disposeProjectDeletedEvent = null;
-    this._disposeProjectVisibilityEvent?.();
-    this._disposeProjectVisibilityEvent = null;
-    this._disposeProjectRootRestoredEvent?.();
-    this._disposeProjectRootRestoredEvent = null;
-    this._disposeSessionCreatedEvent?.();
-    this._disposeSessionCreatedEvent = null;
+    for (const off of this._stopEvents.splice(0)) off();
   }
 
   load(): Promise<void> {
-    if (!this._loadPromise) {
-      this._loadPromise = this._doLoad();
-    }
-    return this._loadPromise;
+    return this._loadPromise ??= this._doLoad();
   }
 
   async ensureProjectLoaded(projectId: string): Promise<void> {
@@ -203,7 +186,7 @@ export class ProjectManagerStore {
     if (machine) machineRegistry.register(machine, [projectId]);
     else machineRegistry.claimLocal([projectId]);
     const targetPath = data.path;
-    const inspection = await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
+    const inspection = options.inspection ?? await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
     if (inspection.existingProject) {
       if (machine) machineRegistry.register(machine, [inspection.existingProject.id]);
       else machineRegistry.claimLocal([inspection.existingProject.id]);
@@ -358,18 +341,14 @@ export class ProjectManagerStore {
   private _applyMountFailure(projectId: string, error: OpenProjectError): void {
     runInAction(() => {
       const current = this.projects.get(projectId);
-      if (current && isUnmountedProject(current)) {
-        current.phase = 'error';
-        if (error.type === 'path-not-found') {
-          current.error = error.path;
-          current.errorCode = 'path-not-found';
-        } else if (error.type === 'path-access-blocked') {
-          current.error = error.path;
-          current.errorCode = 'path-access-blocked';
-        } else {
-          current.error = error.message;
-          current.errorCode = undefined;
-        }
+      if (!current || !isUnmountedProject(current)) return;
+      current.phase = 'error';
+      if (error.type === 'path-not-found' || error.type === 'path-access-blocked') {
+        current.error = error.path;
+        current.errorCode = error.type;
+      } else {
+        current.error = error.message;
+        current.errorCode = undefined;
       }
     });
   }
@@ -382,7 +361,7 @@ export class ProjectManagerStore {
         // mounted project data is up-to-date (fixes stale null after creation).
         const projectData = current.data;
         projectData.baseRef = opened.baseRef;
-        if (opened.repositoryWorkspaceId && projectData) {
+        if (opened.repositoryWorkspaceId) {
           projectData.repositoryWorkspaceId = opened.repositoryWorkspaceId;
         }
         current.transitionToMounted(
@@ -488,7 +467,7 @@ export class ProjectManagerStore {
     runInAction(() => {
       this.projects.delete(projectId);
     });
-    forgetProjectOnScreen(projectId);
+    revalidateScreenSessions(projectId, () => false);
     this.navigation().revalidate();
     try {
       await rpc.projects.deleteProject(projectId);

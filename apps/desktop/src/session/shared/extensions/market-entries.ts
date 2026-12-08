@@ -34,7 +34,7 @@ export function marketEntriesFrom(
   urlOf: (relativePath: string) => string,
   hostApi?: MarketIndex['hostApi']
 ): { extensions: CloudMarketEntry[]; invalid: InvalidMarketRow[] } {
-  const extensions: CloudMarketEntry[] = [];
+  const entries: CloudMarketEntry[] = [];
   const invalid: InvalidMarketRow[] = [];
   for (const app of apps) {
     const picked = pickForHost(app.versions.filter((version) => appPlatformDeclarationProblems(version.manifest, host.platform).length === 0), host, hostApi);
@@ -47,9 +47,9 @@ export function marketEntriesFrom(
     }
     const entry = entryFrom(app, picked.chosen, picked.newerNeedsApp, urlOf);
     if ('reason' in entry) invalid.push(entry);
-    else extensions.push(entry);
+    else entries.push(entry);
   }
-  return { extensions, invalid };
+  return { extensions: entries, invalid };
 }
 
 function entryFrom(
@@ -85,6 +85,7 @@ function entryFrom(
     apiVersion: version.apiVersion,
     minAppVersion: version.minAppVersion,
     releaseNotes: version.releaseNotes,
+    releaseNotesLocalized: version.releaseNotesLocalized,
     publishedAt: version.publishedAt,
     firstPublishedAt: app.versions.map((entry) => entry.publishedAt).sort()[0]!,
     iconUrl: version.icon ? urlOf(version.icon) : null,
@@ -131,8 +132,8 @@ export function marketUpdatesFrom(
   const summary: MarketUpdatesSummary & { gone: string[] } = { checkedAt, updates: {}, yanked: {}, deprecated: {}, gone: [] };
   const ids = new Set(installed.map((entry) => entry.id));
   const apps = index.apps.filter((app) => ids.has(app.id));
-  const { extensions } = marketEntriesFrom(apps, host, (relativePath) => relativePath, index.hostApi);
-  const offeredById = new Map(extensions.map((entry) => [entry.manifest.id, entry]));
+  const { extensions: entries } = marketEntriesFrom(apps, host, (relativePath) => relativePath, index.hostApi);
+  const offeredById = new Map(entries.map((entry) => [entry.manifest.id, entry]));
   for (const { id, version, fromMarket, forkBase } of installed) {
     const app = apps.find((entry) => entry.id === id);
     if (!app) {
@@ -156,7 +157,7 @@ export function marketUpdatesFrom(
       continue;
     }
     if (offered && offered.compat === null && isUpdateFor(version, offered.version)) {
-      summary.updates[id] = { version: offered.version, releaseNotes: offered.releaseNotes };
+      summary.updates[id] = { version: offered.version, releaseNotes: offered.releaseNotes, releaseNotesLocalized: offered.releaseNotesLocalized };
     }
   }
   return summary;
@@ -171,6 +172,7 @@ export function marketHistoryFrom(app: MarketIndexApp | null, host: MarketHost, 
       version: version.version,
       publishedAt: version.publishedAt,
       releaseNotes: version.releaseNotes,
+      releaseNotesLocalized: version.releaseNotesLocalized,
       apiVersion: version.apiVersion,
       minAppVersion: version.minAppVersion,
       yanked: version.yanked,
@@ -217,7 +219,7 @@ export interface MarketListing {
 }
 
 /** 下载站上一版的 meta 在哪(sync.mjs 的 `metaKey`)。 */
-export const marketMetaPath = (extensionId: string, version: string) => `meta/${extensionId}/${version}.json`;
+export const marketMetaPath = (appId: string, version: string) => `meta/${appId}/${version}.json`;
 
 const marketListingSchema = z.object({
   about: z.record(z.string(), z.string().min(1)),
@@ -225,8 +227,8 @@ const marketListingSchema = z.object({
 });
 
 /** meta 的原文 → 产品页内容。早于产品页内容的版本(meta 里没有)当场说清楚,❌ 当成空的。 */
-export function marketListingFrom(metaText: string, extensionId: string, version: string, urlOf: (relativePath: string) => string): MarketListing {
+export function marketListingFrom(metaText: string, appId: string, version: string, urlOf: (relativePath: string) => string): MarketListing {
   const parsed = marketListingSchema.safeParse(JSON.parse(metaText));
-  if (!parsed.success) throw new Error(`${extensionId}@${version} has no store listing in the market (published before store/): ${parsed.error.issues.map((issue) => issue.path.join('.') || issue.message).join(', ')}`);
+  if (!parsed.success) throw new Error(`${appId}@${version} has no store listing in the market (published before store/): ${parsed.error.issues.map((issue) => issue.path.join('.') || issue.message).join(', ')}`);
   return { about: parsed.data.about, screenshots: parsed.data.screenshots.map(urlOf) };
 }

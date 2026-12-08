@@ -7,22 +7,19 @@ import { chatDb } from '../supabase'
 
 /** What reading an original takes: the message's id, its chat and its body. Nothing else of the row changes the read. */
 export type WidgetOriginMessage = Pick<MessageItem, 'id' | 'chat_id' | 'content'>
-interface RegisteredWidget {
+interface RegisteredWidget extends Pick<WidgetMessage, 'app' | 'view' | 'text'> {
   id: string
   chat_id: string
   message_id: string
-  app: string
-  view: string
-  text: string
   data: Record<string, unknown> | null
   created_by: string | null
 }
-const WIDGET_COLUMNS = 'id,chat_id,message_id,app,view,text,data,created_by'
 
 async function registeredWidgetBy(column: 'id' | 'message_id', value: string): Promise<RegisteredWidget | null> {
-  const { data, error } = await chatDb.from('widgets').select(WIDGET_COLUMNS).eq(column, value).maybeSingle()
+  const { data, error }: PostgrestSingleResponse<RegisteredWidget | null> = await chatDb.from('widgets')
+    .select('id,chat_id,message_id,app,view,text,data,created_by').eq(column, value).maybeSingle()
   if (error) throw new Error(error.message)
-  return data as RegisteredWidget | null
+  return data
 }
 
 export type ResolvedWidget = { id: string; widget: WidgetMessage; senderId: string | null }
@@ -51,13 +48,13 @@ export async function readMessageReference(target: MessageReferenceTarget, userI
     const message = await chatService.getMessageById(target.messageId, userId)
     if (!message || message.chat_id !== target.chatId) return { status: 'unreadable' }
     if (message.retracted_at) return { status: 'retracted', widget: message.content_type === 'widget' }
-    if (message.content_type !== 'widget') return { status: 'readable', message }
-    const widget = await widgetForOriginal(message)
-    return widget ? { status: 'readable', message, widget } : { status: 'unreadable' }
+    // An ordinary message has no widget, while a widget original requires a registry entry.
+    const widget = message.content_type === 'widget' ? await widgetForOriginal(message) : undefined
+    return widget === null ? { status: 'unreadable' } : { status: 'readable', message, ...(widget && { widget }) }
   }
   const row = await registeredWidgetBy('id', target.widgetId)
   if (!row) {
-    const { data, error }: PostgrestSingleResponse<Array<{ is_retracted?: unknown }>> = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId })
+    const { data, error }: PostgrestSingleResponse<Array<{ is_retracted?: unknown }> | null> = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId })
     if (error) throw new Error(error.message)
     return data?.[0]?.is_retracted ? { status: 'retracted', widget: true } : { status: 'unreadable' }
   }
@@ -67,4 +64,12 @@ export async function readMessageReference(target: MessageReferenceTarget, userI
   const parsed = parseWidgetMessage(message.content)
   if (!parsed) return { status: 'unreadable' }
   return { status: 'readable', message, widget: resolvedOf(row, parsed) }
+}
+
+/** A chat's pinned widgets the reader can see, newest first: its floating window shows the newest one (or one opened). */
+export async function pinnedWidgetIds(chatId: string): Promise<string[]> {
+  const { data, error }: PostgrestSingleResponse<Array<{ id: string }>> = await chatDb.from('widgets')
+    .select('id').eq('chat_id', chatId).eq('pinned', true).order('created_at', { ascending: false }).limit(20)
+  if (error) throw new Error(error.message)
+  return data.map(row => row.id)
 }

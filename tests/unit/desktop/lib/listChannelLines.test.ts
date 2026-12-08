@@ -21,7 +21,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           const rows = rowsByKey.get(key) ?? []
           const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
-          return Promise.resolve({ data: scoped, error: null }).then(onFulfilled)
+          return Promise.resolve({ data: scoped, count: scoped.length, error: null }).then(onFulfilled)
         }
       }
       return () => chain
@@ -100,11 +100,7 @@ describe('channel payloads → list-line events', () => {
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
-    // aa5b596 channel samples, steps 16 and 20: hidden carries its time (null when shown again), activity its revision.
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'hidden', value: '2026-11-29T10:27:54.404889+00:00', version: null }, ME))
-      .toEqual([{ kind: 'seat', chat_id: 'd-1', version: null, conversation_hidden_at: '2026-11-29T10:27:54.404889+00:00' }])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'hidden', value: null, version: null }, ME))
-      .toEqual([{ kind: 'seat', chat_id: 'd-1', version: null, conversation_hidden_at: null }])
+    // aa5b596 channel samples, step 20: activity carries its revision.
     expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41 }, ME))
       .toEqual([{ kind: 'seat', chat_id: 'n-1', version: null, activity: { at: '2026-11-29T10:30:00Z', revision: '41' } }])
     expect(() => readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: null }, ME)).toThrow('revision')
@@ -168,7 +164,7 @@ describe('which channels the list is on', () => {
     detach()
   })
 
-  it('a group that joins the list later has its head joined; one that leaves it is left', async () => {
+  it('a group that joins the list later has its head joined', async () => {
     const projection = createChatProjection(ME)
     const { heads, detach } = attached(projection)
     await projection.hydrate('5', signal())
@@ -177,8 +173,6 @@ describe('which channels the list is on', () => {
     rowsByKey.set('rpc:list_rows', [...rowsByKey.get('rpc:list_rows')!, listRow('g-2', 1, 1)])
     await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-2'] }], '5', signal())
     expect([...heads].sort()).toEqual(['chat:g-1:head', 'chat:g-2:head'])
-    projection.confirmPersonalDeletion({ chat_id: 'g-1', deleted_at: '2026-11-02T00:00:00Z' } as never)
-    expect([...heads]).toEqual(['chat:g-2:head'])
     detach()
   })
 })
@@ -336,13 +330,9 @@ describe('list lines from channel events', () => {
     expect(calls).toEqual([])
   })
 
-  it('hidden and my activity from another device land in my seat with no request; an older activity does not undo a newer one', async () => {
+  it('my activity from another device lands in my seat with no request; an older activity does not undo a newer one', async () => {
     const projection = await started()
-    let rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, conversation_hidden_at: '2026-11-29T10:00:00Z' }], '5', signal())
-    expect(row(rows, 'd-1')).toMatchObject({ conversation_hidden_at: '2026-11-29T10:00:00Z' })
-    rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, conversation_hidden_at: null }], '5', signal())
-    expect(row(rows, 'd-1')).toMatchObject({ conversation_hidden_at: null })
-    rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
     expect(row(rows, 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })
     await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, activity: { at: '2026-11-29T09:00:00Z', revision: '40' } }], '5', signal())
     expect(row(projection.current(), 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })

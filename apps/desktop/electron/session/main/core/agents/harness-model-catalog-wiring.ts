@@ -45,17 +45,11 @@ export function wireHarnessModelCatalog(): void {
   if (wired) return;
   wired = true;
 
-  // 探针必须用**跑会话的那座桥**去探(#5050):桥入口由宿主按插件的 `acp.bridge` 声明解析,
-  // 探针与会话都从 `AgentRunContext.acpAdapterEntry` 取同一个值(#6394),见下面的 resolveHarnessModelCatalogSpawn。
-
-  // 起法完全交给插件自己声明的 `acp.buildSpawn` —— 它知道该用 adapter 包还是 harness 二进制
-  // 原生 ACP、该注入哪些环境变量（CLAUDE_CODE_EXECUTABLE / GUGU_CODEX_BIN …）;桥的入口由宿主按 `acp.bridge` 声明解析好递进去。
-  // ❌ 探测这边不复制任何一家的知识：复制一次就是又开一张会漂的表。
+  // #5050/#6394 探针走会话实际使用的 AgentRunContext.acpAdapterEntry，插件负责启动方式和环境。
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
 
-  // 「这一趟会跑哪一份东西」—— 与真起进程走**同一个**解析器(`resolveLocalAcpSpawnContext`),
-  // 所以它认的身份和会话实际跑的那一份恒等;❌ 这边不另写一份「哪些东西算身份」的判据,
-  // 复制一次就是又开一张会漂的表。
+  // 目录身份与会话启动都由 resolveLocalAcpSpawnContext 解析。
+  // ❌ A separate identity resolver would let the probed catalog drift from the adapter and credentials actually used to start the session.
   setSpawnIdentityResolver(resolveHarnessSpawnIdentity);
 
   // 按腿分缓存只看声明(#6246):腿的配置根不同的家才分,其余两条腿共用一份 —— 否则每家多冷启一次。
@@ -63,11 +57,7 @@ export function wireHarnessModelCatalog(): void {
 
   setCatalogStore({
     read: async () => {
-      const [row] = await db
-        .select()
-        .from(appSettings)
-        .where(eq(appSettings.key, STORAGE_KEY))
-        .execute();
+      const [row] = await db.select().from(appSettings).where(eq(appSettings.key, STORAGE_KEY)).execute();
       if (!row) return {};
       try {
         const parsed: unknown = JSON.parse(row.value);
@@ -120,11 +110,12 @@ export function wireHarnessModelCatalog(): void {
  */
 async function resolveHarnessSpawnIdentity(
   pluginId: string,
-  leg: SessionpageLeg
+  leg: SessionpageLeg,
+  connectionId?: string
 ): Promise<string | null> {
   try {
     const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId);
+    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
     // 键序不是语义:随手一个顺序变化不该被算成「换了一份东西」。
     const env = Object.entries({ ...agentEnv, ...legConfigRootEnv(pluginId, leg) })
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -145,14 +136,13 @@ async function resolveHarnessSpawnIdentity(
  */
 let codexProbeTrustScrub: Promise<void> | null = null;
 function scrubCodexProbeTrustOnce(env: Record<string, string | undefined>): Promise<void> {
-  codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
+  return codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
     .then((removed) => {
       if (removed > 0) log.info({ removed }, 'removed stale gugu model-probe trust entries from codex config');
     })
     .catch((error: unknown) => {
       log.warn({ error: String(error) }, 'could not scrub gugu model-probe trust entries from codex config');
     });
-  return codexProbeTrustScrub;
 }
 
 /** Catalog-only resolution. It never records startup diagnostics. */
@@ -161,7 +151,8 @@ export async function resolveHarnessModelCatalogSpawn(
   leg: SessionpageLeg,
   cwd: string,
   /** 第二遍探测的占位平台载荷(codex 那族的信封);第一遍没有。 */
-  probePlatform?: AcpPlatformInjection
+  probePlatform?: AcpPlatformInjection,
+  connectionId?: string
 ): Promise<AcpSpawnSpec | 'not-found' | null> {
   let plugin: ReturnType<typeof getPlugin>;
   try {
@@ -173,11 +164,13 @@ export async function resolveHarnessModelCatalogSpawn(
   if (plugin.capabilities.acp.kind !== 'supported' || !acp) return null;
 
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId);
-  if (pluginId === 'codex') await scrubCodexProbeTrustOnce(agentEnv);
+  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
+  if (pluginId === 'codex') {
+    log.info({ connectionId: runContext.connectionId }, 'Codex model catalog account');
+    if (!connectionId) await scrubCodexProbeTrustOnce(agentEnv);
+  }
   const spawn = acp.buildSpawn({
     cwd,
-    programs: runContext.programs,
     env: agentEnv,
     cli,
     ...(probePlatform ? { platform: probePlatform } : {}),
@@ -190,6 +183,7 @@ export async function resolveHarnessModelCatalogSpawn(
   return {
     command: spawn.command,
     args: [...spawn.args, ...(overlay?.args ?? [])],
+    ...(spawn.release ? { release: spawn.release } : {}),
     // 占位中转凭据的环境与 `_meta` **不在这里**叠 —— 它们住在宿主 bundle,由 `setProbePlatformEnvResolver`
     // 注入,在 `harness-model-catalog.ts` 的第二遍探测里合进来(平台载荷是插件 buildSpawn 的入参,所以走上面那格)。
     // 理由见那边抬头:会话页相对路径 import 宿主模块会被 esbuild 复制一份,
@@ -205,11 +199,12 @@ export async function resolveHarnessModelCatalogSpawn(
       providerEnv: spawn.env,
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
-    ...catalogModelSignals(acp, pluginId),
+    ...catalogModelSignals(acp, pluginId, connectionId),
+    ...(plugin.capabilities.acp.liveSettings?.effort?.configId ? { effortConfigId: plugin.capabilities.acp.liveSettings.effort.configId } : {}),
   };
 }
 
-function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
+function catalogModelSignals(acp: IAcpBehavior, pluginId: string, connectionId?: string): Pick<
   AcpSpawnSpec,
   'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
 > {
@@ -218,13 +213,13 @@ function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),
     ...(acp.authenticateWhenAdvertised ? { authenticateWhenAdvertised: acp.authenticateWhenAdvertised } : {}),
-    ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId) } : {}),
+    ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId, connectionId) } : {}),
   };
 }
 
-async function readSignIn(pluginId: string) {
+async function readSignIn(pluginId: string, connectionId?: string) {
   const { readAgentAuthStatus } = await import('@main/core/agent-config/runtime-process/host');
-  return readAgentAuthStatus(pluginId).catch((error: unknown) => {
+  return readAgentAuthStatus(pluginId, connectionId).catch((error: unknown) => {
     log.warn({ pluginId, error: String(error) }, 'model catalog: sign-in reading failed');
     return null;
   });

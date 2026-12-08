@@ -2,7 +2,6 @@ import type { DeviceActionsSummary } from '../deviceActions'
 import type { AgentType } from '@gugu/core/agentTypes'
 import type { AgentStatusView } from '../agentStatus'
 import type { CloudComputerPresence, DeviceHostInfo } from './deviceHost'
-import type { DeviceProject } from './deviceProject'
 import type { SystemNotice } from '../ui/systemNotice'
 import type { FileMetadata } from '../fileResolver'
 export type { AgentType } from '@gugu/core/agentTypes'
@@ -21,17 +20,19 @@ export type NotificationLevel = 'all' | 'important' | 'none'
 /** A message position in a conversation's main line. */
 export type ChatMessagePosition = { message_id: string; seq: number }
 
+export type ChatCallPreview = ChatMessagePosition & {
+  chat_id: string
+  created_at: string
+  preview: string
+}
+
 export interface ChatItem {
   id: string
-  /** Personal server list state; neither timestamp revokes history or membership. */
-  conversation_cleared_at?: string | null
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
   personal_state_observed_revision?: string
-  conversation_hidden_at?: string | null
-  source_conversation_hidden_at?: string | null
-  conversation_visibility_revision?: string
-  source_conversation_visibility_revision?: string
+  /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
+  hidden?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus
@@ -49,6 +50,8 @@ export interface ChatItem {
   last_message_preview: string | null
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
+  /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
+  last_message_send_group_size?: number | null
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
   first_unread: ChatMessagePosition | null
   /**
@@ -58,6 +61,8 @@ export interface ChatItem {
   calls: number
   /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
   first_call: ChatMessagePosition | null
+  /** Latest unread explicit call in this stream. Older cached rows acquire it on refresh. */
+  latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
   /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
@@ -113,9 +118,8 @@ export interface MessageItem {
   agent_sender?: { id: string | null; name: string } | null
   /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
   ev?: number
-  /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
+  /** #7290 附件消息指向群文件夹的条目(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
-  file_version?: number | null
   /** #7290 悄悄话的附件:不进群文件夹,直接指字节;能读这条消息的人才签得到链接。 */
   file_blob_id?: string | null
   /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on
@@ -123,7 +127,11 @@ export interface MessageItem {
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   /** Authorized pinned-file display metadata; original reads still use the file resolver. */
   file_metadata?: FileMetadata | null
-  /** Local sending preview only; committed dimensions come from the verified file metadata. */
+  /**
+   * The image's pixel size as this reader knows it: measured when it was picked to send, else as the file's metadata last
+   * named it. A row whose metadata the server left unresolved (a channel row written by a server job) keeps it, so the
+   * places drawn for the image never change (mergeMessageState).
+   */
   image_dimensions?: { width: number; height: number }
   /** #2581 Files sent at once: the rows of one send share this id and are one message on screen. */
   send_group_id?: string | null
@@ -133,6 +141,8 @@ export interface MessageItem {
   annotations?: import('../turnAnnotations').TurnAnnotation[] | null
   seq: number
   content: string | null
+  /** The row is in the conversation but a field could not be read: why. It keeps its place behind a placeholder; the reason goes to the log and the error summary, not to the screen. */
+  unreadable?: string
   content_type: MessageContentType
   reply_to_message_id: string | null
   reply_to_sender_user_id?: string | null
@@ -148,11 +158,15 @@ export interface MessageItem {
   // 'read' rows), independent of the monotonic last_read_seq watermark. Drives precise directed read receipts.
   readers?: string[]
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
-  local_send_state?: 'sending' | 'failed' | 'unknown' | null
+  local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
+  /** Sender-device place of this file in its send (0-based), kept after confirmation: the album keeps one order while its rows confirm. */
+  local_send_index?: number
   local_timeline?: { afterSeq: number; createdAt: string }
+  /** A new-agent card drawn from its send before the host writes it (@@@pending-agent-card); the host's row of this id takes over; its harness when known. */
+  local_agent_card?: true | string
   forwarded_from_message_id?: string | null
   // @@@threads (#957) — 非空 = 此消息是某话题(thread_root_id 指向的 root)下的回复；
   // 主时间线过滤掉这些(不刷屏主线)、thread 视图按 root 聚合。root 消息本身 thread_root_id 为 null。
@@ -166,7 +180,7 @@ export interface MessageItem {
 }
 
 /** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
-export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown'
+export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
   emoji: string
@@ -186,7 +200,7 @@ export type AgentActivityStatus = 'idle' | 'running'
  * pending(spec agent-status)。「进程在不在内存」不让用户感知:没有活 runtime 但可达 = idle,会话正在起 = working。
  * 它是 `presentAgentStatus` 的输出折出来的(`displayStatusOf`),❌ 另有推导;文案与颜色读完整的 presentation。
  */
-export type AgentDisplayStatus = 'pending' | 'starting' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
+export type AgentDisplayStatus = 'pending' | 'starting' | 'resuming' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
 export type AgentConversationActivityStatus =
   | Extract<AgentRuntimeStatus, 'starting'>
   | AgentActivityStatus
@@ -315,17 +329,6 @@ export interface Device {
    * 机器在线时 ❌ 不读它 —— 那时有实时的那一份，读这个只会显示成旧的。
    */
   session_digest?: DeviceSessionSummary[]
-  /**
-   * #113 账号上记着的这台机器上的项目与文件夹(identity.device_projects,那台机器自己写)。这台机器离线时,
-   * 各端照这一份列它的项目与文件夹。缺席 = 这一端还没读到过账号上的那份(由用到的地方说「读不到」);
-   * 读到了而那台机器没记过项目 = 空列表。
-   */
-  projects?: DeviceProject[]
-  /**
-   * 这一端上一次读这台机器的 `projects` 没读到(原因)。`projects` 仍是更早读到的那份,画它的地方标「上次的」;
-   * 读到了 = 缺席。由设备 store 记(withProjectsRead),库里没有这一列。
-   */
-  projects_error?: string
   /**
    * #7199 这一行是这个账号的云电脑时,它此刻的样子(休眠中 / 正在唤醒 / 运行中)。库里没有这一列:客户端按云电脑管家
    * 的 /state 补上(管家给的 deviceId 认是哪一行)。睡着时 `is_online` 照实为 false,但 ❌ 按离线处理 —— 见

@@ -6,10 +6,8 @@
  * file that moves these functions has to keep them. The module mocks are that suite's, with the same factories.
  */
 import { openFixture } from '@tooling/utils/db';
-import { ok } from '@gugu/session-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { setProjectGroupHost } from '../projects/project-group-host';
 import { setSessionIdentityHost } from './session-identity-host';
 import { setSessionNamer } from './session-name';
 
@@ -64,21 +62,19 @@ vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: vi.fn(),
   recordDeliveredSessionDirectMessage: vi.fn(),
-  drainSessionMessageOutbox: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
     readonly code = 'SESSION_DIRECT_NOT_LIVE';
   },
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
-  sessionpageProjectGroupForSession: vi.fn(async () => ({ kind: 'none', reason: 'no-project' })),
   localAgentForSession: vi.fn(async () => null),
 }));
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: vi.fn(), resolveCreateEffort: vi.fn(), createModels: vi.fn() }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({
   readSessionPreview: async () => ({ ok: true, value: { running: false, now: null, ended: null, entries: [] } }),
 }));
-vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({ list: () => ({ extensions: [], invalid: [] }) }),
+vi.mock('../apps/apps-root', () => ({
+  appsService: () => ({ list: () => ({ extensions: [], invalid: [] }) }),
 }));
 vi.mock('../agents/session-platform-model-catalog', async (original) => ({
   ...await original<typeof import('../agents/session-platform-model-catalog')>(),
@@ -104,6 +100,7 @@ import {
   openSessionBrowserPane,
   runSessionAction,
   setRemotePaneOpener,
+  setTabAppManifestReader,
   showSessionAppPageOnDesktop,
   type SessionCallerContext,
 } from './session-orchestration';
@@ -117,13 +114,10 @@ const target = { projectId: 'project-1', sessionId: 'target' };
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 
 beforeEach(async () => {
+  setTabAppManifestReader(() => undefined);
   setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture = await openFixture('empty');
   setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
-  setProjectGroupHost({
-    listBindings: async (ids) => ok(ids.flatMap((projectId) => /^project-\d$/.test(projectId) ? [{ projectId, chatId: projectId.replace('project', 'group') }] : [])),
-    ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
-  });
   mocks.db = fixture.db;
   mocks.listener = undefined;
   mocks.nextResult = { success: true };
@@ -159,7 +153,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   setRemotePaneOpener(null);
-  setProjectGroupHost(null);
   setSessionIdentityHost(null);
   setSessionNamer(null);
   fixture.close();
@@ -260,16 +253,16 @@ describe('openTaskBrowserPane', () => {
     await expect(openSessionBrowserPane(target, 'https://example.com/page')).resolves.toBe('browser-1');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, {
       requestId: expect.any(String), projectId: 'project-1', sessionId: 'target', url: 'https://example.com/page', intent: 'pinned',
-      acquire: { browserId: undefined, createIfMissing: true, deadline: expect.any(Number), mapped: true },
+      acquire: { tabId: undefined, createIfMissing: true, deadline: expect.any(Number) },
     });
     expect(await sessionOutputs('target')).toEqual([{ kind: 'page', url: 'https://example.com/page' }]);
   });
 
-  it('with no url restores a blank tab without creating one, and never records the blank page', async () => {
+  it('a named tab is restored, never created, and a blank page is never recorded', async () => {
     mocks.nextResult = { success: true, browserId: 'browser-2', created: true };
-    await expect(openSessionBrowserPane(target, undefined, undefined, 'browser-2')).resolves.toBe('browser-2');
+    await expect(openSessionBrowserPane(target, undefined, undefined, 'tab-2')).resolves.toBe('browser-2');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, expect.objectContaining({
-      url: 'about:blank', acquire: expect.objectContaining({ browserId: 'browser-2', createIfMissing: false }),
+      url: 'about:blank', acquire: expect.objectContaining({ tabId: 'tab-2', createIfMissing: false }),
     }));
     expect(await sessionOutputs('target')).toEqual([]);
   });

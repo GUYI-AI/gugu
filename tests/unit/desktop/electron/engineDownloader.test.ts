@@ -192,7 +192,7 @@ describe('execWithStallWatch stall 检测 (#2004 §3)', () => {
       }
     }
     expect(alive).toBe(false) // 真被杀死，不是仅 Promise 层面放弃。
-  }, 20_000)
+  })
 })
 describe('下载活性外显 (#2136)', () => {
   test('execWithStallWatch onBytes：回报正增长 delta；增长→收缩→再增长 累计单调且收缩后仍推进（#2150 review）', async () => {

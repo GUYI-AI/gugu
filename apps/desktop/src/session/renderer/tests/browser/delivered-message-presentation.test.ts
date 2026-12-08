@@ -2,19 +2,23 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { connectDeliveredMessagePresentation, resolveDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
-import { forgetSentFiles, holdSentItem } from '@/lib/sentFileCopies';
+import { connectDeliveredMessagePresentation } from '@renderer/lib/chat/delivered-message-presentation';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { adoptSentFile, forgetSentFiles, holdSentFile, sentFileCopy } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
+
+const files = vi.hoisted(() => ({ metadata: (_id: string): Promise<unknown> => Promise.reject(new Error('no record read expected')) }));
+vi.mock('@/lib/fileAccess', () => ({ fileMetadata: (itemId: string) => files.metadata(itemId) }));
 
 const id = '11111111-2222-4333-8444-555555555555';
 const raw = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${id}`, at: '', chat: 'chat', chatKind: 'dm',
-  content: 'Look at this\n[Folder file gugu-file://proof?v=2 — instructions]\n[Image attached at local path: /private/agent/image.png]' });
+  content: 'Look at this\n[Folder file gugu-file://proof — instructions]\n[Image attached at local path: /private/agent/image.png]' });
 const turn: TranscriptTurn = { id: 'turn', seq: 1, initiator: 'user', outcome: { kind: 'done' }, items: [
   { kind: 'message', id: 'input', seq: 0, role: 'user', text: raw },
 ] };
 const source = (kind: 'image' | 'file'): MessageItem => ({ id, content_type: 'attachment', retracted_at: null,
   content: `[附件] original.${kind === 'image' ? 'png' : 'txt'} (${kind === 'image' ? 'image/png' : 'text/plain'})\n[Size] 1\n[Kind] ${kind}\n[Caption]\nLook at this`,
-  file_item_id: 'proof', file_version: 2 } as MessageItem);
+  file_item_id: 'proof' } as MessageItem);
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; });
 
@@ -46,10 +50,10 @@ it.each(['image', 'file'] as const)('updates a mounted transcript from the autho
   host.querySelector<HTMLButtonElement>('[data-attachment-chip]')!.click();
   // A picture opens in the viewer over this conversation, by its message; a file that is not a picture opens where it lives.
   if (kind === 'image') {
-    expect(viewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ attachment: expect.objectContaining({ id: `gugu-message-file://${id}`, href: 'gugu-file://proof?v=2' }),
+    expect(viewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ attachment: expect.objectContaining({ id: `gugu-message-file://${id}`, href: 'gugu-file://proof' }),
       thumb: host.querySelector('[data-attachment-chip] img') }));
     expect(open).not.toHaveBeenCalled();
-  } else expect(open).toHaveBeenCalledWith('gugu-file://proof?v=2');
+  } else expect(open).toHaveBeenCalledWith('gugu-file://proof');
   expect(state.transcript.history.get()[0].items[0]).toMatchObject({ text: raw });
 });
 
@@ -77,7 +81,7 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   const queuedId = '22222222-3333-4444-8555-666666666666';
   const content = '[附件] 31531f626a2e9c4b8d7f0a1e2b3c4d5e.jpg (image/jpeg)\n[Size] 1352897\n[Kind] image\n[Caption]\n400g to 500ml?';
   const text = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${queuedId}`, at: '', chat: 'chat', chatKind: 'group',
-    content: `${content}\n[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:${queuedId}"}]` });
+    content: `${content}\n[Not on this computer. To read or change it: download_file {file: "gugu-file://33333333-4444-4555-8666-777777777777"}]` });
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   const state = createChatState(context);
   const host = document.createElement('div');
@@ -97,12 +101,56 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   expect(host.textContent).not.toContain('[Size]');
 });
 
-it("draws a new task's picture from this device before its folder file is placed, and reads it once", async () => {
-  // A first message that is a picture alone: its row names the folder file before the folder holds it (`holdSentItem`).
-  holdSentItem('33333333-4444-4555-8666-777777777777', 1, new File(['png'], 'shot.png', { type: 'image/png' }));
+it("does not take a folder file for the bytes this device sent, by its item alone", () => {
+  const itemId = '33333333-4444-4555-8666-777777777777';
+  // Sent from here and delivered: the copy stands for the file only at the revision it was sent as. A transcript link
+  // names the folder file as it is now (it may have been written over since), so it is read as the chat reads it.
+  holdSentFile('sent-picture', new File(['png'], 'shot.png', { type: 'image/png' }), 'blob:sending-preview');
+  adoptSentFile('sent-picture', { id: 'sent-picture', content_type: 'attachment', retracted_at: null,
+    content: '[附件] shot.png (image/png)\n[Size] 3\n[Kind] image', file_item_id: itemId } as MessageItem, 'a'.repeat(64));
   try {
-    const read = resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1');
-    expect(await read).toBe(`data:image/png;base64,${btoa('png')}`);
-    expect(resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1'), 'drawn again (its turn committing): the same read').toBe(read);
+    expect(sentFileCopy({ kind: 'item', itemId }, 'a'.repeat(64))).not.toBeNull();
+    expect(sentFileCopy({ kind: 'item', itemId })).toBeNull();
+    expect(sentFileCopy({ kind: 'item', itemId }, 'b'.repeat(64))).toBeNull();
   } finally { forgetSentFiles(); }
+});
+
+it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following row in place as metadata arrives (%s)', async source => {
+  const storedSize = source !== 'cold';
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'position:fixed;top:0;left:0;width:640px;height:640px';
+  const file = { itemId: id, name: 'portrait.png', mimeType: 'image/png', sizeBytes: 3200, imageDimensions: { width: 300, height: 1200 } };
+  const first = { kind: 'message' as const, id: 'portrait', seq: 0, role: 'user' as const, text: source === 'stored' ? 'Portrait caption' : 'Portrait caption\n\n[portrait.png](gugu-file://' + id + ')', ...(source === 'stored' ? { files: [file] } : source === 'receipt' ? { _meta: { guguFilePictureSizes: { [id]: file.imageDimensions } } } : {}) };
+  let release!: () => void;
+  const response = new Promise<void>(resolve => { release = resolve; });
+  const metadata = vi.fn(async () => { await response; return { status: 'pending' as const, sha256: null, width: 300, height: 1200 }; });
+  files.metadata = metadata;
+  const context = createChatContext({ locale: () => 'en-US', folderFileSize: folderPictureSize, layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  const state = createChatState(context);
+  const view = createChatView({ context, state, parent: host });
+  dispose = () => { view.dispose(); state.dispose(); context.dispose(); host.remove(); };
+  state.transcript.history.seed([{ ...turn, items: [first, { kind: 'message', id: 'after', seq: 1, role: 'user', text: 'Following message' }] }]);
+  const frame = () => {
+    const box = host.querySelector('[data-attachment-chip]')?.getBoundingClientRect();
+    const following = Array.from(host.querySelectorAll('*')).find(node => !node.children.length && node.textContent === 'Following message');
+    return box && following ? [box.width, box.height, following.getBoundingClientRect().top] : undefined;
+  };
+  await expect.poll(frame).toBeDefined();
+  const before = frame()!;
+  expect(before.slice(0, 2)).toEqual(storedSize ? [70, 280] : [280, 160]);
+  // A size the words carry is drawn at once and its record is not read; an unknown one is read for the next draw.
+  await expect.poll(() => metadata.mock.calls.length).toBe(storedSize ? 0 : 1);
+  release();
+  await response;
+  await Promise.resolve();
+  await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  expect(frame()).toEqual(before);
+  expect(host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
+  if (!storedSize) {
+    const next = createChatState(context);
+    try {
+      expect(next.transcript.folderFileSize(id)).toEqual({ width: 300, height: 1200 });
+      expect(metadata).toHaveBeenCalledTimes(1);
+    } finally { next.dispose(); }
+  }
 });

@@ -25,6 +25,16 @@ import { makeIdentityClient } from './supabase'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
+/** Preserve shell registration for device sessions: Electron does not expose its handler table. */
+export function createShellChannelRegistry() {
+  const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
+  function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.handle>[1]): void {
+    ipcMain.handle(channel, handler)
+    remoteShellHandlers.set(channel, handler)
+  }
+  return { remoteShellHandlers, handleShellChannel }
+}
+
 /** What the session-page shell channels use from main.ts. */
 interface SessionpageShellIpcDeps {
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
@@ -225,7 +235,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
   ) => {
     const path = requiredSessionpageFilePath(filePath)
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-    if (!target) throw new Error('这个 Agent 在本机没有可打开的任务会话映射')
+    if (!target) throw new Error('这个智能体在本机没有可打开的任务会话映射')
     const emdash = loadEmdashBridge()
     if (!emdash) throw new Error('任务页运行时不可用')
     if (!(await emdash.emdashSessionExists(target))) {

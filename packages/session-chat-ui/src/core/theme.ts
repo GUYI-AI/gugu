@@ -16,17 +16,12 @@ export type {
   FontFamilies,
   ResolvedTheme,
   RoleName,
-  ThemeVarKey,
-  TypeRole,
-  VariantMetrics,
+  TypeRole
 } from './config';
 
 export {
   DEFAULT_CONFIG,
-  buildChatTheme,
-  fontShorthand,
-  toFontConfig,
-  toThemeVars,
+  buildChatTheme
 } from './config';
 
 /**

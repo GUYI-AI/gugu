@@ -3,8 +3,8 @@ import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } from '@shared/menu-table'
 
 /**
- * One action table for a conversation — a DM with a person, a group, a topic, a project's group (menu-table.ts). The
- * topics popup of a group header, a project row and its contacts row draw from it. A chat-list row (desktop right-click,
+ * One action table for a conversation — a DM with a person, a group, a topic (menu-table.ts). The topics popup of a
+ * group header and its contacts row draw from it. A chat-list row (desktop right-click,
  * phone long-press) draws from the personal table below ({@link personalConversationMenu}).
  *
  * Dissolving a group and deleting a topic are in no menu (menu-table.ts @@@menu-order, rule 4): rare, irreversible and
@@ -12,10 +12,10 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
  */
 export type ConversationRowAction =
   | 'open-chat' | 'set-alias' | 'mark-read' | 'pin' | 'notifications'
-  | 'mark-topics-read' | 'leave-group' | 'remove-contact' | 'remove-project'
-export type ConversationMenuEntry = 'topic-popup' | 'project-row' | 'contacts' | 'contacts-group'
+  | 'mark-topics-read' | 'leave-group' | 'remove-contact'
+export type ConversationMenuEntry = 'topic-popup' | 'contacts' | 'contacts-group'
 export type ConversationRowMenuState = {
-  kind: 'dm' | 'group' | 'topic' | 'project'
+  kind: 'dm' | 'group' | 'topic'
   hasUnread: boolean
   pinned?: boolean
   notificationsMuted?: boolean
@@ -30,7 +30,6 @@ export type ConversationRowMenuState = {
 type ConversationMenuItem = MenuTableItem<ConversationRowAction>
 
 const LEAVE_IN_CONTACTS_OR_ROW = 'Leaving is on the group\'s own row in the chat list and in contacts.'
-const PROJECT_ROW = 'The project row stands for the project; its conversation\'s own actions are on its chat-list row.'
 /** The actions an entry leaves out, each with its reason. */
 const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
   'topic-popup': {
@@ -38,13 +37,6 @@ const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, Conversati
     pin: 'The popup has its own topic pin, the icon on each row (it orders the topics in this popup).',
     notifications: 'The popup is a quick reader of the group\'s topics; notifications are on the topic\'s chat-list row.',
     'leave-group': LEAVE_IN_CONTACTS_OR_ROW,
-  },
-  'project-row': {
-    'open-chat': 'Clicking the row opens it.',
-    pin: PROJECT_ROW,
-    notifications: PROJECT_ROW,
-    'mark-topics-read': 'Only the topics popup lists one group\'s topics.',
-    'leave-group': PROJECT_ROW,
   },
   contacts: {
     'mark-topics-read': 'Only the topics popup lists one group\'s topics.',
@@ -69,11 +61,6 @@ function allItems(state: ConversationRowMenuState): ConversationMenuItem[] {
     // Mark read, while something is unread. Several times a day, triaging.
     ...(state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const] : []),
   ]
-  if (state.kind === 'project') {
-    // Remove the project: rare and destructive, asks first; the project row's only other action (a short menu).
-    items.push({ id: 'remove-project', label: messaging('chatList.removeProject'), icon: 'trash', danger: true })
-    return items
-  }
   items.push(
     // Pin: a few times a week, keeping the conversations in hand at the top.
     { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },
@@ -116,15 +103,15 @@ export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | '
   return rows.some(chatHasUnread)
 }
 
-/** Personal list actions do not archive the task, leave its group or remove its contact. */
+/** Hiding a row is this device's own; it does not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'delete-chat'
-/** `agent`: the DM's peer is an Agent, whose history is its task's: no clearing. `canArchive`: it is my active Agent. */
-export type PersonalConversationMenuState = {
-  canDelete: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
-  hasUnread: boolean; agent?: boolean; canRenameAgent?: boolean; canArchive?: boolean
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
+/** `canArchive`: it is my active Agent. */
+type PersonalConversationMenuState = {
+  canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
+  hasUnread: boolean; canRenameAgent?: boolean; canArchive?: boolean
   /** The conversation is a block of a split screen: 取消并排 takes it off the screen (session-menu.ts has the same row). */
   inSplit?: boolean
   /** The conversation can open in a window of its own (screen-layout openInWindow; desktop rows only). */
@@ -137,7 +124,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
     { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread },
     { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
   ]
-  if (state.canDelete) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
+  if (state.canHide) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
   if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
@@ -145,6 +132,5 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
-  if (state.canDelete && !state.agent) items.push({ id: 'delete-chat', label: messaging('chatList.clearHistory'), icon: 'trash', danger: true })
   return items
 }

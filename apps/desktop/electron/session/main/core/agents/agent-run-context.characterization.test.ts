@@ -16,10 +16,7 @@ vi.mock('./agent-spawn-env', () => ({
 vi.mock('@main/core/agents/plugin-registry', () => ({
   getPlugin: (id: string) => ({
     metadata: { id },
-    capabilities: { hostDependency: {
-      binaryNames: [id],
-      companions: [{ id: `${id}-acp`, legs: ['acp'], dependency: { binaryNames: [`${id}-acp`] } }],
-    } },
+    capabilities: { hostDependency: { binaryNames: [id] } },
   }),
 }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeEnv: async () => ({ HOME_LAYER: 'provider', SHARED: 'home' }) }));
@@ -31,17 +28,17 @@ vi.mock('./custom-model-run-context', () => ({ resolveCustomModelRunContext: io.
 
 beforeEach(() => {
   vi.resetAllMocks();
-  io.resolveCli.mockImplementation(async (_provider: string, role: string) => `/fixture/${role}`);
+  io.resolveCli.mockImplementation(async (provider: string) => `/fixture/${provider}`);
   io.resolveAdapter.mockResolvedValue('/fixture/bridge.mjs');
   io.probeVersion.mockResolvedValue('1.2.3');
   io.resolveConnection.mockResolvedValue({});
   io.resolveCustomModel.mockResolvedValue({});
 });
 
-it('keeps the primary executable for older ACP sessions and probes the companion with the correct env layers', async () => {
+it('resolves the executable once and probes it with the correct env layers', async () => {
   const context = await resolveLocalAgentRunContext('antigravity', { role: 'acp' });
 
-  expect(io.resolveCli.mock.calls).toEqual([['antigravity', 'acp'], ['antigravity', 'primary']]);
+  expect(io.resolveCli.mock.calls).toEqual([['antigravity']]);
   expect(io.resolveAdapter).toHaveBeenCalledExactlyOnceWith('antigravity', 'acp', context.cli, {
     SHELL_LAYER: 'shell', SHARED: 'pinned', PINNED: 'set',
   }, undefined);
@@ -49,7 +46,7 @@ it('keeps the primary executable for older ACP sessions and probes the companion
     SHELL_LAYER: 'shell', HOME_LAYER: 'provider', SHARED: 'pinned', PINNED: 'set',
   });
   expect(context).toMatchObject({
-    cli: { kind: 'resolved', path: '/fixture/acp' }, programs: { antigravity: '/fixture/primary' },
+    cli: { kind: 'resolved', path: '/fixture/antigravity' },
     acpAdapterEntry: '/fixture/bridge.mjs', cliVersion: '1.2.3', extraArgs: ['--first', 'second'],
   });
 });
@@ -61,7 +58,7 @@ it('combines connection and model env removals and keeps launch args when versio
 
   const context = await resolveLocalAgentRunContext('codex', { role: 'tui', sessionId: 'fork', sourceSessionId: 'source', cwd: '/repo' });
 
-  expect(io.resolveCli.mock.calls).toEqual([['codex', 'tui']]);
+  expect(io.resolveCli.mock.calls).toEqual([['codex']]);
   expect(io.resolveCustomModel).toHaveBeenCalledExactlyOnceWith('codex', 'fork', 'source', false, {
     cwd: '/repo', env: { SHELL_LAYER: 'shell', HOME_LAYER: 'provider', SHARED: 'home' },
   });
@@ -71,4 +68,14 @@ it('combines connection and model env removals and keeps launch args when versio
   });
   expect(context).not.toHaveProperty('cliVersion');
   expect(context).not.toHaveProperty('programs');
+});
+
+it('marks a CLI the resolver proved absent as missing, and any other resolution failure as not', async () => {
+  const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
+  io.resolveCli.mockRejectedValue(new HarnessNotInstalledError('antigravity', 'agy', 'Could not resolve harness "agy" before spawn.'));
+  expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({
+    kind: 'unresolved', message: 'antigravity not installed: Could not resolve harness "agy" before spawn.', missing: true,
+  });
+  io.resolveCli.mockRejectedValue(new Error('runtime too old'));
+  expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({ kind: 'unresolved', message: 'runtime too old' });
 });

@@ -1,8 +1,9 @@
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { parseGuguLink, type FilePlace, type GuguLinkTarget, type LinkPlace, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { TabOpenIntent } from '@shared/view-state'
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol'
+import type { SessionClickPlace } from '@shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
@@ -24,7 +25,7 @@ export type LinkNavigation = {
    * Where it was asked: the chat an App page is drawn in, and its tab when it is a chat's panel page (the file's tab
    * then waits beside it, as the page's next page). What it opens shows there (`chatShowingFile`).
    */
-  from?: { chatId: string; tabId?: string }
+  from?: { chatId: string; tabId?: string } | SessionClickPlace
   intent?: TabOpenIntent
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
@@ -36,13 +37,26 @@ export type LinkNavigation = {
 }
 
 /**
- * The chat a file (or an App of a folder) shows in: where it was asked, when that chat shows the file's folder — the
- * file's own chat, or a topic of it — and the file's own chat otherwise (asked nowhere: a banner, a URL from the OS; or a
- * forwarded file of another chat). Opening a file never moves the person out of the conversation they asked it in.
- * `folderOf`: the chat whose folder a chat shows (a topic's source; a chat itself), null when it is not known here.
+ * The chat whose folder a conversation shows — the one answer every way of opening a file asks (a link, an App's
+ * `files.openWith`, an App opened in a chat). A group shows its own; a topic, its source group's; a private chat with an
+ * agent, that agent's one folder (`privateChatFolder`: its birth group's, or its parent's, else the private chat's own —
+ * `agentFolderChat`); any other private chat, its own. Null: the conversation is not known (look it up; ❌ read as another).
+ */
+export function folderChatOf(row: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> | undefined, privateChatFolder: (chatId: string) => string | null): string | null {
+  if (!row) return null
+  if (row.kind === 'topic') return row.source_chat_id ?? null
+  if (row.kind === 'dm') return privateChatFolder(row.id) ?? row.id
+  return row.id
+}
+
+/**
+ * The chat a file (or an App of a folder) shows in: where it was asked, when that conversation shows the folder the
+ * file's chat shows (`folderChatOf` of both) — the file's own chat, a topic of it, or the private chat of an agent born
+ * there — and the file's own chat otherwise (asked nowhere: a banner, a URL from the OS; or a forwarded file of another
+ * chat). Opening a file never moves the person out of the conversation they asked it in.
  */
 export function chatShowingFile(askedIn: string | null | undefined, fileChat: string, folderOf: (chatId: string) => string | null): string {
-  return askedIn && folderOf(askedIn) === fileChat ? askedIn : fileChat
+  return askedIn && folderOf(askedIn) === (folderOf(fileChat) ?? fileChat) ? askedIn : fileChat
 }
 
 /** Where a page's `files.openWith` answer shows (`chatShowingFile`), with the asking tab when it shows in the page's chat. */
@@ -84,7 +98,13 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
       ? await (await import('../../session/renderer/lib/ipc')).rpc.extensions.openLink({ target, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}), ...(source ? { source } : {}) })
       : await (await loadPhoneHost()).openPhoneLink(target, source)
     if (outcome.kind === 'not-gugu-link') return false
-    if (outcome.kind === 'failed') throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+    if (outcome.kind === 'failed') {
+      if (target.kind === 'session' && outcome.reason === 'no-session') {
+        const { i18n } = await import('../../i18n')
+        throw new Error(i18n.t('messaging:agent.turnFailure.reply.sessionUnavailable'))
+      }
+      throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+    }
     return true
   } catch (error) {
     if (target.kind === 'file') throw new Error(await fileFailureMessage(target), { cause: error })
@@ -96,7 +116,7 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
   const [{ i18n }, { fileMetadata }] = await Promise.all([
     import('../../i18n'), import('../fileAccess'), import('../../i18n/registerLinksCatalog'),
   ])
-  const file = await Promise.resolve().then(() => fileMetadata(target.itemId, target.version)).catch(() => null)
+  const file = await Promise.resolve().then(() => fileMetadata(target.itemId)).catch(() => null)
   const key = file?.status === 'ready' && file.revision.source === 'local' && file.revision.host_online === false
     ? 'fileHostOffline'
     : file && file.status !== 'ready' ? 'fileMissing' : 'fileOpenFailed'

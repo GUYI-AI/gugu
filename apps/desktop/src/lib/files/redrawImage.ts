@@ -1,4 +1,4 @@
-import { imageLoaded } from '@/lib/imageLoaded'
+import { imageLoaded } from './imageLoaded'
 import { rendererLogger } from '@/lib/log'
 
 const log = rendererLogger('redraw-image')

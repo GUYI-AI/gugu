@@ -1,7 +1,7 @@
-import type { InventoryView } from '@renderer/features/extensions/installed/InstalledItems';
+import type { InventoryView } from '@renderer/features/apps/installed/InstalledItems';
 import { appState } from '@renderer/lib/stores/app-state';
 
-export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills';
+export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
 
 /**
  * Where you are on the Apps page, the one source for it: the Apps view's `location` param (apps-views). It is a place
@@ -20,11 +20,9 @@ export type AppsLocation = {
    */
   installed?: {
     deviceId?: string; layout?: InventoryView; scroll?: number; focusId?: string; query?: string; direct?: boolean;
-    /** #1800 One of that device's projects in place of the device's own list: its project-level files, read only. */
-    projectId?: string;
   };
   /**
-   * The Skills tab's own place (device, project, layout, scroll): Skills have no market, so this is not the Installed page
+   * The Skills tab's own place (device, layout, scroll): Skills have no market, so this is not the Installed page
    * above and the tab never reads or writes it — leaving Skills leaves every other tab where it was (owner msg:db0830c3).
    */
   skills?: Omit<NonNullable<AppsLocation['installed']>, 'direct'>;

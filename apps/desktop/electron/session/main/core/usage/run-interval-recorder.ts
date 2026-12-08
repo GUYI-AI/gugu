@@ -287,7 +287,7 @@ export function installRunIntervalRecorder(sources: {
   );
   recorder.reconcile();
   const timer = setInterval(() => recorder.reconcile(), sources.heartbeatMs ?? RUN_INTERVAL_HEARTBEAT_MS);
-  timer.unref?.();
+  timer.unref();
   return () => {
     clearInterval(timer);
     installed = false;

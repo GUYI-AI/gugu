@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
 import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import { CUSTOM_MODEL_EFFORT_LEVELS, customModelAcceptsImages, customModelCatalogLevels, customModelThinks, type CustomModelEffortLevel, type CustomModelEntry } from '@gugu/session-core/models/custom-model';
@@ -8,18 +8,49 @@ import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Input } from '@renderer/lib/ui/input';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { listedModels, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import type { ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 
 type ModelSettings = Partial<Omit<CustomModelEntry, 'id'>>;
 type ModelSettingsUpdate = (entry: ModelSettings | undefined) => ModelSettings;
 
-function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }: {
+type SearchMatch = readonly [rank: number, position: number];
+const compareMatches = ([rank, position]: SearchMatch, [otherRank, otherPosition]: SearchMatch) =>
+  rank - otherRank || position - otherPosition;
+
+function searchMatch(name: string, needle: string): SearchMatch | undefined {
+  const text = name.toLowerCase();
+  let index = text.indexOf(needle);
+  if (index < 0) return;
+  if (index === 0) return [0, 0];
+  // Any word-boundary match outranks a substring, even if there was an earlier match inside a word.
+  const substring = index;
+  while (index > 0) {
+    if (!/[\p{L}\p{N}]$/u.test(text.slice(0, index))) return [1, index];
+    index = text.indexOf(needle, index + 1);
+  }
+  return [2, substring];
+}
+
+function matchingModelIds(ids: string[], needle: string, label: (id: string) => string): string[] {
+  if (!needle) return ids;
+  const matches = ids.flatMap(id => {
+    const idMatch = searchMatch(id, needle);
+    const display = label(id);
+    const labelMatch = display === id ? undefined : searchMatch(display, needle);
+    const best = idMatch && labelMatch && compareMatches(labelMatch, idMatch) < 0 ? labelMatch : idMatch ?? labelMatch;
+    return best ? [{ id, best }] : [];
+  });
+  return matches.sort((a, b) => compareMatches(a.best, b.best)).map(({ id }) => id);
+}
+
+function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId, empty }: {
   ids: string[];
   value: string[];
   onChange: (ids: string[]) => void;
   entries?: ReadonlyMap<string, CustomModelEntry>;
   labelId?: string;
   statusId?: string;
+  empty?: string;
 }) {
   const { translate } = useSessionMessages();
   const anchor = useComboboxAnchor();
@@ -36,7 +67,7 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
   };
   const needle = query.trim().toLowerCase();
   const label = (id: string) => entries?.get(id)?.label || id;
-  const shown = ids.filter(id => id.toLowerCase().includes(needle) || label(id).toLowerCase().includes(needle));
+  const shown = matchingModelIds(ids, needle, label);
   const searchLabel = translate('subscriptions.connections.modelsSearch');
 
   return <Combobox<string, true> multiple openOnInputClick={false} items={ids} filteredItems={shown} value={value} open={open}
@@ -53,12 +84,12 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
         onClick={event => {
           event.currentTarget.focus();
           cancelClose();
-          if (ids.length) setOpen(true);
+          if (ids.length || empty) setOpen(true);
         }}
         onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
     </ComboboxChips>
     <ComboboxContent anchor={anchor} initialFocus={false} onPointerEnter={cancelClose} onPointerLeave={scheduleClose}>
-      <ComboboxEmpty className="px-3 py-2">{translate('subscriptions.connections.modelsNoMatch')}</ComboboxEmpty>
+      <ComboboxEmpty className="px-3 py-2">{empty ?? translate('subscriptions.connections.modelsNoMatch')}</ComboboxEmpty>
       <ComboboxList aria-label={translate('subscriptions.connections.models')}>
         {(id: string) => (
           <ComboboxItem key={id} value={id} className="data-selected:bg-transparent data-selected:data-highlighted:bg-row-hover">
@@ -70,8 +101,9 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
   </Combobox>;
 }
 
-export function CustomModelCatalog({ list, enabled, entries, onChange, allowManual }: {
+export function CustomModelCatalog({ list, available, enabled, entries, onChange, allowManual }: {
   list: ModelList;
+  available: string[];
   enabled: string[];
   entries: ReadonlyMap<string, CustomModelEntry>;
   onChange: (ids: string[]) => void;
@@ -80,14 +112,15 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   const { translate } = useSessionMessages();
   const labelId = useId();
   const [manualModel, setManualModel] = useState('');
-  const available = listedModels(list);
   const ids = [...new Set([...available, ...enabled, ...entries.keys()])];
   // Every model the address lists, after the ones already on, in the list's order.
   const missing = available.filter(id => !enabled.includes(id));
-  const status = list.kind === 'reading' && !available.length ? 'subscriptions.connections.modelsReading'
-    // Said as one model's name field says it: the names are typed below.
-    : list.kind === 'unlisted' && list.reason === 'no-list' ? 'subscriptions.connections.modelsUnlisted.no-list'
+  const missingList = list.kind === 'unlisted' || list.kind === 'failed';
+  const loading = list.kind === 'reading' && !available.length;
+  const status = loading ? 'subscriptions.connections.modelsReading'
+    : missingList ? available.length ? 'customModels.catalogKept' : 'customModels.catalogMissing'
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
+  const empty = loading ? translate('subscriptions.connections.modelsReading') : undefined;
   const statusId = status ? `${labelId}-status` : undefined;
 
   // Where one model's form has its Model name field, spaced the same way.
@@ -98,7 +131,8 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
       {available.length > 0 && <Button type="button" variant="ghost" size="sm" className="ms-auto" data-testid="custom-model-add-all"
         disabled={!missing.length} onClick={() => onChange([...enabled, ...missing])}>{translate('customModels.addAllListed')}</Button>}
     </div>
-    <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} />
+    {/* With no list and nothing chosen there is nothing to search; the name is typed in the field below. */}
+    {!(missingList && !ids.length) && <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} empty={empty} />}
     {allowManual && <div className="flex items-center gap-2">
       <Input aria-label={translate('customModels.modelName')} placeholder={translate('customModels.modelNamePlaceholder')} value={manualModel}
         maxLength={200} onChange={event => setManualModel(event.target.value)}
@@ -109,11 +143,53 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   </div>;
 }
 
-export function CatalogModelFields({ entries, onChange, protocolControl, fastSupported, limitDrafts, onLimitDraft }: {
+/** The same three token fields edit a single model or the selected catalog models. */
+export function ModelTokenLimits({ input, field, choose, settle, adjusted, catalog, hint }: {
+  input: number | undefined;
+  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string };
+  choose: (key: LimitKey, text: string, value: number | undefined | null) => void;
+  settle: (input?: number) => void;
+  adjusted?: string;
+  catalog?: boolean;
+  hint?: string;
+}) {
+  const { translate } = useSessionMessages();
+  const labels = { contextWindow: 'customModels.inputLimit', maxOutput: 'customModels.outputLimit', maxContext: 'customModels.maxContext' } as const;
+  const description = (key: LimitKey) => {
+    if (key === 'contextWindow') return translate('customModels.inputLimitHint');
+    if (key === 'maxContext') return input
+      ? translate('customModels.maxContextHintCapped', { limit: formatTokenLimit(input) })
+      : translate('customModels.maxContextHint');
+  };
+  const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
+    const { value, text, placeholder = translate('customModels.limitDefault') } = field(key);
+    const help = description(key);
+    return <label className="gg-model-field">
+      <span className="gg-model-field-label">{translate(labels[key])}</span>
+      <Input type="text" inputMode="numeric" spellCheck={false} data-testid={`custom-model-${key}`} value={text}
+        aria-invalid={parseTokenLimit(text) === null ? true : undefined} placeholder={placeholder}
+        onChange={event => choose(key, event.target.value, parseTokenLimit(event.target.value))}
+        onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
+      <span className={catalog ? 'gg-model-limit-presets flex-wrap' : 'gg-model-limit-presets'}>
+        {presets.map(([label, tokens]) => <Button key={tokens} type="button" size="sm" variant="ghost" aria-pressed={value === tokens}
+          onClick={() => { choose(key, label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
+      </span>
+      {help && <span className="gg-model-hint">{help}</span>}
+      {key === 'maxContext' && adjusted && <span className="gg-model-hint" data-tone="warning" data-testid="custom-model-maxContext-adjusted">
+        {translate('customModels.maxContextAdjusted', { limit: adjusted })}</span>}
+      {key === 'maxContext' && hint && <span className="gg-model-hint">{hint}</span>}
+    </label>;
+  };
+  return <>
+    <div className="gg-model-limits">{limitField('contextWindow', INPUT_LIMITS)}{limitField('maxOutput', OUTPUT_LIMITS)}</div>
+    <div className="gg-model-limits">{limitField('maxContext', contextPresets(input))}</div>
+  </>;
+}
+
+export function CatalogModelFields({ entries, onChange, fastSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
-  protocolControl: ReactNode;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
   /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
   limitDrafts: Partial<Record<LimitKey, string>>;
@@ -160,36 +236,14 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
     onLimitDraft('maxContext', undefined);
     setAdjusted([...new Set(lowered)].sort((a, b) => a - b));
   };
-  const input = sameValue(entry => entry?.contextWindow);
-  const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
+  const choose = (key: LimitKey, text: string, parsed: number | undefined | null) => {
+    onLimitDraft(key, text);
+    if (parsed !== null) applyLimit(key, parsed);
+    if (key !== 'maxOutput') setAdjusted([]);
+  };
+  const field = (key: LimitKey) => {
     const { value, differs } = sameValue(entry => key === 'maxContext' ? maxContextOf(entry) : entry?.[key]);
-    const text = limitDrafts[key] ?? formatTokenLimit(value);
-    const choose = (typed: string, parsed: number | undefined | null) => {
-      onLimitDraft(key, typed);
-      if (parsed !== null) applyLimit(key, parsed);
-      if (key !== 'maxOutput') setAdjusted([]);
-    };
-    const choices = key === 'maxContext' ? contextPresets(input.value) : presets;
-    const description = key === 'contextWindow' ? translate('customModels.inputLimitHint') : key === 'maxContext'
-      ? input.value ? translate('customModels.maxContextHintCapped', { limit: formatTokenLimit(input.value) }) : translate('customModels.maxContextHint')
-      : undefined;
-    return (
-    <label className="gg-model-field">
-      <span className="gg-model-field-label">{translate(key === 'contextWindow' ? 'customModels.inputLimit' : key === 'maxOutput' ? 'customModels.outputLimit' : 'customModels.maxContext')}</span>
-      <Input type="text" inputMode="numeric" spellCheck={false} data-testid={`custom-model-${key}`} value={text}
-        aria-invalid={parseTokenLimit(text) === null ? true : undefined}
-        placeholder={differs && limitDrafts[key] === undefined ? mixed : translate('customModels.limitDefault')}
-        onChange={event => choose(event.target.value, parseTokenLimit(event.target.value))}
-        onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
-      <span className="gg-model-limit-presets flex-wrap">
-        {choices.map(([label, tokens]) => <Button key={tokens} size="sm" type="button" variant="ghost"
-          aria-pressed={value === tokens} onClick={() => { choose(label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
-      </span>
-      {description && <span className="gg-model-hint">{description}</span>}
-      {key === 'maxContext' && adjusted.length > 0 && <span className="gg-model-hint" data-tone="warning" data-testid="custom-model-maxContext-adjusted">
-        {translate('customModels.maxContextAdjusted', { limit: adjusted.map(formatTokenLimit).join(' / ') })}</span>}
-    </label>
-    );
+    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
   };
 
   return <>
@@ -202,7 +256,6 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
       {(({ value, differs }) => <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
         <Checkbox checked={fastSupported && (value ?? false)} indeterminate={fastSupported && differs} disabled={!fastSupported}
           onCheckedChange={fast => onChange({ fast })} />{translate('customModels.fast')}</label>)(sameValue(entry => entry?.fast ?? false))}
-      {protocolControl}
     </div>
     {thinking.value !== false && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {/* As one model's form says it: no level checked on any of them means a thinking switch without a level choice. */}
@@ -245,12 +298,7 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
         </div>
       </fieldset>
     </div>}
-    <div className="gg-model-limits">
-      {limitField('contextWindow', INPUT_LIMITS)}
-      {limitField('maxOutput', OUTPUT_LIMITS)}
-    </div>
-    <div className="gg-model-limits">
-      {limitField('maxContext', [])}
-    </div>
+    <ModelTokenLimits catalog input={sameValue(entry => entry?.contextWindow).value}
+      field={field} choose={choose} settle={settle} adjusted={adjusted.map(formatTokenLimit).join(' / ')} />
   </>;
 }

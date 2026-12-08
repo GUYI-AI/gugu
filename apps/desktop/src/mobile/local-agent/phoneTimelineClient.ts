@@ -2,7 +2,8 @@ import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, Sessionp
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
 import { invokePhoneHost } from './phoneHostRpc'
 import { sendPhoneSessionText } from './phoneSessionSend'
-import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
+import { reconnectDelayMs } from '@renderer/lib/remote-sessions/remote-reconnect'
+import { FOLDED } from '../../components/session-watch/folded-pages'
 
 type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; lean?: LeanPage; timer?: ReturnType<typeof setTimeout>; running: boolean; failures: number }
 const POLL_MS = 800
@@ -47,9 +48,11 @@ function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelin
     }
   }
   const client: SessionpageTimelineClient = {
+    pages: { lean: FOLDED },
+    keeps: true,
     fetchSnapshot: (deviceId, sessionId, limit, lean) => invoke<TimelineSnapshot>(deviceId, 'sessionTimeline.sessionSnapshot', [{ conversationId: sessionId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}) }]),
     fetchAfter: (deviceId, sessionId, cursor, lean) => invoke<TimelineAfterResult>(deviceId, 'sessionTimeline.sessionAfter', [{ conversationId: sessionId, cursor, trim: true, terminalPatch: true, ...(lean ? { lean } : {}) }]),
-    fetchOlder: (deviceId, sessionId, beforeTurnId, limit, lean) => invoke<TimelineOlderResult>(deviceId, 'sessionTimeline.sessionOlder', [{ conversationId: sessionId, beforeTurnId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}) }]),
+    fetchOlder: (deviceId, sessionId, beforeTurnId, limit, lean, until) => invoke<TimelineOlderResult>(deviceId, 'sessionTimeline.sessionOlder', [{ conversationId: sessionId, beforeTurnId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}), ...(until === undefined ? {} : { until }) }]),
     subscribeSession: async (deviceId, sessionId, subscriptionId, cursor, lean) => {
       stop(subscriptionId)
       const poll: Poll = { deviceId, sessionId, cursor, lean, running: false, failures: 0 }

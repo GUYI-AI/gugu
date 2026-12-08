@@ -300,34 +300,9 @@ export type AgentMetadata = {
   description: string;
   publisher?: string;
   websiteUrl: string;
-  icon: AgentIconAsset;
   capabilities: AgentCapabilities;
   /** Link to installation documentation, null if not set by the plugin. */
   installDocs: string | null;
-};
-
-/**
- * 一家由几个程序组成时,每个程序各自的读数(#6335:Antigravity 聊天面板腿 `agy_acp_server`、
- * 终端腿 `agy`)。只有带伴随程序的家才有这一格 —— 其余家就是顶层那一份,❌ 不为它们造一行。
- */
-export type AgentProgramStatus = {
-  /** 依赖管理器里那一行的 id(主程序 = 插件 id)。 */
-  dependencyId: string;
-  /** 给人看的名字(伴随程序声明的 `name`;主程序 = 这一家的名字)。 */
-  name: string;
-  /** PATH 上认的二进制名(`agy`)。 */
-  binaryName: string;
-  /** 这个程序服务哪几条腿。 */
-  legs: SessionpageLeg[];
-  reading: InstallationReading;
-  status: DependencyStatus;
-  version: string | null;
-  /** 咕咕这台机器上有没有**自己装的**那一份(安装按钮按它判「还差哪个」)。 */
-  managed: boolean;
-  /** 咕咕那一份的版本(「咕咕管理」那一行报的就是它);没有那一份就是 null。 */
-  managedVersion: string | null;
-  /** 咕咕那一份有新版本 —— 更新动作只动这些程序。 */
-  managedUpdateAvailable: boolean;
 };
 
 /** Where the PATH of the last lookup came from (`refreshUserPath`, re-read before every detection). */
@@ -392,26 +367,7 @@ export type AgentInstallationStatus = {
    * says why. Absent or empty = every leg takes this version (or it is unknown).
    */
   versionRefusedLegs?: Partial<Record<SessionpageLeg, string>>;
-  /**
-   * 带伴随程序的家(#6335)才有:主程序在前,逐个程序的读数。此时顶层的 `reading` / `status` /
-   * `updateAvailable` 是**合并**过的(任一条腿的程序没装 ⇒ 不算装好),`installations` / `used` /
-   * `version` 仍只说主程序(来源列表是主程序那一份的)。
-   */
-  programs?: AgentProgramStatus[];
-  /** 每条腿的读数 —— 起某条腿之前按它问(`agentReadingForLeg`),缺席就是顶层 `reading`。 */
-  legReadings?: Partial<Record<SessionpageLeg, InstallationReading>>;
 };
-
-/**
- * 这一家的**某条腿**现在是什么处境。选择器建的是某一条腿的会话,问的就该是那条腿的程序:
- * Antigravity 只装了聊天面板那个程序时,通用视角照样能选,编程视角要先装 `agy`(#6335)。
- */
-export function agentReadingForLeg(
-  agent: Pick<AgentInstallationStatus, 'reading' | 'legReadings'>,
-  leg: SessionpageLeg,
-): InstallationReading {
-  return agent.legReadings?.[leg] ?? agent.reading;
-}
 
 /** Combined payload — used for gradual renderer migration. */
 export type AgentPayload = AgentMetadata &

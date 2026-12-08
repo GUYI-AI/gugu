@@ -33,7 +33,9 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   let wake!: (head?: string | null) => void
   const coordinator: AccountRevisionCoordinator = createAccountRevisionCoordinator('viewer', repository, {
     syncSince: async cursor => ({ operations: operations.filter(op => BigInt(op.revision) > BigInt(cursor)), hasMore: false }),
+    head: async () => operations.reduce((max, op) => BigInt(op.revision) > BigInt(max) ? op.revision : max, '0'),
     subscribeWake: (_account, onWake) => { wake = onWake; return () => undefined },
+    resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })
   stops.push(() => { coordinator.stop(); repository.close() })
   coordinator.start()
@@ -110,7 +112,7 @@ it('calls a repository subscriber again only when what it selected changed', asy
 it('a revision no consumer claims does not hold back the ones after it', async () => {
   const r = await rig()
   const seat = vi.fn()
-  r.coordinator.subscribe('chat_members_changed', seat)
+  r.coordinator.subscribe('chat_members_changed', seat, () => undefined)
   await r.send(
     { revision: '1', event: 'member_read_changed', payload: { chat_id: 'room', entity_id: 'viewer', version: 2, stream_id: 'main:room' } },
     { revision: '2', event: 'delivery_changed', payload: { chat_id: 'room', entity_id: 'm1', device_id: 'd1', status: 'read' } },

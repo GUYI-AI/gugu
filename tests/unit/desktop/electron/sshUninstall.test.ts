@@ -2,8 +2,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { Script } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import {
   INSPECT_BEGIN,
@@ -17,17 +19,18 @@ import {
   toInspection,
   uninstallScript,
 } from '../../../../apps/desktop/electron/server/ssh-uninstall'
+import { verifiedUninstallProcessesScript } from '../../../../apps/desktop/electron/server/ssh-uninstall-processes'
 import { createSshMachineStore, registerSshMachinesIpc } from '../../../../apps/desktop/electron/server/ssh-machines'
 import { createServerUpdateStateWriter } from '../../../../apps/desktop/electron/server/server-updater'
 import type { SpawnSsh } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 import { binLauncher, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from '../../../../apps/desktop/electron/server/server-names'
 import { migrateAccountLayout } from '../../../../apps/desktop/electron/server/server-boot.cjs'
-import { accountLockHolder } from '../../../../apps/desktop/electron/server/server-account-lock'
 
 const ME = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
 const SESSION = '33333333-3333-4333-8333-333333333333'
+const SH = '/bin/sh'
 
 function tmp(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-uninstall-6264-'))
@@ -82,38 +85,61 @@ function platformPath(home: string, platform: 'Darwin' | 'Linux'): string {
   return `${commands}:${process.env.PATH}`
 }
 
-/** 远端是 `sh -s` 读标准输入;这里把同一段脚本落成文件交给 sh(同步 spawn 不走 input,见 #3766)。 */
-const runSh = (home: string, script: string, commandPath = process.env.PATH): string => {
+// The shipped uninstall script still runs in a child and signals real test-owned processes.
+function withAccountInspector(home: string, pid: number, lock: string): NodeJS.ProcessEnv {
+  const preload = path.join(home, 'inspect-account.cjs')
+  fs.writeFileSync(preload, `
+const fs = require('node:fs'), cp = require('node:child_process');
+const spawnSync = cp.spawnSync;
+Object.defineProperty(process, 'platform', { value: 'darwin' });
+cp.spawnSync = (command, args, options) => {
+  if (command === '/usr/sbin/lsof' && args[3] === '${pid}') {
+    const { dev, ino } = fs.statSync(${JSON.stringify(lock)}, { bigint: true });
+    return { status: 0, stderr: '', stdout: 'p${pid}\\nf7\\naw\\ntREG\\nD0x' + dev.toString(16) + '\\ni' + ino + '\\n' };
+  }
+  if (command === '/bin/ps' && args[4] === '${pid}') {
+    return { status: 0, stdout: 'node test-owned-foreign-account', stderr: '' };
+  }
+  return spawnSync(command, args, options);
+};
+`)
+  return { NODE_OPTIONS: `--require ${JSON.stringify(preload)}` }
+}
+
+/** Run the same script as the remote POSIX shell, with a test-owned home. */
+const runSh = (home: string, script: string, commandPath = process.env.PATH, env?: NodeJS.ProcessEnv): string => {
   const file = path.join(home, '.script.sh')
   fs.writeFileSync(file, script)
   try {
-    return execFileSync('sh', [file], { env: { ...process.env, PATH: commandPath, HOME: home, GUGU_SERVER_HOME: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    return execFileSync(SH, [file], { env: { ...process.env, ...env, PATH: commandPath, HOME: home, GUGU_SERVER_HOME: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   } finally {
     fs.rmSync(file, { force: true })
   }
 }
 
-function completeUninstall(home: string): string {
-  expect(runSh(home, prepareUninstallScript(ME))).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
-  return runSh(home, uninstallScript(ME, SESSION))
+function completeUninstall(home: string, env?: NodeJS.ProcessEnv): string {
+  expect(runSh(home, prepareUninstallScript(ME), undefined, env)).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
+  return runSh(home, uninstallScript(ME, SESSION), undefined, env)
 }
 
 describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
-  it.each(['keeper', 'supervisor'].flatMap(kind => ['', '\n \t', 'broken', '0', '1e3', '2147483648'].map(text => [kind, text] as const)))('无效的控制进程 PID 会中止卸载并保留目录: %s %j', (kind, text) => {
+  // Run the shipped verifier over the PID matrix without starting a shell and Node for every input.
+  const verifier = new Script(verifiedUninstallProcessesScript().split(/__GUGU_VERIFIED_PROCESS_STOP__'?\n/)[1])
+  it.each(['keeper', 'supervisor'].flatMap(kind => ['', '\n \t', 'broken', '0', '1e3', '2147483648'].map(text => [kind, text] as const)))('无效的控制进程 PID 会中止卸载并保留目录: %s %j', async (kind, text) => {
     const home = tmp()
     try {
-      const serverHome = fakeInstall(home)
-      useCurrentLayout(serverHome)
-      const nodeDir = path.join(serverHome, 'current/node/bin')
-      fs.mkdirSync(nodeDir, { recursive: true })
-      fs.symlinkSync(process.execPath, path.join(nodeDir, 'node'))
-      fs.mkdirSync(path.join(serverHome, 'data'))
-      const file = path.join(serverHome, 'data', kind === 'keeper' ? 'keeper.pid' : 'server.lock')
+      const data = path.join(home, 'data')
+      fs.mkdirSync(data)
+      const file = path.join(data, kind === 'keeper' ? 'keeper.pid' : 'server.lock')
       fs.writeFileSync(file, text)
-      expect(() => runSh(home, prepareUninstallScript(ME))).toThrow(`Cannot verify ${kind} PID: empty or invalid PID file ${file}`)
-      expect(fs.existsSync(serverHome)).toBe(true)
+      const child = { argv: [process.execPath, '-', home], platform: process.platform, kill: vi.fn(), exitCode: 0 }
+      const error = vi.fn()
+      await verifier.runInNewContext({ require: createRequire(import.meta.url), process: child, console: { error } })
+      expect(child.exitCode).toBe(1)
+      expect(error).toHaveBeenCalledWith(`Error: Cannot verify ${kind} PID: empty or invalid PID file ${file}`)
+      expect(child.kill).not.toHaveBeenCalled()
       expect(fs.readFileSync(file, 'utf8')).toBe(text)
-      expect(fs.existsSync(path.join(serverHome, 'data/stopped'))).toBe(false)
+      expect(fs.existsSync(path.join(data, 'stopped'))).toBe(false)
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 
@@ -143,7 +169,7 @@ describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
       fs.writeFileSync(path.join(serverHome, 'data/keeper.pid'), String(foreign.pid))
       const log = path.join(home, 'calls.log')
       fakeCli(serverHome, `echo "$*" >> '${log}'`)
-      expect(completeUninstall(home)).toContain(UNINSTALLED_MARK)
+      expect(completeUninstall(home, withAccountInspector(home, foreign.pid!, path.join(other, 'server.lock')))).toContain(UNINSTALLED_MARK)
       expect(foreign.exitCode).toBe(null)
       expect(fs.readFileSync(path.join(other, 'server.lock'), 'utf8')).toBe(String(foreign.pid))
       expect(fs.readFileSync(log, 'utf8').split('\n')).not.toContain('stop')
@@ -209,10 +235,10 @@ describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
       await once(child.stdout, 'data')
       if (migrate) migrateAccountLayout(root)
       const current = migrate ? path.join(root, 'retired', ME, 'data') : data
-      expect(accountLockHolder(current)).toBe(child.pid)
-      expect(spawnSync('/usr/bin/pgrep', ['-af', path.join(data, 'server.lock')], { encoding: 'utf8' }).stdout).toContain(String(child.pid))
-      const shell = spawn('/bin/sh', [], {
-        env: { ...process.env, HOME: home, GUGU_SERVER_HOME: '', GUGU_HOME: path.join(home, 'uninstall-home'), GUGU_USER_DATA_DIR: path.join(home, 'uninstall-data') },
+      const lock = path.join(current, 'server.lock')
+      expect(fs.readFileSync(lock, 'utf8')).toBe(String(child.pid))
+      const shell = spawn(SH, [], {
+        env: { ...process.env, ...withAccountInspector(home, child.pid!, lock), HOME: home, GUGU_SERVER_HOME: '', GUGU_HOME: path.join(home, 'uninstall-home'), GUGU_USER_DATA_DIR: path.join(home, 'uninstall-data') },
         stdio: ['pipe', 'pipe', 'pipe'],
       })
       let output = '', error = ''
@@ -230,7 +256,7 @@ describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
       await exited
       fs.rmSync(home, { recursive: true, force: true })
     }
-  }, 15_000)
+  })
 
   it('reads the fixed account and retained history once, skipping rollback aliases', () => {
     const home = tmp()
@@ -328,7 +354,7 @@ describe('sign-out before removing the program', () => {
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 
-  it('keeps the confirmed archive after launchd unload if a process still cannot be verified', () => {
+  it.each([['keeper', 'keeper.pid'], ['supervisor', 'server.lock']])('keeps the confirmed archive after launchd unload if %s cannot be verified', (kind, lockName) => {
     const home = tmp()
     try {
       const root = fakeInstall(home)
@@ -341,10 +367,10 @@ describe('sign-out before removing the program', () => {
       fs.mkdirSync(node, { recursive: true })
       fs.symlinkSync(process.execPath, path.join(node, 'node'))
       fs.mkdirSync(path.join(root, 'data'))
-      const lock = path.join(root, 'data/server.lock')
+      const lock = path.join(root, 'data', lockName)
       fs.writeFileSync(lock, 'unverified')
 
-      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow('Cannot verify supervisor PID')
+      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow(`Cannot verify ${kind} PID`)
       expect(fs.existsSync(job)).toBe(false)
       expect(fs.readFileSync(path.join(root, UNINSTALL_ARCHIVE_RECEIPT), 'utf8')).toBe(`${ME}\n`)
       expect(toInspection(parseInspectOutput(runSh(home, inspectScript()))!, ME).archiveReady).toBe(true)

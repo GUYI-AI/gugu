@@ -5,7 +5,7 @@
 //   · human     — no picture: DiceBear Notionists (CC0, local, offline) seeded by the stable id (#961).
 //   · agent     — no picture, or a stored look address (the retired assistant figure's): Boring Avatars' beam seeded
 //                 by the stable id.
-//   · group     — a group or project with no picture: groupAvatarSvg (Avatar draws it inline, with live theme colours).
+//   · group     — a group with no picture: groupAvatarSvg (Avatar draws it inline, with live theme colours).
 //   · unavailable — a dirty sentinel avatar ("undefined"/"null"), a missing id, or an identity whose type is not
 //                 known yet: an explicit empty slot, never a stand-in face over an upstream bug.
 // @@@2470 The seed is always the stable id — never the name: a rename must not change the face, and namesakes must not
@@ -16,7 +16,7 @@ import { AVATAR_PALETTE, avatarColorIndex, type AvatarTheme } from '@gugu/core/s
 import { agentBeamSvg, isLookAvatarUrl } from '@gugu/core/shared/ui/agentFace.mjs'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 import { readAvatarTheme } from '../avatarTheme'
-import { withoutBlend } from '../notionistsBlend'
+import { withoutBlend } from '../people/notionistsBlend'
 
 type FaceIdentity = {
   id: string | null | undefined

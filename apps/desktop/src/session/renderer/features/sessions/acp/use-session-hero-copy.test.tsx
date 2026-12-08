@@ -52,7 +52,7 @@ const chips = () => [...host.querySelectorAll('[data-slot="aui-thread-welcome-su
 
 it('asks 新智能体要做什么？ with the muted hint under the title, chips kept', async () => {
   await act(async () => root.render(<Hero />));
-  expect(welcome().querySelector('h1')?.textContent).toBe('新 Agent 要做什么？');
+  expect(welcome().querySelector('h1')?.textContent).toBe('新智能体要做什么？');
   const hint = welcome().querySelector('h1 + p');
   expect(hint?.textContent).toBe('用一句话描述需求，名称和头像将自动生成');
   expect(hint?.className).toBe('text-sm text-foreground-muted');

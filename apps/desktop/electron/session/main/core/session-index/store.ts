@@ -5,7 +5,6 @@ import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { nativeMessageTime } from '@gugu/session-core/session-record/conversation-history-clear';
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
 
 export const sessionIndexPath = (database: string) => `${database}.session-search.sqlite`;
@@ -86,8 +85,8 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const storedHash = sqlite.prepare('SELECT hash FROM session_index_hashes WHERE session_id = ? AND turn_id = ?').pluck();
   const setHash = sqlite.prepare('INSERT OR REPLACE INTO session_index_hashes VALUES (?, ?, ?)');
   const insertTurn = sqlite.prepare('INSERT OR REPLACE INTO session_index_turns VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const insertText = sqlite.prepare(`INSERT INTO turn_text_rows (session_id, turn_id, started_at, item_id, role, text, activity, message_time)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertText = sqlite.prepare(`INSERT INTO turn_text_rows (session_id, turn_id, started_at, item_id, role, text, activity)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const storedIds = sqlite.prepare('SELECT turn_id FROM session_index_turns WHERE session_id = ?').pluck();
   const markIndexed = sqlite.prepare('INSERT OR REPLACE INTO session_index_state (session_id, stamp) VALUES (?, ?)');
   const clearStamp = sqlite.prepare('UPDATE session_index_state SET stamp = NULL WHERE session_id = ?');
@@ -108,9 +107,8 @@ export function createSessionIndexStore(sqlite: Database.Database) {
       const text = searchText(item.text);
       if (!text) continue;
       activity ??= activityPreviewSources(turn);
-      const time = nativeMessageTime(turn, item);
       const id = messageReferenceId(turn, item.id) ?? item.id;
-      rows.push([id, item.role, text, JSON.stringify(activity.get(id) ?? null), time === undefined ? null : String(time)]);
+      rows.push([id, item.role, text, JSON.stringify(activity.get(id) ?? null)]);
     }
     const hash = createHash('sha256').update(JSON.stringify([facts, rows])).digest('base64');
     if (storedHash.get(sessionId, turn.id) === hash) return false;
@@ -121,15 +119,28 @@ export function createSessionIndexStore(sqlite: Database.Database) {
     return true;
   }
 
-  const replace = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], stamp: string | null) => {
-    const gone = new Set(storedIds.all(sessionId) as string[]);
-    for (const turn of turns) {
-      gone.delete(turn.id);
-      putTurn(sessionId, turn);
-    }
-    for (const id of gone) dropTurn(sessionId, id);
+  const putPage = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
+    for (const turn of turns) putTurn(sessionId, turn);
+  });
+
+  const finish = sqlite.transaction((sessionId: string, kept: ReadonlySet<string>, stamp: string | null) => {
+    for (const id of storedIds.all(sessionId) as string[]) if (!kept.has(id)) dropTurn(sessionId, id);
     markIndexed.run(sessionId, stamp);
   });
+
+  /**
+   * A session's turns, page by page as the timeline reads them: one page is held and written at a time. Its stamp is
+   * cleared first and set by `finish`, so a read cut off midway is read again.
+   */
+  async function replace(sessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<ReadonlySet<string>> {
+    clearStamp.run(sessionId);
+    const kept = new Set<string>();
+    for await (const page of pages) {
+      putPage(sessionId, page);
+      for (const turn of page) kept.add(turn.id);
+    }
+    return kept;
+  }
 
   const update = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], removed: readonly string[]) => {
     let changed = removed.length > 0;
@@ -146,7 +157,7 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const missing = sqlite.prepare(`INSERT INTO session_index_state (session_id, retry_at) VALUES (?, ?)
     ON CONFLICT(session_id) DO UPDATE SET retry_at = excluded.retry_at WHERE retry_at IS NOT NULL`);
 
-  return { replace, update, drop,
+  return { replace, finish, update, drop,
     failed(sessionId: string, retryAt: number) { missing.run(sessionId, retryAt); },
   };
 }

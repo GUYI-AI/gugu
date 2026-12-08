@@ -11,15 +11,12 @@ import {
 } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { agentAccessMethods, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
-import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 import {
   agentSupportsAutoApprove,
   agentSupportsPermissionMode,
   type AgentCapabilities,
   type AgentModelsCapability,
-  type AgentPayload,
 } from '@shared/core/agents/agent-payload';
 import { offeredInModelPicker } from '@shared/core/agents/platform-model';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -32,7 +29,7 @@ import type { SessionViewLockState } from './session-view-lock';
 
 /**
  * 从这里建,终端腿起不来:首句要终端腿接住一条真的咕咕消息,而它接不住。
- * 派进群里的任务(项目里的新任务):首句是那张任务卡,终端腿要有吃得下消息首句的启动通道
+ * 派进群里的任务(项目里的新任务):首句是那张 Agent 卡,终端腿要有吃得下消息首句的启动通道
  *    (`providerTakesMessageStartupInPty`,codex 那一格)—— 主进程起 pty 时那道闸问的是同一个函数,
  *    所以框里给得出「终端」的,起得来。
  */
@@ -65,7 +62,7 @@ export function sessionpageLegForCreation(input: {
  * person's or the factory guess) — a field of the app setting `newSessionMemory` (main's settings schema), which this
  * box writes when a session starts and main's spawnAgent reads.
  */
-export type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
+type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
 
 export function resolveInitialModel(
   provider: AgentProviderId | null,
@@ -122,45 +119,18 @@ export function resolvePlatformModel(
     modelId && usable.some((model) => model.id === modelId) ? modelId : null;
 
   if (override !== undefined) return listed(override);
-  if (provider && lastStarted?.provider === provider && lastStarted.platformModel) {
-    const remembered = listed(lastStarted.platformModel);
-    // 记住的平台模型已从目录下架时**继续往下走**,❌ 不在这里定格成 null:那会跳过下面的
-    // 凭据兜底档,把用户重新送回一条判得出无凭据的自家默认 —— 恰是本档要救的那类人。
-    if (remembered) return remembered;
-  }
-  // 用户上次选了自家模型,有凭据或尚不能判定时沿用；无凭据仍走原来的可用性规则。
-  if (keepsRememberedHarness(provider, lastStarted, harnessDefaultUncredentialed)) return null;
-  const agentDefault = listed(catalog.agentDefault?.modelId);
-  if (agentDefault) return agentDefault;
-  const providerDefault = listedProviderDefault(provider, listed);
-  if (providerDefault) return providerDefault;
-  // ⚠️ 这一档刻意**不**给「上次记录里有自家模型」让路:记录写在**会话创建成功**那一刻,
-  //    而 #4956 的死法发生在创建之后的第一次模型调用 —— 踩过一次坑的用户记录里躺着的
-  //    正是那个死模型,给它让路等于把受害者永远钉在死路上。真正该让路的情形
-  //    (恢复的模型有凭据/判不出)由入参本身表达:凭据判读作用于将要预选的那个模型。
-  if (harnessDefaultUncredentialed) return usable[0]?.id ?? null;
-  return null;
-}
+  const last = provider && lastStarted?.provider === provider ? lastStarted : null;
+  const remembered = listed(last?.platformModel);
+  if (remembered) return remembered;
+  // A retired platform model still needs the credential fallback. Keep a remembered harness
+  // choice only while usable: the remembered row is written at creation, before #4956 failed
+  // its first model call, so an unconditional preference would recreate the same dead end.
+  if (last?.model && !last.platformModel && !harnessDefaultUncredentialed) return null;
 
-function keepsRememberedHarness(
-  provider: AgentProviderId | null,
-  lastStarted: LastStartedSessionConfiguration | null,
-  harnessDefaultUncredentialed: boolean,
-): boolean {
-  return !!(provider && lastStarted?.provider === provider && lastStarted.model && !lastStarted.platformModel && !harnessDefaultUncredentialed);
-}
-
-function listedProviderDefault(
-  provider: AgentProviderId | null,
-  listed: (modelId: string | null | undefined) => string | null,
-): string | null {
-  const factoryDefault = listed(provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : null);
-  if (factoryDefault) return factoryDefault;
-  if (provider && DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider]) {
-    const freeDefault = listed(DEFAULT_FREE_PLATFORM_MODEL);
-    if (freeDefault) return freeDefault;
-  }
-  return null;
+  const factory = provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : undefined;
+  return listed(catalog.agentDefault?.modelId) ?? listed(factory)
+    ?? (factory ? listed(DEFAULT_FREE_PLATFORM_MODEL) : null)
+    ?? (harnessDefaultUncredentialed ? usable.at(0)?.id ?? null : null);
 }
 
 /**
@@ -204,50 +174,6 @@ export function sessionViewLockOf({
           ? { view: 'code', reason: 'code-only' }
           : null;
   return sessionViewLock;
-}
-
-export function harnessModelUnlockOf({
-  harnessSignIn,
-  agents,
-  providerId,
-  agentDisplayName,
-  harnessCatalogState,
-  translate,
-}: {
-  harnessSignIn: ((anchor?: HTMLElement) => void) | null;
-  agents: AgentPayload[] | undefined;
-  providerId: AgentProviderId | null;
-  agentDisplayName: string;
-  harnessCatalogState: HarnessCatalogState;
-  translate: SessionTranslate;
-}) {
-  // 同一个判据算两次没有意义:能去登录才给入口,不能去就一个字都不画(控件要么真生效要么不渲染)。
-  const selectedAgentPayload = agents?.find((agent) => agent.id === providerId);
-  // The second line lists the ways in; an engine that only signs in its own CLI has one way, which the label says.
-  const accessMethodsLine = agentSignsInOnly(selectedAgentPayload) ? undefined : agentAccessMethods(selectedAgentPayload)
-    .map((method) => translate(`harnessCatalog.access.${method}`))
-    .join(' / ');
-  const harnessModelUnlock = harnessSignIn
-    ? {
-        // 这三格构成模型清单**里**的一组(组头 + 一条可点的动作),用户点开清单挑模型时才看见。
-        // 组头与登录后那一档**是同一个** `ownModelsGroup`(「你的 Codex 模型」)—— 同一档换内容
-        // 不换标题,用户才看得出「登录填的就是这一格」。它与「咕咕提供的模型 · 按积分计费」对仗。
-        groupLabel: translate('harnessCatalog.ownModelsGroup', { name: agentDisplayName }),
-        // #6264 登录过、但登录已失效(凭据还在、真用时被拒):说「重新登录」,❌ 说成从没登录过。
-        ...(harnessCatalogState.kind === 'auth-required' && harnessCatalogState.expired
-          ? {
-              label: translate('harnessCatalog.signInAgain', { name: agentDisplayName }),
-              title: translate('harnessCatalog.signInAgainHint', { name: agentDisplayName }),
-            }
-          : {
-              label: translate('harnessCatalog.unlockModels', { name: agentDisplayName }),
-              title: translate('harnessCatalog.unlockModelsHint', { name: agentDisplayName }),
-            }),
-        // Second line: the connection panel's own ways in (none for an engine with a single one).
-        ...(accessMethodsLine ? { detail: accessMethodsLine } : {}),
-      }
-    : null;
-  return harnessModelUnlock;
 }
 
 export function draftPermissionMode({
@@ -365,7 +291,7 @@ export function composerPermissionModeOptions({
   const canonicalPermissions = state.permissionOptions ? Object.fromEntries(state.permissionOptions.available.map(({ id, ...choice }) => [id, choice])) : null;
   const localizedPermissions = localizePermissionModeOptions(canonicalPermissions, translate, selectedAgentName, state.permissionModeMap);
   const permissionModeOptions = showAutoApproveToggle && canToggleAutoApprove
-    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap) ?? id, choice]))
+    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap), choice]))
     : null;
   return permissionModeOptions;
 }

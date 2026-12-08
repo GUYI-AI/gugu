@@ -2,7 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AgentSentBadge } from './AgentSentBadge'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '../appSlot/hereHost'
 import { Unknown } from '../ui/Unknown'
 import { useReplica } from '../../lib/replica'
@@ -52,7 +52,7 @@ export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp
         <span
           data-testid={AUTOMATION_TEST_IDS.messageTargetingBadge}
           data-message-targeting="true"
-          style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--faint-fg)', padding: '0 2px', letterSpacing: '0.01em' }}
+          style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', padding: '0 2px', letterSpacing: '0.01em' }}
         >
           {`→ ${targetText}`}
         </span>
@@ -73,7 +73,7 @@ function ViaAppBadge({ appId, sender }: { appId: string; sender: string | null }
     <span
       data-testid={AUTOMATION_TEST_IDS.messageViaAppBadge}
       data-via-app={appId}
-      className="px-[2px] text-[length:var(--font-caption)] leading-[var(--lh-caption)] tracking-[0.01em] text-[var(--faint-fg)]"
+      className="px-[2px] text-[length:var(--font-caption)] leading-[var(--lh-caption)] tracking-[0.01em] text-[var(--muted-fg)]"
     >
       {sender === null ? t('message.viaApp', { app }) : t('message.viaAppFor', { app, name: sender })}
     </span>
@@ -100,7 +100,7 @@ function ForwardedBadge({ forwardedFromMessageId }: { forwardedFromMessageId: st
   return (
     <span
       data-testid={AUTOMATION_TEST_IDS.messageForwardedBadge}
-      style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--text-tertiary)', padding: '0 2px', letterSpacing: '0.01em' }}
+      style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--text-secondary)', padding: '0 2px', letterSpacing: '0.01em' }}
     >
       {sourceName ? t('message.forwardedFrom', { line: sourceName }) : t('message.forwarded')}
     </span>

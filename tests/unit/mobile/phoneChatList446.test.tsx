@@ -8,10 +8,6 @@ import { chatService } from '../../../apps/desktop/src/lib/chat'
 import '@renderer/lib/stores/app-state'
 import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { SidebarStore } from '@renderer/features/sidebar/sidebar-store'
-import { needsYouCount } from '@renderer/features/sidebar/session-groups'
-import { AccountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
-import { runInAction } from 'mobx'
 import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
@@ -22,10 +18,10 @@ vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', async () => ({
   useAgentDisplayStatuses: () => state.statuses,
 }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
-  useDevicesStore: () => ({ devices: [{ device_id: 'mac', is_online: true, projects: [{ localProjectId: 'local', name: 'Planning', createdAt: '2026-10-01', chatId: 'group', folders: [] }] }] }),
+  useDevicesStore: () => ({ devices: [{ device_id: 'mac', is_online: true }] }),
 }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-directory', async original => ({
-  ...await original<typeof import('../../../apps/desktop/src/session/shared/remote-sessions/session-directory')>(),
+vi.mock('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory', async original => ({
+  ...await original<typeof import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({ mac: { projects: [], sessions: state.sessions, cached: false, loading: false, error: null } }),
 }))
 vi.mock('@renderer/lib/ipc', () => ({ events: { on: vi.fn() }, rpc: {}, onMachineEvent: () => () => undefined }))
@@ -70,43 +66,6 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(source.calls).toBe(2)
 })
 
-const sessionRow = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
-  conversationId: id, projectId, title: id, harness: 'codex', runtime: 'acp', supported: true, unseen, lastInteractedAt: null,
-  agentStatus: status, status: { status, detail: status === 'needs_user' ? 'approval' : null },
-} as SessionpageSessionSummary)
-/** The desktop count for the same host listing: SidebarStore's remote route, read through the shared rule. */
-function desktopDot(sessions: readonly SessionpageSessionSummary[]): number {
-  const project = { id: 'local', createdAt: '2026-10-01T00:00:00.000Z', mountedProject: { sessionManager: { sessions: new Map() } } }
-  const projects = new Map([['local', project]])
-  // The project row comes from the account project list: this project is bound on mac.
-  const accounts = new AccountProjectsStore()
-  accounts.attach({ projects, machineOf: () => 'mac', connected: () => true })
-  runInAction(() => { accounts.list = [{ chatId: 'chat-local', name: 'local', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'mac', localProjectId: 'local' }] }] })
-  const store = new SidebarStore({ projects } as unknown as ConstructorParameters<typeof SidebarStore>[0], accounts)
-  store.machines = { machineOf: () => 'mac', label: () => 'mac', homeDir: () => '/work', connected: () => true, sessionsOf: () => ({ live: true, sessions }), session: (_deviceId, id) => sessions.find(session => session.conversationId === id) ?? null }
-  return needsYouCount(store.placement.entries.get('local') ?? [])
-}
-
-it.each([
-  ['an unread failure', true, [sessionRow('f', 'error', true)]],
-  ['a wait', true, [sessionRow('w', 'needs_user', false)]],
-  ['only read failures, working and idle', false, [...Array.from({ length: 40 }, (_, i) => sessionRow(`old-${i}`, 'error', false)), sessionRow('run', 'working', true), sessionRow('rest', 'idle', true)]],
-  ['attention in another project only', false, [sessionRow('elsewhere', 'needs_user', true, 'other')]],
-] as const)('a former project has the standard phone group avatar while task status is still available in the desktop sidebar: %s', async (_name, shown, sessions) => {
-  state.sessions = [...sessions]
-  // A device's task status is separate from the group's aggregate unread messages.
-  state.statuses = { 'task-agent': 'needs_user' }
-  await render(true)
-  expect(desktopDot(sessions) > 0).toBe(shown)
-  expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
-  expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
-})
-it('desktop chat rows carry no phone project badge', async () => {
-  state.sessions = [sessionRow('w', 'needs_user', true)]
-  await render(false)
-  expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
-})
-
 it('desktop Chats excludes independent tasks even when an older renderer has published them', async () => {
   const target = window as unknown as Record<string, unknown>
   target.__GUGU_SIDEBAR_SESSIONS__ = [{ projectId: 'task-home', sessionId: 'independent', title: 'Independent task', time: Date.now(), group: null, agentUserId: null }]
@@ -139,7 +98,7 @@ it('phone group long-press reuses all row actions and marks only the group and d
   await render(true)
   await hold(row())
   expect([...document.querySelectorAll('[role=menuitem]')].map(item => item.getAttribute('data-testid'))).toEqual([
-    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat', 'conversation-row-delete-chat',
+    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat',
   ])
   expect(state.select).not.toHaveBeenCalled()
   expect(state.open).not.toHaveBeenCalled()
@@ -153,7 +112,7 @@ it('phone group long-press keeps personal removal when the member cannot dissolv
   await render(true)
   await hold(row())
   expect(document.querySelector('[data-testid=conversation-row-hide-chat]')?.textContent).toContain('从列表隐藏')
-  expect(document.querySelector('[data-testid=conversation-row-delete-chat]')?.textContent).toContain('删除')
+  expect(document.querySelector('[data-testid=conversation-row-delete-chat]')).toBeNull()
   expect(chatService.getGroupChatSettings).not.toHaveBeenCalled()
   expect(readAction()).not.toBeNull()
   expect(document.querySelector('[data-testid=conversation-row-pin]')).not.toBeNull()

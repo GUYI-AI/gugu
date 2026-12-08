@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guide = 'Use the existing decision and outlets documented in notificationModels.shouldNotify; do not add an independent alert path.';
 const outlets: Record<string, string> = {
   'apps/desktop/electron/session/main/core/agent-hooks/notification.ts': 'Agent waits, decided by shouldNotify; banner owns sound.',
-  'apps/desktop/electron/session/main/core/extensions/extension-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
+  'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
   'apps/desktop/electron/main.ts': 'Desktop platform badge and taskbar overlay.',
   'apps/desktop/electron/app-notification-host.ts': 'Desktop banners use the notification gate, including tray, auth expiry and password vault notices.',
   'apps/desktop/src/store/chatListProjection.ts': 'Chat banners decided by shouldNotify.',
@@ -16,6 +16,9 @@ const outlets: Record<string, string> = {
   'apps/desktop/src/lib/diagnostics/notificationDiagnostics.ts': 'Exception: person pressed the test-notification button.',
   'apps/desktop/src/platform/electron.ts': 'Platform bridge implementation.',
   'apps/desktop/src/platform/phoneNotificationOutlet.ts': 'Shared Android/iOS OS outlet; existing decisions retain platform permission and sound policy.',
+};
+const captureOnlyAudio: Record<string, string> = {
+  'apps/desktop/src/lib/voice/microphone.ts': 'Microphone PCM capture uses an AudioContext with a silent worklet output; it does not produce notification sound (pcm-worklet.test.ts).',
 };
 const outlet = /\bnew (electron\.)?Notification\(|\.showNotification\(|LocalNotifications\.schedule\(|\bsetBadgeCount\(|\.setBadge\(|setOverlayIcon\(|flashFrame\(|requestUserAttention\(|dock\.bounce\(|\bnew Audio\(|new AudioContext\(/;
 
@@ -30,13 +33,13 @@ function sources(directory: string): string[] {
 }
 
 describe('notification outlets', () => {
-  it('has exactly the reviewed outlets, with no new or stale allowlist entry', () => {
+  it('has exactly the reviewed outlets and capture-only audio contexts, with no new or stale allowlist entry', () => {
     const roots = ['apps/desktop/src', 'apps/desktop/electron', ...readdirSync(join(root, 'packages')).map((name) => `packages/${name}/src`)];
     const actual = roots.flatMap((directory) => sources(join(root, directory)))
       .filter((file) => readFileSync(file, 'utf8').split('\n').some((line) => outlet.test(line)))
       .map((file) => relative(root, file).replaceAll('\\', '/')).sort();
-    expect(actual, guide).toEqual(Object.keys(outlets).sort());
-    for (const reason of Object.values(outlets)) expect(reason.trim()).not.toBe('');
+    expect(actual, guide).toEqual([...Object.keys(outlets), ...Object.keys(captureOnlyAudio)].sort());
+    for (const reason of [...Object.values(outlets), ...Object.values(captureOnlyAudio)]) expect(reason.trim()).not.toBe('');
   });
 
   it('keeps every automatic decision site on the shared notification model', () => {

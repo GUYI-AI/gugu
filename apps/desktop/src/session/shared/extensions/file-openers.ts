@@ -37,7 +37,7 @@ export interface FileOpenerCandidate {
   suffix: string;
   /**
    * The file is this App's own state in a chat: the tab names it as its `chatFile` (App 模型 v2 — the one sign of App
-   * data; the folder hides such files until 「显示 App 数据」). A file claimed by suffix is a person's document.
+   * data; the folder hides such files until 「显示隐藏文件」). A file claimed by suffix is a person's document.
    */
   state: boolean;
 }
@@ -80,6 +80,13 @@ function specificity(claim: string): [kind: number, length: number] {
 
 // The claim rule itself (`claims`, `suffixesOf`, `claimTakes`) lives in file-claims.ts.
 export { claimTakes } from './file-claims';
+
+/**
+ * Where an App keeps the file its tab names for a chat (`chatFile`): `.appdata/<App id>` in that chat's folder, hidden
+ * like any name starting with a dot (owner 12-07). The App's id, not its shown name: it never changes, and a fork or a
+ * local App has one too. Two publishers' Apps of one id in one chat share it.
+ */
+export const appDataFolder = (appId: string): string => `.appdata/${appId}`;
 
 /**
  * `context` is where the file lives: a tab offers to open only the files it claimed there
@@ -195,14 +202,14 @@ export function openerChoice(
 }
 
 /** A page continuing in its own claiming tab, without consulting the person's default opener. */
-export function ownTabChoice(
+function ownTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
   context: FileOpenContext,
-  extensionId: string,
+  appId: string,
   tab: string,
 ): Extract<OpenerChoice, { kind: 'one' }> | null {
-  const candidate = fileOpenersFor(fileName, apps, context).find((entry) => entry.tabKind === `${extensionId}.${tab}`);
+  const candidate = fileOpenersFor(fileName, apps, context).find((entry) => entry.tabKind === `${appId}.${tab}`);
   return candidate ? { kind: 'one', candidate } : null;
 }
 
@@ -211,12 +218,12 @@ export function requireOwnTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
   context: FileOpenContext,
-  extensionId: string,
+  appId: string,
   tab: string,
 ): Extract<OpenerChoice, { kind: 'one' }> {
-  const choice = ownTabChoice(fileName, apps, context, extensionId, tab);
+  const choice = ownTabChoice(fileName, apps, context, appId, tab);
   if (choice) return choice;
-  const declared = apps.find((app) => app.id === extensionId)?.contributes.tabs.find((entry) => entry.name === tab);
+  const declared = apps.find((app) => app.id === appId)?.contributes.tabs.find((entry) => entry.name === tab);
   const claims = declared ? claimedSuffixes(declared, context) : [];
   const message = declared
     ? `${tab} does not open this file: in a ${context} it opens ${claims.join(', ') || 'no files'}`

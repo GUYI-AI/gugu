@@ -1,7 +1,7 @@
 // The session page's platform credential recovery wiring, split out of main.ts: the option objects of the platform
-// hooks and of the recovery coordinator, the resume reconcile, and the session-page reap. main.ts keeps both
-// constructions (`createSessionpagePlatformHooks(...)`, `new SessionpagePlatformRecoveryCoordinator(...)`), the
-// `reconcileSessionpagePlatformOnResume` assignment and the `runSessionpageReap` local const at the places they stood.
+// hooks and of the recovery coordinator, and the resume reconcile. main.ts keeps both constructions
+// (`createSessionpagePlatformHooks(...)`, `new SessionpagePlatformRecoveryCoordinator(...)`) and the
+// `reconcileSessionpagePlatformOnResume` assignment at the places they stood.
 import type { BrowserWindow } from 'electron'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { resolveSessionpageCredentialLifecycle } from '@gugu/session-plugins/agents'
@@ -9,10 +9,8 @@ import { createLogger } from './lib/logger'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
-import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
 import { resumeAllCodexAppServerTurnWaiters } from './sessionpage/codex-app-server-delivery'
 import * as codexPtyProvisioning from './sessionpage/codex-pty-provisioning'
-import { reconcileSessionpageAgents } from './sessionpage/sessionpage-agent-reaper'
 import {
   expiredPlatformModelSessions,
   platformCredentialGenerationForSession,
@@ -21,10 +19,6 @@ import {
 } from './sessionpage/sessionpage-platform-model'
 import type { createSessionpagePlatformHooks, SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { forgetSessionAppScope } from './extension-gateway'
-import type { DesktopGuguMcpHost } from './acp-engine-utils'
-import type { createAccountAuth } from './foundation/account'
-import { sessionpageSurfaceKey } from './sessionpage/session-surface'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type SessionpagePlatformHooksOptions = Parameters<typeof createSessionpagePlatformHooks>[0]
@@ -165,47 +159,5 @@ export function createReconcileSessionpagePlatformOnResume(deps: {
   return async () => {
     await sessionpagePlatformHooks.onHostResume()
     await recovery.reconcileExpired()
-  }
-}
-
-/** What the session-page reap reads from main.ts and from app.whenReady's `if (emdash)` block. */
-export interface RunSessionpageReapDeps {
-  /** The callback's `const emdash`; its members are read when the reap runs, as before. */
-  emdash: EmdashBridgeModule
-  /** The callback's `getSessionpageAuth` (`mainAccount.sessionpageAuth`), a const declared before the reap. */
-  getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
-  /** main.ts's module-level `localDeviceId`, initialized before app.whenReady's callback runs. */
-  localDeviceId: () => Promise<string | null>
-  /** main.ts `let primaryGuguMcpHost`, read when a session is disposed. */
-  primaryGuguMcpHost: () => DesktopGuguMcpHost | null
-}
-
-/** main.ts `runSessionpageReap`: one session-page reap pass, logged and never thrown. */
-export function createRunSessionpageReap(deps: RunSessionpageReapDeps) {
-  const { emdash, getSessionpageAuth, localDeviceId, primaryGuguMcpHost } = deps
-  return (reason: string): void => {
-    void reconcileSessionpageAgents({
-      onFailure: (operation, taskId, error) => emdash.sessionBootTasks.record(operation, taskId, error),
-      getAuth: getSessionpageAuth,
-      resolveDeviceId: localDeviceId,
-      getInventory: () => emdash.emdashSessionpageInventory(),
-      disposeSession: async (sessionId) => {
-        await teardownSessionpageSessionRuntimes(sessionId)
-        await primaryGuguMcpHost()?.revoke(sessionpageSurfaceKey(sessionId))
-        forgetSessionAppScope(sessionpageSurfaceKey(sessionId))
-      },
-      env: process.env,
-    })
-      .then(({ reapedAgents, archivedGroups }) => {
-        // Always log the boot passes (a silent "nothing happened" is indistinguishable from "never ran" —
-        // that ambiguity already hid an ordering bug once). Per-trigger passes log only when they act,
-        // since a plain tab detach fires the trigger too and would otherwise spam the log.
-        if (reason.startsWith('boot') || reapedAgents || archivedGroups) {
-          console.log(
-            `[sessionpage] session-page reap (${reason}): reaped ${reapedAgents} agent(s), archived ${archivedGroups} group(s)`,
-          )
-        }
-      })
-      .catch((err) => console.warn(`[sessionpage] session-page reap (${reason}) failed: ${(err as Error).message}`))
   }
 }

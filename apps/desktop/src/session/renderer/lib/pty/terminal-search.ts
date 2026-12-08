@@ -65,9 +65,8 @@ function resolveMatchStart(
     }
   }
 
-  const firstSegment = segments[0];
   return {
-    row: firstSegment?.row ?? 0,
+    row: segments[0].row,
     col: 0,
     length: 0,
   };

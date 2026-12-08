@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
-import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, turnFileAttachment } from './session-quote-draft';
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, linkedFileAttachment } from './session-quote-draft';
 
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
@@ -31,12 +31,12 @@ describe('task quote admission', () => {
     expect(getSessionQuote(store)).toEqual(first);
   });
   it('quotes a file as its link for the agent, and a returned prompt shows the file on its card again', () => {
-    const picture = turnFileAttachment({ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', version: 2, name: 'shot (1).png', mimeType: 'image/png', sizeBytes: 10 });
-    expect(picture).toMatchObject({ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', version: 2 } });
+    const picture = linkedFileAttachment({ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'shot (1).png' });
+    expect(picture).toMatchObject({ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c' } });
     const prompt = quotedSessionPrompt('what is this?', { ...first, text: '', files: [picture] });
-    expect(readMessageQuote(prompt)).toMatchObject({ excerpt: '[shot (1).png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c?v=2)', body: 'what is this?' });
+    expect(readMessageQuote(prompt)).toMatchObject({ excerpt: '[shot (1).png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', body: 'what is this?' });
     const store = {};
     expect(restoreSessionQuote(store, prompt)).toBe('what is this?');
-    expect(getSessionQuote(store)).toMatchObject({ text: '', files: [{ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', version: 2 } }] });
+    expect(getSessionQuote(store)).toMatchObject({ text: '', files: [{ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c' } }] });
   });
 });

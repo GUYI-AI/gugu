@@ -13,7 +13,6 @@ const fixtures = vi.hoisted(() => ({
   skipTransition: vi.fn(),
   backLayer: vi.fn<(back: () => void, enabled: boolean) => void>(),
   focus: vi.fn(),
-  requestAlert: vi.fn(),
   toast: vi.fn(),
   onCreated: null as ComponentProps<typeof CreateSessionPage>['onCreated'] | null,
 }))
@@ -21,12 +20,11 @@ vi.mock('@/mobile/navigateMobile', () => ({ navigateMobile: fixtures.navigate, s
 vi.mock('@/components/ui/sheetStack', () => ({ useBackLayer: fixtures.backLayer }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixtures.devices }) }))
 vi.mock('@/mobile/agent-watch/useAgentWatchAlerts', () => ({
-  requestAlertPermissionOnce: fixtures.requestAlert,
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: fixtures.focus,
 }))
-vi.mock('@/session/shared/remote-sessions/session-directory', async (original) => ({
-  ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
+  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({}),
 }))
 vi.mock('@/mobile/agent-watch/ProjectsPage', () => ({

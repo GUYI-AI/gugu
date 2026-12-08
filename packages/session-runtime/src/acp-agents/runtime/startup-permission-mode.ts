@@ -36,6 +36,8 @@ export async function applyConfiguredPermissionMode(
   // 与界面、终端腿同一个函数。生产调用方(runtime-process/host.ts 的启动包装,本机与远端机器都是它)
   // 在下发前就解析出显式档;❌ 「什么都没带就不碰档」—— 那等于把选档交给 harness 自己(#7366)。
   const wanted = resolveSessionPermissionMode(input);
+  // A launch tier went into the process with its argument (`atLaunch`): there is no mode to set.
+  if (provider.capabilities.autoApprove.modes?.[wanted]?.atLaunch) return null;
   // 有些 harness 的「完全访问」不是它会自报的 mode,而是**会话包在 spawn 那一刻已兑现的**:
   // opencode 把完全访问写成 permission 规则(`{"*":"allow"}`,由 units.autonomy 落进
   // OPENCODE_CONFIG_CONTENT);grok 更彻底 —— 它的 ACP server 结构上恒为完全访问,从不发

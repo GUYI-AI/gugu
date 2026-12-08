@@ -1,9 +1,9 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { MessageStore, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageWrite } from '../../session/shared/core/im-messages'
+import type { MessageStore, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageKey } from '../../session/shared/core/im-messages'
 import type { imMessagesController } from '../../../electron/session/main/core/im-messages/controller'
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
-import { createLocalMessageStore } from '../localMessageStore'
+import { createLocalMessageStore } from './localMessageStore'
 import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, setMessageWindow } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
@@ -36,8 +36,15 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
 
 /** Read-only access cannot acquire either renderer write method. */
 export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, throughRevision, coverage } = store()
-  return { windows, page, throughRevision, coverage }
+  const { windows, page, throughRevision, coverage, hiddenIds } = store()
+  return { windows, page, throughRevision, coverage, hiddenIds }
+}
+
+/** Filter display-only network results using the same tombstones that reject late page and channel writes. */
+export async function visibleMessageRows<T extends MessageKey>(accountId: string, rows: T[]): Promise<T[]> {
+  if (!rows.length) return rows
+  const hidden = new Set(await store().hiddenIds(accountId, rows.map(({ id, chat_id }) => ({ id, chat_id }))))
+  return hidden.size ? rows.filter(row => !hidden.has(row.id)) : rows
 }
 
 export function initializeMessages(accountId: string): void {

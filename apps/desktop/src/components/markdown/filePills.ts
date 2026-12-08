@@ -3,7 +3,7 @@ import { stringifyMention } from '@gugu/session-shared/markdown'
 import type { Element, ElementContent, Root } from 'hast'
 
 /**
- * App 引用 pill (owner 10-14): `@[label](gugu-file://<id>?v=…#<at>)` — the session page's @file mention, pointing at a
+ * App 引用 pill (owner 10-14): `@[label](gugu-file://<id>#<at>)` — the session page's @file mention, pointing at a
  * group's file — drawn in a chat bubble as the same pill the transcript draws. Marked after sanitizing (`afterSanitize`,
  * dialect.ts): the `@` before a group file's link goes, the link carries `gg-file-pill`, and `Markdown`'s link draws it.
  * The link itself is untouched: a click opens it as any group file link opens (`chatLinks` → `classifyFileLink`).
@@ -65,8 +65,8 @@ export function hookFilePillCopy(): void {
     // Only an `@` pill copies back as `@[label](link)`; a link pill (MentionPill without `mention`) copies as its words.
     const pills = copied.querySelectorAll<HTMLAnchorElement>(`a.${FILE_PILL_CLASS}[data-mention-kind="file"]`)
     if (pills.length === 0 || !event.clipboardData) return
-    for (const pill of pills) pill.replaceWith(document.createTextNode(filePillToken(pill.textContent ?? '', pill.getAttribute('href') ?? '')))
-    event.clipboardData.setData('text/plain', copied.textContent ?? '')
+    for (const pill of pills) pill.replaceWith(document.createTextNode(filePillToken(pill.textContent, pill.getAttribute('href') ?? '')))
+    event.clipboardData.setData('text/plain', copied.textContent)
     event.preventDefault()
   })
 }

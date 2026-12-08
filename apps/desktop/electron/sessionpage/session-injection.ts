@@ -3,8 +3,7 @@
 // S2b(pull/收件箱):本模块只剩「字节怎么进一个活着的 harness 会话」——conversation 键控的唯一
 // 注入权威、per-harness 两档注入时机、窄注入契约。耐久队列/结算/清扫那半(mapped-but-not-live 记债、
 // settlements、sweep、revoke/tombstone、重复投递仪表)已随 push 模型整体退役:聊天消息的耐久层在云端
-// (消息本体+游标);普通 session-direct 由 host 直接注入，spawn 启动委托/遗留 pending 行才走本地
-// outbox projection，再由同一个 reader/merge/inject 链消费。
+// (消息本体+游标);本机发给会话的消息排在 session-life 的队列里,由它经这里注入。
 import { randomUUID } from 'node:crypto'
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins'
 import {
@@ -17,7 +16,6 @@ import type {
 } from '@gugu/core/local/agent/deviceCommandRuntime'
 import type {
   AgentInboxSource,
-  AgentInboxInjectionInput,
   AgentInboxInjectionResult,
   AgentInboxInjectionVerdict,
   AgentInboxDeliveryTiming,
@@ -124,7 +122,7 @@ export interface SessionpageTurnReceipt {
   queued?: boolean
 }
 
-export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
+type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
 
 interface SessionpageInjectionCapability {
   readonly providerId: string
@@ -147,11 +145,7 @@ function sessionInjectionCapabilityFor(
   return { providerId, surface, timing: declaredInjectionTiming(resolveSessionpageSessionIntegration(providerId, surface)) }
 }
 
-/**
- * 这条会话在**注入权威**处的登记:属主报出了 provider×surface ⇒ 时机档查得到(正常路);报不出(null)⇒ 登记不在
- * (还没建立,或已被注销),这时**一个字节都不能投**:spec session-injection 的「唯一注入权威,conversation 键控」要求
- * 注入必须走这条会话自己声明的控制通道,而这里连「是哪条通道」都不知道 —— 猜一个属主投出去正是它禁的那种回落(#5416)。
- */
+/** #5416 Route only to the conversation’s declared provider and surface. With no live registration we cannot guess an owner. */
 async function sessionInjectionCapabilityForSession(
   target: SessionpageDeliveryTarget,
   deliveryKey: string,
@@ -168,13 +162,9 @@ const WAKE_RETRY_MAX_MS = 30 * 60_000
 
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()
-  /**
-   * @@@wake-gate 每条会话最近一次叫不醒的事实。投递方(到点的排程、收件箱、outbox)各自按自己的节奏重试,
-   * 每次都走到这里;没有这一格,每次重试都真起一次引擎 —— 版本太旧时一分钟几十次拉起外部程序(11-12 Windows 实撞)。
-   * - 宿主判定「harness 版本低于下界」(界面上给升级出口的同一个事实)⇒ 停在这里,直到这条会话 live(人修好后打开它);
-   * - 其余 ⇒ 指数退避,有上限;
-   * - 期间的唤醒直接拿上次的原因失败,❌ 再起进程。成功 / 会话 live ⇒ 清掉。
-   */
+  /** @@@wake-gate Schedules, inbox and outbox retry independently. Without a shared gate an old Windows runtime
+   * spawned dozens of times per minute (11-12, Windows). Park below-minimum runtimes until live and cap backoff for other failures.
+   * ❌ During that interval return the remembered failure instead of spawning again. */
   private readonly wakeFailures = new Map<string, {
     error: SessionWakeError; reason: string; failures: number; retryAt: number;
     /** 已经记进日志的原因:同一个原因只记一行,之后静默;原因变了再记。 */
@@ -198,7 +188,7 @@ export class SessionpageLocalDeliveryRouter {
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
       /**
        * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
-       * a group-rules or rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * a rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
        * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
        * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
        */
@@ -227,12 +217,8 @@ export class SessionpageLocalDeliveryRouter {
     if (this.options.archivalState?.(sessionId)?.archivedAt) throw new SessionArchivedError()
   }
 
-  /**
-   * 唤醒的唯一入口(收件箱、`session:`/`user:` 直投、云端 agent.deliver 都经这里)。读者从不起会话:
-   * - 引擎进程还在跑 ⇒ 不重开(唤醒什么也起不了;启动中的会自己就绪,接回的等 MCP 重连);
-   * - 不在跑 ⇒ 请宿主按原 conversation 重开。
-   * 返回有没有真的重开(收件箱只在重开过时再拉一次,❌ 对一个本来就在跑的进程反复踢)。重开失败抛。
-   */
+  /** All delivery wakes reopen through the conversation owner. A running process may still be
+   * starting or reconnecting MCP; reopening it would duplicate that owner. Read paths never wake it. */
   wakeSession(sessionId: string): Promise<'reopened' | 'already-running'> {
     // 同一条会话的并发唤醒(收件箱几路触发、几个发送方)合并成一次。
     const existing = this.wakeFlights.get(sessionId)
@@ -357,12 +343,7 @@ export class SessionpageLocalDeliveryRouter {
     return owners[0] ?? null
   }
 
-  /**
-   * #6927 这一批的时机档,按**注入时用的同一把钥匙**查:conversation → 它的属主报出的会话 id
-   * (`deliveryKeyForSession`,codex 是 threadId)→ `sessionProviderSurface`。`boundSessionIdByAgent`
-   * 报的是产品 conversation,codex 的 `sessionProviderSurface` 按 threadId 键,拿前者直接去查在 codex 上恒为
-   * null ⇒ 一批几条各投一次。
-   */
+  /** Resolve timing by the injection key. A Codex conversation's delivery key is its thread ID (#6927). */
   async deliveryTimingForAgent(agentUserId: string): Promise<AgentInboxDeliveryTiming | null> {
     const sessionId = this.sessionIdForAgent(agentUserId)
     if (!sessionId) return null
@@ -371,16 +352,8 @@ export class SessionpageLocalDeliveryRouter {
     return (await sessionInjectionCapabilityForSession(owner.target, owner.deliveryKey))?.timing ?? null
   }
 
-  /**
-   * 这个 agent 此刻被哪条产品 conversation 认领(没有认领者 → null)。
-   *
-   * @@@4629 唯一一条按 agentUserId 解析 conversation 的路,走**认领者注册表**
-   * (spec session-injection「认领者是注册表,不是具名 import」)。❌ 不要在别处手拼
-   * 「查 `emdashAgentRegistry`,查不到再查 local-session」—— 那两个是内核角色,而 `promoteSessionpageDeliveryOwner`
-   * 的契约恰恰是让 native 认领者(codex app-server / opencode serve-attach)成为唯一 owner 并把它们摘掉,
-   * 于是那种手拼在 native 腿上恒为 null:`session_spawn` 的启动委托按 conversation 键控躺在本机 outbox 里,
-   * 解析不出 conversation 就永远取不到它。基数超一照旧在 `deliveryTargetFor` 里 fail loud。
-   */
+  /** The owner registry resolves both built-in and native providers by product conversation. */
+  // @@@4629 Resolve through one owner registry. A built-in-only association would miss native conversations and their queued session_spawn intent.
   sessionIdForAgent(agentUserId: string): string | null {
     return this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId) ?? null
   }
@@ -411,8 +384,8 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /**
-   * 普通消息(session-message 的 outbox)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
-   * 消息留在 outbox,会话 live 那一刻抽干。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
+   * 本机排队消息(session-life 的队列)的注入:不收就经唯一的去重唤醒口({@link wakeSession})叫醒它、不等 ——
+   * 消息留在队列里,通道起来后由 session-life 再投。哪一家、ACP 还是终端都一样(从前只有 ACP 那一家在注入里自己踢一脚)。
    */
   async tryInjectOrWake(
     sessionId: string,
@@ -430,11 +403,8 @@ export class SessionpageLocalDeliveryRouter {
     return accepted
   }
 
-  /**
-   * The one injection both entries share. conversation 键控是**唯一**的注入权威(spec session-injection):
-   * 只有这条会话的属主、走它自己声明的控制通道才收字节。解析不出属主、或属主报不出这条会话的登记(还没建立,或已被注销,
-   * #5416)⇒ false,消息留在来源侧,等登记出现的边界再投。返回 queued 却没有受理凭据 ⇒ THROW,防止把本机队列误报成送达。
-   */
+  /** #5416 Without a live registration leave bytes at the source for a later retry.
+   * Require a receipt for queued work so a local queue is never reported as delivery. */
   private async injectIntoSession(
     sessionId: string,
     message: { id: string; text: string; kind?: 'ordinary' | 'session-direct'; delivery?: SessionMessageDelivery; deferredDispatch?: true },
@@ -480,7 +450,7 @@ export class SessionpageLocalDeliveryRouter {
         typed = await inject(text)
         return typed === false
           ? { declined: true, requestId: '' }
-          : { declined: false, requestId: typed === true ? message.id : typed.turnId ?? message.id }
+          : { declined: false, requestId: typed === true ? message.id : typed.turnId }
       }, message.deferredDispatch === true)
       accepted = typed
     } else {
@@ -568,8 +538,6 @@ type SessionpageDeliveryBridgeOptions = {
   ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
   agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-  /** GUYI-AI/gugu-dev#1992 Keep a message on the session for its next turn without starting one (`deferToSession`). */
-  deferToSession?: (input: { sessionId: string; id: string; text: string; key: string }) => void
   /** The session queue's frozen inbox sources (session-life's session_pending_source). */
   claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
   /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -581,28 +549,40 @@ export function createSessionpageDeliveryBridge(
   options: SessionpageDeliveryBridgeOptions = {},
 ): AgentRuntimeBridge {
   const statusFeed = options.agentStatus ?? agentStatusFeed
-  const ownerOf = (agentUserId: string): SessionpageDeliveryTarget | null =>
-    localDelivery.deliveryTargetFor(agentUserId)
-  const noRuntime = (agentUserId: string): Error =>
-    new Error(`Agent ${agentUserId} has no local session-page runtime`)
   return {
     ...(options.startAgentSession ? { startAgentSession: options.startAgentSession } : {}),
     ...(options.ensureAgentInstalled ? { ensureAgentInstalled: options.ensureAgentInstalled } : {}),
-    create: async (input) => {
-      throw noRuntime(input.agentUserId)
+    create: async ({ agentUserId }) => {
+      throw new Error(`Agent ${agentUserId} has no local session-page runtime`)
     },
-    deliveryToolNames: (agentUserId) =>
-      ownerOf(agentUserId)?.deliveryToolNames
-      ?? null,
+    deliveryToolNames: agentUserId => localDelivery.deliveryTargetFor(agentUserId)?.deliveryToolNames ?? null,
     deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
     sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
     ...sessionpageDeliverySourceFields(localDelivery, options),
     queuesAgentInbox: (agentUserId: string) => localDelivery.queuesInbox(agentUserId),
-    injectAgentInbox: sessionpageInboxInjector(localDelivery, options),
-    // #4320 —— 唤醒是**踢一脚**,不是站在门口等对方开机:收信方开机的代价记在收信方身上。
-    // 唤醒失败 loud log;未读仍躺在云端游标后,下一个触发(nudge/回合末/开机扫)重拉重踢。
-    // Resolve the same conversation owner and share one host wake across all inbox triggers.
+    async injectAgentInbox(input) {
+      await localDelivery.waitUntilReady()
+      if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
+      const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
+      if (sessionId && options.ensureSessionReady) {
+        const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')
+        if (ready.status === 'failed') {
+          deliveryLogger().error(
+            { agentUserId: input.agentUserId, sessionId, error: ready.error },
+            'platform credential recovery failed; inbox message remains unread',
+          )
+          return { verdict: 'not-now' }
+        }
+      }
+      return localDelivery.injectForAgentWithCompletion(input.agentUserId, {
+        id: randomUUID(),
+        text: input.text,
+        ...(input.sources ? { sources: input.sources } : {}),
+      })
+    },
+    // Kick one shared host wake. Unread messages remain available for the next inbox trigger.
+    // #4320 The sender kicks a wake without paying for cold boot. A failed wake logs loudly; unread work stays behind the cursor for the next nudge, turn end, or boot.
     wakeAgentSession: (agentUserId: string): void => {
       void localDelivery.wakeAgentSession(agentUserId).catch((error: unknown) => {
         deliveryLogger().error(
@@ -619,13 +599,15 @@ export function createSessionpageDeliveryBridge(
     lastInteractedAt: (agentUserId: string) => statusFeed.get(agentUserId)?.lastInteractedAt ?? null,
     // #3938 The model the agent's card names: the same per-agent entry, so a change is announced by the same listener.
     modelName: (agentUserId: string) => statusFeed.get(agentUserId)?.modelName ?? null,
-    recentActionsForAgent: (agentUserId: string) => {
-      const owner = ownerOf(agentUserId)
-      return owner?.recentActionsForAgent?.(agentUserId) ?? null
-    },
+    recentActionsForAgent: agentUserId => localDelivery.deliveryTargetFor(agentUserId)?.recentActionsForAgent?.(agentUserId) ?? null,
     // 读数变了就宣告一次,宿主据此立刻发布 presence。
     onAgentStatusChanged: (listener: (agentUserId: string) => void) => statusFeed.subscribe((agentUserId) => listener(agentUserId)),
-    stop: (input) => stopSessionpageAgent(input.agentUserId, localDelivery, options),
+    async stop({ agentUserId }) {
+      // An unmapped agent is already stopped. A mapped session needs the host to stop its process.
+      if (!localDelivery.deliveryTargetFor(agentUserId)) return
+      if (!options.stopAgent) throw new Error(`Session-page stop handler is unavailable for Agent ${agentUserId}`)
+      await options.stopAgent(agentUserId)
+    },
     ...(options.retireAgent ? { retireAgent: options.retireAgent } : {}),
     // #5276 不像 stop 那样「没映射就当成功」：模型选择要落成事实，宿主没接这一格就是没人能落，响亮。
     ...(options.applyAgentModelSelection
@@ -634,39 +616,11 @@ export function createSessionpageDeliveryBridge(
   }
 }
 
-async function stopSessionpageAgent(
-  agentUserId: string,
-  localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'stopAgent'>,
-): Promise<void> {
-  // Device-runtime cleanup is idempotent: an unmapped id is already stopped locally.
-  // A mapped conversation must stop through the session-page owner; never report success
-  // while leaving its ACP/PTY process alive.
-  if (!localDelivery.deliveryTargetFor(agentUserId)) return
-  if (!options.stopAgent) {
-    throw new Error(`Session-page stop handler is unavailable for Agent ${agentUserId}`)
-  }
-  await options.stopAgent(agentUserId)
-}
-
 function sessionpageDeliverySourceFields(
   localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'deferToSession' | 'claimedSessionSources'>,
-): Pick<AgentRuntimeBridge, 'deferToAgentSession' | 'claimedInboxSources'> {
+  options: Pick<SessionpageDeliveryBridgeOptions, 'claimedSessionSources'>,
+): Pick<AgentRuntimeBridge, 'claimedInboxSources'> {
   return {
-    // GUYI-AI/gugu-dev#1992 a group-rules notice goes on the agent's bound session, running or not; none bound ⇒ false.
-    ...(options.deferToSession
-      ? {
-          deferToAgentSession: async (agentUserId: string, item: { id: string; key: string; text: string }): Promise<boolean> => {
-            await localDelivery.waitUntilReady()
-            const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return false
-            // A fresh local id: a notice pulled again after a failed read receipt must not collide with its own first copy.
-            options.deferToSession!({ sessionId, id: randomUUID(), text: item.text, key: item.key })
-            return true
-          },
-        }
-      : {}),
     // 读者的注入口:等 persisted owner 恢复完成再解析映射,启动窗口不会把「还没重注册」误判成 not-live
     // 后又立即唤醒一个其实活着的会话。
     ...(options.claimedSessionSources ? {
@@ -675,31 +629,5 @@ function sessionpageDeliverySourceFields(
         return sessionId ? options.claimedSessionSources!(sessionId, messageIds) : new Map()
       },
     } : {}),
-  }
-}
-
-function sessionpageInboxInjector(
-  localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'runtimeRetired' | 'ensureSessionReady'>,
-) {
-  return async (input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult> => {
-    await localDelivery.waitUntilReady()
-    if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
-    const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
-    if (sessionId && options.ensureSessionReady) {
-      const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')
-      if (ready.status === 'failed') {
-        deliveryLogger().error(
-          { agentUserId: input.agentUserId, sessionId, error: ready.error },
-          'platform credential recovery failed; inbox message remains unread',
-        )
-        return { verdict: 'not-now' }
-      }
-    }
-    return localDelivery.injectForAgentWithCompletion(input.agentUserId, {
-      id: randomUUID(),
-      text: input.text,
-      ...(input.sources ? { sources: input.sources } : {}),
-    })
   }
 }

@@ -6,7 +6,7 @@ import type {
   SessionpageProjectSummary,
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
-import { sessionListFromDigest } from '@shared/remote-sessions/session-list-sync'
+import { sessionListFromDigest } from './session-list-sync'
 import { useSelect, type Readable } from '@/lib/selectStore'
 
 /**
@@ -72,7 +72,7 @@ export function updateDeviceSessions(deviceId: string, patch: Partial<DeviceSess
 
 /** Explicit summary consumers, such as the member picker, retain phone reads.
  * Account task panes do not retain this directory; the last consumer releases it. */
-export function requestPhoneSessionDirectory(): () => void {
+function requestPhoneSessionDirectory(): () => void {
   const state = directoryState()
   state.phoneReaders += 1
   if (state.phoneReaders === 1) for (const listener of state.demandListeners) listener()
@@ -167,18 +167,27 @@ export function deviceSessionsOf(device: Device, liveSessions: Readonly<Record<s
   const digest = sessionListFromDigest(device.session_digest, device.is_online)
   // A row restored from the last run carries no digest: its sessions are not known until the devices read lands.
   const digestKnown = device.session_digest !== undefined
-  const recorded = (device.projects ?? []).map((project) => ({ id: project.localProjectId, name: project.name, path: project.rootPath }))
-  const known = new Set(recorded.map((project) => project.id))
-  const projects = [...recorded, ...digest.projects.filter((project) => !known.has(project.id))]
   return device.is_online
-    ? { ...digest, projects, cached: true, loading: live?.loading ?? true, error: live?.error ?? null, hostOnline: true }
-    : { ...digest, projects, cached: false, loading: !digestKnown, error: null, hostOnline: false }
+    ? { ...digest, cached: true, loading: live?.loading ?? true, error: live?.error ?? null, hostOnline: true }
+    : { ...digest, cached: false, loading: !digestKnown, error: null, hostOnline: false }
 }
 
 /** 全部机器的行;地址是行上的机器,❌ 人进的是哪台。 */
 export function directoryRows(devices: readonly Device[], liveSessions: Readonly<Record<string, DeviceSessions>>): SessionDirectoryRow[] {
   return devices.flatMap((device) =>
     deviceSessionsOf(device, liveSessions).sessions.map((session) => ({ deviceId: device.device_id, session })))
+}
+
+/**
+ * Every session this person has anywhere, this machine included: the published devices' rows, then each device's live
+ * list. The two overlap on purpose — a device's list can arrive before the device itself is published (this machine's
+ * own does, useLocalSessionDirectory), and a session missing from the directory for that moment is read as a session
+ * whose agent has no identity. Readers that want one session take the first match.
+ */
+export function allDirectoryRows(): SessionDirectoryRow[] {
+  const live = liveDeviceSessions()
+  const current = Object.entries(live).flatMap(([id, value]) => value.sessions.map((session) => ({ deviceId: id, session })))
+  return [...directoryRows(directoryDevices(), live), ...current]
 }
 
 /**

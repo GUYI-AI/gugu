@@ -40,8 +40,8 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
   );
 }
 
-/** 分区里什么都没有时那一行字。 */
-export const innerSectionEmptyClass = 'ms-2 px-2 py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-muted';
+/** 分区里什么都没有时那一行字:提示，不是标题 —— 比标题小一档、淡一档，缩进到行名那一列(inner-sidebar-head.css 三种行)。 */
+export const innerSectionEmptyClass = 'pe-2 ps-[42px] py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-passive';
 
 /**
  * 头一行:这个群 / 项目自己 —— 头像 + 名字(+ 标签,示例的「示例」),点它做什么由调用方给(群 / 项目 = 回到它的主群聊)。
@@ -109,12 +109,12 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列所在的那一块的（#2548 ⑤，@@@block-fold）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
+/** 头一行最右那枚，收起整屏的会话列表；收起后屏幕左上角同一枚展开它(home-column)。 */
 export function InnerSidebarFoldButton({ open = true, onClick }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
   const foldThisColumn = useContext(FoldThisColumn);
   const press = onClick ?? foldThisColumn;
-  if (!press) throw new Error('a column fold button is drawn outside a block (home-column BlockHomeColumn)');
+  if (!press) throw new Error('a column fold button is drawn outside the shared screen column');
   const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>

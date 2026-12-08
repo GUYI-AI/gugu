@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { Pause, Play } from '@/lib/icons'
@@ -10,9 +11,13 @@ import { Toggle } from '../settings/SettingsPrimitives'
 import { Button } from '../ui/Button'
 import { Unknown } from '../ui/Unknown'
 import { Hint } from '../ui/Tooltip'
-import film from '../../assets/first-run/session-terminal.webm'
-import poster from '../../assets/first-run/session-terminal.webp'
+import { FirstRunFrame } from './FirstRunFrame'
 import './first-run-terminal.css'
+
+// Only the desktop shows this page (FirstRunGate), so the web and phone builds leave the film out.
+const { film, poster } = __GUGU_TARGET__ === 'electron'
+  ? { film: new URL('../../assets/first-run/session-terminal.webm', import.meta.url).href, poster: new URL('../../assets/first-run/session-terminal.webp', import.meta.url).href }
+  : { film: '', poster: '' }
 
 /**
  * 首次引导里单独一页的「会话终端」(owner 10-27:单独一页,优雅、简洁)。
@@ -41,9 +46,11 @@ export function FirstRunTerminal({ userId, onBack, onDone }: { userId: string; o
     }
   }
   return (
-    <>
-      <h1 className="ta-onb-title">{t('firstRun.terminalTitle')}</h1>
-      <p className="ta-onb-sub">{t('firstRun.terminalSub')}</p>
+    <FirstRunFrame step="terminal" title={t('firstRun.terminalTitle')} sub={t('firstRun.terminalSub')}
+      footerStart={<Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-terminal-back">{t('firstRun.back')}</Button>}
+      footerEnd={<Button variant="primary" size="lg" className="rounded-full" onClick={() => void proceed()} disabled={busy} data-testid="first-run-terminal-continue">
+        {t('firstRun.continue')}
+      </Button>}>
       <TerminalFilm />
       <div className="first-run-terminal-choice">
         <label className="first-run-terminal-switch">
@@ -55,13 +62,7 @@ export function FirstRunTerminal({ userId, onBack, onDone }: { userId: string; o
         <span className="first-run-terminal-later">{t('firstRun.terminalLater')}</span>
       </div>
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
-      <div className="ta-onb-actions first-run-step-actions">
-        <Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-terminal-back">{t('firstRun.back')}</Button>
-        <Button variant="primary" size="lg" className="rounded-full" onClick={() => void proceed()} disabled={busy} data-testid="first-run-terminal-continue">
-          {t('firstRun.continue')}
-        </Button>
-      </div>
-    </>
+    </FirstRunFrame>
   )
 }
 
@@ -71,6 +72,7 @@ function TerminalFilm() {
   const video = useRef<HTMLVideoElement>(null)
   const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [playing, setPlaying] = useState(!still)
+  useReleaseMediaOnUnmount(video)
   const playbackLabel = playing ? t('firstRun.terminalPause') : t('firstRun.terminalPlay')
   if (still) return <img className="first-run-terminal-film" src={poster} alt={t('firstRun.terminalTitle')} data-testid="first-run-terminal-film" />
   const toggle = () => {

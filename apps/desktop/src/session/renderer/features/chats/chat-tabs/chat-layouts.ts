@@ -3,11 +3,13 @@ import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
+import type { SessionClickPlace } from '@shared/extensions/host-actions';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { typedFileName } from '@shared/extensions/app-runtime-protocol';
 import type { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { browserTabProvider } from '@renderer/features/browser/browser-tab-provider';
+import { terminalTabProvider } from '@renderer/features/sessions/terminals/terminal-tab-provider';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import type { TabOpenIntent } from '@shared/view-state';
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
@@ -32,12 +34,12 @@ import {
  * A chat's strip, on the same engine as a task's (spec session-page「并排」): the chat is its first tab, as a task's
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
-const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider] as const, {
+const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider, terminalTabProvider] as const, {
   // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
   makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
 });
 
-export type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
+type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
 
 const layouts = new Map<string, ChatLayout>();
 
@@ -156,21 +158,21 @@ export function chatPaneOf(chatId: string, tabId: string): PaneStore | null {
 export const openPanelItem = action(function openPanelItem(
   chatId: string,
   item: PanelItem,
-  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string },
+  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string; viewState?: Record<string, unknown> },
 ): string | undefined {
   const layout = chatLayoutOf(chatId);
   if (opts?.restore) keepRestore(chatId, item, opts.restore);
   // A waiting page becomes what was asked, in place: the one this open put up (`wait`); else, for a waiting page asked
   // again, the chat's waiting page (the later ask takes it over); else the one waiting for this same file.
   const waiting = panelTabsOf(chatId).find((tab) => isWaitingItem(tab.item)
-    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId && tab.item.snapshot === item.snapshot));
+    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId));
   if (waiting) {
     replacePanelItem(chatId, waiting.tabId, item);
     return waiting.tabId;
   }
   // Its waiting page is behind or ahead in a tab's history: the person went back from it.
   if (opts?.wait && waitingTabOf(chatId, opts.wait)) throw new OpenSuperseded();
-  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate' });
+  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate', ...(opts?.viewState ? { viewState: opts.viewState } : {}) });
 });
 
 /** The page on screen in a tab, taken over in place (an App installed for its file, a waiting page answered). */
@@ -304,11 +306,11 @@ export const updateFileNames = action(function updateFileNames(
  * already said who opens it, or among which the person picks; `fromPage`: a page beside the chat asked).
  */
 export type ChatFileOpenReceipt = { resolve(): void; reject(error: unknown): void };
-type ChatOpenAsk =
+export type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
-  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
+  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt; asked?: SessionClickPlace }
   | { waiting: FileWait & { waitId: string } };
-type FileWait = { itemId: string; snapshot?: number; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
+type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
 const asks = new Map<string, ChatOpenAsk>();
 /**
@@ -356,6 +358,14 @@ export const endWait = action(function endWait(chatId: string, waitId: string): 
 });
 
 /** What was asked of this chat, once: taken by the chat that answers it. */
+/** What a chat was asked, left in place: its openers decide whose it is before one takes it (`useChatOpener`). */
+export function peekChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
+  return chatId ? asks.get(chatId) ?? null : null;
+}
+/** A file asked on a session page (`SessionClickPlace`): only that page's host of the chat opens it. */
+export function askedOnSessionPage(ask: ChatOpenAsk): SessionClickPlace | undefined {
+  return 'itemId' in ask ? ask.asked : undefined;
+}
 export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
   if (!chatId) return null;
   const what = asks.get(chatId) ?? null;

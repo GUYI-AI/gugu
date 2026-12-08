@@ -61,7 +61,7 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',
@@ -89,12 +89,13 @@ export const plugin = definePlugin(
       /**
        * 三维都走 `session/set_config_option`(桥报 `model` / `mode` / `thought` 三个 configOption),
        * 应答带回新的 `currentValue`(实测 `mode=build` → 读回 `build`)⇒ `ack-read-back`。
-       * 忙时一律 `reject`:运行中改配置在 app-server 里「影响下一轮」,这一层没量过,❌ 先声明更松的。
+       * 一轮在跑时(#4846 矩阵,zcode 4.1.2,按效果量):`mode` 当轮生效(同一轮后面的写文件被 plan 拦下)⇒ `apply`;
+       * `model` / `thought` 应答当场读回,但这一轮仍是旧值、下一轮才换 ⇒ 当场发。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {

@@ -5,7 +5,6 @@ import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
 // @@@ui-ruler 通讯录只消费原语:列/列头 → Pane/PaneHeader、行 → ListRow、图标钮 → IconButton、
 // 分区标签 → SectionLabel、小标签/计数 → Chip。几何一律来自 tokens.css 的那把尺子。
-import { Sheet } from './ui/Sheet'
 import { Pane, PaneHeader } from './ui/Pane'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { SectionLabel } from './ui/SectionLabel'
@@ -29,7 +28,7 @@ import { NewFriendsPanel } from './NewFriendsPanel'
 import { AddFriendSearch } from './AddFriendSearch'
 import { ContactsHeaderActions } from './contacts/AddContactMenu'
 import { IconButton } from './contactsDetailControls'
-import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
+import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
 import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
@@ -56,11 +55,10 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
 import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
+import { isOwnedAgent } from '../lib/ownedAgentConversation'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
-// #855 契约：GroupJoinConfirmDialog 曾从本模块导出，实现搬走后仍从这里透出，外部 import 不受影响。
-export { GroupJoinConfirmDialog } from './contacts/GroupInvite'
 interface ContactsPanelProps {
   externalContactId?: string
   mobile?: boolean
@@ -562,7 +560,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }, [requestingAgentId, sendRequest])
   const getContactRemoveLabel = (contact: ContactUser) =>
-    contact.type === 'agent' && contact.owner_user_id === user?.id
+    isOwnedAgent(contact, user?.id)
       ? ct('contextMenu.deleteAgent')
       : ct('contextMenu.deleteContact')
 
@@ -678,10 +676,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, [agentContacts, contacts, humanContacts, selectedGroup, selectedNav])
 
   const selectedContact = useMemo(
-    () =>
-      scopedContacts.find((contact) => contact.id === selectedContactId) ??
-      scopedContacts[0] ??
-      null,
+    () => scopedContacts.find((contact) => contact.id === selectedContactId) ?? scopedContacts.at(0) ?? null,
     [selectedContactId, scopedContacts]
   )
 
@@ -702,7 +697,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     if (!mobile || selectedNav === 'group_chats') return
     if (selectedContactId && scopedContacts.some((contact) => contact.id === selectedContactId))
       return
-    setSelectedContactId(scopedContacts[0]?.id ?? null)
+    setSelectedContactId(scopedContacts.at(0)?.id ?? null)
   }, [mobile, selectedContactId, selectedNav, scopedContacts])
 
   useEffect(() => {
@@ -803,33 +798,26 @@ export const ContactsPanel = memo(function ContactsPanel({
 
   const handleRemoveContact = async (contact: ContactUser) => {
     const name = displayName(contact)
-    const isOwnedAgent = contact.type === 'agent' && contact.owner_user_id === user?.id
-    if (!isOwnedAgent && !(await confirmConversationAction('remove-contact', 'dm', name))) return
+    const owned = isOwnedAgent(contact, user?.id)
+    if (!owned && !(await confirmConversationAction('remove-contact', 'dm', name))) return
     try {
-      if (isOwnedAgent) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
+      if (owned) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
       else await removeContact(contact.id)
-      toast(ct(isOwnedAgent ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
+      toast(ct(owned ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
     } catch (error) {
       toast(
-        isOwnedAgent ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
+        owned ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
         'error', messageForUser(error)
       )
     }
   }
 
-  const groupModal = <Sheet open={showGroupModal} onClose={() => setShowGroupModal(false)} {...MEMBER_PICKER_SHEET} testId="create-group-modal" ariaLabel={ct('createGroup.title')}>
-    {showGroupModal ? (
-      <CreateGroupChatForm
-        initialSelectedIds={[...selectedContactIds]}
-        onClose={() => setShowGroupModal(false)}
-        onCreated={() => {
-          setShowGroupModal(false)
-          finishContactSelectionMode()
-          void refreshChats()
-        }}
-      />
-    ) : null}
-  </Sheet>
+  const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
+    onCreated={() => {
+      setShowGroupModal(false)
+      finishContactSelectionMode()
+      void refreshChats()
+    }} />
   const groupInviteJoinModal = groupInviteJoin ? (
     <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId}
       joinToken={groupInviteJoin.joinToken} onClose={() => setGroupInviteJoin(null)} />
@@ -892,9 +880,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         )
       }
       if (selectedSidebarContact) {
-        const isOwnedAgent =
-          selectedSidebarContact.type === 'agent' &&
-          selectedSidebarContact.owner_user_id === user?.id
+        const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
           const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
           const requestState = requestStateForAgent({
@@ -931,10 +917,10 @@ export const ContactsPanel = memo(function ContactsPanel({
                   不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
               <AgentContactProfileCard
                 contact={selectedSidebarContact}
-                onSwitchToChat={isOwnedAgent && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
-                onShare={isOwnedAgent ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
-                onSettings={isOwnedAgent ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
-                onDelete={isOwnedAgent ? () => handleRemoveContact(selectedSidebarContact) : undefined}
+                onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
+                onShare={owned ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
+                onSettings={owned ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
+                onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
                 requestState={requestState}
                 onRequest={() => requestAgent(selectedSidebarContact)}
                 onOpenGroup={commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}

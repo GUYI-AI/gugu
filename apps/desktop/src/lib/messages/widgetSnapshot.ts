@@ -1,5 +1,5 @@
 import { replica } from '../replica'
-import { widgetSnapshots } from '../widgetSnapshots'
+import { widgetSnapshots } from './widgetSnapshots'
 
 export const widgetSnapshotDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader()

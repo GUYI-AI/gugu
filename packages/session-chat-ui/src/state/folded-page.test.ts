@@ -47,6 +47,39 @@ function drawn(row: RenderUnit): unknown {
 }
 
 describe('a conversation laid out from a folded page', () => {
+  it('keeps the completed transcript visible when its group reply to the viewer is folded', () => {
+    const viewer = '00000000-0000-4000-8000-000000000042';
+    const fileId = '00000000-0000-4000-8000-000000000106';
+    const receipt = { type: 'artifact.ready', index: 0, kind: 'document', fileRef: { item_id: fileId },
+      filename: 'Recording transcript.md', mimeType: 'text/markdown', sizeBytes: 92 };
+    const transcribed = { ...send(5, ''), id: id(5, 'tool:transcription'), toolCallId: 'transcription',
+      title: 'mcp__gugu__transcribe_audio', tool: 'transcribe_audio', seq: 1,
+      rawOutput: JSON.stringify({ structuredContent: receipt }), outputText: JSON.stringify(receipt) };
+    const reply = { ...send(5, 'I published the Markdown transcript.'),
+      rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [`user:${viewer}`], text: 'I published the Markdown transcript.' }) };
+    const reopened = turn(5, [
+      { kind: 'message', id: id(5, 'message:u'), seq: 0, role: 'user', text: 'Transcribe the attached recording.' },
+      transcribed, reply, said(5, 'message:r', 'Recording transcript.md'),
+    ]);
+    const units = flattenTier([reopened], { ...ctx(false), settled: true, viewerId: viewer,
+      chatKind: () => 'group', chatName: () => 'Project' }, segmenters);
+    expect(units.filter(row => row.kind === 'agent-activity')).toHaveLength(1);
+    const bubble = units.findIndex(row => (row.data as { text?: string }).text === 'I published the Markdown transcript.');
+    expect(units[bubble]?.activityFold).toBeDefined();
+    const grids = units.filter(row => row.kind === 'turn-outputs');
+    expect(grids).toHaveLength(1);
+    expect(grids[0]).not.toHaveProperty('activityFold');
+    expect(grids[0]?.activityPinned).toBe(true);
+    // Open: under the process line, above the bubble. Folded: right under the exchange's own line.
+    const grid = units.indexOf(grids[0]!);
+    expect((units[grid - 1]?.data as { conversationPart?: string }).conversationPart).toBe('head');
+    expect(grid + 1).toBe(bubble);
+    const folded = units.filter(row => !row.activityFold);
+    expect(folded[folded.findIndex(row => row.kind === 'agent-activity') + 1]).toBe(grids[0]);
+    expect(grids[0]?.data).toMatchObject({ turnId: reopened.id, outputs: [{ kind: 'transcription', status: 'ready',
+      file: { filename: receipt.filename, href: `gugu-file://${fileId}`, sizeBytes: 92 } }] });
+  });
+
   it('is sent as less: steps, thoughts, deliveries from agents and sends to them are held', () => {
     expect(JSON.stringify(folded).length).toBeLessThan(JSON.stringify(conversation).length / 2);
     expect(folded.map(turnHeld)).toEqual([true, true, true, true]);

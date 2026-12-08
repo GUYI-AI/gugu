@@ -6,7 +6,7 @@ import {
   integrationPluginRegistry,
   type IntegrationCliMethod,
 } from '@gugu/session-plugins/integrations';
-import { readExtensionSkills } from '../../extensions/extension-skills';
+import { readAppSkills } from '../../agents/app-skills';
 import { cliLauncherDir } from './cli-paths';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
 import { cliToolRecipe, type CliToolRecipe } from './cli-tools';
@@ -111,7 +111,7 @@ export async function connectedCliSkills(
       onProblem(`integration ${integrationId}: command launcher is unavailable: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
-    skills.push(...readExtensionSkills(integrationId, installed.skillsDir, onProblem));
+    skills.push(...readAppSkills(integrationId, installed.skillsDir, onProblem));
   }
   return skills;
 }

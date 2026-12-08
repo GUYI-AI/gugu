@@ -14,35 +14,19 @@ import {
   type AgentWatchStatusMap,
 } from '@/lib/agent-wait/agent-watch-alerts'
 import * as sessionpageRpc from '../../components/session-watch/sessionpage-rpc'
-import { startSessionListSync } from '@/session/shared/remote-sessions/session-list-sync'
-import { registerDeviceSessionsRetry, retainDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { startSessionListSync } from '@renderer/lib/remote-sessions/session-list-sync'
+import { registerDeviceSessionsRetry, retainDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { workspaceDevices } from '../../components/session-watch/machine-list'
 import { announceAgentWait } from '@/lib/agent-wait/agent-wait-banner'
 
 /**
- * 「agent 在等你」的提醒 —— 挂在看管入口的**根**上，不是挂在某一条会话的时间线页上。
- * 只有停下来等你批准 / 回答才叫人(shouldNotify,与桌面、聊天同一份判据);做完、出错不叫(owner 10-30)。
- *
- * 原来的实现只在你**已经盯着那条会话**时才弹，恰好是最不需要提醒的场景：在机器列表、
- * 在会话列表、或者刚切走，全都不响。spec product spec 一期边界那条要的是
- * 「App 在前台或刚切走时提醒」。
- *
- * 两种到达方式，按屏幕在不在人眼前分：
- *   · 页面可见 → 应用内提示条。
- *   · 刚切走（页面还活着但不可见）→ 浏览器本地通知。
- * 本 hook 只处理存活页面的本地提醒；#3123 的系统推送由 android-push 统一登记。
- * 服务端确认后释放本地后台占用，后台展示由系统推送接管。
- *
- * 权限只在**用户动作之后**要一次（点开一条会话 = 他确实要看管它），且只要一次：
- * 一进 App 就弹权限框是最招人烦的那种，多数人会直接拒掉，然后这个功能永远用不了。
- * ⚠️ 要权限是**另一件事**，由 AgentWatchPage 在「点开一条会话」时单独触发
- * （requestAlertPermissionOnce）。❌ 别拿它去关订阅 —— 这里原来收一个 armed 参数，
- * 调用方传的是 `route.name !== 'machines'`，于是停在机器列表那一屏时整套订阅压根没建，
- * agent 干完了一声不响。owner 2026-09-15 实测撞上：桌面跑完一轮，手机停在「机器与会话」，
- * 通知栏空的。订阅的寿命 = App 登录着的寿命(挂在移动壳根上的 AgentWatchRoot),与你停在哪个 tab、哪一层无关。
+ * AgentWatchRoot 在登录期间订阅各机器，覆盖列表、会话和刚切到后台的页面（2026-09-15 实测）。
+ * 等批准或回答才提醒（2026-10-30）；前台显示应用内提示，存活的后台页面发本地通知。
+ * Android 系统推送确认后接管后台提醒（#3123）。权限由用户打开会话时单独请求。
  */
 /** 人此刻正盯着的那条会话:它的「在等你」页头已经写着,再弹提示条就是同一件事报两遍。 */
 
+// Root mounting matters: the old timeline-only subscription was silent when someone watched machine or session lists, exactly where they needed the alert.
 type AgentWatchFocus = { deviceId: string; sessionId: string } | null
 
 let watchFocus: AgentWatchFocus = null
@@ -67,19 +51,20 @@ function startWatchedDeviceSync(
     stops: Array<() => void>
   },
 ) {
+  const ownsSync = () => retryScope.current.ownerId === ownerId
   const sync = startSessionListSync(sessionpageRpc, deviceId, {
     onList: (result) => {
-      if (retryScope.current.ownerId !== ownerId) return
+      if (!ownsSync()) return
       updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false, connected: true })
       deliver(diffAlerts(statusRef.current[deviceId] ?? {}, result.sessions, watching(deviceId)))
       statusRef.current[deviceId] = statusMapOf(result.sessions)
     },
-    onLoading: (loading) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { loading }) },
-    onLink: (connected) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { connected }) },
-    onError: (error) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) }) },
+    onLoading: (loading) => { if (ownsSync()) updateDeviceSessions(deviceId, { loading }) },
+    onLink: (connected) => { if (ownsSync()) updateDeviceSessions(deviceId, { connected }) },
+    onError: (error) => { if (ownsSync()) updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) }) },
   })
   if (ownerId) stops.push(registerDeviceSessionsRetry(ownerId, deviceId, () => {
-    if (retryScope.current.ownerId !== ownerId || !retryScope.current.onlineIds.includes(deviceId)) throw new Error(mobileWorkspaceText('directory.deviceChanged'))
+    if (!ownsSync() || !retryScope.current.onlineIds.includes(deviceId)) throw new Error(mobileWorkspaceText('directory.deviceChanged'))
     sync.reconnect()
   }))
   return sync
@@ -92,12 +77,7 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
   const statusRef = useRef<Record<string, AgentWatchStatusMap>>({})
   const tRef = useRef(t)
   tRef.current = t
-  /**
-   * App 此刻在不在前台 —— 只用来压掉「人正盯着的那条会话」的重复提醒。
-   * ⚠️ ❌ 不要退回 `document.visibilityState` 了事:「后台守着」开着时前台服务会让页面在后台
-   * 仍自称 visible,于是切到后台反而被当成「在眼前」而漏报 —— 那正是这个功能要解决的场景。
-   * 宿主答不上来(浏览器、桌面)才退回 visibilityState:那些宿主没有前台服务,不会被骗。
-   */
+  // 只有真实前台会压掉当前会话的提示。Android 前台服务在后台仍可能报告页面 visible。
   const appActiveRef = useRef(true)
   useEffect(() => {
     if (platform.subscribeAppActive) {
@@ -181,29 +161,9 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
     stops.push(() => document.removeEventListener('visibilitychange', onVisible))
     stops.push(platform.subscribeAppForeground(reconnectAll, () => undefined))
 
-    return () => {
-      for (const stop of stops) stop()
-    }
+    return () => stops.forEach(stop => stop())
     // onlineIds 是每次渲染新建的数组，进依赖会让这个 effect 每帧重挂；key 是它的稳定投影。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ownerId, remotePush])
 }
 
-let nativeAlertPermissionAsked = false
-
-/** 用户已经做了动作（点进一台机器）之后要一次权限，且只要一次。 */
-export function requestAlertPermissionOnce(): void {
-  if (platform.systemPermissions.includes('notifications')) {
-    // 「只要一次」按本次启动算：拒过一次、系统还肯再弹的，下次启动再进机器时再问；
-    // 系统已经不肯弹的（blocked）就不问了，去「我的 → 权限」开（product spec）。
-    if (nativeAlertPermissionAsked) return
-    nativeAlertPermissionAsked = true
-    void platform.checkSystemPermission('notifications')
-      .then((state) => (state === 'prompt' ? platform.requestSystemPermission('notifications') : state))
-      .catch(() => undefined)
-    return
-  }
-  if (typeof Notification === 'undefined') return
-  if (Notification.permission !== 'default') return
-  void Notification.requestPermission().catch(() => undefined)
-}
