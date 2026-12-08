@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   AGENT_PRESENCE_EVENT_WINDOW_MS,
   getAgentPresenceSnapshot,
-  prewarmAgentPresence,
   refreshObservedAgentPresence,
   setPresenceBusContext,
   subscribeAgentPresence,
@@ -67,10 +66,11 @@ it('settles one batched read per identity, retaining distinct errors and valid v
     unknown: { status: 'unexpected' },
     malformed: { status: 'presence', presence: { agent_user_id: 'malformed' } },
   }))
-  prewarmAgentPresence(ids)
+  const unsubscribe = ids.map(id => subscribeAgentPresence(id, vi.fn()))
   await vi.waitFor(() => expect(getAgentPresenceSnapshot('ready')).toMatchObject({
     source: 'snapshot', error: null, payload: { modelName: 'Fixture model' },
   }))
+  for (const off of unsubscribe) off()
   expect(rpc).toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ids })
   expect(ids.slice(1).map(id => getAgentPresenceSnapshot(id)?.error)).toEqual([
     'Agent presence batch omitted missing',
@@ -104,8 +104,9 @@ it("defers a cooled agent's change until a listener observes it again", async ()
   const id = 'cooled'
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id) }))
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, '2026-11-27T02:00:00Z', 'After subscribing') }))
-  prewarmAgentPresence([id])
+  const first = subscribeAgentPresence(id, vi.fn())
   await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.source).toBe('snapshot'))
+  first()
   await refreshObservedAgentPresence([id])
   expect(rpc).toHaveBeenCalledOnce()
 

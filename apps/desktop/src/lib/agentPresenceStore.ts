@@ -351,25 +351,6 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
   return readable
 }
 
-// @@@3839 D — 让缓存在任何视图挂载**之前**就是暖的:会话列表一解析出它的 agent 成员就调这里,
-// 之后无论用户先点进哪个 tab,那些 agent 都已被观测过。预热只建立知识、不建立订阅,所以预热出来的
-// entry 一开始就是冷却态,照常受 TTL/容量约束。
-export function prewarmAgentPresence(agentUserIds: readonly string[]): void {
-  const now = Date.now()
-  for (const agentUserId of agentUserIds) {
-    if (!agentUserId) continue
-    const existing = entries.get(agentUserId)
-    if (existing) {
-      if (existing.cooledAt !== null) existing.cooledAt = now
-      continue
-    }
-    const entry = createEntry(agentUserId)
-    entry.cooledAt = now
-    void fetchSnapshot(entry, 'presence.prewarm')
-  }
-  evictCooledEntries()
-}
-
 function createEntry(agentUserId: string): Entry {
   const entry: Entry = {
     agentUserId,
