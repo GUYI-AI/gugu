@@ -148,7 +148,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
       <SoundWave size={19} />
     </Button></Hint>
     {portalTarget && (phase !== 'idle' || error) && createPortal(
-      <div className={`pointer-events-none absolute inset-x-2 ${deviceId ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-1.5`}>
+      <div className={`pointer-events-none absolute inset-x-2 ${deviceId ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-2`}>
         {phase !== 'idle' && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
           connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences}
           onMute={() => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) }}

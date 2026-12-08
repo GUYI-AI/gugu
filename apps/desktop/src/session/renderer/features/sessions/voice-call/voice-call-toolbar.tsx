@@ -26,13 +26,13 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
   const endLabel = translate('voice.call.end')
   return (
     <section data-voice-call-toolbar aria-label={translate('voice.call.start')} className="w-max max-w-full overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] shadow-lg">
-      <div className="flex items-center gap-1.5 px-2 py-1.5">
+      <div className="flex items-center gap-2 px-2 py-2">
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]"><SoundWave size={17} /></span>
-        <div className="min-w-0 px-1.5">
+        <div className="min-w-0 px-2">
           <span role="status" className="block truncate text-xs font-medium">{translate(connecting ? 'voice.call.connecting' : 'voice.call.active')}</span>
-          <div aria-hidden="true" className="mt-1 flex h-2 items-center gap-0.5 text-[var(--text-secondary)] motion-reduce:hidden">
+          <div aria-hidden="true" className="mt-1 flex h-2 items-center gap-px text-[var(--text-secondary)] motion-reduce:hidden">
             {[0.15, 0.4, 0.6, 0.85, 1, 0.65, 0.35, 0.2].map((weight, index) => (
-              <i key={index} className="w-0.5 rounded-full bg-current transition-[height]" style={{ height: 2 + 6 * level * weight }} />
+              <i key={index} className="w-[2px] rounded-full bg-current transition-[height]" style={{ height: 2 + 6 * level * weight }} />
             ))}
           </div>
         </div>
@@ -46,8 +46,8 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
           <input type="range" min={-25} max={50} step={5} value={preferences.rate} className="min-w-0 flex-1 accent-[var(--primary)]" onChange={event => onPreferences({ ...preferences, rate: event.currentTarget.valueAsNumber })} />
           <span className="w-10 text-right tabular-nums">{((100 + preferences.rate) / 100).toFixed(2)}×</span>
         </label>
-        <div className="mb-1.5 text-xs text-[var(--text-secondary)]" id={`${settingsId}-voices`}>{translate('voice.call.speaker')}</div>
-        <div role="group" aria-labelledby={`${settingsId}-voices`} className="grid grid-cols-2 gap-1.5">
+        <div className="mb-2 text-xs text-[var(--text-secondary)]" id={`${settingsId}-voices`}>{translate('voice.call.speaker')}</div>
+        <div role="group" aria-labelledby={`${settingsId}-voices`} className="grid grid-cols-2 gap-2">
           {voices.map(speaker => {
             const name = translate(`voice.call.${speaker}`)
             const selected = speaker === preferences.speaker
