@@ -97,6 +97,11 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
         // Rows above it that went during this step (a fold closed them, or they are no longer drawn).
         const gone = atStepStart.filter((p) => p.box.top < was.box.top && !now.some((o) => o.id === p.id));
         for (const p of gone) above.push(`${p.id} gone (${Math.round(p.box.height)}px)`);
+        // And what was above it and is now below it: a reorder, not a fold.
+        for (const p of atStepStart) {
+          const o = now.find((x) => x.id === p.id);
+          if (o && p.box.top < was.box.top && o.box.top > d.box.top) above.push(`${p.id} moved below it`);
+        }
         // The three folds the spec allows (§三 5) are judged as such; a trace that folds because an insert closed its
         // paragraph is not one of them (the spec names a run finishing), so it is reported under its own name.
         const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
@@ -114,7 +119,8 @@ it('display messages × timing: representative strings of every family, every pa
   for (const family of FAMILIES) {
     const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
     const picks = [...new Set(Array.from({ length: Math.min(PER_FAMILY, paths.length) }, (_, i) => Math.round((i * (paths.length - 1)) / Math.max(1, PER_FAMILY - 1))))];
-    for (const index of picks) {
+    const only = import.meta.env.VITE_RV_STRING as string | undefined;
+    for (const index of only ? paths.flatMap((p, i) => (p.join(' ') === only ? [i] : [])) : picks) {
       // The first variant (the record keeps a cut answer and names the turn): the browser measures pixels, not hand-overs.
       const variant = family.variants[0]!;
       const world = new World(variant);
