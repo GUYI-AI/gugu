@@ -40,7 +40,8 @@ async function fixture() {
       if (String(url).endsWith('/attachments/upload')) return json({ staging_key: 'staged', url: 'https://storage.invalid/put', fields: {}, max_bytes: 1024 })
       if (String(url).includes('/put')) return new Response('', { status: 200 })
       if (String(url).endsWith('/attachments/place')) return json({ item: { id: placedId, chat_id: JSON.parse(options.body).chat_id, filename: JSON.parse(options.body).file_name } })
-      if (String(url).endsWith('/attachments/share')) return json({ message: { id: JSON.parse(options.body).message_id, file_item_id: JSON.parse(options.body).item_id } })
+      // A send of its files, answered in order as the attachments service does.
+      if (String(url).endsWith('/attachments/share')) return json({ messages: JSON.parse(options.body).files.map((file) => ({ id: file.message_id, file_item_id: file.item_id })) })
       throw new Error('unexpected endpoint')
     } }),
   }
@@ -78,7 +79,7 @@ test('a file is put in the attachments folder (agent sender), then sent by refer
     const place = JSON.parse(fx.requests.find(([url]) => url.endsWith('/place'))[1].body)
     assert.deepEqual({ chat_id: place.chat_id, folder: place.folder, as_user_id: place.as_user_id }, { chat_id: chatId, folder: '附件', as_user_id: agent.agentUserId })
     assert.equal('read_only' in place, false)
-    const share = JSON.parse(fx.requests.find(([url]) => url.endsWith('/share'))[1].body)
+    const [share] = JSON.parse(fx.requests.find(([url]) => url.endsWith('/share'))[1].body).files
     assert.deepEqual({ item_id: share.item_id, sender_user_id: share.sender_user_id }, { item_id: placedId, sender_user_id: agent.agentUserId })
     assert.deepEqual(fx.requests.map(([url]) => route(url)).filter(Boolean), ['bytes', 'place', 'share'])
     assert.equal(sent.details.message_id, `msg:${share.message_id}`)

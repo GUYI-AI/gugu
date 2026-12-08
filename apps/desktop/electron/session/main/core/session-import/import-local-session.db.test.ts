@@ -134,6 +134,16 @@ describe('importLocalSession', () => {
         .toMatchObject({ recordPath: '/home/u/.claude/projects/-work-webapp/session.jsonl' });
     });
 
+    it('the group the person picked before importing is the agent\'s birth group; none picked, none given', async () => {
+      const params = { engine: 'claude-code' as const, providerSessionId: CLAUDE_SESSION,
+        filePath: '/home/u/.claude/projects/-work-webapp/session.jsonl', title: '标题', cwd: '/work/webapp' };
+      await importLocalSession({ ...params, birthGroup: { chatId: 'chat-imports', asTask: false } });
+      expect(lastCreateSessionParams().birthGroup).toEqual({ chatId: 'chat-imports', asTask: false });
+      await fixture.db.delete((await import('@main/db/schema')).sessions);
+      await importLocalSession(params);
+      expect(lastCreateSessionParams()).not.toHaveProperty('birthGroup');
+    });
+
     it('codex 会话把原会话 id 放在 sessionId 上，conversation id 另取（codex 靠 sessionId resume）', async () => {
       mocks.preview.mockResolvedValue(previewOf({ providerSessionId: CODEX_SESSION }));
 

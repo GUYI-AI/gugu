@@ -1348,15 +1348,6 @@ body.barcode-scanner-active #root {
   font-size: var(--font-title);
 }
 
-/* @@@1323-m5 加成员「+」按钮 hover（对标 SSOT `.gm-add:hover` L255）。inline 无法表达 :hover 故走类。 */
-.gg-gm-add {
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.gg-gm-add:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-
 /* @@@1787 触屏按压反馈：全 app 的行/按钮反馈原本只挂 :hover(onMouseEnter),触屏点按毫无响应。
    无 hover 能力的设备上按压给一档可感知底色；!important 压过内联 background。 */
 /* @@@state-ladder-mix (#2322) 2026-09-09:这条按压规则原本整个包在 `@media (hover: none)` 里,

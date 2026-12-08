@@ -15,8 +15,7 @@ import { readAgyAcpTier, readCachedAgyTier } from './acp-tier';
 import { readAntigravityCloudQuota } from './cloud-quota';
 
 /**
- * Antigravity 的「订阅」读数(product spec)。读的是终端版 `agy` 那条登录(能力里声明
- * `program: antigravity-cli`,宿主据此把 `ctx.cli` 解析成 `agy`)。
+ * Antigravity 的「订阅」读数(product spec)。读的是 `agy` 自己那条登录。
  *
  * 用量:直接问 agy 的 `/usage` 背后那个接口(见 ./cloud-quota.ts),不起 agy 的打印模式 —— 打印模式先过它自己的
  * 资格闸，被判地区不符的号直接退出，哪怕这个号在对话里照常能用。

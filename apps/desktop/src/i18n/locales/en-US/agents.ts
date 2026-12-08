@@ -166,12 +166,10 @@ export default {
       "enabling": "Enabling…",
       "external": "External sharing",
       "forward": "Forward to contact",
-      "forwarding": "Sending invitation…",
-      "noContacts": "No contacts",
       "open": "Scan or open the link",
       "openHint": "Anyone can chat with this Agent and add it to their message list",
+      "pickFriends": "Choose friends",
       "qrAlt": "External sharing QR code",
-      "search": "Search contacts",
       "title": "Share Agent",
     },
     "tasks": {

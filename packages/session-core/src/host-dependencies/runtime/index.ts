@@ -77,13 +77,4 @@ export {
   parseHarnessRuntimeVersion,
   type HarnessRuntimeIdentity,
 } from './harness-runtime-diagnostics';
-export {
-  agentProgramFor,
-  agentProgramsOf,
-  authProgramRole,
-  buildDescriptorFromProvider,
-  buildDescriptorsFromProvider,
-  type AgentProgram,
-  type AgentProgramPart,
-  type AgentProgramRole,
-} from '../descriptor-from-provider';
+export { buildDescriptorFromProvider } from '../descriptor-from-provider';

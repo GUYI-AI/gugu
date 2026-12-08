@@ -75,16 +75,7 @@ export const asClass = {
   shareTitle: 'gg-as-share-act-title !mb-4 text-[16px] font-semibold',
   shareSegment: 'gg-as-share-act-seg flex rounded-[var(--radius-xl)] bg-[var(--muted)] !mb-3 !p-[3px]',
   shareFwd: 'gg-as-share-act-fwd !px-0 !py-0',
-  shareSearch: 'gg-as-share-act-search !mb-1.5',
-  shareList: 'gg-as-share-act-list max-h-[260px] overflow-auto',
-  shareRow:
-    'gg-as-share-act-row flex cursor-pointer items-center gap-[11px] rounded-[var(--radius-xl)] !px-1.5 !py-[9px] hover:bg-[var(--hover)] active:bg-[var(--press)]',
-  shareAvatar:
-    'gg-as-share-act-av h-8 w-8 shrink-0 overflow-hidden rounded-[var(--radius-capsule)] bg-[var(--muted)]',
-  shareRowName: 'gg-as-share-act-row-name text-[length:var(--font-body)] font-[500]',
-  shareEmpty: 'gg-as-share-act-empty text-[length:var(--font-body)] text-[var(--muted-fg)] !px-0 !py-3',
   shareError: 'gg-as-share-act-error !mt-2 text-[length:var(--font-body)] text-[var(--danger-fg)]',
-  shareBusy: 'gg-as-share-act-busy !mt-2 text-[length:var(--font-body)] text-[var(--muted-fg)]',
   shareExt: 'gg-as-share-act-ext !px-0.5 !py-1.5',
   shareExtCard:
     'gg-as-share-act-se-card !mb-3 rounded-[var(--radius-xl)] border border-[var(--border)] text-center !p-[14px]',

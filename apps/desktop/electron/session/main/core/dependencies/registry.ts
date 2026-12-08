@@ -1,13 +1,12 @@
 import {
   CORE_DEPENDENCIES,
   type DependencyDescriptor,
-  buildDescriptorsFromProvider,
+  buildDescriptorFromProvider,
 } from '@gugu/session-core/deps/runtime';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 
-/** 一个插件可能是几行:主程序 + 伴随程序(#6335,见 `buildDescriptorsFromProvider`)。 */
 function buildAgentDependencies(): DependencyDescriptor[] {
-  return pluginRegistry.getAll().flatMap(buildDescriptorsFromProvider);
+  return pluginRegistry.getAll().map(buildDescriptorFromProvider);
 }
 
 const DEPENDENCIES: DependencyDescriptor[] = [

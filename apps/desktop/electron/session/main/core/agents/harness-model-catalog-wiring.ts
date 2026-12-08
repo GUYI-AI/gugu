@@ -171,7 +171,6 @@ export async function resolveHarnessModelCatalogSpawn(
   }
   const spawn = acp.buildSpawn({
     cwd,
-    programs: runContext.programs,
     env: agentEnv,
     cli,
     ...(probePlatform ? { platform: probePlatform } : {}),

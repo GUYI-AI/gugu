@@ -2,7 +2,6 @@ import { notify } from '@/lib/notices';
 import { PhoneAttachmentMenuBar } from '@/mobile/composer/PhoneAttachmentMenuBar';
 import { messageForUser } from '@/lib/userFacingError';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
-import { MAX_ATTACHMENT_BYTES } from "@gugu/session-core/session-record/contract";
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
 import { SessionUiTheme } from "@/components/sessionpage/SessionUiTheme";
 import { useLocale } from "@/i18n";
@@ -377,7 +376,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
       previewUrl: file ? previews.current.get(file) : undefined,
       state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
       meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
-      cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
+      cancelable: true, retryable: failed && !!file };
   });
   const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
     void composer.addAttachment(picked.file).catch((error: unknown) => {

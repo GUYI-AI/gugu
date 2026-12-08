@@ -132,11 +132,19 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
 
 type ChatItemLookup = (id: string) => OutboxItem<ChatSend> | undefined
 
+/** Another file of this row's send is still being prepared (its bytes declared, or a forward's copies still being queued). */
+function sendStillPreparing(outbox: Outbox, item: OutboxItem<ChatSend>): boolean {
+  const group = item.payload.preview?.send_group_id
+  return !!group && (outbox.items() as OutboxItem<ChatSend>[]).some(other => other.id !== item.id && other.kind === CHAT_MESSAGE
+    && other.lane === item.lane && other.payload.preview?.send_group_id === group && other.payload.uploading && other.state !== 'failed')
+}
+
 function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => void {
   return outbox.register<ChatSend, unknown>({
     name: CHAT_MESSAGE,
     lane: (send) => `chat:${send.chatId}`,
-    ready: (item) => !item.payload.uploading,
+    // gugu#4903 A file of a send waits while another file of it is still being prepared: the send is written together.
+    ready: (item) => !item.payload.uploading && !sendStillPreparing(outbox, item),
     timeoutMs: (item) => item.payload.operation?.kind === 'nativeAttachment' ? NATIVE_PUBLICATION_MS : OUTBOX_TIMEOUT_MS,
     prepare: deps.prepare && (async (item) => {
       const record = recordOf(item)

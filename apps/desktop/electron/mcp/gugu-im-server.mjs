@@ -33,7 +33,7 @@ import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widg
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -3206,21 +3206,26 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   const { caption, ...each } = meta
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
-  const sent = []
+  // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
+  // receives the whole send at once.
+  const files = []
   for (const [index, entry] of args.files.entries()) {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    const message = await shareAttachment(await deps.attachmentsEndpoint(), {
+    files.push({ item, share: {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
-    }).catch(refused)
+    } })
+  }
+  const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
+  const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
     const { folder, card } = sentAttachmentFields(message)
-    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...folder, ...card })
-  }
+    return { message_id: message.id, file_name: attachmentNameOf(message) ?? files[index].item?.filename, ...folder, ...card }
+  })
   // The send is known by its last file's message, which carries the caption.
   const id = sent.at(-1).message_id
   const delivery = await readSendReceipt(deps, chatId, id, true)

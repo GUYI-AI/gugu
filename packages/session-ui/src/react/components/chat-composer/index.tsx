@@ -298,7 +298,7 @@ export function ChatComposer(props: ChatComposerProps) {
 function useComposerInteraction(props: ChatComposerProps) {
   const {
     mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
-    canSubmit: hostCanSubmit, onSubmitWhileWorking, attachments = [],
+    canSubmit: hostCanSubmit, onSubmitWhileWorking, onStop, attachments = [],
     inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
     onFilesDropped, onDataDropped, dataDropTypes,
   } = props;
@@ -319,7 +319,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
   const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
-    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
+    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string) => submitComposerText(text, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,

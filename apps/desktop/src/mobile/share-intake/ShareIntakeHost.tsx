@@ -1,10 +1,8 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { createSelectStore, useSelect } from '../../lib/selectStore'
 import { platform } from '../../platform'
 import type { IncomingShare } from '../../platform/types'
-import { useTranslation } from 'react-i18next'
-import { Sheet } from '../../components/ui/Sheet'
-import { ShareIntakeContent } from './ShareIntakeSheet'
+import { ShareIntakeSheet } from './ShareIntakeSheet'
 
 /**
  * 别的 App 分享给咕咕的入口(product spec),挂在登录后的整棵树上。
@@ -15,15 +13,16 @@ import { ShareIntakeContent } from './ShareIntakeSheet'
 const pending = createSelectStore<IncomingShare | (() => void) | null>(null)
 
 export function ShareIntakeHost({ active }: { active: boolean }) {
-  const { t } = useTranslation('messaging')
   const share = useSelect(pending, (value) => value, Object.is)
   useEffect(() => {
     if (!active || !platform.subscribeIncomingShares) return
     return platform.subscribeIncomingShares((incoming) => pending.set(incoming))
   }, [active])
-  const done = useCallback((afterClose?: () => void) => pending.set(afterClose ?? null), [])
+  // Closing keeps the sheet (and the share it shows) until it has gone; then the chat opens, if one was picked.
+  const done = useCallback((afterClose?: () => void) => pending.set(afterClose ?? (() => {})), [])
   const incoming = share && typeof share !== 'function' ? share : null
-  return <Sheet open={incoming !== null} onClose={done} onClosed={() => { if (typeof share === 'function') { share(); pending.set(null) } }} fullScreenMobile testId="share-intake-sheet" ariaLabel={t('shareIntake.title')}>
-    {incoming ? <ShareIntakeContent share={incoming} onDone={done} /> : null}
-  </Sheet>
+  const shown = useRef<IncomingShare | null>(null)
+  if (incoming) shown.current = incoming
+  return share && shown.current ? <ShareIntakeSheet share={shown.current} open={incoming !== null} onDone={done}
+    onClosed={() => { if (typeof share === 'function') { share(); pending.set(null) } }} /> : null
 }

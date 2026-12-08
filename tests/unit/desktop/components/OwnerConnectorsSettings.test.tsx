@@ -45,7 +45,7 @@ beforeEach(() => {
   publishRendererSession('SIGNED_IN',{ user: { id: `owner-${sequence}` },access_token: 'fixture' } as Session)
 })
 afterEach(() => { harness.cleanup(); client.clear(); publishRendererSession('SIGNED_OUT',null) })
-const render = (allowed = true,marketQuery?: string) => renderWithAppProviders(harness,createElement(QueryClientProvider,{ client },createElement(ConnectionMutationContext,{ value: allowed },createElement(OwnerConnectorsSettings,{ route: { mode: 'owner',epoch: '1',phase: 'stable',acceptingNewOperations: true },marketQuery }))),{ auth: { id: `owner-${sequence}` } })
+const render = (allowed = true,marketQuery?: string) => renderWithAppProviders(harness,createElement(QueryClientProvider,{ client },createElement(ConnectionMutationContext,{ value: allowed },createElement(OwnerConnectorsSettings,{ route: { mode: 'owner',epoch: '1',phase: 'stable',acceptingNewOperations: true },deviceId: null,marketQuery }))),{ auth: { id: `owner-${sequence}` } })
 const q = (id: string) => harness.container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
 
 describe('owner connection settings without an assistant or native host', () => {

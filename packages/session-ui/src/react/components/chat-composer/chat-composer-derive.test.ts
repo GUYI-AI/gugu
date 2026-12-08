@@ -4,7 +4,7 @@ import { composerPlaceholder, composerSubmitState, optionItems, selectedAgentVie
 const translate = (key: string) => `<${key}>`;
 const submit = (over: Partial<Parameters<typeof composerSubmitState>[0]> = {}) => composerSubmitState({
   hasText: false, attachmentCount: 0, hostCanSubmit: undefined, phoneActions: undefined, phoneSubmitting: false,
-  submitsWhileWorking: false, isWorking: false, ...over,
+  submitsWhileWorking: false, isWorking: false, stoppable: true, ...over,
 });
 
 describe('optionItems', () => {
@@ -59,6 +59,9 @@ describe('composerSubmitState', () => {
   });
   it('no Stop while idle', () => {
     expect(submit({ isWorking: undefined }).showStop).toBeUndefined();
+    // Occupied but with nothing a stop reaches (an input still on its way): no stop, Send stays.
+    expect(submit({ isWorking: true, stoppable: false }).showStop).toBe(false);
+    expect(submit({ isWorking: true, submitsWhileWorking: true, stoppable: false }).showStop).toBe(false);
   });
 });
 

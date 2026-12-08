@@ -13,6 +13,8 @@ import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigatio
 import { SessionSettingsSection } from '@/components/sessionpage/SessionSettingsSection'
 import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from './PhoneMarketConnectorCatalog'
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
+import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 
 type Props = {
   mode: PhoneConnectorCatalogMode
@@ -37,15 +39,11 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
   useSettingsDetail(selected ? `market-connector:${selected.id}` : null, selected?.name ?? t('phoneMarket.connectors'), close)
   const deviceId = mode === 'installed' ? installedDeviceId : selected ? target : null
   return <div className="phone-market">
-    {selected && mode === 'market' && devices.length > 0 && <label className="phone-market-device">
+    {selected && mode === 'market' && devices.length > 0 && <div className="phone-market-device">
       {t('phoneMarket.device')}
-      <select aria-label={t('phoneMarket.device')} value={target ?? ''} onChange={event => setTarget(event.currentTarget.value || null)}>
-        <option value="">{t('phoneMarket.accountConnections')}</option>
-        {devices.map(device => (
-          <option key={device.device_id} value={device.device_id} disabled={!device.is_online}>{device.label || device.hostname}</option>
-        ))}
-      </select>
-    </label>}
+      <MachinePicker selectedId={target ?? ''} onSelect={id => setTarget(id || null)} machines={devices.map(machineChoiceFromDevice)}
+        account={{ id: '', label: t('phoneMarket.accountConnections') }} />
+    </div>}
     <SessionSettingsSection section="connectors" key={JSON.stringify([selected?.id, deviceId])} context={{
       connectionRoute: route,
       connectionDeviceId: deviceId,

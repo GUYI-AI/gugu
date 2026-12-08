@@ -5,9 +5,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { app, clipboard, nativeImage } from 'electron';
-import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract';
+import { MAX_DROPPED_BLOB_BYTES } from '@gugu/session-core/session-record/contract';
 
-const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
 const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
 export const DROPPED_BLOB_DIRECTORY_NAME = 'gugu-dropped-blobs';
 export const DROPPED_BLOB_MAX_AGE_MS = 24 * 60 * 60 * 1000;

@@ -11,7 +11,7 @@ import { useChatStore, useTextDraftStore, ChatStoreProvider } from '../../../../
 import { chat, chatStore, clickElement, device } from '../../../support/testHarness'
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
-import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
+import { ShareIntakeSheet } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
@@ -208,10 +208,10 @@ describe('chat editor draft writes', () => {
     const shared = new File(['shared'], 'shared.txt')
     const onDone = vi.fn()
     await renderWithAppProviders(harness, <><Actions /><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <ShareIntakeContent share={{ text: 'shared text', files: [shared], failures: [] }} onDone={onDone} /></>,
+      <ShareIntakeSheet share={{ text: 'shared text', files: [shared], failures: [] }} open onDone={onDone} onClosed={() => {}} /></>,
     { chat: { chats: [chat({ id: 'chat', name: 'Share target', kind: 'group' })], drafts: { chat: 'old snapshot' } } })
     await act(async () => { writeComposer(input(), 'live phone input') })
-    const target = [...harness.container.querySelectorAll<HTMLElement>('[role="button"], button')].find((button) => button.textContent?.includes('Share target'))!
+    const target = [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].find((row) => row.textContent?.includes('Share target'))!
     await clickElement(target)
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()

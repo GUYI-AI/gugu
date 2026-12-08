@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import type { AcpBridgeSource } from '@gugu/session-core/agents/plugins';
-import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
+import type { AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { appRuntimeEntryPath } from '@main/worker-manifest';
 import { resolveClaudeBridgeEntry, type BridgeWait } from './claude-bridge';
@@ -38,7 +38,7 @@ const realDeps: BridgeResolveDeps = {
  */
 export async function resolveHostAcpAdapterEntry(
   providerId: string,
-  role: AgentProgramRole,
+  role: AgentRunRole,
   cli: AgentRunContext['cli'],
   env: Record<string, string>,
   wait?: BridgeWait

@@ -127,7 +127,11 @@ export interface MessageItem {
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   /** Authorized pinned-file display metadata; original reads still use the file resolver. */
   file_metadata?: FileMetadata | null
-  /** Local sending preview only; committed dimensions come from the verified file metadata. */
+  /**
+   * The image's pixel size as this reader knows it: measured when it was picked to send, else as the file's metadata last
+   * named it. A row whose metadata the server left unresolved (a channel row written by a server job) keeps it, so the
+   * places drawn for the image never change (mergeMessageState).
+   */
   image_dimensions?: { width: number; height: number }
   /** #2581 Files sent at once: the rows of one send share this id and are one message on screen. */
   send_group_id?: string | null
@@ -158,6 +162,8 @@ export interface MessageItem {
   local_send_error?: string | null
   local_send_retryable?: boolean
   /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
+  /** Sender-device place of this file in its send (0-based), kept after confirmation: the album keeps one order while its rows confirm. */
+  local_send_index?: number
   local_timeline?: { afterSeq: number; createdAt: string }
   /** A new-agent card drawn from its send before the host writes it (@@@pending-agent-card); the host's row of this id takes over; its harness when known. */
   local_agent_card?: true | string

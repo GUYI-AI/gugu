@@ -24,6 +24,11 @@ export function getSessionLocaleSnapshot() {
 
 export const subscribeSessionLocale = subscribeLocale;
 
+/** Whether a string the host sent is one of our message keys (the host speaks in keys; a harness's own words are not). */
+export function isSessionMessageKey(value: string): value is SessionMessageKey {
+  return Object.hasOwn(enUSMessages, value);
+}
+
 export function translateSessionMessage(
   messageKey: SessionMessageKey | string,
   values: SessionMessageValues = {}
