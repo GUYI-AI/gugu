@@ -156,6 +156,7 @@ const fallbackMessages = {
   'transcript.startWord.engine': 'starting engine',
   'transcript.startWord.session': 'opening session',
   'transcript.sending': 'Sending',
+  'transcript.waitingToReceive': 'Waiting to be received',
   'transcript.waitingHostOffline': 'Machine offline',
   'transcript.waitingHostNotReady': 'Machine not ready',
   'transcript.waitingSendInterrupted': 'Send interrupted',

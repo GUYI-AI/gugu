@@ -125,7 +125,8 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
 /**
  * What a person sees of an input's delivery: only whether they must act now (owner: sending, delivered, failed).
  * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
- * its own, and draws one ring whatever the reason.
+ * its own. The bubble draws that as a ring, except `receiving` (the host has it, the agent has not taken it in): three
+ * dots (`InputSendStatus`).
  */
 export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
   if (!status) return null;
