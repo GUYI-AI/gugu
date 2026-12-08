@@ -274,14 +274,15 @@ describe('useMessageFilePreview', () => {
     expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('fresh content')
   })
 
-  // Its bytes may be read once to see whether they are text (messageFilePreviewUnknownText.test.tsx); it is never run.
-  it('an image tab (an older layout kept it, or the session page shows one) reads nothing: its next step is the image viewer', async () => {
+  it('an image tab (an agent opened it with open_in_tab) draws the picture; a click on it opens the image viewer', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo')
+    bytesMocks.attachmentBytes.mockResolvedValue({ status: 'ready', blob: new Blob(['png']) })
     const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'url', url: 'https://files.test/photo.png' } }
     await act(async () => { root.render(React.createElement(MessageFilePreview, { file: image, onClose() {} })) })
-    expect(container.querySelector('[data-kind]')?.getAttribute('data-kind')).toBe('image')
-    expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="message-file-preview-open-viewer"]')!.click())
+    await vi.waitFor(() => expect(container.querySelector<HTMLImageElement>('[data-testid="message-file-preview-image"]')?.getAttribute('src')).toBe('blob:photo'))
+    act(() => container.querySelector<HTMLImageElement>('[data-testid="message-file-preview-image"]')!.click())
     expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, 'photo.png', undefined)
+    createObjectURL.mockRestore()
   })
 
   it('shows unsupported file details without executing it', async () => {
