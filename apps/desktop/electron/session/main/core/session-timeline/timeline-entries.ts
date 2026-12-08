@@ -213,17 +213,19 @@ function rowCreatedAt(row: SessionRow): number | null {
 }
 
 /**
- * 这个人发出去的第一句话:还没投出去的首轮,或者建会话时记下的那句(`firstUtterance`)。
- * 聊天腿的第一句一进会话就是它的第一条 pending 行,各端从那一行画它(连同发送、启动、失败的状态);
- * 会话还没跑过时,它的 pending 行只可能是这第一句 —— 不管它是怎么进来的:建会话时排进去的首轮
- * (`<id>:creation:0` 或创建面铸的 id),还是先建会话、再当普通消息发的那句(带文件的首轮,
- * use-create-session-callback 的 `filesAfterCreation`,id 是那次发送自己的)。所以有 pending 行,
- * 替身就 ❌ 再带一份,否则同一句话会画成两个气泡。终端腿没有 pending 行,替身照带。
+ * The person's first message, said by the stand-in only while nothing else draws it. On a chat leg the creation queue
+ * (`initialQueue`) becomes its first pending row at launch (`<id>:creation:0` or the id its creation surface minted), and
+ * every end draws it from that row: so with a pending row the stand-in ❌ says it again. Words recorded without a creation
+ * queue (a first turn with files: use-create-session-callback `filesAfterCreation`, the phone's alike) are sent afterwards
+ * as an ordinary input under the same id: until an agent session exists nothing has taken them, and their sender's own
+ * copy draws them. ❌ The stand-in saying them then: as a finished turn under that id, the sending page reads its first
+ * turn as already run and its status line steps back (gd#2493). A terminal leg has no pending rows: its stand-in says it.
  */
 function firstMessageOf(row: SessionRow): string | null {
   const session = mapSessionRowToSession(row);
-  const text = session.initialQueue?.[0]?.text ?? session.firstUtterance ?? null;
-  if (!text || session.runtime !== 'acp') return text;
+  const chat = session.runtime === 'acp';
+  const text = session.initialQueue?.[0]?.text ?? (chat && !session.providerSessionId ? null : session.firstUtterance) ?? null;
+  if (!text || !chat) return text;
   return sessionLife().read(row.id).pending.items.length > 0 ? null : text;
 }
 
