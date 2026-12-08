@@ -181,7 +181,7 @@ function useUserMessageContent(
     if (!ctx) return props.data.text;
     return parse(ctx).map(blockPlainText).join('\n\n');
   };
-  return { streamAnimation, sent, stack, fullContentH, plainText };
+  return { streamAnimation, bodies, sent, stack, fullContentH, plainText };
 }
 
 function useUserMessageDimensions(
@@ -343,7 +343,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
   const props = cardProps.message;
   const {
     setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
-    vars, streamAnimation, stack, sent, mCtx, innerWidth, showStop, commands, translate,
+    vars, streamAnimation, stack, bodies, sent, mCtx, innerWidth, showStop, commands, translate,
   } = cardProps.state;
   return (
     <div

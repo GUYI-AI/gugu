@@ -881,7 +881,7 @@ function contextFacts(
   context: NonNullable<Parameters<typeof buildAgentDeliveryEnvelope>[6]>,
   isSessionDirect: boolean,
   systemSender: boolean,
-): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
+): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'annotationContext' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
   return {
     listenMode: context.listenMode ?? null,
     replyTo: input.replyTo
