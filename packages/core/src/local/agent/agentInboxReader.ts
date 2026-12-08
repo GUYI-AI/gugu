@@ -41,8 +41,8 @@ import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
 import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { replyFailureResetAt, replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
-import { turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
+import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
+import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
@@ -358,7 +358,7 @@ type DisclosureRow = {
   quotaResetAt?: number
   /** The agent's own error, carried on an unclassified (`generic`) failure. */
   detail?: string
-  /** The people who asked the agent in this batch (`addressedSenders`): the row answers them, one window each. */
+  /** The people who asked the agent in this batch (`addressedSenders`): the row answers each of them once. */
   addressed?: readonly AddressedSender[]
 }
 
@@ -426,12 +426,14 @@ function disclosureMessageId(key: string): string {
 
 /**
  * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
- * id, fixed text and marker, in the source's thread, addressed to the people it answers (`answered`). Answering one
- * message, it quotes it; the backend keeps that reference out of Agent routing.
+ * id, fixed text and marker, in the source's thread, addressed to the people of this batch who asked (`addressed`).
+ * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
+ * each failed batch answers its own askers, so a person who asks three times gets three answers.
  * An unclassified failure also says the agent's own error, unfiltered (owner 12-05: no redaction).
  */
-export function deliveryDisclosureMessage(input: DisclosureRow, answered: readonly AddressedSender[] = []) {
+export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
+  const answered = input.addressed ?? []
   const reset = input.quotaResetAt
   return {
     id,
@@ -448,55 +450,10 @@ export function deliveryDisclosureMessage(input: DisclosureRow, answered: readon
 }
 
 /**
- * What the agent already answered in this place since its last real reply (the incident; the cloud timeline is its record,
- * also across a host restart, and only the agent's own later reply ends it): whom it told, for this reason and reset time.
- */
-async function answeredInIncident(input: DisclosureRow, accessToken: string): Promise<{ any: boolean; userIds: Set<string> }> {
-  const query = new URLSearchParams({
-    select: 'id,content,content_type,sender_user_id,client_message_id,to_user_ids',
-    chat_id: `eq.${input.chatId}`, sender_user_id: `eq.${input.agentUserId}`,
-    thread_root_id: input.threadRootId ? `eq.${input.threadRootId}` : 'is.null',
-    deleted_at: 'is.null', retracted_at: 'is.null', is_whisper: 'eq.false',
-    or: '(content_type.neq.system,client_message_id.like.turn-failure:*)', order: 'seq.desc', limit: '50',
-  })
-  const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages?${query}`, {
-    headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Accept-Profile': 'chat' },
-  })
-  if (!response.ok) throw new Error(`turn-failure incident read failed: HTTP ${response.status}`)
-  const rows = await response.json() as Array<Parameters<typeof turnFailureReason>[0] & { content: string | null; to_user_ids: string[] | null }>
-  if (!Array.isArray(rows)) throw new Error('turn-failure incident read returned no row list')
-  const answered = { any: false, userIds: new Set<string>() }
-  for (const row of rows) {
-    const reason = turnFailureReason(row)
-    if (!reason) break
-    if (reason !== input.reason || replyFailureResetAt(row.content) !== input.quotaResetAt) continue
-    answered.any = true
-    for (const userId of row.to_user_ids ?? []) answered.userIds.add(userId)
-  }
-  return answered
-}
-
-/**
  * 披露:稳定 id 直插 system 行(409 = 已披露过,幂等命中)。无 command lease。
  * 也是 [[device-command-runtime]] 对「无人持有的 agent」终态显形(#5041)用的同一条写口——聊天里对用户可见的失败只有这一种形状。
  */
 export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToken: string): Promise<void> {
-  let answered = input.addressed ?? []
-  if (failureAnswersSender(input.reason)) {
-    // One answer per person, place and limit window: a person who asks again while the agent still cannot reply has been told.
-    try {
-      const told = await answeredInIncident(input, accessToken)
-      if (answered.length ? answered.every(sender => told.userIds.has(sender.userId)) : told.any) {
-        log.info({ agentUserId: input.agentUserId, chatId: input.chatId, reason: input.reason }, 'turn failure already answered in this window')
-        return
-      }
-      answered = answered.filter(sender => !told.userIds.has(sender.userId))
-    } catch (error) {
-      // An uncertain incident must not hide the failure from the chat.
-      log.warn({ agentUserId: input.agentUserId, chatId: input.chatId, err: errorText(error) },
-        'turn-failure incident read failed; posting the failure to everyone it answers')
-    }
-  }
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages`, {
     method: 'POST',
     headers: {
@@ -506,7 +463,7 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
       'Accept-Profile': 'chat',
       'Content-Profile': 'chat',
     },
-    body: JSON.stringify(deliveryDisclosureMessage(input, answered)),
+    body: JSON.stringify(deliveryDisclosureMessage(input)),
   })
   if (response.ok || response.status === 409) return
   throw new Error(`turn-failure disclosure insert failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
@@ -1391,7 +1348,7 @@ async function discloseBatchFailure(
       await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason, quotaResetAt, detail,
         addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
       })
-      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat (posted, or already answered in this window)')
+      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat')
     } catch (error) {
       said = false
       log.error(

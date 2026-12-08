@@ -12,14 +12,15 @@ function reply(id: string, seq: number, extra: Partial<MessageItem> = {}) {
   return message({ id, seq, chat_id: 'group', sender_user_id: 'agent', is_mine: false, content_type: 'text', ...extra })
 }
 
-describe('one group reply per unresolved Agent failure incident', () => {
-  it('moves the merged failure after intervening members and keeps only its newest time/cause', () => {
-    const rows = [failure('first', 1), reply('other', 2, { sender_user_id: 'human' }), failure('second', 3, 'quota')]
-    const projected = projectTurnFailureMessages(rows)
-    expect(projected.map(row => row.id)).toEqual(['other', 'second'])
-    expect(projected[1]).toMatchObject({ client_message_id: turnFailureMarker('second', 'quota'), reply_to_message_id: null, turnFailure: { count: 2, recovered: false } })
-    expect(rows[0]!.reply_to_message_id).toBe('source')
-    expect(projectTurnFailureMessages(structuredClone(rows))).toEqual(projected)
+describe('Agent reply failures, one row per answered question', () => {
+  it('never folds: the same person asking three times keeps three answers, each with its own quote', () => {
+    const rows = [1, 2, 3].map(n => failure(`f${n}`, n * 2, 'quota', { to_user_ids: ['a'], reply_to_message_id: `ask${n}` }))
+    const projected = projectTurnFailureMessages([rows[0]!, reply('other', 3, { sender_user_id: 'human' }), rows[1]!, rows[2]!])
+    expect(projected.map(row => [row.id, row.turnFailure ? row.reply_to_message_id : '-', row.turnFailure])).toEqual([
+      ['f1', 'ask1', { count: 1, recovered: false }], ['other', '-', undefined],
+      ['f2', 'ask2', { count: 1, recovered: false }], ['f3', 'ask3', { count: 1, recovered: false }],
+    ])
+    expect(projectTurnFailureMessages(structuredClone(rows))).toEqual(projectTurnFailureMessages(rows))
   })
 
   it.each(['quota', 'modelUnavailable', 'authentication', 'rateLimited', 'network', 'timeout'] as const)('collapses %s only when the same Agent successfully replies', reason => {

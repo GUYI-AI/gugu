@@ -8,9 +8,7 @@ type TurnFailureMessage = MessageItem & { turnFailure?: TurnFailureGroup }
 
 /** Render-only grouping. The stored rows, markers and retry command identities are untouched. */
 export function projectTurnFailureMessages(messages: readonly MessageItem[]): TurnFailureMessage[] {
-  const rows: Array<TurnFailureMessage | null> = []
-  // Per agent and place, one folded row per set of people it answered: each person's answer keeps its own quote.
-  const incidents = new Map<string, Map<string, number>>()
+  const rows: TurnFailureMessage[] = []
   const consecutive = new Map<string, { line: string; index: number }>()
   const pending = new Map<string, number[]>()
   for (const message of messages) {
@@ -18,15 +16,9 @@ export function projectTurnFailureMessages(messages: readonly MessageItem[]): Tu
     const key = JSON.stringify([line, message.sender_user_id])
     const reason = message.retracted_at ? null : turnFailureReason(message)
     if (isReplyFailure(reason)) {
-      const answered = incidents.get(key) ?? new Map<string, number>()
-      const to = JSON.stringify([...(message.to_user_ids ?? [])].sort())
-      const previous = answered.get(to)
-      const count = previous === undefined ? 1 : rows[previous]!.turnFailure!.count + 1
-      // Keep the latest position and timestamp, even when someone else spoke.
-      if (previous !== undefined) rows[previous] = null
-      answered.set(to, rows.length)
-      incidents.set(key, answered)
-      rows.push({ ...message, ...(count > 1 ? { reply_to_message_id: null } : {}), turnFailure: { count, recovered: false } })
+      // Each reply failure answers its own question: shown as its own row, with its quote, never folded.
+      pending.set(key, [...(pending.get(key) ?? []), rows.length])
+      rows.push({ ...message, turnFailure: { count: 1, recovered: false } })
       continue
     }
     if (reason && !agentFailureNeedsModelChoice(reason) && reason !== 'notAdmitted' && reason !== 'undelivered') {
@@ -46,15 +38,11 @@ export function projectTurnFailureMessages(messages: readonly MessageItem[]): Tu
     if (message.content_type !== 'system') {
       for (const [entry, group] of consecutive) if (group.line === line) consecutive.delete(entry)
       if (!message.retracted_at && message.seq > 0 && message.local_send_state !== 'failed' && message.local_send_state !== 'sending') {
-        for (const incident of incidents.get(key)?.values() ?? []) {
-          rows[incident]!.turnFailure = { ...rows[incident]!.turnFailure!, recovered: true }
-        }
-        incidents.delete(key)
         for (const index of pending.get(key) ?? []) rows[index]!.turnFailure = { ...rows[index]!.turnFailure!, recovered: true }
         pending.delete(key)
       }
     }
     rows.push(message)
   }
-  return rows.filter((row): row is TurnFailureMessage => row !== null)
+  return rows
 }

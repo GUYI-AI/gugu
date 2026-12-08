@@ -1869,14 +1869,13 @@ describe('a failure notice from another agent reaches the agent whose message it
   })
 
   it('writes a new notice under a UUID derived from its key; its marker still names it and links reach it', async () => {
-    // The incident read finds nothing said yet, so both posts go out: the stable id keeps them one row.
-    const post = vi.fn<typeof fetch>(async (_raw, options) => options?.method === 'POST' ? new Response('', { status: 201 }) : Response.json([]))
+    const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)
     try {
       const row = { agentUserId: OTHER_AGENT, chatId: CHAT, key: NOTICE, threadRootId: null, reason: 'quota' as const }
       await postDeliveryDisclosureRow(row, 'test-token')
       await postDeliveryDisclosureRow(row, 'test-token')
-      const [first, second] = post.mock.calls.filter((call) => call[1]?.method === 'POST').map((call) => JSON.parse(call[1]!.body as string))
+      const [first, second] = post.mock.calls.map((call) => JSON.parse(call[1]!.body as string))
       expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
       expect(second.id).toBe(first.id)
       expect(parseSystemNotice({ id: first.id, content_type: 'system', sender_user_id: OTHER_AGENT, client_message_id: first.client_message_id }))
