@@ -11,6 +11,10 @@
  * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3. The runtime moves to its next turn on
  * its own clock, so the record can open a turn the runtime has not reached.
  *
+ * A delivery's copy can also never come (a lost echo: the line is not written). Per run fast-check may pick one delivery
+ * alone on its line to be lost: the record never gets that line, and the host lets its row go after dispatch without it
+ * (the case #4855 fixed: a spinner left on a delivery the host settled and the record never copied).
+ *
  * RV_RECORD=<path> writes the moves the run walked (edge, count, first example) for review into the edge table.
  * Rules in REPORT print their first finding per record and stay green until reproduced in the product (see the PR body).
  */
@@ -100,7 +104,8 @@ afterAll(() => {
 });
 
 /** `runtime`: which of the record's turns (by order) the runtime says is running; past the last one = none running. */
-type Model = { read: number; rows: Row[]; runtime: number };
+/** `lost`: the delivery (index into `sent`) whose copy never comes this run, or -1. */
+type Model = { read: number; rows: Row[]; runtime: number; lost: number };
 type Real = {
   name: string; record: DecodedRecord; facts: Placed[]; sent: Sent[];
   push: (ops: DecodedRecord['ops']) => void;
@@ -110,7 +115,11 @@ type Real = {
   turnIds: string[];
   /** Per turn: opened by input the agent took in by itself (deliveries after its final answer), not by a prompt sent. */
   takenIn: boolean[];
+  /** The ops this run's record never gets (the lost delivery's line). */
+  skip: ReadonlySet<number>;
 };
+
+const kept = (ops: DecodedRecord['ops'], from: number, skip: ReadonlySet<number>) => ops.filter((_, k) => !skip.has(from + k));
 
 async function update(m: Model, r: Real): Promise<void> {
   const turns = r.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
@@ -122,7 +131,7 @@ async function update(m: Model, r: Real): Promise<void> {
   m.runtime = Math.max(m.runtime, newest - (r.takenIn[newest] ? 1 : 0));
   const activeTurnId = r.turnIds[m.runtime] ?? null;
   const live = draw(turns, r.previous, r.cache, activeTurnId);
-  const opened = await createSessionTimeline(handFedSource(r.record.locator, r.record.ops.slice(0, m.read)).source, timelineOptions('claude'));
+  const opened = await createSessionTimeline(handFedSource(r.record.locator, kept(r.record.ops.slice(0, m.read), 0, r.skip)).source, timelineOptions('claude'));
   const openedTurns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
   opened.dispose();
   const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap(), activeTurnId);
@@ -162,7 +171,8 @@ class Read implements fc.AsyncCommand<Model, Real> {
     let n = Math.min(this.n, readable(m, r.sent, r.record.ops.length));
     if (n <= 0) return;
     while (r.record.glued.has(m.read + n) && m.read + n < r.record.ops.length) n += 1;
-    r.push(r.record.ops.slice(m.read, m.read + n));
+    const batch = kept(r.record.ops.slice(m.read, m.read + n), m.read, r.skip);
+    if (batch.length) r.push(batch);
     m.read += n;
     await update(m, r);
   }
@@ -192,7 +202,7 @@ class Host implements fc.AsyncCommand<Model, Real> {
     && (this.d === 0 || ORDER.indexOf(m.rows[this.d - 1]!) > ORDER.indexOf(m.rows[this.d]!));
   // The receipt stays in flight until the record has the delivery's copy: the host lets a row go only then (12-07 juma3:
   // no settled-before-recorded receipt in any trial).
-  ready = (m: Model, r: Real) => m.rows[this.d] === 'dispatching' ? m.read > r.sent[this.d]!.fact.at
+  ready = (m: Model, r: Real) => m.rows[this.d] === 'dispatching' ? this.d === m.lost || m.read > r.sent[this.d]!.fact.at
     : m.rows[this.d] !== 'none' || !!process.env.RV_LAG || m.read > r.sent[this.d]!.turnAt;
   async run(m: Model, r: Real) {
     if (!this.ready(m, r)) return;
@@ -200,7 +210,7 @@ class Host implements fc.AsyncCommand<Model, Real> {
     // r1: every queued_command dequeued in the same millisecond), so a dispatch or a release moves the whole cohort.
     const from = m.rows[this.d]!;
     if (from === 'none') m.rows[this.d] = 'queued';
-    else if (from === 'dispatching') m.rows = m.rows.map((row, i) => (row === 'dispatching' && m.read > r.sent[i]!.fact.at ? 'gone' : row));
+    else if (from === 'dispatching') m.rows = m.rows.map((row, i) => (row === 'dispatching' && (i === m.lost || m.read > r.sent[i]!.fact.at) ? 'gone' : row));
     else m.rows = m.rows.map((row) => (row === from ? NEXT[row]! : row));
     await update(m, r);
   }
@@ -219,23 +229,35 @@ describe('render-verify v2 state layer: said', () => {
       const record = await decodeRecord('claude', path, name);
       const { facts, sent } = place(record);
       expect(facts.length, 'E found nothing a person said').toBeGreaterThan(0);
-      const whole = await createSessionTimeline(handFedSource(record.locator, record.ops).source, timelineOptions('claude'));
-      const wholeTurns = whole.getSnapshot({ limit: 500 }).turns;
-      const turnIds = wholeTurns.map((turn) => turn.id);
-      const takenIn = wholeTurns.map((turn, i) => i > 0 && turn.items.find((item) => item.kind === 'message' && item.role === 'user')?.text.trimStart().startsWith('<gugu_delivery') === true);
-      whole.dispose();
+      // Deliveries that may be lost: alone on their line, never rewound (a lost line has no later copy to drop).
+      const losable = sent.flatMap((s, i) => !!s.fact.uuid && !s.fact.rewound && facts.filter((f) => f.line === s.fact.line).length === 1 ? [i] : []);
+      const skipOf = (lost: number) => new Set(lost < 0 ? [] : record.ops.flatMap((op, k) => !isReset(op) && op.key.includes(sent[lost]!.fact.uuid!) ? [k] : []));
+      // The record's turns read whole, per choice of lost delivery (a lost line that opened a turn leaves no such turn).
+      const shapes = new Map<number, { skip: ReadonlySet<number>; turnIds: string[]; takenIn: boolean[] }>();
+      for (const lost of [-1, ...losable]) {
+        const skip = skipOf(lost);
+        const whole = await createSessionTimeline(handFedSource(record.locator, kept(record.ops, 0, skip)).source, timelineOptions('claude'));
+        const wholeTurns = whole.getSnapshot({ limit: 500 }).turns;
+        shapes.set(lost, { skip, turnIds: wholeTurns.map((turn) => turn.id),
+          takenIn: wholeTurns.map((turn, i) => i > 0 && turn.items.find((item) => item.kind === 'message' && item.role === 'user')?.text.trimStart().startsWith('<gugu_delivery') === true) });
+        whole.dispose();
+      }
       await fc.assert(fc.asyncProperty(
+        losable.length ? fc.option(fc.constantFrom(...losable), { nil: -1 }) : fc.constant(-1),
         fc.commands([
           fc.integer({ min: 1, max: 6 }).map((n) => new Read(n)),
           fc.constant(new Runtime()),
           ...(sent.length ? [fc.nat({ max: sent.length - 1 }).map((d) => new Host(d))] : []),
         ], { maxCommands: 40 }),
-        async (commands) => {
+        async (lost, commands) => {
+          const { skip, turnIds, takenIn } = shapes.get(lost)!;
           const fed = handFedSource(record.locator);
           const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
           try {
-            const real: Real = { name, record, facts, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], turnIds, takenIn };
-            const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0 };
+            // The lost delivery's fact is not in this run's record: the truth never holds it.
+            const said = lost < 0 ? facts : facts.filter((f) => f !== sent[lost]!.fact);
+            const real: Real = { name, record, facts: said, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], turnIds, takenIn, skip };
+            const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0, lost };
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
             // Queue what is left (a line can carry several deliveries: all are queued before the record holds it), then
@@ -249,7 +271,7 @@ describe('render-verify v2 state layer: said', () => {
             for (let i = 0; i < sent.length; i += 1) {
               while (model.rows[i] !== 'gone') {
                 const was = model.rows[i];
-                if (was === 'dispatching' && model.read <= sent[i]!.fact.at) await new Read(sent[i]!.fact.at + 1 - model.read).run(model, real);
+                if (was === 'dispatching' && i !== lost && model.read <= sent[i]!.fact.at) await new Read(sent[i]!.fact.at + 1 - model.read).run(model, real);
                 await new Host(i).run(model, real);
                 if (model.rows[i] === was) throw new Error(`driver: host row ${i} cannot move from ${was}`);
               }

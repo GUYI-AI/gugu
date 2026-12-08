@@ -123,12 +123,14 @@ export function moves(before: readonly Element[], after: readonly Element[]): { 
  *   held→echoed         2   a session's first input, no receipt yet, then the record's copy (first-message-*)
  *   absent→held             the host shows an input it holds, no receipt yet (a move from absent: not judged on the page)
  *   by the rewind default, not walked yet: echoed→sending
+ *   state layer with a lost echo (one delivery whose line never comes), seed 42:
+ *   sending→taken       7   the host settled it and the record has no copy (#4855's case)
  *
- * Not walked, so not legal: anything into `taken` (the host keeps a receipt in flight until the record has the copy,
- * 12-07 juma3), sending→failed and failed→sending (the corpus has no failed receipt).
+ * Not walked, so not legal: anything else into `taken` (in clean runs the host keeps a receipt in flight until the
+ * record has the copy, 12-07 juma3), sending→failed and failed→sending (the corpus has no failed receipt).
  */
 export const EDGES: ReadonlySet<Move> = new Set<Move>([
-  'absent→echoed', 'absent→sending', 'sending→echoed', 'echoed→absent', 'echoed→sending', 'held→echoed', 'absent→held',
+  'absent→echoed', 'absent→sending', 'sending→echoed', 'echoed→absent', 'echoed→sending', 'held→echoed', 'absent→held', 'sending→taken',
 ]);
 export const REWIND: ReadonlySet<Move> = new Set<Move>(['echoed→absent', 'echoed→sending']);
 
