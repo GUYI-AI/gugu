@@ -419,14 +419,15 @@ function optionsFailure(error: unknown): SessionTimelineResult<never> {
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older({ conversationId, beforeTurnId, limit }: {
+export function older({ conversationId, beforeTurnId, limit, until }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
+  until?: string;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
   return withTimeline(conversationId, (timeline) =>
-    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
+    timeline.getOlder({ beforeTurnId, ...(limit === undefined ? {} : { limit }), ...(until === undefined ? {} : { until }) })
   );
 }
 

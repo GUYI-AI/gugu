@@ -1,4 +1,3 @@
-import type { ReadBackTo } from '@/components/session-watch/read-back';
 import { runInAction } from 'mobx';
 import type { HistoryPage, TranscriptTurn } from '@gugu/session-core/acp';
 import type { AcpLiveSession } from '@renderer/lib/acp/acp-live-session';
@@ -36,25 +35,20 @@ export function takeRuntimePage(store: HistoryHost, page: HistoryPage): void {
  * ❌ 不弹 toast。真出错(线断了、记录读不了)也只记一行日志并停在原地 ——
  * spec `session-history-replay`:「会话能用 > 历史完整」,翻不到旧消息不该升级成一个坏掉的会话。
  */
-export async function loadOlderHistory(store: HistoryHost, to?: ReadBackTo): Promise<TranscriptTurn[]> {
+export async function loadOlderHistory(store: HistoryHost, until?: string): Promise<TranscriptTurn[]> {
   if (store._loadingOlder || store._disposed || !store.canLoadOlderHistory) return [];
   const generation = store._historyGeneration;
   store._loadingOlder = true;
   try {
-    if (store._history) return await store._history.older(to);
-    // A side chat pages its runtime by sequence number: to a far turn, the pages one after another, taken in together.
-    let turns: TranscriptTurn[] = [];
-    let cursor = store._olderCursor;
-    do {
-      const page = await runtimeOlderPage(store, cursor as number);
-      if (!page || store._disposed || generation !== store._historyGeneration) return [];
-      turns = [...page.turns, ...turns];
-      cursor = page.nextCursor;
-    } while (to && typeof cursor === 'number' && !turns.some(to.reach));
+    if (store._history) return await store._history.older(until);
+    const page = await runtimeOlderPage(store, store._olderCursor as number);
     return runInAction(() => {
-      store._olderCursor = cursor;
-      if (turns.length > 0) store._olderHistoryTurns = [...turns, ...store._olderHistoryTurns];
-      return sideChatOwnTurns(turns);
+      if (!page || store._disposed || generation !== store._historyGeneration) return [];
+      store._olderCursor = page.nextCursor;
+      if (page.turns.length > 0) {
+        store._olderHistoryTurns = [...page.turns, ...store._olderHistoryTurns];
+      }
+      return sideChatOwnTurns(page.turns);
     });
   } catch (error) {
     log.warn('failed to load older session history', { sessionId: store.sessionId, error });

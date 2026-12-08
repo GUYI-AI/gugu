@@ -1,9 +1,8 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import type { Settlement, TimelineOlderResult } from '@gugu/session-core/session-record/contract'
+import type { Settlement } from '@gugu/session-core/session-record/contract'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
-import { readBack, type ReadBackTo } from './read-back'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline, type SessionStreamState } from './timeline-cache'
 import { initialFollow, step, type Effect, type Failure, type Follow, type FollowEvent } from './timeline-follow'
@@ -64,21 +63,10 @@ type SessionFollow = {
   state: () => Follow
   dispatch: (event: FollowEvent) => void
   catchUp: () => Promise<void>
-  older: (to?: ReadBackTo) => Promise<TranscriptTurn[]>
+  older: (until?: string) => Promise<TranscriptTurn[]>
   fillHeld: (itemId: string) => void
   dispose: () => void
 }
-/**
- * A read back to a far turn (`read-back`): one stretch per this many known turns, this many stretches read at a time.
- * A stretch is a few pages (a page is at most 100 turns, fewer when its turns are large), since each cut costs part of
- * a page read twice. Measured over an SSH line of 188 ms and about 35 KB/s, sixteen 100-turn pages: one at a time
- * 13.5–25 s, four at a time 8.6–11.7 s, eight 4.7 s, sixteen 7.3 s (the line's bytes are then the limit).
- */
-const STRETCH_TURNS = 300
-const STRETCHES_AT_ONCE = 6
-/** A stretch lands this many turns at a time when the reader names no page size: a page's worth, what one read lands. */
-const LANDING_TURNS = 100
-
 // One follow per session stream (the entry it writes): ❌ per client object or `enabled`.
 const follows = new Map<string, SessionFollow>()
 
@@ -114,37 +102,18 @@ function createFollow(first: FollowParams): SessionFollow {
       return state.reading ? new Promise((resolve) => { caughtUp.push(resolve) }) : Promise.resolve()
     },
     // 基准是手里**最早那一轮的 id**(❌ 不是下标:两次请求之间那一轮可能被分叉掉,下标会指到另一轮上去)。
-    older: (to) => {
+    older: (until) => {
       const pinned = state.stream.timeline
       const oldest = pinned.turns.at(0)
       if (!pinned.hasOlder || !oldest) return Promise.resolve([])
       const epoch = pinned.cursor?.epoch ?? null
       const asked = `${epoch}\u0000${oldest.id}`
-      const joined = olderReads.get(asked)
-      // A read back to a far turn that finds a page being read waits for it, then reads on from there.
-      if (joined) return to ? joined.then(() => follow.older(to), () => follow.older(to)) : joined
       const { client } = follow.params
-      const read = (before: string) => client.fetchOlder(deviceId, sessionId, before, client.pages.older, client.pages.lean)
-      // Each page (or stretch) joins at the oldest turn held when the one before it joined.
-      let joinAt = oldest.id
-      const added = new Set<string>()
-      const land = async (page: TimelineOlderResult) => {
-        const before = state.stream.timeline
-        follow.dispatch({ kind: 'older', oldest: joinAt, epoch, page })
-        const now = state.stream.timeline
-        if (now === before) return false
-        const held = new Set(before.turns.map((turn) => turn.id))
-        for (const turn of now.turns) if (!held.has(turn.id)) added.add(turn.id)
-        joinAt = now.turns.at(0)?.id ?? joinAt
-        // Whoever shows the stream draws these turns before the next ones land: a far read back is not one long task.
-        await new Promise<void>((drawn) => { const beat = new MessageChannel(); beat.port1.onmessage = () => { beat.port1.close(); drawn() }; beat.port2.postMessage(null) })
-        return true
-      }
-      // The known turns still above what is held (the outline may be older than the pages read since).
-      const above = new Set(pinned.turns.map((turn) => turn.id))
-      const reading = readBack({ read, before: oldest.id, to: to && { ...to, through: to.through.filter((id) => !above.has(id)) }, every: STRETCH_TURNS, width: STRETCHES_AT_ONCE, piece: client.pages.older ?? LANDING_TURNS, land })
-        .then(() => state.stream.timeline.turns.filter((turn) => added.has(turn.id)))
-        .finally(() => { olderReads.delete(asked) })
+      const reading = olderReads.get(asked) ?? client.fetchOlder(deviceId, sessionId, oldest.id, client.pages.older, client.pages.lean, until).then((page) => {
+        const held = new Set(state.stream.timeline.turns.map((turn) => turn.id))
+        follow.dispatch({ kind: 'older', oldest: oldest.id, epoch, page })
+        return state.stream.timeline.turns.filter((turn) => !held.has(turn.id))
+      }).finally(() => { olderReads.delete(asked) })
       olderReads.set(asked, reading)
       return reading
     },
@@ -259,9 +228,10 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
     catchUp: () => active.catchUp(),
     /**
      * Reads the page before the oldest turn held into the stream; resolves with the turns it added (none at the top, or
-     * when it no longer fits). `to`: the history is read back to that turn instead (`read-back`).
+     * when it no longer fits). `until`: a turn far above, or a message in it. A host that knows the word answers with
+     * everything back to that turn, as much as it sends at once; one that does not answers with the page before.
      */
-    older: (to?: ReadBackTo) => active.older(to),
+    older: (until?: string) => active.older(until),
     /** A row of a turn sent folded came on screen from behind a fold: read that turn whole (`folded-pages`). */
     fillHeld: (itemId: string) => active.fillHeld(itemId),
     /** Keeps the copy held now (a page that shows a stream as it grows asks on its own beat). */

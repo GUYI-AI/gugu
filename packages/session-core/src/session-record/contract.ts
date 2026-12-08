@@ -550,8 +550,12 @@ export interface SessionTimeline {
   getSnapshot(options?: { limit?: number }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
-  /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */
-  getOlder(input: { beforeTurnId: string; limit?: number }): Promise<TimelineOlderResult>;
+  /**
+   * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
+   * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
+   * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
+   */
+  getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
   /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
   pages(): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
@@ -1284,7 +1288,11 @@ export type LeanPage = boolean | 'folded';
 export type SessionpageSessionSnapshotRequest = { conversationId: string; limit?: number; trim?: boolean; lean?: LeanPage };
 /** `lean`: as on a snapshot, for the snapshot a reset answer carries; batches go whole. A host that does not know it sends that snapshot whole. */
 export type SessionpageSessionAfterRequest = { conversationId: string; cursor: RecordCursor; trim?: boolean; terminalPatch?: boolean; lean?: LeanPage };
-export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage };
+/**
+ * `until`: read back as far as that turn (`SessionTimeline.getOlder`), cut to what one answer carries. A host that does
+ * not know it sends the page before `beforeTurnId`, so a reader asks again until it holds the turn.
+ */
+export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage; until?: string };
 /**
  * 手机点开一张附件卡(#7193):agent 用 `session_open_in_tab` 打开给人看的那份文件,从那台机器上按块现读
  * (不经云,与时间线同一条线)。只读这条会话**真的打开过**的文件 —— 机器拿它自己的记录核对。

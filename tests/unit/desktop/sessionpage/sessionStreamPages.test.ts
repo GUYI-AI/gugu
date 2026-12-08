@@ -65,18 +65,6 @@ it('reads the page before the oldest turn held into the stream and says which tu
   reader.detach()
 })
 
-it('reads back to a turn it is told lies above, through the turns it is told of, and says which turns it added', async () => {
-  const { client, reader, turns } = await opened('s-back', { first: 1, older: 1 })
-  // t4 is held. The rail knows t3 above it (it does not show t2); t4 itself, already held, is no cut.
-  const t1 = (turn: { id: string }) => turn.id === 't1'
-  const added = await reader.older({ through: ['t4', 't3'], reach: t1 })
-  expect(added.map((one) => one.id)).toEqual(['t1', 't2', 't3'])
-  expect(turns().map((one) => one.id)).toEqual(['t1', 't2', 't3', 't4'])
-  expect(client.fetchOlder.mock.calls.map((call) => call[2])).toEqual(['t4', 't3', 't2'])
-  expect(await reader.older({ through: [], reach: t1 })).toEqual([])
-  reader.detach()
-})
-
 it('an older page that arrives after the timeline was reset is not put in front of the new one', async () => {
   const { client, push, reader, turns } = await opened('s-reset', { lean: 'folded' })
   let answer!: () => void

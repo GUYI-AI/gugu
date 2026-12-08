@@ -12,12 +12,7 @@ describe('session quote navigation', () => {
   it('loads preceding pages once, jumps to the exact source, and flashes that row', async () => {
     const state = { committedTurns: [turn('latest', 3)], activeTurnSnapshot: null };
     const pages = [[turn('middle', 2)], [turn('source', 1)]];
-    // A store reads back to the turn it is asked to reach, as far as that takes.
-    const loadOlderHistory = vi.fn(async (to?: { reach(turn: TranscriptTurn): boolean }) => {
-      const read: TranscriptTurn[] = [];
-      do read.unshift(...(pages.shift() ?? [])); while (to && pages.length && !read.some(to.reach));
-      return read;
-    });
+    const loadOlderHistory = vi.fn(async () => pages.shift() ?? []);
     const store = { sessionId: 'task-a', chatState: { transcript: { state } }, get canLoadOlderHistory() { return pages.length > 0; }, loadOlderHistory } as unknown as AcpChatStore;
     const scrollToItem = vi.fn();
     const loadOlder = vi.fn((older: TranscriptTurn[]) => { state.committedTurns = [...older, ...state.committedTurns]; });
@@ -36,7 +31,7 @@ describe('session quote navigation', () => {
       await until('quote button is mounted', () => !!host.querySelector('button'));
       host.querySelector('button')!.click();
       await until('loaded source receives the flash', () => actions.flashMessageId === 'source');
-      expect(loadOlderHistory).toHaveBeenCalledTimes(1);
+      expect(loadOlderHistory).toHaveBeenCalledTimes(2);
       // The pages on the way to the source are prepended together: each prepend rebuilds the list.
       expect(loadOlder).toHaveBeenCalledTimes(1);
       expect(state.committedTurns.map(one => one.items[0]!.id)).toEqual(['source', 'middle', 'latest']);
@@ -45,7 +40,7 @@ describe('session quote navigation', () => {
       expect(missing).not.toHaveBeenCalled();
       actions.reveal('latest');
       await until('already-loaded source receives the flash', () => actions.flashMessageId === 'latest');
-      expect(loadOlderHistory).toHaveBeenCalledTimes(1);
+      expect(loadOlderHistory).toHaveBeenCalledTimes(2);
       expect(scrollToItem).toHaveBeenLastCalledWith('latest', { align: 'center' });
       actions.reveal('deleted');
       await until('missing source is reported', () => missing.mock.calls.length === 1);
@@ -83,14 +78,7 @@ describe('session quote navigation', () => {
     state.transcript.history.seed([turn('latest', 20)]);
     const pages = [[turn('middle', 19)], Array.from({ length: 12 }, (_, i) => ({ ...turn(i === 8 ? 'source' : `older-${i}`, i), items: [...turn(i === 8 ? 'source' : `older-${i}`, i).items, { kind: 'message' as const, id: `answer-${i}`, seq: 1, role: 'assistant' as const, text: 'An earlier response' }] }))];
     const store = { chatState: state, get canLoadOlderHistory() { return pages.length > 0; },
-      loadOlderHistory: async (to?: { reach(turn: TranscriptTurn): boolean }) => {
-        const read: TranscriptTurn[] = [];
-        do {
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          read.unshift(...(pages.shift() ?? []));
-        } while (to && pages.length && !read.some(to.reach));
-        return read;
-      } } as unknown as AcpChatStore;
+      loadOlderHistory: async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return pages.shift() ?? []; } } as unknown as AcpChatStore;
     let actions!: ReturnType<typeof useSessionSourceMessage>;
     function Harness() {
       const parent = useRef<HTMLDivElement>(null), view = useRef<ChatView | null>(null);

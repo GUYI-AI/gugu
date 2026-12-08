@@ -5,15 +5,13 @@ import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
-import type { ReadBackTo } from '@/components/session-watch/read-back';
-import { outlinedAbove } from '../view/session-timeline-outline';
 
 type SourceStore = {
   sessionId: string;
   chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } };
   canLoadOlderHistory: boolean;
-  /** The page above what is loaded; with `to`, everything back to that turn (`read-back`). */
-  loadOlderHistory(to?: ReadBackTo): Promise<TranscriptTurn[]>;
+  /** The page above what is loaded; with `until` (a turn far above, or a message in it), as far back as its host reads at once. */
+  loadOlderHistory(until?: string): Promise<TranscriptTurn[]>;
   /** Changes whenever the store starts its history over (reattach, revert): pages read before that belong to nothing. */
   historyEpoch?: number;
   /** The store draws the pages it reads itself (a timeline it follows): the list is not handed them. */
@@ -42,16 +40,11 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   }, [store]);
 
   // Top-edge pagination and quote navigation share this request, so one page is prepended once.
-  // `to` (a reveal reading back to a far message): the store reads all the way there, and what it read is prepended at once.
-  const loadOlder = useCallback(async (to?: ReadBackTo) => {
+  // `until` (a reveal reading back to a far message): the host is told where the read is going.
+  const loadOlder = useCallback(async (until?: string) => {
     const current = latest.current;
     if (!current) return [];
-    while (loading.current?.store === current) {
-      const inFlight = loading.current.promise;
-      if (!to) return inFlight;
-      // A read to a far message starts from the page being read, not instead of it.
-      await inFlight.catch(() => undefined);
-    }
+    if (loading.current?.store === current) return loading.current.promise;
     const currentView = view.current;
     const epoch = current.historyEpoch;
     // A store that started over while pages were being read has drawn its history anew, without them.
@@ -67,7 +60,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     // next is the page above. Kept as "in flight" through the frame a prepend waits, that ask got this finished request back.
     const over = () => { if (loading.current?.promise === request) loading.current = null; };
     const request: Promise<TranscriptTurn[]> = (async () => {
-      const held = await current.loadOlderHistory(to);
+      const held = await current.loadOlderHistory(until);
       over();
       await land(held);
       return held;
@@ -102,13 +95,13 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     void revealSourceMessage(reference, {
       showLoaded,
       load: async () => {
-        if (valid() && current.canLoadOlderHistory) {
-          await loadOlder({
-            // What the rail's outline knows of the way there.
-            through: source?.kind === 'session' ? outlinedAbove(current.sessionId, source.itemId) : [],
-            reach: (turn) => resolveConversationMessageReference([turn], reference, current.sessionId) !== null,
-          });
+        // The message as its host knows it: a session's own by its reference, one delivered from a chat by its id.
+        const until = source?.kind === 'session' ? source.itemId : source?.kind === 'chat' ? `msg:${source.messageId}` : reference;
+        // Read back until the message is held: a host that reads to it answers once, any other a page at a time.
+        while (valid() && current.canLoadOlderHistory) {
+          const turns = await loadOlder(until);
           if (showLoaded()) return;
+          if (!turns.length) break;
         }
         throw new Error('Original session message is unavailable');
       },
