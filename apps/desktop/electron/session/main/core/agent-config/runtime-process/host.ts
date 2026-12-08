@@ -15,7 +15,7 @@ import { ReplicaState } from '@gugu/session-wire';
 import { lazyWorker, type WorkerHandle } from '@gugu/session-wire/worker';
 import { join } from 'node:path';
 import { app } from 'electron';
-import { authProgramRole, toPlatform } from '@gugu/session-core/deps/runtime';
+import { toPlatform } from '@gugu/session-core/deps/runtime';
 import { getHostIpc } from '@main/lib/host-ipc';
 import { log } from '@main/lib/logger';
 import { buildHostDependencyLedgerSnapshot } from '@main/core/dependencies/host-dependency-ledger';
@@ -23,7 +23,7 @@ import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/cor
 import { hostDependencyStore } from '@main/core/dependencies/host-dependency-store';
 import { appScope } from '@main/app/app-scope';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
-import { getPlugin, listPlugins } from '@main/core/agents/plugin-registry';
+import { listPlugins } from '@main/core/agents/plugin-registry';
 import { desktopWorkerPath } from '@main/worker-manifest';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { connectionProbeProxyEnv } from '@main/core/agents/connection-endpoint-env';
@@ -223,16 +223,12 @@ export async function disposeAgentConfigRuntimeProcess(): Promise<void> {
  *
  * renderer 送来的同名字段不作数:renderer 合同里没有它(校验会剥掉),这里也总是由宿主覆盖。
  */
-// 登录 / 登录状态按**程序**(#6335):请求里没带 `program` = 主程序(`primary`);带了伴随程序的
-// 依赖 id ⇒ 按它认领的那条腿解析(`authProgramRole`),登的、问的就是那条腿的会话真会跑的那一份
-// (Antigravity 终端腿的 `agy`),❌ 不拿主程序去答伴随程序的登录态 —— 两个程序不共享登录。
-// 凭据判断(`modelCredential`)问的是主程序自报的模型,仍按 `primary`。
 export function withHostResolvedCli(
   client: ContractClient<AgentConfigRuntimeContract>
 ): AgentConfigRuntimeClient {
-  const runContextFor = (input: { providerId: string; program?: string; connectionId?: string; forLogin?: boolean }) =>
+  const runContextFor = (input: { providerId: string; connectionId?: string; forLogin?: boolean }) =>
     resolveLocalAgentRunContext(input.providerId, {
-      role: input.program === undefined ? 'primary' : authProgramRole(getPlugin(input.providerId), input.program),
+      role: 'primary',
       connectionId: input.connectionId,
       forLogin: input.forLogin,
     });
@@ -275,7 +271,7 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, 'native', nativeEnv, { stopBusySessions });
       }
       if (input.providerId === 'codex') {
-        const cancelled = await client.cancelLogin(connectionSignIn(input));
+        const cancelled = await client.cancelLogin(input);
         if (!cancelled.success) throw new Error('Could not stop the Codex sign-in before removing the connection');
       }
       await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
@@ -283,7 +279,7 @@ export function withHostResolvedCli(
         const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
         await clearCodexSubscriptionModelCatalog(input.connectionId);
       } else {
-        const cancelled = await client.cancelLogin(connectionSignIn(input));
+        const cancelled = await client.cancelLogin(input);
         if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
       }
       if (!current) return;
@@ -297,8 +293,7 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
         return;
       }
-      const signIn = connectionSignIn(input);
-      const status = await client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) });
+      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
       if (harnessHasConnections(input.providerId)) {
@@ -343,8 +338,7 @@ export function withHostResolvedCli(
       return result;
     },
     refreshAuthStatus: async (input, options) => {
-      const signIn = connectionSignIn(input);
-      const status = await client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) }, options);
+      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) }, options);
       const { providerId, connectionId } = input;
       if (status.success && status.data.kind === 'authenticated' && isCodexAccountDraft(providerId, connectionId)) {
         const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
@@ -353,43 +347,17 @@ export function withHostResolvedCli(
       return status;
     },
     modelCredential: async (input, options) =>
-      client.modelCredential(
-        { ...input, runContext: await resolveLocalAgentRunContext(input.providerId, { role: 'primary', connectionId: input.connectionId }) },
-        options
-      ),
-    // 「订阅」页:按这家声明的那个程序解析(Antigravity 的用量只有终端版 `agy` 报)。
+      client.modelCredential({ ...input, runContext: await runContextFor(input) }, options),
     readSubscription: async (input, options) =>
-      client.readSubscription({ ...input, runContext: await subscriptionRunContext(input.providerId, input.connectionId) }, options),
+      client.readSubscription({ ...input, runContext: await runContextFor(input) }, options),
     readSubscriptionUsage: async (input, options) =>
-      client.readSubscriptionUsage({ ...input, runContext: await subscriptionRunContext(input.providerId, input.connectionId) }, options),
+      client.readSubscriptionUsage({ ...input, runContext: await runContextFor(input) }, options),
   };
 }
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }
   catch (error) { return err(connectionFailure(error)); }
-}
-
-/**
- * A named connection's sign-in is the one its plugin's declared subscription program holds (Antigravity: `agy`, not
- * the ACP server). Every connection-scoped status read — account rows, the switch gate — asks it here, so a row shown
- * signed in is the row that can be switched to, and removing a connection cancels the sign-in it started. A call that
- * names a program, or no connection, is unchanged.
- */
-function connectionSignIn<T extends { providerId: string; program?: string; connectionId?: string }>(input: T): T {
-  return input.program === undefined && input.connectionId !== undefined
-    ? { ...input, program: subscriptionProgram(input.providerId) }
-    : input;
-}
-
-function subscriptionProgram(providerId: string): string | undefined {
-  const descriptor = getPlugin(providerId).capabilities.subscription;
-  return descriptor.kind === 'supported' ? descriptor.program : undefined;
-}
-
-function subscriptionRunContext(providerId: string, connectionId?: string) {
-  const plugin = getPlugin(providerId);
-  return resolveLocalAgentRunContext(providerId, { role: authProgramRole(plugin, subscriptionProgram(providerId)), connectionId });
 }
 
 /** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */

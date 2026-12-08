@@ -46,8 +46,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
       ...(control.antigravity ? [{ id: 'antigravity', name: 'Antigravity', reading: 'installed', status: 'available', capabilities: {
-        subscription: true, subscriptionProgram: 'antigravity-cli', auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
-          programs: { 'antigravity-cli': { methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] } } },
+        subscription: true, auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] },
       } }] : []),
     ].map(agent => ({
       installOptions: [],
@@ -129,7 +128,7 @@ const control = vi.hoisted(() => ({
   bareLogin: false,
   signInFixture: false,
   nextAttempt: 0,
-  starts: [] as { providerId: string; connectionId: string; methodId: string; program?: string; headless?: boolean; manualBrowser?: boolean }[],
+  starts: [] as { providerId: string; connectionId: string; methodId: string; headless?: boolean; manualBrowser?: boolean }[],
   endedAttempts: [] as string[],
   drafts: new Map<string, { providerId: string; connection: HarnessConnection; authenticated: boolean }>(),
   authListeners: new Map<string, (state: AuthStatusModelState) => void>(),
@@ -194,7 +193,6 @@ vi.mock('@/lib/billing', async importOriginal => ({
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useAgentAuthStatus: (providerId: string) => ({ auth: { status: signedOut(connectionsOf(providerId).find(connection => connection.current)?.id) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
-  useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
 
@@ -652,7 +650,6 @@ it('cancels and retries in place without listing an unfinished Antigravity conne
   await userEvent.click(page.getByTestId('coding-plan-add'));
   await signInWith('antigravity');
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
-  expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
   await userEvent.click(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' }));
   await expect.element(page.getByTestId('agent-sign-in-code-input')).toBeVisible();
   // Step two is titled for the account being signed in to.
@@ -688,7 +685,7 @@ it('shows both saved Codex subscriptions while the native CLI plan is still load
   }
 });
 
-it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
+it('manages Antigravity accounts with sign-in, switching and removal', async () => {
   control.antigravity = true;
   control.signedOut = true;
   control.expired = true;
@@ -703,7 +700,7 @@ it('manages Antigravity accounts with their own sign-in program, switching and r
   expect(host.querySelectorAll('[data-coding-provider="antigravity-subscription"]')).toHaveLength(2);
   expect(host.querySelector('[data-coding-provider="antigravity"]')).toBeNull();
   await userEvent.click(page.getByTestId('model-sign-in-google-a'));
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'antigravity', connectionId: 'google-a', steps: [{ program: 'antigravity-cli', methodId: 'google' }] });
+  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'antigravity', connectionId: 'google-a', step: { methodId: 'google' } });
   modalStore.closeModal();
   await userEvent.click(page.getByTestId('model-switch-google-b'));
   await until('Google B becomes current', () => !!host.querySelector('[data-subscription-model="antigravity:google-b"] [data-testid="model-current-google-b"]'));

@@ -27,6 +27,7 @@ import type {
   PromptInput,
   QueuedPrompt,
   QueuedPromptEdit,
+  GuguPermissionMode,
   SessionConfigState,
   SessionState,
   SessionUsage,
@@ -41,6 +42,7 @@ import {
   AcpTranscriptParser,
   acpErr,
   classifyProviderPermissionMode,
+  launchPermissionTier,
   permissionModeSupportsBillingRoute,
   createToolCallItem,
   makeToolId,
@@ -163,6 +165,9 @@ export class SessionCell {
    * 这时作答这一步正是咕咕替它兑现这一档的地方。
    */
   private autoApprovePermissions: boolean;
+  /** The provider's launch-argument tier (`atLaunch`), and whether this process was started with it. */
+  private readonly launchTier: { mode: GuguPermissionMode; id: string } | undefined;
+  private readonly launchedInTier: boolean;
   private _acpSessionId: string;
   private _agent: SessionCellDeps['agent'];
   private acceptsImagePrompts: boolean;
@@ -213,8 +218,6 @@ export class SessionCell {
   private replayHistoryUnknown = false;
   /** #980 见 `useRecordedDeliveries`。`undefined` = 这次以重放为准。 */
   private recordedDeliveryIds: ReadonlySet<string> | null | undefined = undefined;
-  /** 这一轮的 cancel 是我们为插话发的 ⇒ 结算成 `interrupted_for_message`,而不是「你停止了这一轮」。 */
-  private interruptedForMessage = false;
   /** Native steering acknowledges admission, not consumption. Keep uncertain inputs until a
    * subsequent tool call or a completed turn proves the provider moved past their admission. */
   private pendingNativeSteers: Array<{ prompt: QueuedPrompt; toolsAtAdmission: ReadonlySet<string> }> = [];
@@ -222,7 +225,6 @@ export class SessionCell {
   private queuedSteeringScheduled = false;
   private queuedSteeringInFlight = false;
   private blockedQueuedSteer: QueuedPrompt | null = null;
-  private interruptedQueuedHead: string | null = null;
   private queuedTurnFence = false;
   /** Cancellation/teardown retires native admissions started before that boundary, even after ready/resume. */
   private nativeAdmissionGeneration = 0;
@@ -279,7 +281,10 @@ export class SessionCell {
 
   constructor(private readonly deps: SessionCellDeps) {
     this._acpSessionId = deps.acpSessionId;
-    this.autoApprovePermissions = deps.autoApprovePermissions === true;
+    this.launchTier = launchPermissionTier(deps.permissionModeMap);
+    this.launchedInTier = this.launchTier !== undefined && deps.launchedPermissionMode === this.launchTier.mode;
+    // In a launch tier the agent grants everything itself; what it still asks is a question for the person.
+    this.autoApprovePermissions = deps.autoApprovePermissions === true && !this.launchedInTier;
     this._agent = deps.agent;
     this.acceptsImagePrompts = deps.acceptsImagePrompts === true;
     this.canRevert = revertAvailable(deps.revert, undefined);
@@ -376,11 +381,12 @@ export class SessionCell {
   get config(): SessionConfigState {
     // 转录里推不出「这家收不收图」——那是连接期 initialize 报的,所以在这里合进去。
     const config = this.transcript.config;
+    const modeOptions = this.withLaunchTier(config.modeOptions);
     return {
       ...config,
-      modeOptions: config.modeOptions ? {
-        ...config.modeOptions,
-        available: config.modeOptions.available.filter(mode => this.canUsePermissionMode(mode.id)),
+      modeOptions: modeOptions ? {
+        ...modeOptions,
+        available: modeOptions.available.filter(mode => this.canUsePermissionMode(mode.id)),
       } : null,
       acceptsImagePrompts: this.acceptsImagePrompts,
       canRevert: this.canRevert,
@@ -651,14 +657,6 @@ export class SessionCell {
       this.deps.callbacks?.onSessionStateChanged?.();
       return;
     }
-    if (event.kind === 'interrupted_for_message') {
-      if (this.machine.phase.kind === 'working') {
-        this.nativeAdmissionGeneration += 1;
-        this.interruptedForMessage = true;
-        this.applyEvent({ type: 'CancellationRequested' });
-      }
-      return;
-    }
     if (event.kind === 'prompt_result') {
       this.pushPromptResult(event);
       return;
@@ -893,7 +891,7 @@ export class SessionCell {
     const ownerOvertakes = isOwnerOrigin(input.origin)
       && this.machine.phase.kind === 'working'
       && !this.workStartedByOwner
-      && (this.supportsSteering || this.agent.interruptForMessage !== undefined);
+      && this.supportsSteering;
     const { admission, completion } = this.promptDetached(input, ownerOvertakes ? { steerIfBusy: true, overtakeQueue: true } : undefined);
     completion.catch((error: unknown) => {
       this.deps.logger.error('SessionCell: queued prompt settlement threw', {
@@ -1220,6 +1218,12 @@ export class SessionCell {
   ): Promise<Result<LiveSettingApplyResult, AcpSetModeOptionError>> {
     if (!this.canUsePermissionMode(modeId)) {
       return acpErr.setModeFailed({ name: 'PermissionModeUnavailable', message: 'This permission tier is unavailable for the session billing route' });
+    }
+    // Entering or leaving a launch tier changes the process's arguments: the session restarts in the new tier.
+    // Picking the launch tier the process already runs in changes nothing.
+    if (!opts?.startupOnly && this.launchTier && (modeId === this.launchTier.id || this.launchedInTier)) {
+      if (modeId === this.launchTier.id && this.launchedInTier) return ok({ status: 'applied', effectiveValue: modeId, channel: 'reload-session' });
+      return ok({ status: 'restart_required', requestedValue: modeId, channel: 'reload-session' });
     }
     const configId = this.transcript.config.modeOptions?.configId ?? null;
     return this.enqueueSetting(
@@ -1587,7 +1591,6 @@ export class SessionCell {
 
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
-    this.interruptedForMessage = false;
     this.nativeInputAfterStart = false;
     this.providerTurnFailure = null;
     this.providerStderrFailure = null;
@@ -1608,7 +1611,7 @@ export class SessionCell {
       sessionId: this.sessionId,
       turnSequence: this.promptSequence,
       model: config.modelOptions?.selected ?? null,
-      permissionMode: config.modeOptions?.selected ?? null,
+      permissionMode: this.config.modeOptions?.selected ?? null,
       effort: config.efforts?.selected ?? null,
       providerSessionId: this.acpSessionId,
       requestId: crypto.randomUUID(),
@@ -1645,7 +1648,7 @@ export class SessionCell {
       this.closeTurnCompletion();
       return false;
     }
-    if (outcome.kind !== 'cancelled' || outcome.reason === 'interrupted_for_message') {
+    if (outcome.kind !== 'cancelled') {
       this.pendingNativeSteers = [];
     } else this.returnPendingNativeSteers();
     // 任何一次落定都先把「可改口」收回:只有紧接着的 prompt-边界分类会再把它打开。
@@ -2041,30 +2044,6 @@ export class SessionCell {
   }
 
   /**
-   * 收不了并发 prompt 的家的忙时插话(transport interrupt control):插话先进队列,等当前工具调用跑完
-   * (没有在跑的就立刻)打断这一轮;回合结束时队列照常出队成下一轮。
-   */
-  private steerByInterrupt(
-    prompt: QueuedPrompt,
-    opts?: {
-      skipAdmission?: boolean;
-      onAdmission?: (result: Result<{ queued: boolean; steered?: boolean }, AcpSendPromptError>) => void;
-    },
-  ): Result<SessionPromptResult, AcpSendPromptError> {
-    // 忙时插话只来自投递(steerIfBusy 只在 detached 投递路上带),队列要求来源显式。
-    const queuedPrompt = prompt.origin ? prompt : { ...prompt, origin: 'communication' as const };
-    const held = this.dispatchFor<AcpSendPromptError>({ type: 'QueuePrompt', prompt: queuedPrompt }, ['invalid_state']);
-    if (!held.success) return held;
-    void this.agent.interruptForMessage!({ sessionId: this.acpSessionId }).catch((error: unknown) => {
-      this.deps.logger.error('SessionCell: interrupt for message failed', { sessionId: this.sessionId, error });
-    });
-    // #6387 它在队列里,但不是排到这一轮讲完:下一个工具边界就进去 —— 对调用方这就是「插进去了」。
-    const queued = ok({ queued: true, steered: true });
-    if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
-    return queued;
-  }
-
-  /**
    * #7103 这一轮来要票、咕咕没签出来(谁拒绝谁说话):宿主在回绝取票**之前**递进来,所以这一家知道拿不到票之前它已经在这里。
    * 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
    * 不是拒绝方的话,❌ 进转录。`null` = 同一轮里后来签出来了,撤掉。只在回合进行中认,回合结束时清。
@@ -2107,7 +2086,7 @@ export class SessionCell {
       return { kind: 'error', reason: 'prompt_failed' };
     }
     if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
-      return this.interruptedForMessage ? { kind: 'cancelled', reason: 'interrupted_for_message' } : { kind: 'cancelled', reason: 'cancelled' };
+      return { kind: 'cancelled', reason: 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
@@ -2268,11 +2247,6 @@ export class SessionCell {
     const steered = decision.data.some((effect) => effect.type === 'promptSteered');
     const nativeSteer = steered && this.supportsSteering;
     if (nativeSteer) this.nativeInputAfterStart = true;
-    if (steered && !nativeSteer && this.agent.interruptForMessage) {
-      const held = this.steerByInterrupt(prompt, opts);
-      if (held.success) this.deps.callbacks?.onPromptSteered?.();
-      return { kind: 'complete', result: held };
-    }
     if (!started && !steered) {
       const queued = ok({ queued: true });
       if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
@@ -2680,13 +2654,6 @@ export class SessionCell {
       while (this.canSteerWaitingQueue()) {
         const head = this.nextSteerableQueueHead();
         if (!head) return;
-        // Interrupt-only transports already own the next-tool boundary; retain the queue for WorkEnded.
-        if (!this.supportsSteering && this.agent.interruptForMessage) {
-          if (this.interruptedQueuedHead === head.id) return;
-          this.interruptedQueuedHead = head.id;
-          await this.agent.interruptForMessage({ sessionId: this.acpSessionId });
-          return;
-        }
         const reserved = this.dispatchFor<InvalidStateError>({ type: 'ReserveQueuedPrompt', id: head.id }, ['invalid_state']);
         if (!reserved.success) return;
         const admissionGeneration = this.nativeAdmissionGeneration;
@@ -2936,6 +2903,18 @@ export class SessionCell {
    */
   hasConfigTarget(dimension: ConfigDimension): boolean {
     return this.configIdForDimension(dimension) !== null;
+  }
+
+  /** The launch tier is no mode the agent reports: offer it beside them, and show it selected while it is on. */
+  private withLaunchTier(options: SessionConfigState['modeOptions']): SessionConfigState['modeOptions'] {
+    const tier = this.launchTier;
+    if (!tier) return options;
+    const reported = options?.available ?? [];
+    return {
+      configId: options?.configId ?? null,
+      selected: this.launchedInTier ? tier.id : options?.selected ?? null,
+      available: reported.some((mode) => mode.id === tier.id) ? reported : [...reported, { id: tier.id, name: tier.id }],
+    };
   }
 
   private canUsePermissionMode(modeId: string): boolean {

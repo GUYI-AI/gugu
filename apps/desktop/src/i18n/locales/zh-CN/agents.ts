@@ -166,12 +166,10 @@ export default {
       "enabling": "开启中…",
       "external": "对外分享",
       "forward": "转发给联系人",
-      "forwarding": "发送邀请中…",
-      "noContacts": "暂无联系人",
       "open": "扫码或用链接打开",
       "openHint": "任何人都能与该智能体对话并把它加入消息列表",
+      "pickFriends": "选择好友",
       "qrAlt": "对外分享二维码",
-      "search": "搜索联系人",
       "title": "分享智能体",
     },
     "tasks": {

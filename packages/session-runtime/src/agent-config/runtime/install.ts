@@ -50,8 +50,7 @@ export class AgentInstallManager {
     // ❌ 这里不再作废任何派生缓存(#5702)。worker 侧已经**没有**自己算的 cli / env 副本了 ——
     //    每次调用都从宿主递进来的 `AgentRunContext` 拿,装完卸完自然就是新的一份。
     this.manager.onStatusUpdated.subscribe((event) => {
-      // 伴随程序(#6335,`antigravity-cli`)在账上是自己一行,但这张名单按**插件**列 ——
-      // ❌ 不给它编一个名叫 `antigravity-cli` 的「插件」条目。它装没装由桌面端按腿合并去说。
+      // 账上也有核心依赖那几行;这张名单只列插件。
       if (!this.providersById.has(event.id)) return;
       this.updateInstall(event.id, event.state);
     });
@@ -104,25 +103,21 @@ export class AgentInstallManager {
     return err(NO_INSTALL_CHANNEL);
   }
 
-  /** `program` 缺席 = 主程序那一格(`auth`);给了 = 伴随程序那一格(`programAuth[program]`,#6335)。 */
-  updateAuth(providerId: string, auth: AgentConfigEntry['auth'], program?: string, connectionId?: string): void {
+  updateAuth(providerId: string, auth: AgentConfigEntry['auth'], connectionId?: string): void {
     const current = this.entry(providerId);
     this.publish({
       ...this.list,
       [providerId]:
         connectionId
           ? { ...current, connectionAuth: { ...current.connectionAuth, [connectionId]: auth } }
-          : program === undefined
-          ? { ...current, auth }
-          : { ...current, programAuth: { ...current.programAuth, [program]: auth } },
+          : { ...current, auth },
     });
   }
 
-  getAuth(providerId: string, program?: string, connectionId?: string): AgentConfigEntry['auth'] {
+  getAuth(providerId: string, connectionId?: string): AgentConfigEntry['auth'] {
     const entry = this.entry(providerId);
     if (connectionId) return entry.connectionAuth?.[connectionId] ?? { status: { kind: 'unknown' }, login: null };
-    if (program === undefined) return entry.auth;
-    return entry.programAuth?.[program] ?? { status: { kind: 'unknown' }, login: null };
+    return entry.auth;
   }
 
   dispose(): void {

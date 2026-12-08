@@ -119,8 +119,8 @@ export function sendablePickRows(
   })
 }
 
-/** A person with no conversation yet, as a row. */
-export function personPickRow(contact: ContactUser): ChatPickRow {
-  const name = contact.alias || contact.display_name
-  return { id: `${PERSON_ROW}${contact.id}`, name, avatar: { name, avatarUrl: contact.avatar, seed: contact.id, isAgent: contact.type === 'agent' } }
+/** A person or agent as a row, wherever one is picked (forwarding, dispatch, a topic invite, sharing an agent, a webhook's targets); `rowId` is the id a caller keys its pick by. */
+export function personPickRow(person: { id: string; name: string; avatar?: string | null; isAgent?: boolean; hint?: string }, rowId = person.id): ChatPickRow {
+  const { id, name, hint } = person
+  return { id: rowId, name, hint, avatar: { name, avatarUrl: person.avatar, seed: id, isAgent: person.isAgent === true } }
 }

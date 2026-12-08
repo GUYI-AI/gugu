@@ -512,8 +512,8 @@ it('keeps where a kept file is on disk with its queued send, never its bytes', a
 it('a file sent into a topic is recorded, once its message is confirmed, in the folder of the chat it came from; an unlisted chat records nothing', async () => {
   const recorded = vi.spyOn(fileAccess, 'recordSentFile').mockResolvedValue()
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-  vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) =>
-    ({ ...persistedMessage(args.message_id), chat_id: args.chat_id, content_type: 'attachment', file_item_id: 'item-1' }))
+  vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), chat_id: (args as unknown as { chat_id: string }).chat_id, content_type: 'attachment', file_item_id: 'item-1' })))
   const sha256 = 'ab'.repeat(32)
   const send = async (id: string, chats: OutboxWiringIo['chats']) => {
     const f = wiringHarness(id, { chats })
@@ -685,21 +685,43 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
   h.wiring.dispose()
 })
 
+// gugu#4903 A send of several files is written in one request: its first row waits while a sibling is still being
+// prepared, then all go together, so a reader receives the send at once instead of redrawing it per row.
+it('the files of one send are committed together, once every one of them is ready', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: `item-${args.message_id}` })))
+  const ids = ['send-a', 'send-b', 'send-c']
+  const f = wiringHarness(ids[0]!)
+  const rows = ids.map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const, send_group_id: 'send-1', send_group_size: 3 }))
+  for (const row of rows) await f.wiring.stageAttachment(row)
+  for (const [index, row] of rows.entries()) {
+    await f.wiring.commitAttachment(row, { staging_key: `staged-${index}`, sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(row.id, `${row.id}.png`, { send_group_id: 'send-1', send_group_size: 3 }))
+    // Nothing goes while a file of the send is still being prepared.
+    if (index < rows.length - 1) expect(committed).not.toHaveBeenCalled()
+  }
+  await vi.waitFor(() => { for (const id of ids) expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })) })
+  expect(committed).toHaveBeenCalledOnce()
+  expect(committed.mock.calls[0]![2].map(args => args.message_id)).toEqual(ids)
+  f.wiring.dispose()
+})
+
 // Read-only is decided when the message is sent: the flag is part of the durable commit, so a send that has to be made
 // again (a restart, a retry) still makes the file read-only.
 it('a file sent read-only keeps read_only in its durable commit and sends it with the commit', async () => {
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
   let answer!: () => void
-  const committed = vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) => {
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) => {
     await new Promise<void>((resolve) => { answer = resolve })
-    return { ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }
+    return files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }))
   })
   const f = wiringHarness('read-only-1')
   const row = { ...optimisticMessage('read-only-1'), content_type: 'attachment' as const }
   await f.wiring.stageAttachment(row)
   await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
   await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
-  expect(committed.mock.calls[0]![1]).toMatchObject({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })
+  expect(committed.mock.calls[0]![1]).toBe('commit')
+  expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })])
   expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
     operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
   answer()
@@ -711,7 +733,7 @@ it('a file sent read-only keeps read_only in its durable commit and sends it wit
 // rule stands, so its failed row offers no resend (only discard); a send the network failed is still resent.
 it('a file a folder rule refuses offers no resend; a send the network failed still does', async () => {
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-  const committed = vi.spyOn(attachmentsApi, 'commitAttachment').mockRejectedValue(new attachmentsApi.AttachmentsError('commit', 400, 'workspace_rule_denied',
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockRejectedValue(new attachmentsApi.AttachmentsError('commit', 400, 'workspace_rule_denied',
     'A folder rule of this chat does not allow putting /附件/setup.exe there: 群里不收可执行文件.', JSON.stringify({ op: 'create', path: '/附件/setup.exe', line: 8, message: '群里不收可执行文件' })))
   const f = wiringHarness('ruled-1')
   const row = { ...optimisticMessage('ruled-1'), content_type: 'attachment' as const }

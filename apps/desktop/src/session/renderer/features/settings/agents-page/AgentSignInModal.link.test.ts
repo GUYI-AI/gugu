@@ -93,7 +93,7 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
         React.createElement(AgentSignInModal, {
           providerId: 'claude',
           providerName: 'Claude Code',
-          steps: [{ methodId: 'login', transport: 'terminal' }],
+          step: { methodId: 'login', transport: 'terminal' },
           onSuccess,
           onClose: vi.fn(),
         })

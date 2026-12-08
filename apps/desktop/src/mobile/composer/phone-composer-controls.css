@@ -32,7 +32,6 @@
 .gg-phone-composer-choice-name { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-phone-composer-choice-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
 .gg-phone-composer-summary-value { margin-left: auto; }
-.gg-phone-composer-section-label { padding: 12px 8px 4px; font-size: var(--font-caption); color: var(--text-secondary); }
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
 /* The New task page's composer place when the computer has no folder (CreateSessionPage folderNeededComposer): the
    capsule's own box (phone-composer.css), secondary text, no send button to leave room for, so even gutters and one line

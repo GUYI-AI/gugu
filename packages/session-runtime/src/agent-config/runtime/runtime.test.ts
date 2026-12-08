@@ -327,7 +327,7 @@ describe('AgentConfigRuntime', () => {
   it('#6264 a colored sign-in link is handed out without its terminal escape codes', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner, headlessArgs: ['login', '--device-auth'] });
-    await runtime.startLogin('claude', 'login', SELECTED_CLI, undefined, { headless: true });
+    await runtime.startLogin('claude', 'login', SELECTED_CLI, { headless: true });
     // codex 0.156.1 `login --device-auth` 逐字节印的就是这样(走查机实测)。
     ptySpawner.processes[0]?.emitData(
       '1. Open this link in your browser\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n'
@@ -389,7 +389,7 @@ describe('AgentConfigRuntime', () => {
   it('#6264 headless login runs the declared headlessArgs, and refuses a family without one', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner, headlessArgs: ['login', '--device-auth'] });
-    expect(await runtime.startLogin('claude', 'login', SELECTED_CLI, undefined, { headless: true })).toEqual(ok(undefined));
+    expect(await runtime.startLogin('claude', 'login', SELECTED_CLI, { headless: true })).toEqual(ok(undefined));
     expect(ptySpawner.processes[0]?.spec).toMatchObject({
       command: SELECTED_CLI_PATH,
       args: ['login', '--device-auth'],
@@ -399,7 +399,7 @@ describe('AgentConfigRuntime', () => {
     // 没声明:❌ 退回会回跳 localhost 的那条 —— 直接拒,一个 PTY 都不起。
     const bare = new FakePtySpawner();
     const { runtime: plain } = makeRuntime({ ptySpawner: bare });
-    const refused = await plain.startLogin('claude', 'login', SELECTED_CLI, undefined, { headless: true });
+    const refused = await plain.startLogin('claude', 'login', SELECTED_CLI, { headless: true });
     expect(refused.success).toBe(false);
     expect(bare.processes).toHaveLength(0);
     await plain.dispose();
@@ -509,7 +509,7 @@ describe('AgentConfigRuntime', () => {
     it('起的是与真会话同一条 buildAcpSpawn,发厂商自报的 methodId,不开终端', async () => {
       const t = acpRuntime();
       await expect(t.runtime.startLogin('claude', 'google', SELECTED_CLI)).resolves.toEqual(ok(undefined));
-      expect(t.buildAcpSpawn).toHaveBeenCalledWith('claude', { cwd: '/home/ada', runContext: SELECTED_CLI, authProgram: null });
+      expect(t.buildAcpSpawn).toHaveBeenCalledWith('claude', { cwd: '/home/ada', runContext: SELECTED_CLI });
       expect(t.captured()?.methodId).toBe('oauth-personal');
       expect(t.captured()?.spawn).toEqual(SPAWN);
       expect(t.ptySpawner.processes).toHaveLength(0);
@@ -535,15 +535,15 @@ describe('AgentConfigRuntime', () => {
       runtime.auth.runAcpAuthenticate = tryLogin;
       const context = { ...SELECTED_CLI, connectionId: 'work' };
       try {
-        await expect(runtime.startLogin('codex', 'login', context, undefined, { manualBrowser: true }, 'work')).resolves.toEqual(ok(undefined));
-        expect(buildLogin).toHaveBeenCalledWith('codex', 'login', context, undefined);
+        await expect(runtime.startLogin('codex', 'login', context, { manualBrowser: true }, 'work')).resolves.toEqual(ok(undefined));
+        expect(buildLogin).toHaveBeenCalledWith('codex', 'login', context);
         expect(tryLogin).toHaveBeenCalledWith(expect.objectContaining({
           codexBrowser: true, spawn: { command: '/opt/managed/codex', args: ['app-server'], env, cwd: '/home/ada' },
         }));
         expect(ptySpawner.processes).toHaveLength(0);
         tryLogin.mock.calls[0]![0].onUrl?.('https://auth.openai.com/oauth/authorize?fixture=review');
-        expect(runtime.install.getAuth('codex', undefined, 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
-        await expect(runtime.cancelLogin('codex', undefined, 'work')).resolves.toEqual(ok(undefined));
+        expect(runtime.install.getAuth('codex', 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
+        await expect(runtime.cancelLogin('codex', 'work')).resolves.toEqual(ok(undefined));
         expect(tryLogin.mock.calls[0]![0].signal.aborted).toBe(true);
       } finally {
         await runtime.dispose();
@@ -590,81 +590,6 @@ describe('AgentConfigRuntime', () => {
       expect(t.runtime.install.getAuth('claude').login).toBeNull();
       expect(t.authCheckStatus).not.toHaveBeenCalled();
       await t.runtime.dispose();
-    });
-  });
-
-  describe('伴随程序自己的登录(auth.programs,#6335)', () => {
-    const TUI_CLI: AgentRunContext = { ...SELECTED_CLI, cli: { kind: 'resolved', path: '/opt/managed/fake-tui' } };
-
-    it('读数问的是那个程序的判据、拿的是那个程序的 CLI,落进 programAuth[程序] —— 主程序那一格不动', async () => {
-      const main = vi.fn(async () => ({ kind: 'authenticated' as const }));
-      const tui = vi.fn(async (_ctx: AgentAuthContext) => ({ kind: 'unauthenticated' as const, message: 'no tui creds' }));
-      const { runtime } = makeRuntime({ authCheckStatus: main, companionAuth: { checkStatus: tui } });
-
-      await expect(runtime.refreshAuthStatus('claude', TUI_CLI, 'claude-tui')).resolves.toEqual(
-        ok({ kind: 'unauthenticated', message: 'no tui creds' })
-      );
-      expect(main).not.toHaveBeenCalled();
-      expect(tui.mock.calls[0]?.[0].cli).toBe('/opt/managed/fake-tui');
-      expect(runtime.install.getAuth('claude', 'claude-tui').status).toEqual({
-        kind: 'unauthenticated',
-        message: 'no tui creds',
-      });
-      expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unknown' });
-
-      await runtime.refreshAuthStatus('claude', SELECTED_CLI);
-      expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated' });
-      expect(runtime.install.getAuth('claude', 'claude-tui').status.kind).toBe('unauthenticated');
-      await runtime.dispose();
-    });
-
-    it('登录走那个程序的方法与命令改写;与主程序的登录各占一个终端、互不顶替,输入按程序路由', async () => {
-      const ptySpawner = new FakePtySpawner();
-      const buildLoginCommand = vi.fn((ctx: { cli: string }) => ({ command: '/bin/sh', args: ['-c', 'wrap', ctx.cli] }));
-      const { runtime } = makeRuntime({
-        ptySpawner,
-        companionAuth: { checkStatus: vi.fn(async () => ({ kind: 'unknown' as const })), buildLoginCommand },
-      });
-
-      await expect(runtime.startLogin('claude', 'tui-login', TUI_CLI, 'claude-tui')).resolves.toEqual(ok(undefined));
-      await runtime.startLogin('claude', 'login', SELECTED_CLI);
-
-      expect(ptySpawner.processes).toHaveLength(2);
-      expect(ptySpawner.processes[0]?.spec).toMatchObject({
-        command: '/bin/sh',
-        args: ['-c', 'wrap', '/opt/managed/fake-tui'],
-      });
-      expect(buildLoginCommand).toHaveBeenCalledWith(expect.objectContaining({ cli: '/opt/managed/fake-tui', env: expect.any(Object) }), 'tui-login');
-      // 主程序那一趟没把伴随程序那一趟顶掉
-      expect(ptySpawner.processes[0]?.killed).toBe(false);
-      expect(runtime.install.getAuth('claude', 'claude-tui').login?.methodId).toBe('tui-login');
-      expect(runtime.install.getAuth('claude').login?.methodId).toBe('login');
-
-      expect(runtime.sendLoginInput('claude', 'a', 'claude-tui')).toEqual(ok(undefined));
-      expect(runtime.sendLoginInput('claude', 'b')).toEqual(ok(undefined));
-      expect(ptySpawner.processes[0]?.writes).toEqual(['a']);
-      expect(ptySpawner.processes[1]?.writes).toEqual(['b']);
-
-      await runtime.cancelLogin('claude', 'claude-tui');
-      expect(ptySpawner.processes[0]?.killed).toBe(true);
-      expect(ptySpawner.processes[1]?.killed).toBe(false);
-      expect(runtime.install.getAuth('claude', 'claude-tui').login).toBeNull();
-      await runtime.dispose();
-    });
-
-    it('没声明登录的程序 ⇒ 响亮失败,❌ 回落主程序的方法或判据', async () => {
-      const ptySpawner = new FakePtySpawner();
-      const main = vi.fn(async () => ({ kind: 'authenticated' as const }));
-      const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: main });
-
-      const started = await runtime.startLogin('claude', 'login', SELECTED_CLI, 'claude-tui');
-      expect(started.success).toBe(false);
-      expect(ptySpawner.processes).toHaveLength(0);
-      await expect(runtime.refreshAuthStatus('claude', SELECTED_CLI, 'claude-tui')).resolves.toEqual(
-        ok({ kind: 'unknown' })
-      );
-      expect(main).not.toHaveBeenCalled();
-      await runtime.dispose();
     });
   });
 
@@ -737,7 +662,6 @@ describe('AgentConfigRuntime', () => {
     await Promise.all([
       runtime.refreshAuthStatus('claude', SELECTED_CLI),
       runtime.refreshAuthStatus('claude', OTHER_CLI),
-      runtime.refreshAuthStatus('claude', SELECTED_CLI, 'claude-tui'),
     ]);
     expect(authCheckStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(peak).toBe(1);
@@ -789,13 +713,13 @@ describe('AgentConfigRuntime', () => {
     // The composer asks for "the current one"; the library detail names it. Same CLI, same credentials.
     await Promise.all([
       runtime.refreshAuthStatus('claude', native),
-      runtime.refreshAuthStatus('claude', native, undefined, 'native'),
+      runtime.refreshAuthStatus('claude', native, 'native'),
     ]);
-    await runtime.refreshAuthStatus('claude', native, undefined, 'native');
+    await runtime.refreshAuthStatus('claude', native, 'native');
     expect(authCheckStatus).toHaveBeenCalledTimes(1);
     // Both slots got the reading.
     expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated' });
-    expect(runtime.install.getAuth('claude', undefined, 'native').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.install.getAuth('claude', 'native').status).toEqual({ kind: 'unauthenticated' });
     await runtime.dispose();
   });
 
@@ -1044,11 +968,6 @@ function makeRuntime(
     usageRefresh?: 'on-open' | 'on-demand';
     isolatedCredentialFs?: boolean;
     mcpRead?: () => Promise<McpServerRegistration[]>;
-    /** 伴随程序 `claude-tui`(认领 tui)自己的登录(#6335)。 */
-    companionAuth?: {
-      checkStatus: (ctx: AgentAuthContext) => Promise<AgentAuthStatus>;
-      buildLoginCommand?: (ctx: { cli: string }, methodId: string) => { command: string; args: string[] } | null;
-    };
   } = {}
 ) {
   const exec = new FakeExecutionContext();
@@ -1079,15 +998,6 @@ function makeRuntime(
             ...(options.headlessArgs ? { headlessArgs: options.headlessArgs } : {}),
           },
         ],
-        ...(options.companionAuth
-          ? {
-              programs: {
-                'claude-tui': {
-                  methods: [{ kind: 'cli-login', id: 'tui-login', name: 'TUI login', args: ['--login'] }],
-                },
-              },
-            }
-          : {}),
       },
       autoApprove: { kind: 'none' },
       effort: { kind: 'none' },
@@ -1097,23 +1007,6 @@ function makeRuntime(
         skipVersionProbe: true,
         installCommands: {},
         updates: { kind: 'none' },
-        ...(options.companionAuth
-          ? {
-              companions: [
-                {
-                  id: 'claude-tui',
-                  name: 'Claude TUI',
-                  legs: ['tui'],
-                  dependency: {
-                    binaryNames: ['fake-tui'],
-                    skipVersionProbe: true,
-                    installCommands: {},
-                    updates: { kind: 'none' },
-                  },
-                },
-              ],
-            }
-          : {}),
       },
       mcp: { kind: 'supported', supportsHttp: true },
       models: { kind: 'none' },
@@ -1129,7 +1022,6 @@ function makeRuntime(
       auth: {
         checkStatus: options.authCheckStatus ?? vi.fn(async () => ({ kind: 'unknown' as const })),
         ...(options.modelCredential ? { modelCredential: options.modelCredential } : {}),
-        ...(options.companionAuth ? { programs: { 'claude-tui': options.companionAuth } } : {}),
       },
       mcp: {
         readServers: vi.fn(async () => options.mcpRead ? options.mcpRead() : [...mcpServers]),
@@ -1176,14 +1068,14 @@ describe('subscription connection isolation', () => {
   it('keeps parallel login terminals, input and live status in separate connection scopes', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner });
-    expect(await runtime.startLogin('claude', 'login', personal, undefined, {}, 'personal')).toEqual(ok(undefined));
-    expect(await runtime.startLogin('claude', 'login', work, undefined, {}, 'work')).toEqual(ok(undefined));
-    runtime.sendLoginInput('claude', 'work-code', undefined, 'work');
+    expect(await runtime.startLogin('claude', 'login', personal, {}, 'personal')).toEqual(ok(undefined));
+    expect(await runtime.startLogin('claude', 'login', work, {}, 'work')).toEqual(ok(undefined));
+    runtime.sendLoginInput('claude', 'work-code', 'work');
     expect(ptySpawner.processes[0].writes).toEqual([]);
     expect(ptySpawner.processes[1].writes).toEqual(['work-code']);
     expect(runtime.install.getAuth('claude').login).toBeNull();
-    expect(runtime.install.getAuth('claude', undefined, 'personal').login).not.toBeNull();
-    await runtime.cancelLogin('claude', undefined, 'personal');
+    expect(runtime.install.getAuth('claude', 'personal').login).not.toBeNull();
+    await runtime.cancelLogin('claude', 'personal');
     expect(ptySpawner.processes[0].killed).toBe(true);
     expect(ptySpawner.processes[1].killed).toBe(false);
     await runtime.dispose();
@@ -1216,11 +1108,11 @@ describe('subscription connection isolation', () => {
 
   it('attributes an old session’s auth rejection to its bound connection and preserves the selected account', async () => {
     const { runtime } = makeRuntime({ authCheckStatus: async () => ({ kind: 'authenticated' }), modelCredential: async () => 'credentialed' });
-    await runtime.refreshAuthStatus('claude', personal, undefined, 'personal');
+    await runtime.refreshAuthStatus('claude', personal, 'personal');
     await runtime.refreshAuthStatus('claude', work);
     await runtime.markAuthExpired('claude', 'personal');
     expect(runtime.install.getAuth('claude').status.kind).toBe('authenticated');
-    expect(runtime.install.getAuth('claude', undefined, 'personal').status).toMatchObject({ kind: 'unauthenticated', reason: 'expired' });
+    expect(runtime.install.getAuth('claude', 'personal').status).toMatchObject({ kind: 'unauthenticated', reason: 'expired' });
     expect(await runtime.modelCredential('claude', 'model', work)).toEqual(ok('credentialed'));
     expect(await runtime.modelCredential('claude', 'model', personal)).toEqual(ok('uncredentialed'));
     await runtime.markAuthExpired('claude', 'work');
@@ -1347,7 +1239,7 @@ it('refuses to start login over an authenticated account without clearing its st
   const existing = { ...SELECTED_CLI, connectionId: 'existing' };
   await runtime.refreshAuthStatus('claude', existing);
   await runtime.readSubscriptionUsage('claude', existing, true);
-  expect((await runtime.startLogin('claude', 'login', existing, undefined, {}, 'existing')).success).toBe(false);
+  expect((await runtime.startLogin('claude', 'login', existing, {}, 'existing')).success).toBe(false);
   expect(ptySpawner.processes).toHaveLength(0);
   expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'existing@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', existing, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });
@@ -1360,7 +1252,7 @@ it('lets an account connection sign in again once its login is marked expired, t
   const existing = { ...SELECTED_CLI, connectionId: 'existing' };
   await runtime.refreshAuthStatus('claude', existing);
   await runtime.markAuthExpired('claude', 'existing');
-  expect(await runtime.startLogin('claude', 'login', existing, undefined, {}, 'existing')).toEqual(ok(undefined));
+  expect(await runtime.startLogin('claude', 'login', existing, {}, 'existing')).toEqual(ok(undefined));
   expect(ptySpawner.processes).toHaveLength(1);
   await runtime.dispose();
 });
@@ -1369,7 +1261,7 @@ it('refuses an explicit native connection login even if a stale UI claims it is 
   const ptySpawner = new FakePtySpawner();
   const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
   const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: check });
-  const result = await runtime.startLogin('claude', 'login', { ...SELECTED_CLI, connectionId: 'native' }, undefined, {}, 'native');
+  const result = await runtime.startLogin('claude', 'login', { ...SELECTED_CLI, connectionId: 'native' }, {}, 'native');
   expect(result.success).toBe(false);
   expect(ptySpawner.processes).toHaveLength(0);
   await runtime.dispose();
@@ -1384,10 +1276,10 @@ it('cancelling a new isolated login preserves the original account, quota and lo
   const addition = { ...SELECTED_CLI, connectionId: 'addition', credentialHome: '/private/addition', configRootEnv: { CLAUDE_CONFIG_DIR: '/private/addition/.claude' }, env: { ...HOST_ENV, ACCOUNT_NAME: 'addition' } };
   await runtime.refreshAuthStatus('claude', original);
   await runtime.readSubscriptionUsage('claude', original, true);
-  expect(await runtime.startLogin('claude', 'login', addition, undefined, {}, 'addition')).toEqual(ok(undefined));
+  expect(await runtime.startLogin('claude', 'login', addition, {}, 'addition')).toEqual(ok(undefined));
   expect(ptySpawner.processes).toHaveLength(1);
   expect(ptySpawner.processes[0].spec.env?.CLAUDE_CONFIG_DIR).toBe('/private/addition/.claude');
-  await runtime.cancelLogin('claude', undefined, 'addition');
+  await runtime.cancelLogin('claude', 'addition');
   expect(ptySpawner.processes[0].killed).toBe(true);
   expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'original@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', original, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });

@@ -162,7 +162,6 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
 // 登录态那份 live store 走另一条宿主通道;这里只要它不答(状态那一行由套餐读数说)。
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useAgentAuthStatus: () => ({ auth: null, refresh: async () => {} }),
-  useAgentAuthStatuses: (_: string, programs: unknown[]) => ({ auths: programs.map(() => null), refresh: async () => {} }),
   useExpiredAgentIds: () => new Set()
 }))
 

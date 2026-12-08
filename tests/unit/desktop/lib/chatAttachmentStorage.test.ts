@@ -10,7 +10,8 @@ const io = vi.hoisted(() => ({
   begin: vi.fn(),
 }))
 
-vi.mock('@gugu/core/cloud/attachmentsApi', () => ({
+vi.mock('@gugu/core/cloud/attachmentsApi', async (actual) => ({
+  AttachmentsError: (await actual<typeof import('@gugu/core/cloud/attachmentsApi')>()).AttachmentsError,
   drawImagePreviews: vi.fn(),
   declareAttachment: io.declare,
   commitAttachment: io.commit,
@@ -73,6 +74,15 @@ describe('a composer attachment goes where the sending device keeps what it send
     await commitPreparedChatAttachment(endpoint, prepared, commit)
     expect(io.invoke).toHaveBeenCalledWith('attachments:declare', expect.objectContaining({ chatId: 'chat', messageId: 'message' }))
     expect(io.commit).toHaveBeenCalledExactlyOnceWith(endpoint, { ...commit, ...declared })
+  })
+
+  it('a refusal of the declare keeps its status and code across the IPC boundary', async () => {
+    io.keeps.value = false
+    const invoke = io.invoke.getMockImplementation()!
+    io.invoke.mockImplementation(async (channel: string, args: never) => channel === 'attachments:declare'
+      ? { refused: { route: 'upload', status: 413, code: 'too_large', message: 'File exceeds configured upload size of 268435456 bytes' } }
+      : invoke(channel, args))
+    await expect(prepareChatAttachment(endpoint, file, scope)).rejects.toMatchObject({ route: 'upload', status: 413, code: 'too_large' })
   })
 
   it('a whisper carries its bytes without asking the setting', async () => {

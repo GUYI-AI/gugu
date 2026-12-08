@@ -122,18 +122,18 @@ INSERT INTO im_messages VALUES ('account', 'retained', '{"content":"retained bod
 })
 
 describe('0046 store', () => {
-  it('stores query columns once, preserves optional fields, and never stores local previews', async () => {
+  it('stores query columns once, preserves optional fields and an image\'s known size, and never stores send state', async () => {
     const store = await openStore()
-    const value = message(1)
+    const value = { ...message(1), image_dimensions: { width: 10, height: 20 } }
     delete value.file_item_id
     delete value.thread_root_id
     delete value.is_whisper
-    store.ingest('account', { writes: [{ type: 'put', message: { ...value, image_dimensions: { width: 10, height: 20 } } }], revisions: [] })
+    store.ingest('account', { writes: [{ type: 'put', message: { ...value, local_send_state: 'sending' } }], revisions: [] })
     expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toEqual([value])
     const row = fixture!.sqlite.prepare('SELECT * FROM im_messages').get() as Record<string, unknown>
     const rest = JSON.parse(String(row.rest))
     expect(Object.keys(rest).filter(key => key in row)).toEqual([])
-    expect(rest).not.toHaveProperty('image_dimensions')
+    expect(rest).not.toHaveProperty('local_send_state')
     expect(fixture!.sqlite.pragma('table_info(im_messages)')).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: 'item' })]))
   })
 
