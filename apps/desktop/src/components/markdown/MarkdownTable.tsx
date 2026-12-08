@@ -7,12 +7,8 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu'
 import { PAGE_MODAL_FRAME, Sheet } from '@/components/ui/Sheet'
 import { ModalClose } from '@/components/ui/ModalClose'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
-import { notify } from '@/lib/notices'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { i18n } from '@/i18n'
 import { downloadBlob } from '@/lib/files/download'
-
-/** Where a chat table ends: past this it scrolls inside itself. */
 
 type Format = 'markdown' | 'csv' | 'tsv'
 
@@ -34,14 +30,8 @@ function tableText(table: HTMLTableElement, format: Format): string {
  * A desktop copy carries the table itself too (`text/html`), so a document it is pasted into gets a table; the chosen
  * format is its plain text. A phone's WebView refuses that write: there the platform copies the text.
  */
-async function copyRich(table: HTMLTableElement, text: string): Promise<void> {
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([table.outerHTML], { type: 'text/html' }) })])
-  } catch (error) {
-    notify({ tier: 'error', title: i18n.t('actions.copyFailed', { ns: 'common' }), description: String((error as Error)?.message ?? error) })
-    throw error
-  }
-}
+const writeRich = (table: HTMLTableElement) => (text: string) =>
+  navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([table.outerHTML], { type: 'text/html' }) })])
 
 /** A document's table tools: copy and download in the formats a reader pastes into, and a fullscreen view (`onExpand`). */
 function TableTools({ table, onExpand }: { table: () => HTMLTableElement | null; onExpand?: () => void }) {
@@ -55,8 +45,7 @@ function TableTools({ table, onExpand }: { table: () => HTMLTableElement | null;
   }
   const read = (format: Format) => tableText(element(), format)
   const copy = async (format: Format) => {
-    if (mobile) await copyTextWithFeedback(() => read(format))
-    else await copyRich(element(), read(format))
+    await copyTextWithFeedback(() => read(format), mobile ? undefined : writeRich(element()))
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

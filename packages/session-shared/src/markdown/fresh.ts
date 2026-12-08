@@ -39,53 +39,38 @@ const WHOLE = (node: Element) => {
 };
 
 /**
- * Wraps each word past `from` characters in a `.gg-md-fresh` span, a list item that starts past `from` fades its marker
+ * Wraps each word past `from` characters in a `.gg-md-fresh` span; a list item that starts past `from` fades its marker
  * with its first word. `done(count)` receives the tree's character count, the next paint's `from`.
  */
-export function rehypeFreshWords(options: { from: number; gapMs: number; done: (count: number) => void }) {
+export function rehypeFreshWords({ from, gapMs, done }: { from: number; gapMs: number; done: (count: number) => void }) {
   return (tree: Root) => {
-    const texts: { parent: Root | Element; index: number; start: number; item: Element | undefined }[] = [];
-    const itemStart = new Map<Element, number>();
+    const count = (node: Root | Element): number =>
+      node.children.reduce((sum, child) => sum + (child.type === 'text' ? child.value.length : child.type === 'element' && !WHOLE(child) ? count(child) : 0), 0);
+    const total = count(tree);
+    done(total);
+    if (total <= from) return;
+    const delayOf = freshDelays(total - from, gapMs);
     let offset = 0;
-    const collect = (parent: Root | Element, item: Element | undefined) => {
-      parent.children.forEach((child, index) => {
-        if (child.type === 'text') {
-          texts.push({ parent, index, start: offset, item });
-          if (item && !itemStart.has(item)) itemStart.set(item, offset);
-          offset += child.value.length;
-        } else if (child.type === 'element' && !WHOLE(child)) collect(child, child.tagName === 'li' ? child : item);
-      });
-    };
-    collect(tree, undefined);
-    options.done(offset);
-    const fresh = texts.filter(({ parent, index, start }) => start + (parent.children[index] as { value: string }).value.length > options.from);
-    const freshCount = fresh.reduce((sum, { parent, index, start }) => sum + (parent.children[index] as { value: string }).value.length - Math.max(0, options.from - start), 0);
-    if (!freshCount) return;
-    const delayOf = freshDelays(freshCount, options.gapMs);
-    const marked = new Set<Element>();
-    let born = 0;
-    // Back to front, so splicing a text node never moves the index of one still to come.
-    const replacements = fresh.map(({ parent, index, start, item }) => {
-      const value = (parent.children[index] as { value: string }).value;
-      const cut = Math.max(0, options.from - start);
-      const out: ElementContent[] = cut ? [{ type: 'text', value: value.slice(0, cut) }] : [];
-      const rest = value.slice(cut);
-      if (!rest.trim()) {
-        born += rest.length;
-        out.push({ type: 'text', value: rest });
-      } else {
-        for (const word of splitWords(rest)) {
-          const delay = `--gg-md-fresh-delay:${delayOf(born)}ms`;
-          if (item && !marked.has(item) && itemStart.get(item)! >= options.from) {
-            marked.add(item);
-            item.properties = { ...item.properties, dataFreshMarker: '', style: delay };
-          }
-          out.push({ type: 'element', tagName: 'span', properties: { className: ['gg-md-fresh'], style: delay }, children: [{ type: 'text', value: word }] });
+    const walk = (parent: Root | Element, item: { node: Element; start: number } | undefined) => {
+      parent.children = parent.children.flatMap((child): ElementContent[] => {
+        if (child.type === 'element' && !WHOLE(child)) walk(child, child.tagName === 'li' ? { node: child, start: offset } : item);
+        if (child.type !== 'text') return [child as ElementContent];
+        const start = offset;
+        offset += child.value.length;
+        const cut = Math.max(0, from - start);
+        if (cut >= child.value.length) return [child];
+        const out: ElementContent[] = cut ? [{ type: 'text', value: child.value.slice(0, cut) }] : [];
+        let born = start + cut - from;
+        for (const word of splitWords(child.value.slice(cut))) {
+          const style = `--gg-md-fresh-delay:${delayOf(born)}ms`;
           born += word.length;
+          if (!word.trim()) { out.push({ type: 'text', value: word }); continue; }
+          if (item && item.start >= from && !('dataFreshMarker' in item.node.properties)) item.node.properties = { ...item.node.properties, dataFreshMarker: '', style };
+          out.push({ type: 'element', tagName: 'span', properties: { className: ['gg-md-fresh'], style }, children: [{ type: 'text', value: word }] });
         }
-      }
-      return { parent, index, out };
-    });
-    for (const { parent, index, out } of replacements.reverse()) parent.children.splice(index, 1, ...(out as never[]));
+        return out;
+      }) as never[];
+    };
+    walk(tree, undefined);
   };
 }

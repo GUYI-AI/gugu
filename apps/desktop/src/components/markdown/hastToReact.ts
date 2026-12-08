@@ -33,7 +33,8 @@ function propsOf(element: Element): Record<string, unknown> {
 
 function toNode(node: RootContent, key: number, components: HastComponents, parent: string): ReactNode {
   if (node.type === 'text') return TABLE_PARTS.has(parent) && !node.value.trim() ? null : node.value
-  if (node.type !== 'element') return null
+  // The sanitized dialect leaves elements and text only (no comments, no raw HTML): anything else is a pipeline bug.
+  if (node.type !== 'element') throw new Error(`markdown: unexpected hast node ${node.type}`)
   // Spread, as JSX passes them: a lone child is the child itself (a link's words are a string, not a list of one).
   const children = node.children.map((child, index) => toNode(child, index, components, node.tagName))
   const component = components[node.tagName]
