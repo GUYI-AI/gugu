@@ -211,6 +211,12 @@ export const agentConfigRuntimeContract = defineContract({
     data: agentAuthStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
+  /** The CLI's own sign-out (`logoutArgs`) in the CLI that `runContext` names; the sign-in reading is read afresh after it. */
+  signOut: fallible({
+    input: authStatusRuntimeCommandSchema,
+    data: z.void(),
+    error: agentConfigAuthErrorSchema,
+  }),
   modelCredential: fallible({
     input: modelCredentialRuntimeCommandSchema,
     data: harnessModelCredentialStatusSchema,

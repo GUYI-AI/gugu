@@ -262,8 +262,7 @@ export function withHostResolvedCli(
     removeConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
       // 按原生解析取这份 env:❌ 解开要删的那把 key(它解不开时也得删得掉)。
       const nativeEnv = (await runContextFor({ providerId: input.providerId, connectionId: 'native' })).env;
-      const current = (input.connectionId !== 'native' || input.providerId === 'antigravity')
-        && (await listHarnessConnections(input.providerId)).some((connection) => connection.current && connection.id === input.connectionId);
+      const current = (await listHarnessConnections(input.providerId)).some((connection) => connection.current && connection.id === input.connectionId);
       if (current) {
         // 删当前连接 = 一次切换,落回原生(#2507):与「切换连接」同一条路 —— 有会话在忙就先不切(拒绝带着
         // 「关掉并切换」的出路),在跑的会话停下、换回原生凭据,下一条消息接着原对话跑。
@@ -274,7 +273,11 @@ export function withHostResolvedCli(
         const cancelled = await client.cancelLogin(input);
         if (!cancelled.success) throw new Error('Could not stop the Codex sign-in before removing the connection');
       }
-      await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
+      if (input.connectionId === 'native' && input.providerId !== 'antigravity') {
+        // The CLI's own sign-in is removed by the CLI's own sign-out, in the root its sign-in writes: the terminal is signed out too.
+        const signedOut = await client.signOut({ ...input, runContext: await runContextFor({ ...input, forLogin: true }) });
+        if (!signedOut.success) throw new Error(`Could not sign the CLI out: ${'message' in signedOut.error ? signedOut.error.message : signedOut.error.type}`);
+      } else await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
       if (input.providerId === 'codex') {
         const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
         await clearCodexSubscriptionModelCatalog(input.connectionId);
