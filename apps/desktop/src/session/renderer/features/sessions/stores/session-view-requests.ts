@@ -18,7 +18,7 @@ export interface SessionViewRequestBridge {
   openChat(chatId: string, beside: boolean, purpose?: 'resource', within?: boolean): void;
   /** The row of the conversation already open was clicked again: back to the conversation itself, its timeline. */
   returnToChat(chatId: string): void;
-  /** The conversation in the block the screen is focused on (null: the focused block is not a conversation, or none). */
+  /** The conversation the person is in: the pop-out asked from, else the screen's focused block (null: not a conversation). */
   focusedChat?(): string | null;
   openChatResource?(target: { projectId: string; sessionId: string; chatId: string; sourceTabId: string }): Promise<void>;
   /** A double-click on a conversation's row (group, topic, person): it opens in a window of its own. */
