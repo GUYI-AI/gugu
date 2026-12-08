@@ -574,8 +574,8 @@ function createSessionState() {
     chatKinds: new Map(),
     // 入群事实只应随该 MCP session 的第一次 rules 查询展示一次；事实本身由数据库 RPC 提供。
     joinContextShown: new Set(),
-    // 话题 → 它的来源线。与 chatKinds 同理:溯源指针建立时写死、终身不变,可以记忆化。
-    topicSources: new Map(),
+    // chat → the chat whose folder holds its files (a topic: its source). Like chatKinds, fixed for life: memoised.
+    folderChats: new Map(),
   }
 }
 
@@ -1342,20 +1342,15 @@ async function assertIsTopic(args, deps, toolName) {
   return chatId
 }
 
-/** 话题的来源线(溯源指针,建立时写死)。非话题回 null。 */
-async function topicSourceChatIdOf(deps, chatId) {
-  if (deps.state.topicSources.has(chatId)) return deps.state.topicSources.get(chatId)
-  const row = await chatFactsOf(deps, chatId)
-  // 同上:读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return null
-  const sourceChatId = row.kind === 'topic' ? (row.source_chat_id ?? null) : null
-  deps.state.topicSources.set(chatId, sourceChatId)
-  return sourceChatId
-}
-
-/** The chat whose folder `chatId`'s files are in: a topic's are its source chat's (it has no folder of its own); any other chat's, its own. */
+/** The chat whose folder `chatId`'s files are in: a topic has no folder of its own, so its source chat's (fixed when the topic is made); any other chat's, its own. */
 async function folderChatIdOf(deps, chatId) {
-  return (await topicSourceChatIdOf(deps, chatId)) ?? chatId
+  if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
+  const row = await chatFactsOf(deps, chatId)
+  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
+  if (!row) return chatId
+  const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
+  deps.state.folderChats.set(chatId, folderChatId)
+  return folderChatId
 }
 
 // ── 业务逻辑（每域一个 handler，按 action 分派；deps 可注入便于单测） ──
