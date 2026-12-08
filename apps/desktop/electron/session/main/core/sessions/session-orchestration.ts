@@ -128,7 +128,8 @@ async function listModelsByModality(
   const others = wanted.filter((modality) => modality !== 'text');
   const text = wanted.includes('text') ? await listText() : null;
   const textRows = text ? { ...text, models: text.models.map((model) => ({ ...model, output_modalities: ['text'] })) } : null;
-  if (!others.length) return textRows;
+  // One shape for every call: output_modalities and models always; the text fields (harness_id, selected…) when text was asked.
+  if (!others.length) return { ...textRows, output_modalities: wanted };
   const resolver = getAccountToolModelsResolver();
   if (!resolver) throw new Error(`session_list_models: ${others.join(', ')} models are not available on this host`);
   const account = await resolver(others);
