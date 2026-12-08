@@ -126,6 +126,7 @@
 .msg-card-time { display: inline-flex; align-items: center; gap: 4px; }
 .msg-star-slot { position: relative; flex: 0 0 calc(var(--msg-star-space) - 4px); width: calc(var(--msg-star-space) - 4px); }
 .msg-star-slot > button.gg-message-star {
+  --icon-sm: 14px;
   position: absolute;
   right: 6px;
   top: 50%;
@@ -133,4 +134,6 @@
   background: transparent;
   color: var(--message-star-fg);
 }
-.msg-star-slot .gg-message-star > svg { width: 14px; height: 14px; }
+@media (pointer: fine) {
+  .msg-time[data-inline] .gg-message-star { top: calc(50% + 1px); }
+}
