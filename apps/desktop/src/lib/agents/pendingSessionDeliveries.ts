@@ -50,13 +50,17 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)
     const row = rows.find(input => input.messageId === id)
-    // A row the host let go of leaves the projection: the timeline draws its message from then on.
-    if (!row) return []
-    const input: PendingPrompt = prior ?? { id, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
-      hostSequence: row.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true,
-      ...(row.annotations?.length ? { annotations: row.annotations } : {}) }
-    const stopped = view.hold === 'user-stop' && row.state === 'queued'
-    return [{ ...input, starting, stopped, delivery: deliveryReceipt(row, view, prior, stopped) }]
+    // The host let go of the row: its message is the timeline's to draw. A copy this page drew stays until the timeline
+    // has the message, so there is no frame without it; a failed or unknown one has nothing to wait for.
+    if (!row && (!prior || prior.delivery?.state === 'unknown' || prior.delivery?.state === 'failed')) return []
+    const input: PendingPrompt = prior ?? { id, text: row!.text, sentAt: row!.sentAt, received: readDeliveryEnvelope(row!.text) !== null,
+      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true,
+      ...(row!.annotations?.length ? { annotations: row!.annotations } : {}) }
+    const stopped = view.hold === 'user-stop' && row?.state === 'queued'
+    const delivery = deliveryReceipt(row, view, prior, stopped)
+    // Taken by the agent and on the timeline: nothing is left to say of it.
+    if (!stopped && delivery.state === 'accepted' && pendingPromptLanded(input, turns)) return []
+    return [{ ...input, starting, stopped, delivery }]
   }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 

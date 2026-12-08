@@ -107,8 +107,9 @@ describe('incoming delivery custody', () => {
     const drawn = projectSessionPendingDeliveries([], life, [])
     expect(drawn.map(input => [input.id, input.delivery])).toMatchObject([['f', { state: 'failed', retryable: true }], ['g', { state: 'failed', retryable: false }], ['q', { state: 'receiving' }]])
     expect(['f', 'g', 'q', 'missing'].map(id => settledHostRow(life, id))).toEqual([true, false, false, false])
-    // A row the host let go of leaves the projection, discarded or taken: the timeline says which.
-    expect(projectSessionPendingDeliveries(drawn, view([]), [])).toEqual([])
+    // The host let go of them: the failed ones leave at once, the one it took stays until the timeline has its message.
+    expect(projectSessionPendingDeliveries(drawn, view([]), []).map(input => [input.id, input.delivery])).toEqual([['q', { state: 'accepted' }]])
+    expect(projectSessionPendingDeliveries(drawn, view([]), [turn('own', envelope('q'))])).toEqual([])
   })
 
   it('keeps a typed input the host refused on screen, resendable, drawn from its host row alone', () => {
