@@ -75,7 +75,7 @@ async function startCoordinator(session: Session) {
     getPersistedSessionState: () => mainAuthSessionStorage.getState(),
     commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-    subscribeResume: () => () => {},
+    linkUp: () => true, subscribeLinkUp: () => () => {},
   })
   stopCoordinator = coordinator.start()
   return coordinator

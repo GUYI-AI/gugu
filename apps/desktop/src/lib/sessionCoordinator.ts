@@ -5,6 +5,7 @@ import { hydrateIdentityAuthUser } from './auth'
 import { accountKindFromMetadata } from '@/features/team/accountKind'
 import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
 import { refreshSessionOnce } from './account/refreshSessionOnce'
+import { linkUp, onLink } from './connection/connectionOwner'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
@@ -39,11 +40,14 @@ export interface SessionCoordinatorDeps {
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
-  /** Moments a request can reach the server again: the app back in the foreground, or the network back. */
-  subscribeResume: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** The connection owner (@@@connection-owner): is the link up now, and a call each time it comes back up. */
+  linkUp: () => boolean
+  subscribeLinkUp: (listener: () => void) => () => void
 }
 
 type RetryPurpose = 'restore' | 'validate' | 'refresh' | 'recovery' | 'terminal-storage' | 'mirror'
+/** Retries that need the network: they wait while the link is down and start over when it is back (SPEC §2.2). */
+const NETWORK_PURPOSES: ReadonlySet<RetryPurpose> = new Set(['restore', 'validate', 'refresh', 'recovery'])
 type Work = { generation: number; userId?: string; accessToken?: string; refreshToken?: string }
 type TerminalPlan = { generation: number; session: Session | null; status: 'anonymous' | 'expired'; event: string }
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
@@ -112,13 +116,13 @@ function sessionWork(generation: number, session: Session): Work {
 export class SessionCoordinator {
   private snapshot: SessionCoordinatorSnapshot = { status: 'boot-restoring', session: null, user: null, error: null }
   private readonly listeners = new Set<() => void>()
-  private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
+  private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null; action?: () => void | Promise<unknown>; parked?: boolean }>()
   private subscription: { unsubscribe: () => void } | null = null
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
   private refreshFlight: Promise<void> | null = null
-  private validationFlight: { kind: 'automatic' | 'automatic-with-trailing-foreground' | 'foreground'; work: Work; promise: Promise<void> } | null = null
+  private validationFlight: { work: Work; promise: Promise<void> } | null = null
   private recoveryFlight: Promise<void> | null = null
   /** The restore in flight; `accessToken` is the candidate it shows, once one is shown. Cleared with the generation. */
   private restoreFlight: { accessToken: string | null; settled: Promise<void> } | null = null
@@ -153,10 +157,7 @@ export class SessionCoordinator {
         if (this.active) this.degrade(errorOf(error, 'Auth state reconciliation failed'))
       })
     }).data.subscription
-    this.resumeUnsubscribe = this.deps.subscribeResume(
-      () => { void this.reconcileResume() },
-      (error) => { if (this.active) this.degrade(errorOf(error, 'App resume subscription failed')) },
-    )
+    this.resumeUnsubscribe = this.deps.subscribeLinkUp(() => { void this.reconcileLinkUp() })
     void this.restore()
     return () => this.stop()
   }
@@ -327,7 +328,7 @@ export class SessionCoordinator {
     if (this.recoveredAccessTokens.has(rejected) && (exp === null || exp * 1000 > Date.now())) return null
     // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
     // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
-    // 已经有一次刷新在飞(回前台 / 联网时 reconcileResume 不等退避就发了):加入它不多发请求,等它落地再重发。
+    // 已经有一次刷新在飞(链路回来时 reconcileLinkUp 不等退避就发了):加入它不多发请求,等它落地再重发。
     // 以前这里也交回原响应:唤醒后第一批数据请求带着过期证 401,刷新 0.15 s 后就落地,修订追赶却要等自己 1 s 的退避。
     if (!this.refreshFlight && (this.retries.get('refresh')?.timer || this.retries.get('restore')?.timer)) return null
     await this.refresh()
@@ -484,28 +485,12 @@ export class SessionCoordinator {
     if (validate) await this.validateSession(session, generation)
   }
 
-  private validateSession(session: Session, generation: number, foreground = false): Promise<void> {
+  private validateSession(session: Session, generation: number): Promise<void> {
     const work = sessionWork(generation, session)
     const current = this.validationFlight
-    if (current && this.workIsCurrent(current.work)) {
-      if (foreground && current.kind === 'automatic') {
-        const run = () => {
-          if (this.validationFlight !== current || !this.workIsCurrent(work)
-            || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return
-          this.resetRetry('validate')
-          return this.runValidation(session, work)
-        }
-        const promise = current.promise.then(run, run)
-        current.kind = 'automatic-with-trailing-foreground'
-        current.promise = promise
-        const clear = () => { if (this.validationFlight?.promise === promise) this.validationFlight = null }
-        void promise.then(clear, clear)
-      }
-      return current.promise
-    }
-    if (foreground) this.resetRetry('validate')
+    if (current && this.workIsCurrent(current.work)) return current.promise
     const promise = this.runValidation(session, work)
-    this.validationFlight = { kind: foreground ? 'foreground' : 'automatic', work, promise }
+    this.validationFlight = { work, promise }
     const clear = () => { if (this.validationFlight?.promise === promise) this.validationFlight = null }
     void promise.then(clear, clear)
     return promise
@@ -535,12 +520,22 @@ export class SessionCoordinator {
     }
   }
 
-  /** Back in the foreground or back online: an expiring session refreshes now, whatever backoff its last failure set. */
-  private reconcileResume(): Promise<void> {
+  /**
+   * The link is back (SPEC §2.2: a valid credential first). Network retries that waited, or were backing off, run now with
+   * their backoff starting over; an expiring session refreshes now. Focus is not a connectivity event: it validates nothing.
+   */
+  private reconcileLinkUp(): Promise<void> {
+    if (!this.active) return Promise.resolve()
+    const due = [...this.retries].filter(([purpose, retry]) => NETWORK_PURPOSES.has(purpose) && (retry.timer || retry.parked) && retry.action)
+    for (const [purpose, retry] of due) {
+      if (retry.timer) clearTimeout(retry.timer)
+      this.retries.delete(purpose)
+      void retry.action!()
+    }
     const { session } = this.snapshot
-    if (!this.active || !session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
+    if (!session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
     const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
-    return refreshDue ? this.refresh() : this.validateSession(session, this.generation, true)
+    return refreshDue ? this.refresh() : Promise.resolve()
   }
 
   private recoverUnexpectedSignOut(): Promise<void> {
@@ -639,9 +634,12 @@ export class SessionCoordinator {
     const retry = this.retries.get(purpose) ?? { attempt: 0, timer: null }
     if (!this.workIsCurrent(work, false) || retry.timer) return
     const delay = RETRY_DELAYS_MS[Math.min(retry.attempt++, RETRY_DELAYS_MS.length - 1)]
+    retry.action = () => { if (this.workIsCurrent(work, false)) return action() }
     retry.timer = setTimeout(() => {
       retry.timer = null
-      if (this.workIsCurrent(work, false)) void action()
+      // While the link is down a network retry waits for it (no request into a dead link); link-up runs it.
+      if (NETWORK_PURPOSES.has(purpose) && !this.deps.linkUp()) { retry.parked = true; return }
+      void retry.action!()
     }, delay)
     this.retries.set(purpose, retry)
   }
@@ -668,7 +666,8 @@ export class SessionCoordinator {
   private scheduleRefresh(session: Session): void {
     if (!session.expires_at) return
     const delay = Math.max(1_000, session.expires_at * 1_000 - Date.now() - REFRESH_EARLY_MS)
-    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; void this.refresh() }, delay)
+    // Due while the link is down: link-up refreshes it (reconcileLinkUp), not a request into a dead link now.
+    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; if (this.deps.linkUp()) void this.refresh() }, delay)
   }
   private degrade(error: Error): void { this.setSnapshot({ ...this.snapshot, status: 'degraded', error }); console.error('[auth] session degraded', error) }
   private setSnapshot(snapshot: SessionCoordinatorSnapshot): void { this.snapshot = snapshot; this.listeners.forEach((listener) => listener()) }
@@ -733,11 +732,8 @@ export const sessionCoordinator = new SessionCoordinator({
     await eraseClosedImAccount(ownerId)
   },
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
-  subscribeResume: (listener, onError) => {
-    const stopForeground = platform.subscribeAppForeground(listener, onError)
-    window.addEventListener('online', listener)
-    return () => { stopForeground(); window.removeEventListener('online', listener) }
-  },
+  linkUp,
+  subscribeLinkUp: (listener) => onLink((link) => { if (link === 'up') listener() }),
 })
 setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

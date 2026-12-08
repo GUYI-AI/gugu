@@ -74,7 +74,7 @@ describe('rate-limited refresh stays bounded (#6723)', () => {
       getPersistedSessionState: () => mainAuthSessionStorage.getState(),
       commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
       clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-      subscribeResume: () => () => {},
+      linkUp: () => true, subscribeLinkUp: () => () => {},
     })
     stopCoordinator = coordinator.start()
     return coordinator

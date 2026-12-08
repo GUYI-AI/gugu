@@ -17,6 +17,7 @@ const user = { id: 'user-a', aud: 'authenticated', role: 'authenticated', email:
 
 let online = false
 let refreshAnswers: number[] = []
+let tokenAttempts = 0
 let refreshLatencyMs = 0
 let resume: () => void = () => {}
 let stopCoordinator = () => {}
@@ -27,10 +28,12 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   online = false
   refreshAnswers = []
+  tokenAttempts = 0
   refreshLatencyMs = 0
   window.localStorage.clear()
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.includes('/auth/v1/token')) tokenAttempts += 1
     if (!online) throw new TypeError('Failed to fetch')
     if (url.includes('/auth/v1/token') && init?.method === 'POST') {
       refreshAnswers.push(Date.now() - NOW)
@@ -70,7 +73,8 @@ async function startCoordinator() {
     getPersistedSessionState: () => mainAuthSessionStorage.getState(),
     commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-    subscribeResume: (listener) => { resume = listener; return () => { resume = () => {} } },
+    linkUp: () => online,
+    subscribeLinkUp: (listener) => { resume = listener; return () => { resume = () => {} } },
   })
   stopCoordinator = coordinator.start()
   return coordinator
@@ -79,7 +83,7 @@ async function startCoordinator() {
 it('a refresh failing while offline does not hold back the refresh when the network comes back', async () => {
   const coordinator = await startCoordinator()
 
-  // The scheduled refresh starts 120 s before expiry (30 s) with the network down; 7 s later the network is back.
+  // The scheduled refresh is due 120 s before expiry (30 s) with the network down; 7 s later the network is back.
   await vi.advanceTimersByTimeAsync(37_000)
   expect(refreshAnswers).toEqual([])
   online = true
@@ -96,7 +100,7 @@ it('a refresh failing while offline does not hold back the refresh when the netw
 it('a request rejected while the network-back refresh is in flight joins it instead of failing', async () => {
   const coordinator = await startCoordinator()
   const stale = coordinator.getSnapshot().session!.access_token
-  // Offline failures at 30, 31 and 33 s leave the next retry pending at 38 s; the network is back at 37 s.
+  // The refresh fell due offline at 30 s and waited for the link; the network is back at 37 s.
   await vi.advanceTimersByTimeAsync(37_000)
   online = true
   refreshLatencyMs = 300
@@ -138,4 +142,16 @@ it('a recovered token that later expired is recovered again on the next wake', a
   const next = await second
   expect(next).toBe(coordinator.getSnapshot().session!.access_token)
   expect(next).not.toBe(recovered)
+})
+
+// @@@connection-owner: while the link is down the credential waits (SPEC §2.2): the scheduled refresh and its retries send
+// nothing into the dead link; the link coming back sends exactly one.
+it('sends no refresh while the link is down, and one when it is back', async () => {
+  await startCoordinator()
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(tokenAttempts).toBe(0)
+  online = true
+  resume()
+  await vi.advanceTimersByTimeAsync(50)
+  expect(tokenAttempts).toBe(1)
 })
