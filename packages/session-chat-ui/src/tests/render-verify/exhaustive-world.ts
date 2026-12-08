@@ -109,7 +109,10 @@ const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { send
 export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean; picture?: boolean; queued?: boolean;
   /** The record writes the answer before the messages that came in during it (Claude: the answer line, then the
    * dequeued user line; 12-08 juma3 ST2), not in the order the page saw them. */
-  recordAnswerFirst?: boolean };
+  recordAnswerFirst?: boolean;
+  /** The record writes what came in during the answer as a turn of its own after it, merged into one user line (Claude:
+   * 12-08 juma3 ST2, FY; the entry layer's record side). */
+  recordInsertsNextTurn?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -230,6 +233,14 @@ export class World {
       }
       case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
       case 'H': {
+        if (this.variant.recordInsertsNextTurn) {
+          const steered = this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering) as Extract<NormalizedEvent, { kind: 'message' }>[];
+          const own = this.record.filter((e) => !steered.includes(e as never));
+          const end = (key: string) => ({ key, at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } }) as RecordEntry;
+          this.push([...own.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry), end('rec:end'),
+            ...(steered.length ? [{ key: 'rec:merged', at: this.clock, turn: 'rec-next', event: { kind: 'message', role: 'user', messageId: 'merged', text: steered.map((e) => e.text).join('\n') } } as RecordEntry, end('rec:end-next')] : [])]);
+          return;
+        }
         const record = this.variant.recordAnswerFirst
           ? [...this.record.filter((e) => !(e.kind === 'message' && (e as { steering?: boolean }).steering)), ...this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering)]
           : this.record;
@@ -400,13 +411,13 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'K', 'W', 'w', 'E'], ['G', 'A']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E'),
-  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true })), ...BOTH.map((v) => ({ ...v, recordInsertsNextTurn: true }))],
 }, {
   name: 'two deliveries during output (12 events)',
   lanes: [['T', 'K', 'W', 'w', 'w', 'E'], ['G', 'A'], ['g', 'a']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E') && path.indexOf('a') < path.indexOf('E'),
-  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true })), ...BOTH.map((v) => ({ ...v, recordInsertsNextTurn: true }))],
 }, {
   name: 'my message, with a receipt',
   // I send while the agent works: sending, then the host has it (waiting), then the agent takes it in (delivered).
@@ -469,7 +480,7 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'w', 'X'], ['S', 'R']],
   tail: ['H'],
   legal: (path) => path.indexOf('R') < path.indexOf('X'),
-  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true })), ...BOTH.map((v) => ({ ...v, recordInsertsNextTurn: true }))],
 }, {
   name: 'error while I send',
   lanes: [['T', 'W', 'w', 'Z'], ['S', 'R']],

@@ -8,6 +8,9 @@ import type { TranscriptTurn } from '@session-chat/model';
 import { describe, expect, it } from 'vitest';
 import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Seen, type Variant } from './exhaustive-world';
 
+/** Findings are kept apart by the record's shape (a harness's): what one shape breaks another may not. */
+const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
+
 describe('render-verify: display messages × timing, exhaustive', () => {
   for (const family of FAMILIES) {
     it(family.name, { timeout: 600_000 }, async () => {
@@ -39,8 +42,9 @@ describe('render-verify: display messages × timing, exhaustive', () => {
               .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
             for (const f of found.map((f) => (letter === 'H' && CHANGES.test(f.rule) ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
               const string = path.slice(0, step + 1).join(' ');
-              const seen = byRule.get(f.rule);
-              if (!seen || string.length < seen.shortest.length) byRule.set(f.rule, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
+              const key = `${f.rule}${recordShape(variant)}`;
+              const seen = byRule.get(key);
+              if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
               else seen.count += 1;
             }
             before = now;
@@ -53,8 +57,9 @@ describe('render-verify: display messages × timing, exhaustive', () => {
           for (const f of [...(common.join('|') !== coldOrder.join('|') ? [{ rule: 'R10 reopen keeps the order', detail: `live ${common.join(' < ')}; reopened ${coldOrder.join(' < ')}` }] : []),
             ...(missing.length ? [{ rule: 'R10 reopen shows what was seen', detail: `missing on reopen: ${missing.join(', ')}` }] : [])]) {
             const string = `${path.join(' ')} O`;
-            const seen = byRule.get(f.rule);
-            if (!seen || string.length < seen.shortest.length) byRule.set(f.rule, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
+            const key = `${f.rule}${recordShape(variant)}`;
+            const seen = byRule.get(key);
+            if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
             else seen.count += 1;
           }
           world.timeline.dispose();
@@ -66,7 +71,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
       mkdirSync('.report', { recursive: true });
       writeFileSync(`.report/exhaustive-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify(report, null, 2));
       console.warn(`[render-verify exhaustive] ${family.name}: ${report.strings} strings, ${steps} steps, ${report.msPerStep} ms/step`);
-      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest} (record ${v.variant.recordKeepsCutAnswer ? 'keeps' : 'drops'} the cut answer, ${v.variant.recordNamesTurn ? 'names' : 'does not name'} the turn${v.variant.recordAnswerFirst ? ', writes the answer before what came in during it' : ''}): ${v.detail}`);
+      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest} (record ${v.variant.recordKeepsCutAnswer ? 'keeps' : 'drops'} the cut answer, ${v.variant.recordNamesTurn ? 'names' : 'does not name'} the turn${v.variant.recordAnswerFirst ? ', writes the answer before what came in during it' : ''}${v.variant.recordInsertsNextTurn ? ', writes what came in during it as the next turn' : ''}): ${v.detail}`);
       expect(steps).toBeGreaterThan(0);
     });
   }
