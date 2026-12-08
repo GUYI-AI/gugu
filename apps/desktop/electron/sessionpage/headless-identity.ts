@@ -28,7 +28,10 @@ import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapab
 import { makeIdentityClient } from '../supabase'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
-import { setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate } from '../session/main/core/agents/platform-model-catalog-hook'
+import {
+  setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
+} from '../session/main/core/agents/platform-model-catalog-hook'
+import { listAccountToolModels } from './account-tools-ticket'
 import { listCustomModelEffortFacts } from '../model-access'
 import {
   setEmdashPlatformCheckpoint,
@@ -162,6 +165,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
+  setAccountToolModelsResolver((modelType) => listAccountToolModels(headlessAuthProvider, modelType))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
 
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {
@@ -224,6 +228,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setEmdashPlatformCheckpoint(null)
       setPlatformModelCatalogResolver(null)
       setCustomModelEffortResolver(null)
+      setAccountToolModelsResolver(null)
       setPlatformModelGate(null)
     },
   }

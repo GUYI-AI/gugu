@@ -16,7 +16,7 @@ export type SessionCallerContext = {
 
 export type SessionAction =
   | { action: 'list_harnesses' }
-  | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean }
+  | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean; model_type?: 'chat' | 'image' | 'video' }
   | {
       action: 'spawn';
       prompt: string;

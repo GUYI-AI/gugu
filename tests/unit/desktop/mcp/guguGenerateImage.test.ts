@@ -43,16 +43,6 @@ describe('generate_image', () => {
     expect(asked).toHaveLength(1)
   })
 
-  it('media_models lists picture models from the image service and video models from the video service', async () => {
-    const image = { available: () => true, run: async () => { throw new Error('not called') }, models: async () => ({ modality: 'image', default: 'i' }) }
-    const video = { available: () => true, run: async () => { throw new Error('not called') }, models: async () => ({ modality: 'video', default: 'v' }) }
-    const context = { ...contextWith(image), generateVideo: video }
-    expect(JSON.parse(String(await callTool(context, 'media_models', { modality: 'image' }, {})))).toEqual({ modality: 'image', default: 'i' })
-    expect(JSON.parse(String(await callTool(context, 'media_models', { modality: 'video' }, {})))).toEqual({ modality: 'video', default: 'v' })
-    await expect(callTool({ ...context, generateImage: { ...image, available: () => false } }, 'media_models', { modality: 'image' }, {}))
-      .rejects.toThrow('Image generation is unavailable')
-  })
-
   it('without a granted image route it refuses before anything runs', async () => {
     let ran = false
     const context = contextWith({ available: () => false, run: async () => { ran = true } })

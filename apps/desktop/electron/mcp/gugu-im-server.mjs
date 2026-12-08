@@ -42,7 +42,7 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
@@ -2938,28 +2938,17 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
-  const { agentId, generateVideo: adapter } = deps.context
+async function generateVideo({ prompt, durationSeconds, model, options }, deps) {
+  const { generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
-  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
-  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
-  const members = await memberRowsOfMyChat(chatId, deps)
-  if (!members.some(member => String(member.user_id) === agentId)) {
-    throw new Error('generate_video: the agent must be a member of the destination chat')
-  }
+  // A video is a file the agent made: the service makes it and puts it in the agent's private chat with its owner itself,
+  // so it arrives even when this computer is offline by then. The agent shares it onward with message_send file.
+  const chatId = await openOwnerDirectChat(deps)
   return adapter.run(
     { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
-}
-
-/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
-async function mediaModels({ modality }, deps) {
-  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
-  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
-  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3456,7 +3445,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with model_type image.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -3464,15 +3453,9 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in your private chat with your owner itself, so it arrives even if this computer goes offline meanwhile. Returns its file link; share it elsewhere with message_send file. Models and prices: session_list_models with model_type video.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
-  },
-  {
-    name: MEDIA_MODELS_TOOL,
-    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
-    schema: mediaModelsArgs,
-    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,

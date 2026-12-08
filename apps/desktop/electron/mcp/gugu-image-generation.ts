@@ -15,7 +15,7 @@ export const imageGenerationArgs = z.object({
   image_path: z.string().trim().min(1).optional()
     .describe('To change a picture: its absolute path on this computer (PNG, JPEG or WebP, e.g. one generate_image saved); the prompt says what to change'),
   model: z.string().trim().min(1).max(128).optional()
-    .describe('From media_models; omit for the default. Name another only when asked.'),
+    .describe('From session_list_models with model_type image; omit for the default. Name another only when asked.'),
   options: z.record(z.string(), z.unknown())
     .refine(fields => !Object.keys(fields).some(key => (IMAGE_FIXED_FIELDS as readonly string[]).includes(key)),
       { message: `options cannot set ${IMAGE_FIXED_FIELDS.join(', ')}` })
@@ -39,8 +39,6 @@ type ImageRequest = {
 export interface SessionImageGeneration {
   available(): boolean
   run(input: ImageRequest, authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<ImageResult>
-  /** The service's list for this person: the picture models they can call, each with one picture's price, and the default. */
-  models(authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<Record<string, unknown>>
 }
 
 /** The picture's type by its first bytes; the gateway's word for it is not trusted. */

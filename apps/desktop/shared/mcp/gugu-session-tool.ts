@@ -156,11 +156,12 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_list_models',
-    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. Video and image generation models are not listed here: use media_models.',
+    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. With model_type image or video it lists instead the Gugu generation models for generate_image or generate_video: each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused; harness, transport and force are for chat models only.',
     schema: z.object({
       harness: z.string().describe('Canonical harness id from session_list_harnesses. Omit it (or pass an empty string) to inspect the harness running this session.').optional(),
       transport: z.enum(['acp', 'pty']).describe('The shape the child would run as, because the Gugu-provided group is decided per harness AND per shape. Omit it to ask about this session\'s own shape — the same default session_spawn uses, so an omitted transport here matches an omitted transport there.').optional(),
       force: z.boolean().describe('Refresh the harness ACP model probe instead of using a fresh cached catalog.').optional(),
+      model_type: z.enum(['chat', 'image', 'video']).describe('chat (default): models a session runs on. image / video: generation models for generate_image / generate_video.').optional(),
       device: deviceSchema.optional(),
       ...listWindowShape,
     }).strict(),

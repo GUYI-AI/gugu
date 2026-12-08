@@ -62,6 +62,21 @@ export function getPlatformModelCatalogResolver(): PlatformModelCatalogResolver 
   return resolver;
 }
 
+/**
+ * `session_list_models` with model_type image or video: the account's generation models (gugu-dev#2548), each with one
+ * call's price, as the host lists them from model-access's catalog. Account-wide, so harness and shape do not enter.
+ */
+export type AccountToolModelsResolver = (modelType: 'image' | 'video') => Promise<Record<string, unknown>>;
+let toolModelsResolver: AccountToolModelsResolver | null = null;
+
+export function setAccountToolModelsResolver(fn: AccountToolModelsResolver | null): void {
+  toolModelsResolver = fn;
+}
+
+export function getAccountToolModelsResolver(): AccountToolModelsResolver | null {
+  return toolModelsResolver;
+}
+
 type CustomModelEffortResolver = (ids: readonly string[]) => Promise<Map<string, CustomModelEffortResult>>;
 let customEffortResolver: CustomModelEffortResolver | null = null;
 

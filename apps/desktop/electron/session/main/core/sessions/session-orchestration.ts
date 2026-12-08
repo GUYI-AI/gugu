@@ -31,6 +31,7 @@ import {
   listLocalHarnesses,
   listLocalModels,
 } from '../agents/session-discovery';
+import { getAccountToolModelsResolver } from '../agents/platform-model-catalog-hook';
 import './session-family';
 import './attach-agent-to-session';
 import { sessionPlatformModel } from './platform-model-selection';
@@ -113,7 +114,23 @@ async function listCallerHarnesses(caller: SessionRow) {
   };
 }
 
+/**
+ * model_type image or video: the account's generation models (account-wide, so the chat-only arguments are refused, not
+ * ignored). Undefined for chat, which each caller lists as before.
+ */
+function listToolModels(action: Extract<SessionAction, { action: 'list_models' }>) {
+  const modelType = action.model_type;
+  if (modelType === undefined || modelType === 'chat') return undefined;
+  const chatOnly = (['harness', 'transport', 'force'] as const).filter((key) => action[key] !== undefined);
+  if (chatOnly.length) throw new Error(`session_list_models: ${chatOnly.join(', ')} apply to chat models only; leave them out with model_type ${modelType}`);
+  const resolver = getAccountToolModelsResolver();
+  if (!resolver) throw new Error(`session_list_models: ${modelType} models are not available on this host`);
+  return resolver(modelType);
+}
+
 function listCallerModels(caller: SessionRow, action: Extract<SessionAction, { action: 'list_models' }>) {
+  const tools = listToolModels(action);
+  if (tools) return tools;
   const harness = action.harness?.trim() || caller.provider;
   if (!harness) throw new Error('current session has no harness; pass harness from session_list_harnesses');
   // transport 的默认与 spawn 的默认是**同一条**(继承 caller):这样「查到什么就能 spawn 什么」
@@ -279,6 +296,8 @@ async function listRemoteHarnesses(caller: RemoteSessionCaller) {
 }
 
 function listRemoteModels(caller: RemoteSessionCaller, action: Extract<SessionAction, { action: 'list_models' }>) {
+  const tools = listToolModels(action);
+  if (tools) return tools;
   const harness = action.harness?.trim() || caller.harness;
   if (!harness) throw new Error('the calling session has no harness; pass harness from session_list_harnesses');
   return listLocalModels(harness, { force: action.force === true, transport: action.transport ?? caller.transport });
