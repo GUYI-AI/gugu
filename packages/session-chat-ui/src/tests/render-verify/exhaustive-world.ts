@@ -80,12 +80,13 @@ const MINE = 'and check the flaky one too';
 const WORDS: Record<string, string> = { m1: MINE, m2: 'then rerun the suite' };
 
 /** A letter of the alphabet: what it does to the world. */
-export type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'g' | 'a' | 'E' | 'H' | 'U' | 'V' | 'S' | 'R' | 'I' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
+export type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'g' | 'a' | 'E' | 'H' | 'U' | 'V' | 'S' | 'R' | 'I' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D' | 'O';
 export const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
   G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in',
   g: 'a second group delivery reaches the host', a: 'the agent takes the second delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   U: 'I queue a message while the agent works (waiting to be sent: not sent yet)', V: 'I queue a second one',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
+  O: 'I open the page again (refresh): it is drawn from the record alone',
   I: 'the host takes my inserted message in at once (accepted) and the runtime injects it into the running turn; the agent has not read it yet, so the record does not have it',
   F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
   X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message',
@@ -322,7 +323,7 @@ export class World {
     // The chain ChatRoot runs on what the host hands it (`snapshot`).
     const { turns, running, pending: incoming, sending } = this.snapshot();
     const { settled, active } = splitActiveTurn(turns, running);
-    return pageOf(settled, active, sending, incoming, this.cache, this.asking);
+    return pageOf([...settled], active, sending, incoming, this.cache, this.asking);
   }
   /** The record's turns as a page opened now reads them (no runtime). */
   private async recordTurns(): Promise<TranscriptTurn[]> {

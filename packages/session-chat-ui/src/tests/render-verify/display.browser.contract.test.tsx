@@ -170,7 +170,7 @@ async function capture({ family: familyName, variant: chosen, string, openTraces
   let at = -1;
   const close = () => { if (last) steps.push({ ...last, findings: findings.filter((f) => f.step === at) }); };
   await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
-    watch(host, step, frame, state);
+    watch?.(host, step, frame, state);
     // The trace drawn open, as a reader who opened it sees it (what it holds is the point of the case).
     if (openTraces) for (const row of host.querySelectorAll<HTMLElement>('[data-conversation-process][aria-expanded="false"], [data-slot="collapse-header"][aria-expanded="false"]')) {
       const id = row.dataset.conversationProcess ?? row.dataset.collapseId ?? '';
@@ -252,7 +252,7 @@ it.skipIf(import.meta.env.VITE_RV_REPLAY)('R8: what the reader opened stays open
         for (const b of m.host.querySelectorAll<HTMLElement>('[data-expand-user-card]')) { open.add(b.dataset.expandUserCard!); b.click(); }
       } });
       await runScenario(scenario, '.report/shots-fold', (host, step, frame, state) => {
-        watch(host, step, frame, state);
+        watch?.(host, step, frame, state);
         if (step?.note === 'H') after = true;
         if (!after) return;
         for (const id of open) if (host.querySelector(`[data-expand-user-card="${CSS.escape(id)}"]`)) {
