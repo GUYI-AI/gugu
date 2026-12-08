@@ -80,20 +80,22 @@ const MINE = 'and check the flaky one too';
 const WORDS: Record<string, string> = { m1: MINE, m2: 'then rerun the suite' };
 
 /** A letter of the alphabet: what it does to the world. */
-export type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'g' | 'a' | 'E' | 'H' | 'U' | 'V' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
+export type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'g' | 'a' | 'E' | 'H' | 'U' | 'V' | 'S' | 'R' | 'I' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
 export const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
   G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in',
   g: 'a second group delivery reaches the host', a: 'the agent takes the second delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   U: 'I queue a message while the agent works (waiting to be sent: not sent yet)', V: 'I queue a second one',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
+  I: 'the host takes my inserted message in at once (accepted); the agent has not read it yet (Claude reads it at its next step)',
   F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
   X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message',
   N: 'the agent sends a message to the group (an A2A message)', D: 'the send is done (the server gave its id)' };
 const SEND = { kind: 'tool_call' as const, toolCallId: 's1', title: 'mcp__gugu__message_send', toolName: 'mcp__gugu__message_send', toolKind: 'other', parentToolCallId: null, locations: [],
   rawInput: JSON.stringify({ chat_id: 'g-1', to_user_ids: [HUMAN], text: 'Merged: yes, the CI is red on #4661' }) };
 /** Where my message is, as the world knows it; the stage the page must show for it (建模定稿.md §二). */
-export type Mine = 'none' | 'queued' | 'sending' | 'host' | 'failed' | 'taken';
-const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], failed: ['failed'], taken: ['delivered'] };
+export type Mine = 'none' | 'queued' | 'sending' | 'host' | 'accepted' | 'failed' | 'taken';
+/** `accepted`: the host settled it, the agent has not read it; the spec's stage is not settled for it, only that it stays. */
+const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], accepted: ['waiting', 'delivered'], failed: ['failed'], taken: ['delivered'] };
 
 /**
  * `recordKeepsCutAnswer`: an answer cut by an insert reaches the record (Claude) or not (Codex, 12-08 juma3 SX2).
@@ -188,6 +190,9 @@ export class World {
       // Queued ones are sent by the host once the agent stops (it holds them already); else the page sends it.
       case 'S': this.mine = this.queue.length ? 'host' : 'sending'; if (this.queue.length) this.receipted = true; return;
       case 'R': this.mine = 'host'; this.receipted = true; return;
+      // The host takes it in at once (dc28 12-08 IF1-IF3, Claude): its row settles accepted; nothing reaches the runtime or
+      // the record until the agent reads it.
+      case 'I': this.mine = 'accepted'; this.receipted = true; return;
       case 'F': this.mine = 'failed'; return;
       case 'Y': this.mine = 'host'; return;
       case 'M': {
@@ -287,9 +292,9 @@ export class World {
       ...[...this.deliveries].flatMap(([n, row]) => (row === 'queued' ? [{ seq: n, messageId: `msg:0000000${n}-0000-4000-8000-00000000000${n}`, preview: `question ${n}`, text: envelope(n),
         kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.sentAt + n }] : [])),
       // My message once the host has it: being handed to the agent, or failed (resendable in place).
-      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'failed' ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
+      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'accepted' || this.mine === 'failed' ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
         // Queued while the agent works: waiting to be sent, in the queue above the composer (`waits`), not in the conversation.
-        state: this.mine === 'failed' ? 'failed' : this.mine === 'queued' ? 'queued' : 'dispatching',
+        state: this.mine === 'failed' ? 'failed' : this.mine === 'queued' ? 'queued' : this.mine === 'accepted' ? 'accepted' : 'dispatching',
         ...(this.mine === 'queued' ? { waits: true } : this.variant.queued ? {} : { inserted: true }),
         failure: this.mine === 'failed' ? 'send failed' : null, resendable: true, discardable: true, sentAt: this.sentAt + i })) : []),
     ];
@@ -524,6 +529,14 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'w', 'Z'], ['S', 'R']],
   tail: ['H'],
   legal: (path) => path.indexOf('R') < path.indexOf('Z'),
+  variants: BOTH,
+}, {
+  name: 'my message taken by the host, the turn fails before the agent reads it',
+  // dc28 12-08 IF1-IF3 (Claude): inserted while a command runs, taken by the host at once, the harness dies before its next
+  // step reads it; the turn ends failed. (Codex injects at once: that is S R M.)
+  lanes: [['T', 'W', 'w', 'Z'], ['S', 'I']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('I') < path.indexOf('Z'),
   variants: BOTH,
 }, {
   name: 'rewind to before my message',
