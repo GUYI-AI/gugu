@@ -116,6 +116,14 @@ export class BrowserPageRuntime {
     await loading;
   }
 
+  /** A page the site opened is already navigating to `url` (window.open): start up around it, load nothing. */
+  async adopt(url: string): Promise<void> {
+    this.destination = url;
+    this.destinationStarted = true;
+    await this.ready;
+    this.assertLive();
+  }
+
   /** Prepare without exposing/navigating the destination. Commit begins native navigation
    * synchronously: a caller's final authorization check cannot be separated by ready's await.
    * Any intervening navigation or a second commit invalidates the prepared operation.
