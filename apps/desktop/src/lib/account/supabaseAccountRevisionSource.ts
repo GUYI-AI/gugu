@@ -27,15 +27,12 @@ export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSourc
     },
     async head(signal) {
       // The own row only (RLS account_revision_heads_select_own); none yet ⇒ the account has no revision.
-      // @@@one-retry-layer No postgrest-js retry: its 1/2/4 s sleeps sit under the drain, where nothing can cut them
-      // short. A read that failed offline just before the network came back kept the drain busy for 1 s, and the
-      // online/foreground resume only queued behind it. The drain's own backoff is the retry, and resume() clears it.
+      // No library retry under it (@@@one-retry-layer, lib/supabase.ts): the drain's own backoff is the retry.
       const { data, error } = await dataClient
         .schema('chat')
         .from('account_revision_heads')
         .select('revision')
         .abortSignal(signal)
-        .retry(false)
         .maybeSingle()
         .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
       if (!signal.aborted) noteBackendAnswer(!error)
