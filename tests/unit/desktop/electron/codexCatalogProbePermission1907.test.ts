@@ -69,8 +69,8 @@ it('without the session permission a probe thread under the user default has no 
   expect(await newSession()).toBeNull()
 })
 
-it('the catalog probe sends the Edit session permission, so the modes (Auto among them) are read', async () => {
+it('the catalog probe sends the Ask session permission, so the modes (Auto among them) are read', async () => {
   const meta = codex.behavior.acp?.catalogProbeSessionMeta
-  expect(meta).toEqual({ guguCodex: { permissionProfile: ':workspace', threadStart: { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' } } })
+  expect(meta).toEqual({ guguCodex: { permissionProfile: ':read-only', threadStart: { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only' } } })
   expect(await newSession(meta)).toEqual([':read-only', ':workspace', ':danger-full-access', 'auto-review'])
 })

@@ -816,7 +816,7 @@ function codexBundledCatalog(
  *   (`-a` / `-s` 是 codex TUI 的根级参数,见其 cli.rs。)
  * ⚠️ 认不出的键或非字符串值 **THROW**:悄悄丢掉一格 = 悄悄把这条会话的权限换成默认档。
  *
- * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志 —— 只读档的 approvalPolicy 同样是 never)
+ * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志)
  * 还带 `--dangerously-bypass-hook-trust`,与 codex 普通终端那条腿的完全访问档同一组参数(codex 插件的
  * `autoApproveFlag`)。不带它,一个还没审阅过的 hook(例如刚装的插件带的)让 TUI 在建出 thread 之前停在
  * 「Hooks need review」上:会话永远不 live,每一条投递都被拒。其余档保留审阅,那是人的决定。

@@ -295,7 +295,7 @@ describe('pluginRegistry', () => {
     // 阳性对照:这条判据真的扫到了东西,而不是因为一个都没匹配上而平凡通过。
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
-    expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('qwen:read-only');
   });
 
   it('keeps the exact 31-entry registry order', () => {
@@ -1339,9 +1339,12 @@ describe('pluginRegistry', () => {
     // 别家字节一个没变(mac1 量:去掉这一条后长度 4111、哈希仍是 09c624df…fa913)。
     // kiro 2026-11-08 left this snapshot with its terminal leg: the one entry goes, the others keep every byte.
     // #2815: Codex edit now explicitly sets -s workspace-write, -a on-request, and the user reviewer (+76 serialized bytes).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76);
+    // Approval tiers as Orca: Edit is no longer offered outside Claude/Antigravity, so a recorded Edit resolves down to Ask —
+    // codex `workspace-write` → `read-only` (−6), gemini `auto_edit` → `default` (−2), codebuddy `acceptEdits` → `default` (−4),
+    // kilocode gains `"--agent","code",` (+17); every other provider keeps its bytes.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 17);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '42a83c4fe36c3141c885186c396fec870b1668b01f2b4d7850d87f0f2894ada8'
+      '763a0bab03e285b9d203469dadce791ea1240bb22ebdffc81af8eaa5fa86e446'
     );
   });
 

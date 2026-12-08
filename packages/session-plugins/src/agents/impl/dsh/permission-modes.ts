@@ -7,6 +7,5 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  */
 export const DSH_PERMISSION_MODES = {
   'read-only': { id: 'read-only' },
-  edit: { id: 'workspace-write' },
   'full-access': { id: 'danger-full-access' },
 } satisfies ProviderPermissionModeMap;

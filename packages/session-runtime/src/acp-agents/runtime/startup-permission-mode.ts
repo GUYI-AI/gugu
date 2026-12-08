@@ -25,6 +25,8 @@ export async function applyConfiguredPermissionMode(
     input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
   )) throw new Error('This permission tier is unavailable for the session billing route');
   if (provider?.capabilities.acp.sessionModes === 'none') return null;
+  // 「用 agent 自己的设置」:不切任何档,agent 开在它自己配置的那一档上。
+  if (resolveSessionPermissionMode(input) === 'own') return null;
   if (provider?.capabilities.autoApprove.kind !== 'supported') return null;
   // 只读**权限那一维**的声明:三维各自声明(见 `LiveSettingsCapability`),量过模型那一维的家
   // 不因此就「声明了权限」—— 那一维缺席时仍走下面「未声明」那条规则。

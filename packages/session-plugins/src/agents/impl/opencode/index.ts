@@ -141,6 +141,8 @@ export const plugin = definePlugin(
       //        (session-bundle.ts + helpers/opencode-family-permission-config.ts)。
       //    ⇒ 「ACP 那条路给不了完全访问」这个曾登记在案的缺口已经关闭。
       modes: OPENCODE_PERMISSION_MODES,
+      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
+      modesExhaustive: true,
     },
     auth: {
       kind: 'supported',
@@ -360,7 +362,6 @@ export const provider = registerPluginBehavior(plugin, {
         extraEnv: resolveSessionPermissionMode(ctx) === 'full-access' ? { OPENCODE_PERMISSION: '{"*":"allow"}' } : {},
         // `--agent plan` 选中 opencode 的 plan agent(禁掉全部 edit 工具)。
         // ❌ 不能靠"不加 flag"顶替:不加就是 build,那是可写档。
-        planFlag: '--agent plan',
         initialPromptFlag: '--prompt',
         modelFlag: '--model',
         resumeFlag: '--session',

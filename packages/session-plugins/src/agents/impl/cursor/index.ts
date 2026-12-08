@@ -117,7 +117,6 @@ export const provider = registerPluginBehavior(plugin, {
         // `--plan Start in plan mode (shorthand for --mode=plan)` and
         // `--mode <mode> ... choices: "plan", "ask"`. TUI behavior remains
         // unmeasured and the descriptor keeps tui none/none.
-        planFlag: '--plan',
         readOnlyFlag: '--mode ask',
         initialPromptFlag: '',
         resumeFlag: '--resume',

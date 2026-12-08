@@ -154,6 +154,8 @@ const plugin = definePlugin(
       // codex 0.146.0 `permissionProfile/list` 真机上报的内置档(冒号前缀=内置)。
       // 实测:自造档名 + `-c permissions.<档>.sandbox_mode=…` 注册出来的是空档,一律落回只读。
       modes: CODEX_PERMISSION_MODES,
+      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
+      modesExhaustive: true,
     },
     auth: {
       kind: 'supported',
@@ -343,9 +345,9 @@ export const provider = registerPluginBehavior(plugin, {
     // `@agentclientprotocol/codex-acp` —— 那座桥没有 notify / 平台模型目录 / MCP 关闭集合这些通道,
     // 回落过去就是 #5050 那种静默的「探测与会话两个 adapter」。
     bridge: { kind: 'app-runtime', file: 'codex-app-server-acp.mjs' },
-    // The probe thread starts as a Gugu session does (Edit), not under the user's own config.toml default.
+    // The probe thread starts as a Gugu session does (Ask), not under the user's own config.toml default.
     catalogProbeSessionMeta: (() => {
-      const { profile, threadStart } = codexThreadPermissionFor('edit');
+      const { profile, threadStart } = codexThreadPermissionFor('read-only');
       return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } } };
     })(),
     buildSpawn: (ctx) => {
@@ -468,8 +470,7 @@ export const provider = registerPluginBehavior(plugin, {
           '-c approval_policy="never" -c sandbox_mode="danger-full-access" --dangerously-bypass-hook-trust',
         // `codex --help` 0.146.0: `-s, --sandbox <read-only|workspace-write|danger-full-access>`。
         // Set both sandbox and reviewer explicitly; vendor-global defaults must not replace the session choice.
-        readOnlyFlag: '-s read-only -c approvals_reviewer="user"',
-        editFlag: '-s workspace-write -a on-request -c approvals_reviewer="user"',
+        readOnlyFlag: '-s read-only -a on-request -c approvals_reviewer="user"',
         aiReviewFlag: '-s workspace-write -a on-request -c approvals_reviewer="auto_review"',
         initialPromptFlag: '',
         resumeFlag: 'resume',

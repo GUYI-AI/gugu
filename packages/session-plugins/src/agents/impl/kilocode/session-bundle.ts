@@ -156,9 +156,9 @@ const KILO_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
 
 const KILO_MODES = KILOCODE_PERMISSION_MODES;
 /** Kilo's guard re-applies `<server>_*: ask` after the top-level `permission` rules in these modes. */
-const KILO_GUARDED_AGENTS = [KILO_MODES.plan.id, KILO_MODES['read-only'].id];
-/** The modes that follow the approval rules. Set per agent so that they still ask in a full-access spawn. */
-const KILO_APPROVAL_AGENTS = [KILO_MODES.edit.id, ...KILO_MODES.edit.aliases.filter((id) => id === 'debug')];
+const KILO_GUARDED_AGENTS = ['plan', 'ask'];
+/** The modes that follow the approval rules (Ask is Kilo's `code`). Set per agent so that they still ask in a full-access spawn. */
+const KILO_APPROVAL_AGENTS = [KILO_MODES['read-only'].id, ...KILO_MODES['read-only'].aliases.filter((id) => id === 'debug')];
 
 function permissionConfig(
   autonomy: SessionCapabilityBundle['autonomy'],
@@ -207,7 +207,7 @@ function permissionConfig(
 
 function sessionCreatePatch(autonomy: SessionCapabilityBundle['autonomy']): Readonly<{ agent?: string }> | undefined {
   const mode = autonomy?.permissionMode;
-  return mode === 'plan' || mode === 'read-only' || mode === 'full-access' ? { agent: KILO_MODES[mode].id } : undefined;
+  return mode === 'read-only' || mode === 'full-access' ? { agent: KILO_MODES[mode].id } : undefined;
 }
 
 const KILO_SESSION_BRAND: OpenCodeFamilySessionBrand = {

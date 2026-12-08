@@ -6,8 +6,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  * `auto`(分类器判批准)、`fullAccess`、`delegate` 不在「能改多少」这条阶梯上,不声明。
  */
 export const CODEBUDDY_PERMISSION_MODES = {
-  plan: { id: 'plan' },
   'read-only': { id: 'default', aliases: ['dontAsk'] },
-  edit: { id: 'acceptEdits' },
   'full-access': { id: 'bypassPermissions' },
 } satisfies ProviderPermissionModeMap;

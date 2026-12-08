@@ -70,6 +70,7 @@ export const PERMISSION_TIER_LABEL_KEYS = {
   edit: 'sessionSettings.permissionEdit',
   'ai-review': 'sessionSettings.permissionAiReview',
   'full-access': 'sessionSettings.permissionFullAccess',
+  own: 'sessionSettings.permissionOwn',
 } as const satisfies Record<GuguPermissionMode, SessionMessageLookupKey>;
 
 export function localizePermissionModeOptions(
@@ -108,10 +109,16 @@ export function localizePermissionModeOptions(
       name: translate(PERMISSION_TIER_LABEL_KEYS['full-access']),
       description: translate('sessionSettings.permissionFullAccessHint'),
     },
+    own: {
+      name: translate(PERMISSION_TIER_LABEL_KEYS.own, { agent: agentName }),
+      description: translate('sessionSettings.permissionOwnHint', { agent: agentName }),
+    },
   };
 
   const collapsed: Options = {};
   for (const rung of GUGU_PERMISSION_MODES) {
+    // 规划由 `/plan` 进出(照 Orca),不在档位下拉里。
+    if (rung === 'plan') continue;
     const id = reportedIdFor(rung, options, modeMap);
     if (!id) continue;
     const reason = options[id].disabled ? options[id].description : undefined;

@@ -90,6 +90,8 @@ const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: KILOCODE_PERMISSION_MODES,
+      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
+      modesExhaustive: true,
     },
     mcp: {
       kind: 'supported',
@@ -179,8 +181,7 @@ export const provider = registerPluginBehavior(plugin, {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         autoApproveFlag: '--agent full-access',
-        planFlag: '--agent plan',
-        readOnlyFlag: '--agent ask',
+        readOnlyFlag: '--agent code',
         initialPromptFlag: '--prompt',
         modelFlag: '--model',
         resumeFlag: '--session',

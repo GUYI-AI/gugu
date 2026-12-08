@@ -249,6 +249,8 @@ export function agentSupportsPermissionMode(
   /** 会话跑在哪条腿;给了就只认这条腿兑现得了的档(见 `autoApprove.modes[*].legs`)。 */
   leg?: 'acp' | 'tui',
 ): boolean {
+  // 「用 agent 自己的设置」不需要声明:有权限控制的 agent 都能「什么都不下发」。
+  if (mode === 'own') return capabilities?.autoApprove.kind === 'supported';
   const entry = capabilities?.autoApprove.modes?.[mode];
   return !!entry && (!leg || !entry.legs || entry.legs.includes(leg));
 }

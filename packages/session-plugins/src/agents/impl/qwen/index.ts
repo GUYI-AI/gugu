@@ -192,7 +192,6 @@ export const provider = registerPluginBehavior(plugin, {
         // 终端腿的档位 flag 全部从同一张档位表派生(#6221);edit 不在表里,composer 不摆、spawn 前已解析掉,
         // 所以这里没有 editFlag —— ❌ 别补一个:qwen 没有兑现得了 Edit 的档。
         autoApproveFlag: `--approval-mode=${QWEN_PERMISSION_MODES['full-access'].id}`,
-        planFlag: `--approval-mode=${QWEN_PERMISSION_MODES.plan.id}`,
         readOnlyFlag: `--approval-mode=${QWEN_PERMISSION_MODES['read-only'].id}`,
         initialPromptFlag: '-i',
         resumeFlag: '--resume',

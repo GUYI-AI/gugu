@@ -8,7 +8,8 @@ const map: ProviderPermissionModeMap = {
   'full-access': { id: 'bypassPermissions' },
 };
 const native = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'].map(id => ({ id, name: id }));
-const expected = native.map(({ id }) => id);
+// 规划由 `/plan` 进出，不在档位下拉里。
+const expected = native.map(({ id }) => id).filter(id => id !== 'plan');
 
 describe('one permission menu source', () => {
   it('keeps the complete native-qualified menu', () => {

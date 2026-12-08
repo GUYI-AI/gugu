@@ -19,6 +19,8 @@ export function buildSessionPermissionOptions(input: {
   if (!modeMap) return native?.length ? { selected: null, available: [...native] } : null;
   const available: SessionOptionGroup['available'] = [];
   for (const tier of GUGU_PERMISSION_MODES) {
+    // 规划由 `/plan` 进出(照 Orca),不在档位下拉里。
+    if (tier === 'plan') continue;
     const declared = modeMap[tier];
     if (!declared || (declared.legs && !declared.legs.includes(leg))) continue;
     const choice = native?.find(item => [declared.id, ...(declared.aliases ?? [])].includes(item.id));

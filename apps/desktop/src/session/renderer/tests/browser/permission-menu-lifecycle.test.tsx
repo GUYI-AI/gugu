@@ -139,14 +139,14 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
   await page.getByText('完全访问', { exact: true }).click();
   await until('permission menu appears', () => document.querySelector('[data-slot=combobox-content]') !== null);
   const rows = () => [...document.querySelectorAll('[role=option]')].filter(row => row.getBoundingClientRect().width > 0);
-  expect(rows().map(row => row.textContent)).toEqual(['规划', '只读', '编辑', '自动模式', '完全访问']);
+  expect(rows().map(row => row.textContent)).toEqual(['每次询问', '自动接受编辑', '替我批准', '完全访问']);
   await until('Auto reflects qualification', () => {
-    const review = rows().find(row => row.textContent === '自动模式');
+    const review = rows().find(row => row.textContent === '替我批准');
     return !!review && (review.getAttribute('aria-disabled') !== 'true') === (qualification === 'allowed');
   });
   // A read that failed is said as one, never as an eligibility question (#4043).
   if (qualification === 'unreadable' || qualification === 'failed') {
-    await page.getByRole('option', { name: '自动模式', exact: true }).hover();
+    await page.getByRole('option', { name: '替我批准', exact: true }).hover();
     await until('failed read explained', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '读不到智能体的选项');
   }
   if (active.knownConnection) expect(active.read.mock.calls[0][0]).toEqual({ harness: 'claude', sessionView: 'general', model: 'opus' });

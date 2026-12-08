@@ -36,7 +36,7 @@ import { isCodexKeyRefusal, withCodexHttpStatus } from '../../../../packages/ses
 import { createCodexSubagents } from './codex-subagents.mjs'
 import { GOAL_TOKENS_FLAG, parseGoalCommand } from '../../../../packages/session-core/src/acp/commands.ts'
 import { UNRECORDED_PROMPT } from '../../../../packages/session-core/src/acp/native-prompt-key.ts'
-import { CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES } from '../../../../packages/session-plugins/src/agents/impl/codex/permission-modes.ts'
+import { CODEX_AI_REVIEW_PROFILE, CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES } from '../../../../packages/session-plugins/src/agents/impl/codex/permission-modes.ts'
 import { redactAll } from '../../../../packages/session-shared/src/logger/redact.ts'
 
 /** @import {CloseSessionRequest, NewSessionRequest, PromptRequest, SetSessionConfigOptionRequest} from '@agentclientprotocol/sdk/experimental/v2' */
@@ -2819,7 +2819,7 @@ async function setAcpConfigOption(id, params) {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
   await appRequest('thread/settings/update', {
     threadId: sessionId,
-    permissions: mode === 'ai-review' ? ':workspace' : wanted,
+    permissions: mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
     ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
   })
   selectedPermissionProfile = wanted || null

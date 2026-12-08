@@ -53,7 +53,6 @@ function buildKimiCommand(ctx: CommandContext): AgentCommand {
     //    （实测：被接受、退出码 0、行为等于基线；阳性对照 `--permission-mode yolo` 会被拒，
     //     说明这条路确实会拒未知 flag ⇒ 它们是被吃掉而不是被拒）。ACP 那边走
     //     `session/set_mode` / `session/set_config_option`，由运行时按 modes 映射表下发。
-    planFlag: '--plan',
     // resume 与新起一样推档位旗标。0.40.1 TUI 实测(假上游,`--plan` 起的会话):`-S <id>` 不带旗标仍是 plan
     // (kimi 恢复会话自己存的档);`-S <id> --plan` 照常;`-S <id> --yolo` 被接受且生效(页脚「Ask When Needed」,
     // 命令不问就跑)。⚠️ 编辑档没有旗标,所以 plan 会话 resume 成编辑档时 kimi 仍留在 plan —— 更严的方向。
@@ -169,6 +168,8 @@ const plugin = definePlugin(
       // 四档里咕咕只摆它真有的三格 —— 它没有「只读」（`plan` 是规划不是只读）。
       // 证据与那条静默 no-op 的 argv 陷阱见 `./permission-modes.ts`。
       modes: KIMI_PERMISSION_MODES,
+      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
+      modesExhaustive: true,
     },
     // 写进咕咕托管的独立配置根(`injectionMode: 'managed-config-root'`),不是用户的 `~/.kimi`。
     hooks: {

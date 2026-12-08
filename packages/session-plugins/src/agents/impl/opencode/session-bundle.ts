@@ -325,43 +325,17 @@ const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
 function permissionConfig(autonomy: SessionCapabilityBundle['autonomy']): Record<string, unknown> {
   if (!autonomy) return {};
 
-  // `permissionMode` is transported unchanged until this provider boundary. OpenCode has two
-  // native control channels: `session/new.agent` selects `plan` or `build`, while the config
-  // document's `permission` rules control per-tool approval.
-  // `OPENCODE_PERMISSION_MODES.plan` is a native session mode (`agent: 'plan'`), not a
-  // permission-rule alias. The session-create patch below is the only place that selects it.
-  if (autonomy.permissionMode === 'plan') return {};
+  // OpenCode's per-tool `permission` rules are the tier. Ask (`read-only`) asks before edits as well as the
+  // approval-gated tools (bash, web, external directories); full access allows everything (helper).
   const config = openCodeFamilyPermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy);
-  if (autonomy.permissionMode === 'read-only') {
-    // This branch is currently unreachable from the product because `OPENCODE_PERMISSION_MODES`
-    // declares only `plan` and `edit` (OpenCode has no advertised read-only tier). Keep the
-    // complete mapping so it becomes reachable without silently falling back to edit if that
-    // declaration later adds `read-only`; its product reachability then requires a declaration
-    // change, not a second materializer rule.
-    // OpenCode has no separate read-only mode in serve/attach. Deny `edit` explicitly and keep
-    // `bash: ask`: the latter is required because the provider has no OS sandbox, so a shell
-    // write must be blocked or ask instead of executing. The helper's approval-required rule
-    // set is `bash/webfetch/websearch/external_directory/doom_loop: ask`; all other tools,
-    // including `read/glob/grep/list/lsp`, remain on the provider's default allow rule. This
-    // is also the edit tier's contract, except edit does not add `edit: deny`.
-    // Cross-provider guarantee is intentionally different: Codex's `sandbox_mode=read-only`
-    // makes a write impossible (the command exits with an error, without asking), while
-    // OpenCode's tool-granular model cannot deny `bash` without also denying `ls/cat/grep`.
-    // Here a write may proceed only after the user approves the bash request; keep this ask
-    // shape instead of copying Codex's hard sandbox semantics into OpenCode.
+  if (autonomy.permissionMode !== 'full-access') {
     const permission = config.permission;
     if (typeof permission !== 'object' || permission === null) {
-      throw new Error('OpenCode read-only permission materialization did not produce a rule map');
+      throw new Error('OpenCode ask permission materialization did not produce a rule map');
     }
-    return { permission: { ...permission, edit: 'deny' } };
+    return { permission: { ...permission, edit: 'ask' } };
   }
   return config;
-}
-
-function sessionCreatePatch(
-  autonomy: SessionCapabilityBundle['autonomy'],
-): Readonly<{ agent?: string }> | undefined {
-  return autonomy?.permissionMode === 'plan' ? { agent: 'plan' } : undefined;
 }
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
@@ -371,7 +345,8 @@ const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   credentialLifecycle: opencodeCredentialLifecycle,
   modelConfig,
   permissionConfig,
-  sessionCreatePatch,
+  // OpenCode's own `build` agent runs every tier; the rules above make the difference.
+  sessionCreatePatch: () => undefined,
   eventModulePath: OPENCODE_GUGU_EVENT_MODULE_PATH,
   eventModuleContent: OPENCODE_PLUGIN_CONTENT,
   eventModuleRetiredReason:

@@ -773,7 +773,7 @@ describe('conversation provider respawn state', () => {
       permissionMode: 'read-only',
     }));
     const spawnArgs = spawnLocalPty.mock.calls[0]?.[0]?.args as string[];
-    expect(threadStart).toEqual({ approvalPolicy: 'never', sandbox: 'read-only', approvalsReviewer: 'user' });
+    expect(threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' });
     expect(spawnArgs.join(' ')).not.toMatch(/default_permissions|approval_policy|sandbox_mode/);
   });
 
@@ -822,7 +822,7 @@ describe('conversation provider respawn state', () => {
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT) as {
       permission?: Record<string, string>;
     };
-    expect(config.permission).toMatchObject({ edit: 'deny', bash: 'ask' });
+    expect(config.permission).toMatchObject({ edit: 'ask', bash: 'ask' });
   });
 
   // #6183 合同变更:显式停止取消了在飞的启动 ⇒ 等这次启动的人拿到「取消」与位置(等了多久、最后走完哪一步),

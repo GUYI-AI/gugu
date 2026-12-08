@@ -84,10 +84,10 @@ function argv(providerId: string, permissionMode: GuguPermissionMode | undefined
 }
 
 describe('终端腿只收得到这一家档位表里的档(#6221)', () => {
-  it('qwen:Edit 与只读都落到 --approval-mode=default(编辑与 shell 都问),规划 = plan,完全访问 = yolo', () => {
+  it('qwen 只有两档:Edit、只读、存着的规划都落到 --approval-mode=default(编辑与 shell 都问),完全访问 = yolo', () => {
     expect(argv('qwen', 'edit')).toContain('--approval-mode=default');
     expect(argv('qwen', 'read-only')).toContain('--approval-mode=default');
-    expect(argv('qwen', 'plan')).toContain('--approval-mode=plan');
+    expect(argv('qwen', 'plan')).toContain('--approval-mode=default');
     expect(argv('qwen', 'full-access')).toContain('--approval-mode=yolo');
   });
 
@@ -122,7 +122,8 @@ describe('终端腿只收得到这一家档位表里的档(#6221)', () => {
         : []);
     expect(mapped.map((p) => p.id)).toEqual(expect.arrayContaining(['qwen', 'cursor']));
     for (const { id, modes } of mapped) {
-      for (const wanted of GUGU_PERMISSION_MODES) {
+      // 规划不再是档位(由 `/plan` 进出),`own` 不在阶梯上:两者都不参与「不比所选更松」。
+      for (const wanted of GUGU_PERMISSION_MODES.filter((mode) => mode !== 'plan' && mode !== 'own')) {
         const effective = resolveDeclaredPermissionMode(wanted, modes);
         if (effective === undefined) continue; // 由注册表响亮失败(index.test 的 #6221 用例)
         expect(effective === 'full-access' || Boolean(modes[effective]), `${id}/${wanted} → ${effective} 未声明`).toBe(true);

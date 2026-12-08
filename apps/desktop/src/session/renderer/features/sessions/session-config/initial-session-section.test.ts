@@ -2809,7 +2809,7 @@ describe('InitialSessionField', () => {
       await renderField();
       const options = chatComposerProps().permissionModeOptions ?? {};
       // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
-      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
+      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access', 'own']);
       expect(options['read-only']).toMatchObject({
         name: 'sessionSettings.permissionReadOnly',
         description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
@@ -2854,7 +2854,7 @@ describe('InitialSessionField', () => {
 
       expect(latestState?.permissionMode).toBe('read-only');
       expect(latestState?.autoApprove).toBe(false);
-      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access']);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access', 'own']);
       expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
 
       await act(async () => chatComposerProps().onPermissionModeChange?.('full-access'));

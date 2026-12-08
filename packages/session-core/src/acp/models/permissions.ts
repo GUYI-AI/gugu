@@ -88,7 +88,7 @@ export function isDestructivePermissionMode(modeId: string): boolean {
  * 没有 plan 的 harness(codex 只有 :read-only/:workspace/:danger-full-access)不声明这一档,
  * 界面上就不摆 —— 见 @@@permission-three-modes 的「不摆不存在的档」。
  */
-export const GUGU_PERMISSION_MODES = ['plan', 'read-only', 'edit', 'ai-review', 'full-access'] as const;
+export const GUGU_PERMISSION_MODES = ['plan', 'read-only', 'edit', 'ai-review', 'full-access', 'own'] as const;
 export type GuguPermissionMode = (typeof GUGU_PERMISSION_MODES)[number];
 
 export function isGuguPermissionMode(value: unknown): value is GuguPermissionMode {
@@ -181,16 +181,18 @@ export function permissionModeFromAutoApprove(autoApprove: boolean): GuguPermiss
 }
 
 /** 新建 / 导入一条会话时,请求没指定档就记这一档(写进记录,之后读的是记录)。 */
-export const NEW_SESSION_PERMISSION_MODE: GuguPermissionMode = 'edit';
+// 产品默认只有这一处(yangchichi 12-08:新会话默认完全访问;桌面、手机、远端、导入同一个值)。
+export const NEW_SESSION_PERMISSION_MODE: GuguPermissionMode = 'full-access';
 
 /**
  * 一条会话记录的有效档位 —— 界面、聊天面板腿、终端腿**同一个答案**。每条会话都记着档(新建、导入、分叉写进记录;
  * 更早的存量由迁移 0052 补成它们一直实际在用的 'edit')。缺档 = 记录坏了,抛 —— ❌ 按默认值猜:猜出来的档照样会
  * 显式传给 harness(「不加旗标」不是任何一档,是 harness 自己挑,#7366)。
  */
-export function resolveSessionPermissionMode(session: { permissionMode?: GuguPermissionMode }): GuguPermissionMode {
+export function resolveSessionPermissionMode(session: { permissionMode?: GuguPermissionMode; planMode?: boolean }): GuguPermissionMode {
   if (!session.permissionMode) throw new Error('This session has no permission tier recorded');
-  return session.permissionMode;
+  // Plan is not a tier (Orca's `/plan`): a session planning starts in plan; its tier is what leaving plan returns to.
+  return session.planMode ? 'plan' : session.permissionMode;
 }
 
 /** 给只认布尔的通道(TUI 的 autoApproveFlag、harness 的「全部放行」环境变量)。 */
@@ -246,9 +248,17 @@ export function canRepresentPermissionMode(
   return entry.id === modeId || (entry.aliases?.includes(modeId) ?? false);
 }
 
-/** 档位在阶梯上的位置 —— 数字越大越松(plan 0 < read-only 1 < edit 2 < full-access 3)。 */
+/** 档位在阶梯上的位置 —— 数字越大越松(plan 0 < read-only 1 < edit 2 < full-access 3)。`own` 不在阶梯上(-1)。 */
 function permissionModeRung(mode: GuguPermissionMode): number {
   return ['plan', 'read-only', 'edit', 'full-access'].indexOf(mode === 'ai-review' ? 'edit' : mode);
+}
+
+/**
+ * 「用 agent 自己的设置」(Orca 的 `own`):咕咕不下发任何档位,harness 按它自己的配置跑。
+ * 它不在阶梯上 —— 没有「比它更松 / 更严」,也不参与降档;agent 自报的档照常显示。
+ */
+export function isOwnPermissionMode(mode: GuguPermissionMode | undefined): mode is 'own' {
+  return mode === 'own';
 }
 
 /**
@@ -288,8 +298,9 @@ export function resolvePermissionModeFallback(
   availableModeIds: readonly string[],
   map?: ProviderPermissionModeMap
 ): { modeId: string; mode: GuguPermissionMode } | undefined {
-  if (wanted === 'ai-review') return undefined; // Reviewer failure never selects a different approval authority.
-  const ceiling = permissionModeRung(wanted);
+  if (wanted === 'ai-review' || wanted === 'own') return undefined; // Reviewer failure never selects a different approval authority; `own` sets nothing.
+  // 规划不再是档位:没有规划档的家,存着的 `plan` 按「每次询问」找。
+  const ceiling = permissionModeRung(wanted === 'plan' && !map?.plan ? 'read-only' : wanted);
   let best: { modeId: string; mode: GuguPermissionMode } | undefined;
   for (const modeId of availableModeIds) {
     const mode = classifyProviderPermissionMode(modeId, map);
@@ -322,7 +333,9 @@ export function resolveDeclaredPermissionMode(
   modes: ProviderPermissionModeMap | undefined
 ): GuguPermissionMode | undefined {
   if (wanted === 'ai-review' && !modes?.['ai-review']) return undefined;
-  if (!modes || wanted === 'full-access' || modes[wanted]) return wanted;
+  // 规划不再是档位(只有 Claude 还声明它,由 `/plan` 进出):别家存着的 `plan` 落到最严的「每次询问」。
+  if (wanted === 'plan' && modes && !modes.plan) return resolveDeclaredPermissionMode('read-only', modes);
+  if (!modes || wanted === 'full-access' || wanted === 'own' || modes[wanted]) return wanted;
   if (wanted === 'ai-review') return undefined;
   for (let rung = permissionModeRung(wanted) - 1; rung >= 0; rung -= 1) {
     const mode = GUGU_PERMISSION_MODES[rung]!;
@@ -335,7 +348,7 @@ export function resolveDeclaredPermissionMode(
 export function strictestDeclaredPermissionMode(
   modes: ProviderPermissionModeMap | undefined
 ): GuguPermissionMode | undefined {
-  return modes ? GUGU_PERMISSION_MODES.find((mode) => modes[mode]) : undefined;
+  return modes ? GUGU_PERMISSION_MODES.find((mode) => mode !== 'own' && modes[mode]) : undefined;
 }
 
 const REFUSAL_OPTION_KINDS: ReadonlySet<string> = new Set(['reject_once', 'reject_always']);

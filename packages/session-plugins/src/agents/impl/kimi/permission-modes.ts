@@ -35,7 +35,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  * considered dangerous」),比 yolo 更窄。读数是 2026-10-17 的 kimi ACP 实测。
  */
 export const KIMI_PERMISSION_MODES = {
-  plan: { id: 'plan' },
-  edit: { id: 'default' },
+  'read-only': { id: 'default' },
   'full-access': { id: 'yolo' },
 } satisfies ProviderPermissionModeMap;

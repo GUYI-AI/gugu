@@ -291,7 +291,14 @@ export function composerPermissionModeOptions({
   const canonicalPermissions = state.permissionOptions ? Object.fromEntries(state.permissionOptions.available.map(({ id, ...choice }) => [id, choice])) : null;
   const localizedPermissions = localizePermissionModeOptions(canonicalPermissions, translate, selectedAgentName, state.permissionModeMap);
   const permissionModeOptions = showAutoApproveToggle && canToggleAutoApprove
-    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap), choice]))
+    ? {
+        ...Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap), choice])),
+        // Orca 的最后一项:咕咕什么都不下发,agent 按它自己的配置跑。只在新建时选(运行中换档就是换成某一档)。
+        own: {
+          name: translate('sessionSettings.permissionOwn', { agent: selectedAgentName }),
+          description: translate('sessionSettings.permissionOwnHint', { agent: selectedAgentName }),
+        },
+      }
     : null;
   return permissionModeOptions;
 }

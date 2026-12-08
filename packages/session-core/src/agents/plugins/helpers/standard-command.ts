@@ -248,7 +248,10 @@ function appendPermissionFlags(args: string[], ctx: CommandContext, spec: Standa
   // ❌ 只读档没声明 flag 时**什么都不加**,绝不退回 autoApproveFlag:那是把「锁住 agent」
   //    翻译成「放开 agent」,方向正好反了。composer 也不会在这种 agent 上给出只读档。
   const autoApproved = mode === 'full-access' && spec.autoApproveFlag !== undefined;
-  const permissionFlag = mode === 'full-access'
+  // 「用 agent 自己的设置」:这一档就是不加旗标,由 harness 读它自己的配置。
+  const permissionFlag = mode === 'own'
+    ? undefined
+    : mode === 'full-access'
     ? spec.autoApproveFlag
     : mode === 'plan'
       ? spec.planFlag

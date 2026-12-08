@@ -6,8 +6,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  * `full-access` is an agent Gugu declares in the config document, so it is reported like the others.
  */
 export const KILOCODE_PERMISSION_MODES = {
-  plan: { id: 'plan' },
-  'read-only': { id: 'ask' },
-  edit: { id: 'code', aliases: ['debug', 'orchestrator'] },
+  'read-only': { id: 'code', aliases: ['debug', 'orchestrator'] },
   'full-access': { id: 'full-access' },
 } satisfies ProviderPermissionModeMap;
