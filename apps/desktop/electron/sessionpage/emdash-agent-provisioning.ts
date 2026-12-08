@@ -394,12 +394,6 @@ const pendingProvisionedEvents = new Map<string, SessionpageAgentProvisionedEven
  * ❌ 撤行那一刻就收:那会让照跑的会话当场没了 gugu MCP。进程内记账:重启后 host 的活卡也没了,不会撞。
  */
 const withdrawnIdentityBySession = new Map<string, string>()
-/**
- * Creations in a chat whose mint failed: the creation is being taken back (session-birth-identity.ts), so the session
- * gets no identity. ❌ Mint again for it: its engine may ask after the local row was withdrawn, and a second mint into the
- * same chat could land an agent for a session about to be deleted.
- */
-const refusedBirthSessions = new Set<string>()
 let revokeAgentCards: ((agentUserId: string) => Promise<void>) | null = null
 
 /** 宿主收卡的口(main.ts:三个 gugu MCP host 的 `revokeSubject`)。没有 gugu MCP 卡的宿主(网页版无头宿主)不装。 */
@@ -681,7 +675,6 @@ export async function provisionSessionpageAgentForSession(
   // 它曾经是 `canProvisionSessionpageAgent` 的德摩根对偶,内联在这里、相距约 130 行、而且**不调用**它:
   // 于是"改了那个有名字的函数"与"改了真正把门的这一条"是两件事,产品会静默地不跟着变。
   if (!canProvisionSessionpageAgent(info.providerId, info.surface)) return null
-  if (refusedBirthSessions.has(info.sessionId)) return null
   // @@@4526 owner 删过这条会话的 agent ⇒ 这条会话此后**没有**可寻址身份,和上面那两道闸是同一种回答。
   //
   // 幂等键是花名册记录上缓存的 conversation id;owner 删除会把那条记录摘掉,于是"重开这条会话"与
@@ -886,6 +879,11 @@ async function provisionNewSessionpageAgentBinding(
   // 第 19 条:这条会话上一个身份开户失败被撤了 ⇒ 铸新身份之前先收它的卡,新身份才要得到卡。铸新身份与接既有身份都从这里过。
   // Restoring an archived task mints a new identity the same way: the removed one's cards must go first.
   const withdrawn = withdrawnIdentityBySession.get(info.sessionId) ?? info.replacesRemovedIdentity
+  // A creation in a chat whose mint failed is being taken back (session-birth-identity.ts). Its engine can ask here after
+  // the row was withdrawn and before it is stopped: a second mint into that chat would land an agent for a deleted session.
+  if (birth && withdrawnIdentityBySession.has(info.sessionId)) {
+    throw new Error(`session ${info.sessionId} was not admitted to chat ${birth.chatId}; its creation is being taken back`)
+  }
   if (withdrawn) {
     await revokeAgentCards?.(withdrawn)
     withdrawnIdentityBySession.delete(info.sessionId)
@@ -1136,7 +1134,6 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           // No cloud identity was created; withdraw the provisional binding rather than retaining it for Restore.
           await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
           withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
-          if (job.birthGroup) refusedBirthSessions.add(job.sessionId)
         } else {
           const current = await currentCloudRosterRow(job)
           await updateAgent({ guguUserId: job.guguAgentUserId }, {
