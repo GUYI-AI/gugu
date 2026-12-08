@@ -12,7 +12,8 @@ import {
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
-  dataClient: { schema: () => ({ rpc }) },
+  // The store tags each batch with its readers (`@@@read-ledger`) through `.abortSignal()`.
+  dataClient: { schema: () => ({ rpc: (...args: unknown[]) => { const result = rpc(...args); return { abortSignal: () => result } } }) },
 }))
 vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('../../../../apps/desktop/src/lib/perfCounters', () => ({ recordPresenceBatch: vi.fn() }))
