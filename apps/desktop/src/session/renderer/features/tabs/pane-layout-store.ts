@@ -12,7 +12,7 @@ import type {
 import type { TabPersistenceAdapter } from './persistence';
 import { accountTabPlacementMemory, type TabPlacementMemory } from './tab-placement-memory';
 import { declaredShare } from './side-width';
-import { CHAT_TOOL_DROP_PREFIX, CHAT_TOOL_MIN_VISIBLE_PANE_PX, chatToolDropId, type ChatToolSide } from './chat-tool-geometry';
+import { CHAT_TOOL_MIN_VISIBLE_PANE_PX, type ChatToolSide } from './chat-tool-geometry';
 import {
   equalizeSplit,
   evenSizes,
@@ -883,16 +883,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     this._finishClosing();
     const fromGroup = this._groupOf(draggedTabId);
     if (!fromGroup) return;
-
-    const workspace = this.chatWorkspacePanes;
-    const isTool = workspace?.tools === fromGroup;
-    if (overId.startsWith(CHAT_TOOL_DROP_PREFIX)) {
-      if (!workspace || !isTool || this.chatWorkspaceMode !== 'full') return;
-      for (const side of ['left', 'right'] as const) {
-        if (overId === chatToolDropId(side, workspace.chat.paneId)) this.moveChatToolGroup(draggedTabId, side);
-      }
-      return;
-    }
+    const isTool = this.chatWorkspacePanes?.tools === fromGroup;
 
     const edgeDrop = parseEdgeDrop(overId);
     if (edgeDrop) {
