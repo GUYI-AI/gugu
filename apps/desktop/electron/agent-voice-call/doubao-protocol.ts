@@ -79,10 +79,14 @@ export function asrResult(frame: Buffer, maxBytes: number): { last: boolean; tex
     const bytes = compression === 1 ? gunzipSync(frame.subarray(offset), { maxOutputLength: maxBytes }) : frame.subarray(offset)
     payload = JSON.parse(bytes.toString('utf8'))
   } catch (_invalidCompressedJson) { throw new SpeechProviderFailure('protocol') }
+  return { last: (flags & 2) !== 0, text: transcriptText(payload) }
+}
+
+function transcriptText(payload: unknown): string {
   const result = transcriptSchema.safeParse(payload)
   if (!result.success) throw new SpeechProviderFailure('protocol')
   if (result.data.code !== undefined && result.data.code !== 0) throw new SpeechProviderFailure('rejected')
-  return { last: (flags & 2) !== 0, text: result.data.result?.text ?? '' }
+  return result.data.result?.text ?? ''
 }
 
 /** Provider settings captured for one ASR operation. */
@@ -153,6 +157,24 @@ const synthesisEvent = z.object({
   data: z.string().nullish(),
 })
 
+function parseSynthesisEvent(data: string, maxFrameBytes: number) {
+  if (Buffer.byteLength(data) > maxFrameBytes) throw new SpeechProviderFailure('protocol')
+  let raw: unknown
+  try { raw = JSON.parse(data) } catch (_invalidEventJson) { throw new SpeechProviderFailure('protocol') }
+  const parsed = synthesisEvent.safeParse(raw)
+  if (!parsed.success) throw new SpeechProviderFailure('protocol')
+  const event = parsed.data
+  if (event.code !== undefined && event.code !== 0 && event.code !== 20000000) throw new SpeechProviderFailure('rejected')
+  return event
+}
+
+function decodeSynthesisAudio(data: string, maxAudioBytes: number): Buffer {
+  if (data.length > Math.ceil(maxAudioBytes / 3) * 4) throw new SpeechProviderFailure('protocol')
+  const audio = Buffer.from(data, 'base64')
+  if (audio.toString('base64') !== data) throw new SpeechProviderFailure('protocol')
+  return audio
+}
+
 /** Provider settings captured for one synthesis operation. */
 export interface SynthesisOptions {
   /** Provider SSE address. */
@@ -205,17 +227,9 @@ export async function synthesizePcm(
   try {
     for await (const frame of frames) {
       signal.throwIfAborted()
-      if (Buffer.byteLength(frame.data) > options.maxFrameBytes) throw new SpeechProviderFailure('protocol')
-      let raw: unknown
-      try { raw = JSON.parse(frame.data) } catch (_invalidEventJson) { throw new SpeechProviderFailure('protocol') }
-      const parsed = synthesisEvent.safeParse(raw)
-      if (!parsed.success) throw new SpeechProviderFailure('protocol')
-      const event = parsed.data
-      if (event.code !== undefined && event.code !== 0 && event.code !== 20000000) throw new SpeechProviderFailure('rejected')
+      const event = parseSynthesisEvent(frame.data, options.maxFrameBytes)
       if (event.data) {
-        if (event.data.length > Math.ceil(options.maxAudioBytes / 3) * 4) throw new SpeechProviderFailure('protocol')
-        const audio = Buffer.from(event.data, 'base64')
-        if (audio.toString('base64') !== event.data) throw new SpeechProviderFailure('protocol')
+        const audio = decodeSynthesisAudio(event.data, options.maxAudioBytes)
         audioBytes += audio.length
         if (audioBytes > options.maxAudioBytes) throw new SpeechProviderFailure('protocol')
         const combined = leftover.length ? Buffer.concat([leftover, audio]) : audio

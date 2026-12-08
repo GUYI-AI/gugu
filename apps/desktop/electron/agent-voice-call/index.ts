@@ -135,6 +135,23 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
 
   if (!available) return {}
   let upload: { owner: string; id: string; wav: string; expires: number } | undefined
+  function appendUpload(data: Extract<z.infer<typeof uploadSchema>, { type: 'upload' }>, owner: string) {
+    if (data.offset === 0) upload = { owner, id: data.id, wav: '', expires: Date.now() + 15_000 }
+    if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() ||
+      upload.wav.length !== data.offset || data.offset + data.chunk.length > voiceCallMaxWavChars) throw new Error('Invalid audio upload')
+    upload.wav += data.chunk
+    return {}
+  }
+
+  function takeUpload(data: Extract<z.infer<typeof uploadSchema>, { type: 'recognize' }>, owner: string): string {
+    if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() || upload.wav.length !== data.length) {
+      throw new Error('Incomplete audio upload')
+    }
+    const wav = upload.wav
+    upload = undefined
+    return wav
+  }
+
   return {
     [voiceCallDeviceRpc]: async (payload, { request: envelope, asker, publishEvent }) => {
       const authorized = () => accountId() === envelope.user_id
@@ -163,22 +180,12 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       if (call?.owner !== owner || call.expires <= Date.now() || data.type === 'transcribe') {
         return { error: { code: 'inactive', message: 'Voice call inactive' } }
       }
-      if (data.type === 'upload') {
-        if (data.offset === 0) upload = { owner, id: data.id, wav: '', expires: Date.now() + 15_000 }
-        if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() ||
-          upload.wav.length !== data.offset || data.offset + data.chunk.length > voiceCallMaxWavChars) throw new Error('Invalid audio upload')
-        upload.wav += data.chunk
-        return {}
-      }
+      if (data.type === 'upload') return appendUpload(data, owner)
       const lifetime = new AbortController()
       const detach = asker.onDetached(() => lifetime.abort())
       try {
         if (data.type === 'recognize') {
-          if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() || upload.wav.length !== data.length) {
-            throw new Error('Incomplete audio upload')
-          }
-          const wavBase64 = upload.wav
-          upload = undefined
+          const wavBase64 = takeUpload(data, owner)
           return { result: await speech({ type: 'transcribe', id: data.id, wavBase64 }, owner, lifetime.signal, () => {}) }
         }
         let sequence = 0
