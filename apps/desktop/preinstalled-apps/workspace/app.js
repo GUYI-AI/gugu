@@ -778,8 +778,6 @@ async function applyContext(ctx) {
   }
   state.t = stringsFor(ctx.locale)
   document.documentElement.lang = isZh(ctx.locale) ? 'zh-CN' : 'en'
-  // The host's own controls over this page (its full view): kept clear of by the pills, the toolbar and the page's end (@@@doc-pills).
-  for (const edge of ['top', 'right', 'bottom']) document.body.style.setProperty(`--cover-${edge}`, `${ctx.layout?.cover?.[edge] ?? 0}px`)
   renderChrome()
   // The list is drawn now; a handed file once it is shown or has failed (`showDoc`, `showDocMessage`).
   if (!ctx.file) reveal()

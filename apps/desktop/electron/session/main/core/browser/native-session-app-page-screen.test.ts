@@ -30,6 +30,8 @@ it('watches only an existing owned tab, preserves its layout, and releases only 
   expect(page.executeJavaScript).toHaveBeenCalledTimes(1);
   await screen.input('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 150, button: 'left' });
   expect(page.sendInputEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'mouseDown', x: 200, y: 300 }));
+  await screen.input('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 150, deltaX: 0, deltaY: 200 });
+  expect(page.sendInputEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'mouseWheel', deltaY: -200 }));
   await screen.stopScreen();
   await vi.advanceTimersByTimeAsync(1000);
   expect(lease.snapshot).toHaveBeenCalledTimes(1);

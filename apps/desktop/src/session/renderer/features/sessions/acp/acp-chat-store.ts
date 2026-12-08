@@ -10,7 +10,7 @@ import type {
   PendingPrompt,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds, turnDiscardedId } from '@gugu/session-chat-ui';
+import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds, turnDiscardedId } from '@gugu/session-chat-ui/headless';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
@@ -2356,7 +2356,7 @@ export class AcpChatStore {
 
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
-  loadOlderHistory(): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this); }
+  loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 

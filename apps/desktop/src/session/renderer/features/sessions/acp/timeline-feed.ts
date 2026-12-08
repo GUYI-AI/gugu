@@ -88,10 +88,10 @@ export class TimelineFeed {
     return this.reader?.catchUp() ?? Promise.resolve();
   }
 
-  /** The page before the oldest turn held, oldest first; empty at the top. */
-  async older(): Promise<TranscriptTurn[]> {
+  /** The page before the oldest turn held, oldest first; empty at the top. `until`: as far back as that turn (the stream's `older`). */
+  async older(until?: string): Promise<TranscriptTurn[]> {
     const reader = this.reader;
-    const added = await reader?.older() ?? [];
+    const added = await reader?.older(until) ?? [];
     return this.reader === reader ? added : [];
   }
 

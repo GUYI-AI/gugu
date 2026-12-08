@@ -72,7 +72,8 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
 
   await input.fill(Array.from({ length: 20 }, (_, index) => `Line ${index}`).join('\n'))
   await until('long text reaches the shared height cap', () => scroller.scrollHeight > scroller.clientHeight)
-  expect(scroller.clientHeight).toBe(Number.parseFloat(getComputedStyle(scroller).maxHeight))
+  // The cap is the border box: the phone capsule's text inset is a border, not padding.
+  expect(scroller.offsetHeight).toBe(Number.parseFloat(getComputedStyle(scroller).maxHeight))
 
   // fill('') selects a DOM range and sends Delete in separate commands; the editor can restore its old caret between them.
   // Select through the editor keymap so the deletion sees an AllSelection in both the model and DOM.

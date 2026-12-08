@@ -176,7 +176,8 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
   } },
   { name: 'only an owned process exit shows offline; a stale exit cannot take the resumed generation offline', async run() {
     const r = rig(); r.session(); await r.owner.signIn('A');
-    assert.equal(displayStatus(r.owner.status('s'), 'working'), 'working');
+    // Born working, no process yet: it is starting (gd#2493), never working then back to starting.
+    assert.equal(displayStatus(r.owner.status('s'), 'working'), 'starting');
     r.send('s', 'source-1'); await r.owner.quiescent('s');
     const oldExit = r.exitCallbacks.at(-1)!;
     oldExit(EXIT); await r.owner.quiescent('s');

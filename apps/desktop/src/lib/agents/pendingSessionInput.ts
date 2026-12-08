@@ -18,7 +18,7 @@ export function sessionInputFailureText(failure: SessionInputFailure): string {
 }
 
 /** A short attempt status; custody is determined by the retained sender row, never this label. */
-export function sessionInputWaitingReason(failure: SessionInputFailure): string {
+function sessionInputWaitingReason(failure: SessionInputFailure): string {
   const key = failure.code === 'host-offline' ? 'transcript.waitingHostOffline'
     : failure.code === 'host-not-ready' ? 'transcript.waitingHostNotReady'
     : failure.code === 'send-failed' ? 'transcript.waitingSendInterrupted' : 'transcript.waitingAcknowledgement'

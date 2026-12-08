@@ -24,7 +24,7 @@ import { autorun } from 'mobx';
 import { observer, useObserver } from 'mobx-react-lite';
 import { collectBackgroundCommands, collectSubagents } from '@renderer/features/sessions/view/background-task-rosters';
 import { dismissSubagent } from '@renderer/features/sessions/view/subagent-dismissals';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
@@ -32,8 +32,6 @@ import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
-import { FullViewComposerContext, FullViewReplyPill } from '@renderer/features/tabs/full-view-composer';
-import { placeIn } from '@renderer/lib/layout/place-in';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
   makeFileLinkHandlers,
@@ -50,6 +48,7 @@ import {
 } from '@renderer/lib/chat/chat-mention-provider';
 import { AgentConversationView as ChatTranscript } from '@renderer/lib/chat/agent-conversation-view';
 import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout';
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link';
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
@@ -154,17 +153,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
-  // The workspace's full view floats this conversation's own composer over the page (@@@full-view-float): the transcript's
-  // composer layer (the slot the composer is portaled into) moves into the box and back, the same nodes, so its draft and focus
-  // stay. A transcript gone meanwhile took its home with it: the layer goes too.
-  const fullView = useContext(FullViewComposerContext);
-  const away = tabKind === 'side-chat' ? null : fullView?.box ?? null;
-  useLayoutEffect(() => {
-    const layer = composerSlot?.parentElement, home = layer?.parentElement;
-    if (!away || !layer || !home) return undefined;
-    placeIn(layer, away);
-    return () => (home.isConnected ? placeIn(layer, home) : layer.remove());
-  }, [away, composerSlot]);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
   const [viewer, setViewer] = useState<
     { src?: string; alt?: string; text?: string; truncated?: boolean } | null
@@ -657,7 +645,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
       onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
-      onOpenWebLink: openWebLink,
+      onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
+      onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，
       // 与 #3500 同形）。composer 上那颗是另一条路，它一直是通的，于是这颗死按钮
@@ -896,8 +885,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
-      {/* A reply came while the conversation was hidden behind the full view: the line over the floating composer. */}
-      {away && fullView && sessionStore && !sessionStore.seen && <FullViewReplyPill box={away} onClick={fullView.exit} />}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

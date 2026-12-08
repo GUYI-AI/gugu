@@ -76,6 +76,15 @@ export class TerminalManagerStore implements IDisposable {
     return this.list.data !== null;
   }
 
+  /** Why the terminals could not be read back at all (their machine is unreachable); null once read or while reading. */
+  failure(_terminalId: string): string | null {
+    return this.list.data === null && !this.list.loading ? (this.list.error ?? null) : null;
+  }
+
+  retry(_terminalId: string): void {
+    this.list.invalidate();
+  }
+
   /**
    * @@@spawn-at-measured-grid - the record exists at once, so the tab opens without waiting for a process. The shell starts when
    * the xterm in that tab has measured its grid: a shell started at a default size and resized while printing its first prompt

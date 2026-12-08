@@ -20,7 +20,7 @@ export class LiveWindowConversation {
   private pictures = new Map<string, Picture>();
   private context: LiveWindowContext;
   private operating = false;
-  private sourceTabShown = false;
+  private sourceTab: 'page' | 'picture' | null = null;
   private visible = new Set<string>();
   private generation = 0;
   private offSources: (() => void) | null = null;
@@ -56,10 +56,13 @@ export class LiveWindowConversation {
     // A turn ending does not end the picture: the person keeps watching and using it.
     if (value && this.context.shown) void this.refresh();
   }
-  /** The source's own tab is on screen (desktop): the page is shown there, so no picture of it is drawn or streamed. */
-  setSourceTabShown(shown: boolean): void {
-    if (this.sourceTabShown === shown || this.disposed) return;
-    this.sourceTabShown = shown;
+  /**
+   * The source's tab is on screen (desktop). A page tab shows the page itself, so no picture of it is drawn or streamed;
+   * the picture tab (a computer on another machine) shows this same picture, live and taking input as when enlarged.
+   */
+  setSourceTab(shown: 'page' | 'picture' | null): void {
+    if (this.sourceTab === shown || this.disposed) return;
+    this.sourceTab = shown;
     this.inputState();
   }
   setVisible(holder: string, shown: boolean): void {
@@ -67,13 +70,16 @@ export class LiveWindowConversation {
     if (shown) this.visible.add(holder); else this.visible.delete(holder);
     const next = this.visible.size > 0 && this.context.privateAgentChat;
     if (next === this.context.shown) return;
-    this.context = { ...this.context, shown: next }; this.model.activate(this.context);
+    this.context = { ...this.context, shown: next };
+    // Stop the watches before publishing: a live view told to drop input would otherwise reset (re-send) its watch first.
+    if (!next) {
+      this.generation++; this.offSources?.(); this.offSources = null; this.observing = false;
+      for (const picture of this.pictures.values()) this.freeze(picture);
+    }
+    this.model.activate(this.context);
     if (next) {
       this.startObservation();
       this.startPictures();
-    } else {
-      this.generation++; this.offSources?.(); this.offSources = null; this.observing = false;
-      for (const picture of this.pictures.values()) this.freeze(picture);
     }
   }
   private startObservation(): void {
@@ -137,7 +143,7 @@ export class LiveWindowConversation {
     this.model.observe(this.context, sources);
   }
   private startPictures(): void {
-    if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTabShown
+    if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTab === 'page'
       || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
@@ -197,7 +203,7 @@ export class LiveWindowConversation {
   }
   private inputState(): void {
     const snapshot = this.model.getSnapshot(), state = snapshot.presentation;
-    if (state?.mode === 'closed' || this.sourceTabShown) {
+    if (state?.mode === 'closed' || this.sourceTab === 'page') {
       for (const picture of this.pictures.values()) this.freeze(picture);
       return;
     }
@@ -206,7 +212,8 @@ export class LiveWindowConversation {
       if (!displayed.has(picture.source.id) && (picture.view || picture.opening)) this.freeze(picture);
     }
     this.startPictures();
-    const interactive = snapshot.visible && snapshot.connected && state?.mode === 'enlarged';
+    // The small window is only watched; input goes through the enlarged phone window or the desktop picture tab.
+    const interactive = snapshot.visible && snapshot.connected && (state?.mode === 'enlarged' || this.sourceTab === 'picture');
     for (const picture of this.pictures.values()) picture.view?.setInteractive(interactive && snapshot.source?.id === picture.source.id);
   }
   private freeze(picture: Picture): void {

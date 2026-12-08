@@ -26,7 +26,7 @@ export type SessionpageTimelineClient = {
   fetchSnapshot(deviceId: string, sessionId: string, limit?: number, lean?: LeanPage): Promise<TimelineSnapshot>
   /** `lean` on after / subscribe: the form of the snapshot a reset answer carries (`folded-pages`). */
   fetchAfter(deviceId: string, sessionId: string, cursor: RecordCursor, lean?: LeanPage): Promise<TimelineAfterResult>
-  fetchOlder(deviceId: string, sessionId: string, beforeTurnId: string, limit?: number, lean?: LeanPage): Promise<TimelineOlderResult>
+  fetchOlder(deviceId: string, sessionId: string, beforeTurnId: string, limit?: number, lean?: LeanPage, until?: string): Promise<TimelineOlderResult>
   subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown>
   unsubscribeSession(deviceId: string, subscriptionId: string): Promise<unknown>
   subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void
@@ -154,11 +154,11 @@ export function useTimelineSession(
   }, [timeline])
 
   /** 懒加载更早的轮。翻不动了由宿主报 hasOlder=false，界面据此收起入口。 */
-  const loadOlder = useCallback(async () => {
+  const loadOlder = useCallback(async (until?: string) => {
     const reader = stream.current
     if (!reader || !enabled) return
     try {
-      await reader.older()
+      await reader.older(until)
     } catch (err) {
       if (stream.current === reader) setActionError(describe(err))
     }

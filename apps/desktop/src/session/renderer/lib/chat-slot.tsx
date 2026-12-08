@@ -1,5 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useState } from 'react';
-import { FullViewComposerContext } from '@renderer/features/tabs/full-view-composer';
+import { useCallback, useContext, useState } from 'react';
 import { useReportChatOnScreen } from '@/lib/onScreenChat';
 import { chatPartSlotKey, chatSlotKey, readShellSlots, type ChatPart } from '@/lib/shellSlots';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
@@ -17,14 +16,6 @@ export function ChatSlot({ chatId, className }: { chatId: string; className?: st
     readShellSlots()?.setSlot(chatSlotKey(chatId), element);
     if (element) setDoc(element.ownerDocument);
   }, [chatId]);
-  // The block's full view floats the chat's own composer (@@@full-view-float): the shell, which draws the chat, is told where.
-  const away = useContext(FullViewComposerContext)?.box ?? null;
-  useLayoutEffect(() => {
-    const slots = readShellSlots(), key = chatPartSlotKey('composer', chatId);
-    if (!slots || !away) return undefined;
-    slots.setSlot(key, away);
-    return () => { if (slots.getSlots().get(key) === away) slots.setSlot(key, null); };
-  }, [chatId, away]);
   return <div ref={ref} className={className} data-chat-slot={chatId} />;
 }
 

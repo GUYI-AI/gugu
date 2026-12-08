@@ -884,8 +884,7 @@ function sameSurfaceLayout(previous: ExtensionSurfaceMetrics, metrics: Extension
     previous.width === metrics.width &&
     previous.height === metrics.height &&
     previous.x === metrics.x && previous.y === metrics.y &&
-    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]) &&
-    (['top', 'right', 'bottom'] as const).every(key => previous.cover?.[key] === metrics.cover?.[key]);
+    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]);
 }
 
 function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
@@ -978,7 +977,7 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's mounts moved (group_folder_add / _remove): a group's or private chat's pages read its folders again and are told. */
+/** The account's mounts moved (the window heard `device_changed`, kind mounts, whoever mounted): a group's or private chat's pages read its folders again and are told. */
 export function groupMountsChanged(): void {
   for (const chatId of chatsWithPages()) {
     const drawn = chatsDrawnIn.get(chatId);
@@ -2180,7 +2179,7 @@ async function dispatchFilePresentation(
   return undefined;
 }
 
-// API 79: a folder the page's context lists; the machine that has it then checks it is that group's folder there.
+// API 80: a folder the page's context lists; the machine that has it then checks it is that group's folder there.
 function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
   const page = thePage(caller);
   const chatId = page.resourceChat;

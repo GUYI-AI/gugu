@@ -2,9 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { connectDeliveredMessagePresentation, readFolderPictureSize } from '@renderer/lib/chat/delivered-message-presentation';
+import { connectDeliveredMessagePresentation } from '@renderer/lib/chat/delivered-message-presentation';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
 import { adoptSentFile, forgetSentFiles, holdSentFile, sentFileCopy } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
+
+const files = vi.hoisted(() => ({ metadata: (_id: string): Promise<unknown> => Promise.reject(new Error('no record read expected')) }));
+vi.mock('@/lib/fileAccess', () => ({ fileMetadata: (itemId: string) => files.metadata(itemId) }));
 
 const id = '11111111-2222-4333-8444-555555555555';
 const raw = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${id}`, at: '', chat: 'chat', chatKind: 'dm',
@@ -120,7 +124,8 @@ it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following
   let release!: () => void;
   const response = new Promise<void>(resolve => { release = resolve; });
   const metadata = vi.fn(async () => { await response; return { status: 'pending' as const, sha256: null, width: 300, height: 1200 }; });
-  const context = createChatContext({ locale: () => 'en-US', folderFileSize: itemId => readFolderPictureSize(itemId, metadata, error => { throw error; }), layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  files.metadata = metadata;
+  const context = createChatContext({ locale: () => 'en-US', folderFileSize: folderPictureSize, layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   const state = createChatState(context);
   const view = createChatView({ context, state, parent: host });
   dispose = () => { view.dispose(); state.dispose(); context.dispose(); host.remove(); };
@@ -133,9 +138,11 @@ it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following
   await expect.poll(frame).toBeDefined();
   const before = frame()!;
   expect(before.slice(0, 2)).toEqual(storedSize ? [70, 280] : [280, 160]);
-  expect(metadata).toHaveBeenCalledTimes(storedSize ? 0 : 1);
+  // A size the words carry is drawn at once and its record is not read; an unknown one is read for the next draw.
+  await expect.poll(() => metadata.mock.calls.length).toBe(storedSize ? 0 : 1);
   release();
   await response;
+  await Promise.resolve();
   await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   expect(frame()).toEqual(before);
   expect(host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);

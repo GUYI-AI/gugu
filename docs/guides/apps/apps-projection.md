@@ -44,7 +44,7 @@ API 36 shared task resources (desktop, `agents:tools`):
 - Custom stdio MCP adapters enter `gugu.withCall(request.params._meta, () => work())` in their tool handler;
   tools modules already enter it. Main checks the random call ID against this program's live calls, never tool arguments.
   Tools modules also receive `call.agentName` / `call.taskTitle` (same task name) and `call.callId`.
-- Program: `gugu.pages.acquire({ url? })` returns `{ id, title, url, send, onMessage, onClose, close }`.
+- Program: `gugu.pages.acquire({ url? })` returns `{ id, title, url, send, onMessage, onClose, close }`. `gugu.pages.acquire({ tab })` (API 79) lends that browser tab of the calling task instead — `tab` is a `tab_id` from `session_list_tabs` — or fails when the task has no such browser tab; `url` and `tab` do not go together.
   Main selects the calling task's real page, never an App-supplied contents ID or partition. Adapt your own driver with
   `lease.send(method, params?, cdpSessionId?)`, `lease.onMessage(fn)` and `lease.onClose(fn)` (both return unsubscribe).
   Commands need a live call of that task. Protocol methods, navigation and child sessions remain host-restricted.

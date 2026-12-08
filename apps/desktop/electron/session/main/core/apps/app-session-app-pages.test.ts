@@ -28,6 +28,24 @@ function setup(closePage?: () => Promise<void>) {
   return { pages, caller, call, order, native };
 }
 
+describe('choosing the page (API 79)', () => {
+  it('passes the named tab of the calling task to the host, and refuses a tab with a url or a malformed tab', async () => {
+    const select = vi.fn(async (_input: Record<string, unknown>) => ({
+      projectId: 'project', title: 'Page', url: 'https://example.org/',
+      protocol: { send: vi.fn(), onMessage: () => () => {}, onClose: () => () => {}, close: () => {} }, setActive: vi.fn(), release: () => {},
+    }) as never);
+    const pages = new SessionAppPages(() => {}, select, error => { throw error; });
+    const caller = { kind: 'program', pageId: 8, extensionId: 'browser-use', callingSession: 'session', signal: new AbortController().signal,
+      hear: () => {} } as unknown as BridgeCaller;
+    await pages.acquire(caller, { watchId: 'w', tab: 'tab-2' });
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session', tab: 'tab-2' }));
+    expect(select.mock.calls[0]![0]).not.toHaveProperty('url');
+    await expect(pages.acquire(caller, { watchId: 'x', tab: 'tab-2', url: 'https://example.org/' })).rejects.toThrow('Invalid task page request');
+    await expect(pages.acquire(caller, { watchId: 'y', tab: '' })).rejects.toThrow('Invalid task page request');
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('task page release', () => {
   it('only hands the lease back by default, leaving the page open', async () => {
     const closePage = vi.fn(async () => {});

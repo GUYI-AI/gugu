@@ -11,6 +11,7 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { QueuedPrompt } from '../acp/models/prompt';
 import { toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
+import { messageReferenceId } from '../acp/models/turns/message-reference';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS, recentActionName } from '../acp/recent-actions';
 import { AcpTranscriptParser } from '../acp/reducer';
 import { upstreamSaid } from '../acp/upstream-said';
@@ -645,8 +646,11 @@ class RecordTimeline implements SessionTimeline {
    * 往前翻。基准是**轮 id** 而不是下标：两次请求之间轮可能被分叉掉，下标会指到另一轮上去，
    * 那样翻出来的是错位的一段而不是更早的一段。Turns no longer resident are read back from the store, a segment at a time.
    */
-  async getOlder(input: { beforeTurnId: string; limit?: number }): Promise<TimelineOlderResult> {
-    const limit = input.limit ?? this.defaultLimit;
+  async getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult> {
+    const { until } = input;
+    // Back to a turn: as far as it lies, up to `READ_TO_TURNS`.
+    const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
+    const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
     const resident = this.currentTurns();
     const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
@@ -656,13 +660,16 @@ class RecordTimeline implements SessionTimeline {
     if (before === undefined || (at === 0 && this.stored.count === 0)) return { epoch, turns: [], hasOlder: false };
     let turns = resident.filter((turn) => turn.seq < before);
     let rows = Math.min(this.stored.count, this.rowsBefore(before));
-    while (turns.length < limit && rows > 0) {
+    let found = until === undefined ? -1 : turns.findLastIndex(reached);
+    while (found < 0 && turns.length < limit && rows > 0) {
       const from = Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS;
-      turns = [...(await this.storedTurns(from, rows)).filter((turn) => turn.seq < before), ...turns];
+      const read = (await this.storedTurns(from, rows)).filter((turn) => turn.seq < before);
+      if (until !== undefined) found = read.findLastIndex(reached);
+      turns = [...read, ...turns];
       rows = from;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
-    const page = turns.slice(Math.max(0, turns.length - limit));
+    const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
     return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
   }
@@ -1675,6 +1682,8 @@ const RESIDENT_TURNS = 64;
 const HOLD_TURNS = 256;
 /** Stored turns read beside the ones asked for (`storedTurns`): a joined turn or a journal end across the cut. */
 const EDGE_TURNS = 8;
+/** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
+const READ_TO_TURNS = 1024;
 
 /** How many of `sorted` (ascending) are below `value`. */
 function countBelow(sorted: readonly number[], value: number): number {

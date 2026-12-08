@@ -268,6 +268,9 @@ export type ChatCommands = {
   /** A web link's click, after product links and workspace files have had their own openers. */
   onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
 
+  /** A markdown link clicked whose address the sanitizer removed (a scheme Gugu does not open): the host says it cannot open it. */
+  onUnopenableLink?: () => void;
+
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——
    * 桌面与对话顶部「输出」里点那一条同一个动作。不接 = 卡片只看不点。

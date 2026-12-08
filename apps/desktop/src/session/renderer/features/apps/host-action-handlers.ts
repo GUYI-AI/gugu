@@ -169,7 +169,7 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       appSurfaceStore.clearDirtyOfPage(sessionId);
       return;
     case 'openBrowserTab':
-      return performOpenBrowserTab(sessionId, tabId, action);
+      return performOpenBrowserTab(sessionId, tabId, pageId, action);
     case 'openFolderTerminal':
       return import('@renderer/features/sessions/terminals/folder-terminal-entry').then(({ openFolderTerminal }) => {
         openFolderTerminal(tabId, { chatId: action.chatId, deviceId: action.deviceId, path: action.path }, action.name);
