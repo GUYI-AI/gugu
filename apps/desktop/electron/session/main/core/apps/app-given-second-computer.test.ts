@@ -39,18 +39,10 @@ vi.mock('@shared/extensions/app-enablements-core', () => ({
 // The owner's chats: groups G and H (owner-1 and their agent in each).
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => ({
-    from: (table: string) => ({
-      select: () => {
-        const rows = (): unknown[] => {
-          if (table === 'chats') {
-            return ['g', 'h'].map((id) => ({ id, kind: 'group', status: 'active', name: id.toUpperCase(), avatar_url: null, last_message_at: null, source_chat_id: null }));
-          }
-          if (table === 'chat_members') return ['g', 'h'].flatMap((id) => [{ chat_id: id, user_id: 'owner-1' }, { chat_id: id, user_id: 'agent-1' }]);
-          return [];
-        };
-        return { eq: async () => ({ data: rows(), error: null }), in: async () => ({ data: rows(), error: null }) };
-      },
-    }),
+    rpc: async (name: string) => ({ error: null, data: name === 'my_list'
+      ? { complete: true, people: [], rows: ['g', 'h'].map((id) => ({ id, kind: 'group', status: 'active', name: id.toUpperCase() })) }
+      : { complete: true, people: [], rooms: ['g', 'h'].map((chat_id) => ({ chat_id, complete: true, roster_v: 1, seats: [['owner-1', 'owner', 'human', null], ['agent-1', 'member', 'agent', null]] })) } }),
+    from: () => ({ select: () => ({ eq: async () => ({ data: [], error: null }), in: async () => ({ data: [], error: null }) }) }),
   }),
 }));
 
