@@ -204,7 +204,9 @@ export const Markdown = memo(function Markdown({
     for (const button of painted.querySelectorAll('[data-gg-copy]')) { button.setAttribute('aria-label', copy); button.setAttribute('title', copy) }
     // A link nobody claims is left to the browser (`linkClick`): it opens outside, never in this window.
     for (const link of painted.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
-    setSlots(takeSlots(painted, { chat: trust === 'chat', pictures }))
+    // The same hosts are the same slots: painting again (another language, a caller's new `t`) draws nothing anew.
+    const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
+    setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
     return finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
