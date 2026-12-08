@@ -8,16 +8,25 @@ import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab
 import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/tab-bar/generic-tab-item';
 import type { PtySession } from '@renderer/lib/pty/pty-session';
 import { workspaceBackend } from '../workspace-backend/workspace-backend';
+import { chatFolderTerminals } from './folder-terminals';
 import type { WorkspaceTerminalRecord, WorkspaceTerminals } from '../workspace-backend/workspace-terminal-backend';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 
-// 终端页签只有这一种:这台电脑上的是本机 pty,别的机器上的是经 SSH 在会话目录里开的 shell
-// (照 VS Code 远程终端 —— 终端跑在那台机器上,视图是同一个)。按机器不同的那一半在 workspace-terminal-backend。
+// 终端页签只有这一种:任务页里是这条会话的终端(本机 pty;别的机器上的经 rpc 路由到那台机器上的 pty,照 VS Code
+// 远程终端 —— 终端跑在那台机器上,视图是同一个),对话的页签条里是在群文件夹里开的终端(folder-terminals)。
+// 终端从哪来只在 terminalsOf 分一次。
+
+/** Where a terminal tab's terminals come from: its session's, or — in a chat's strip — the ones opened in its group's folders. */
+export function terminalsOf(ctx: TabViewContext): WorkspaceTerminals | null {
+  if (ctx.place?.kind === 'chat') return chatFolderTerminals(ctx.place.chatId);
+  const sessionCtx = ctx as SessionTabContext;
+  return workspaceBackend(sessionCtx.projectId).terminal.terminals(sessionCtx);
+}
 
 interface TerminalTabState {
   terminalId: string;
-  /** 那条连接活不过应用重启(别的机器上的终端):❌ 从快照里复活一格连着空气的终端。 */
+  /** 没有能活过应用重启的记录(群文件夹里开的终端):❌ 从快照里复活一格连着空气的终端。 */
   ephemeral?: true;
 }
 
@@ -29,10 +38,10 @@ export interface TerminalTabResourceView extends TabResource {
   readonly terminalId: string;
   readonly terminal: WorkspaceTerminalRecord | undefined;
   readonly session: PtySession | null;
-  /** 开不出来时的那一句(别的机器上的终端);其余 = null。 */
+  /** 开不出来时的那一句(群文件夹里开的终端);其余 = null。 */
   readonly failure: string | null;
   retry(): void;
-  /** 那头 exit 了:别的机器上的这条就此断开;本机的正常退出(人敲了 exit)= 结束,异常退出由宿主重启。两种结束都带走页签。 */
+  /** 那头 exit 了:没有记录的这条(closeTerminal)就此结束;有记录的正常退出(人敲了 exit)= 结束,异常退出由宿主重启。两种结束都带走页签。 */
   exited(info: { exitCode: number | undefined; signal?: number }): void;
 }
 
@@ -165,10 +174,10 @@ export const terminalTabProvider: TabProvider<
   isPersistent: (state: TerminalTabState) => !state.ephemeral,
 
   onBeforeOpen(args: TerminalTabOpenArgs, ctx: TabViewContext): TerminalTabState | null {
-    const sessionCtx = ctx as SessionTabContext;
-    const backend = workspaceBackend(sessionCtx.projectId).terminal;
-    if (!backend.terminals(sessionCtx)) return null;
-    return backend.persistent ? { terminalId: args.terminalId } : { terminalId: args.terminalId, ephemeral: true };
+    if (!terminalsOf(ctx)) return null;
+    // A folder terminal has no record to come back to after a restart, as one on another machine has no connection.
+    const persistent = ctx.place?.kind !== 'chat' && workspaceBackend((ctx as SessionTabContext).projectId).terminal.persistent;
+    return persistent ? { terminalId: args.terminalId } : { terminalId: args.terminalId, ephemeral: true };
   },
 
   initialize(
@@ -176,8 +185,7 @@ export const terminalTabProvider: TabProvider<
     handle: TabHandle,
     ctx: TabViewContext
   ): TerminalTabResourceView {
-    const sessionCtx = ctx as SessionTabContext;
-    const terminalManager = workspaceBackend(sessionCtx.projectId).terminal.terminals(sessionCtx);
+    const terminalManager = terminalsOf(ctx);
     if (!terminalManager) {
       setTimeout(() => void handle.close({ force: true }), 0);
       return new MissingTerminalTabResource(entry.state.terminalId);
@@ -191,7 +199,7 @@ export const terminalTabProvider: TabProvider<
 
   // Closed = the shell ends with it. Nothing else can reach a terminal without a tab; disposing a view (a restart) keeps it.
   closed(_tabId, ctx, states) {
-    const terminals = workspaceBackend((ctx as SessionTabContext).projectId).terminal.terminals(ctx as SessionTabContext);
+    const terminals = terminalsOf(ctx);
     for (const { terminalId } of states) {
       void terminals?.deleteTerminal?.(terminalId).catch((error: unknown) => log.error('Failed to end the closed terminal', { terminalId, error }));
     }

@@ -214,6 +214,12 @@ img.details-picture { object-fit: contain; }
 .files.choosing-folder .files-toolbar > :not(.place-switch), .files.choosing-folder .files-toolbar > #search-toggle { display: none; }
 .file[data-offline] .file-open { opacity: .6; }
 .crumbs-note { margin-inline-start: auto; padding-inline-start: var(--em-spacing-md); }
+/* 「在此文件夹开终端」: at the end of the path, and at the end of each folder to pick. */
+.crumb-terminal, .folder-terminal { flex: none; min-height: 22px; padding-inline: var(--em-spacing-sm); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: none; color: var(--em-foreground); font-size: var(--em-font-caption); white-space: nowrap; }
+.crumb-terminal { margin-inline-start: auto; }
+.crumbs-note + .crumb-terminal { margin-inline-start: var(--em-spacing-sm); }
+.folder-terminal { align-self: center; margin-inline: var(--em-spacing-sm); }
+.crumb-terminal:disabled, .folder-terminal:disabled { color: var(--em-foreground-muted); cursor: not-allowed; }
 @container (max-width: 600px) { .crumbs-note:not(.crumbs-read-only) { display: none; } }
 .folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
 /* A 24×24 icon, 8px before the path's first folder (design review 12-06). */

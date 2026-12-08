@@ -47,6 +47,7 @@ const STRINGS = {
     tooLargeToCopy: '文件太大，不能复制内容',
     revealFile: '在文件管理器中显示',
     openIn: '打开方式',
+    openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
     savedSkipped: '已保存 {name}，有 {n} 个链接没存：{names}',
     forwardTooLarge: '{name} 没转发出去：一次最多转发 512 MB，可以先下载。',
@@ -309,6 +310,7 @@ const STRINGS = {
     tooLargeToCopy: 'Too large to copy its contents',
     revealFile: 'Show in file manager',
     openIn: 'Open in',
+    openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
     savedSkipped: 'Saved {name}; {n} links left out: {names}',
     savedSkipped_one: 'Saved {name}; {n} link left out: {names}',
@@ -557,6 +559,8 @@ const STRINGS = {
 }
 
 const state = {
+  /** 「在此文件夹开终端」 (API 78): what the host said for each group folder, by its workspace; absent = not offered. */
+  terminalOffers: new Map(),
   /** Files edited whole and not shown now, by id, each as `state.current` holds one: see `leaveCurrent`. */
   parked: new Map(),
   ctx: null,
@@ -756,6 +760,7 @@ async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
   hearOpenInApps()
+  hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
@@ -1675,6 +1680,8 @@ function renderCrumbs() {
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
   })
   if (copy?.thisMachine === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
+  const terminal = copy && !state.ctx?.workspace ? terminalButton(copy.id, 'crumb-terminal') : null
+  if (terminal) parts.push(terminal)
   if (inTaskHome() && !state.folder && state.entries.length) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: t.taskHomeNote }))
   nav.replaceChildren(...parts)
   nav.hidden = false
@@ -1771,6 +1778,8 @@ function renderFolderChoice() {
     meta.append(where)
     open.append(title, meta)
     li.append(open)
+    const terminal = terminalButton(folder.workspace, 'folder-terminal')
+    if (terminal) li.append(terminal)
     if (folder.thisMachine) li.addEventListener('contextmenu', (event) => {
       const items = folderOpenIn(folder.workspace)
       if (!items.length) return
@@ -2553,6 +2562,38 @@ const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text
 const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
 // A working copy's own folder is named `.` there (files.openIn).
 const folderOpenIn = (workspace) => openInItems({ workspace, id: '.' })
+
+// 「在此文件夹开终端」 (API 78): a group's folder only — a session's working copy has its own terminals in its page — on
+// whichever of the person's machines has it, as the host says (null: not offered, the terminal switch is off). Asked again
+// with each context, as the programs are: the switch and a machine's link change.
+function hearTerminalOffers() {
+  const ctx = state.ctx
+  const ask = gugu.files.terminalOffer
+  const folders = ask && !ctx?.workspace && !touchPane?.matches ? chatFolders(ctx) : []
+  if (!folders.length && !state.terminalOffers.size) return
+  Promise.all(folders.map((folder) => ask({ workspace: folder.workspace }).then((offer) => [folder.workspace, offer])))
+    .then((offers) => {
+      if (state.ctx !== ctx) return
+      state.terminalOffers = new Map(offers.filter(([, offer]) => offer))
+      if (!inWorkspace() || ctx?.file) return
+      if (copyOf()) renderCrumbs()
+      else renderFolderChoice()
+    }, (error) => showBanner(failureText(error), 'error', false, error))
+}
+// The button for one folder: greyed with the reason its machine gives when it cannot open now.
+function terminalButton(workspace, className) {
+  const offer = state.terminalOffers.get(workspace)
+  if (!offer) return null
+  const button = Object.assign(document.createElement('button'), { type: 'button', className, textContent: state.t.openTerminal })
+  button.dataset.testid = 'folder-open-terminal'
+  button.disabled = !offer.ok
+  button.title = offer.ok ? state.t.openTerminal : offer.reason
+  button.onclick = (event) => {
+    event.stopPropagation()
+    gugu.files.openTerminal({ workspace }).catch((error) => showBanner(failureText(error), 'error', false, error))
+  }
+  return button
+}
 
 const COPY_CONTENT_MAX_BYTES = 10 * 1024 * 1024
 async function copyContent(entry, copied) {

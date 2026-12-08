@@ -27,6 +27,7 @@ import {
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
   APP_LISTED_SESSION_METHOD,
+  APP_FOLDER_TERMINAL_OFFER_METHOD,
   APP_MEMBER_FACES_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
@@ -169,6 +170,10 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       return;
     case 'openBrowserTab':
       return performOpenBrowserTab(sessionId, tabId, action);
+    case 'openFolderTerminal':
+      return import('@renderer/features/sessions/terminals/folder-terminal-entry').then(({ openFolderTerminal }) => {
+        openFolderTerminal(tabId, { chatId: action.chatId, deviceId: action.deviceId, path: action.path, name: action.name });
+      });
     case 'compose':
       return performCompose(action);
     default:
@@ -247,6 +252,13 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const listed = remoteHostsStore.listedProject(sessionId);
     if (listed || typeof deviceId !== 'string') return listed;
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
+  },
+  /** `files.terminalOffer`: whether a group folder on that machine can open a terminal now. Imported when asked, as above. */
+  [APP_FOLDER_TERMINAL_OFFER_METHOD]: async (params: unknown) => {
+    const deviceId = (params as { deviceId?: unknown } | null)?.deviceId;
+    if (deviceId !== null && typeof deviceId !== 'string') throw new Error('Invalid folder terminal offer request');
+    const { folderTerminalOffer } = await import('@renderer/features/sessions/terminals/folder-terminal-entry');
+    return folderTerminalOffer(deviceId);
   },
   /** `gugu.dispatch` naming no target: the person picks one in the shell's sheet (DispatchSheet). */
   [APP_PICK_DISPATCH_TARGET_METHOD]: async (params: unknown) => {

@@ -1,4 +1,3 @@
-import { resolve, sep } from 'node:path';
 import { NOT_IN_ANY_CHAT, type RemoteSessionCaller, type AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { sessionpageLegFor } from '@shared/core/sessions/provider-selection';
@@ -9,6 +8,7 @@ import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
 import { otherMachines } from '../session-family';
+import { folderKey } from '../group-folders';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { mapSessionRowToSession } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
@@ -60,8 +60,6 @@ function spawnMessageRoute(childId: string, chatId: string | undefined): Session
     ? { tool: 'message_send', chat_id: chatId, to_user_ids: [childAddress] }
     : { tool: 'session_message', to: [childAddress] };
 }
-
-const folderKey = (path: string) => resolve(path).replace(/[\\/]+$/, '') || sep;
 
 /**
  * A child born in a group works in one of that group's folders on this machine (owner 12-04): its mounts, never a

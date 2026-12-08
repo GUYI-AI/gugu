@@ -9,6 +9,7 @@ import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { typedFileName } from '@shared/extensions/app-runtime-protocol';
 import type { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { browserTabProvider } from '@renderer/features/browser/browser-tab-provider';
+import { terminalTabProvider } from '@renderer/features/sessions/terminals/terminal-tab-provider';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import type { TabOpenIntent } from '@shared/view-state';
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
@@ -33,7 +34,7 @@ import {
  * A chat's strip, on the same engine as a task's (spec session-page「并排」): the chat is its first tab, as a task's
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
-const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider] as const, {
+const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider, terminalTabProvider] as const, {
   // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
   makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
 });
