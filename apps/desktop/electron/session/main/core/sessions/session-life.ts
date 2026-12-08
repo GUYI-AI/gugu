@@ -940,7 +940,7 @@ export class SessionLife {
   }
 
   /** Display only, never an event: the reducer does not see it. A step of another run or past `channel` is dropped. */
-  private noteStartStep(sessionId: string, run: Run, step: LegStartStep | null): void {
+  private noteStartStep(sessionId: string, run: Run, step: LegStartStep): void {
     const entry = this.entries.get(sessionId);
     if (!entry || entry.run !== run || entry.life.kind !== 'starting' || entry.life.progress.at !== 'channel') return;
     entry.step = step;
