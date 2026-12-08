@@ -95,7 +95,7 @@ const html = `<!doctype html>
     <div class="now-note" id="nowNote"></div>
     <div class="cols">
       <div class="col"><h2>dev 实际 <small>浏览器层在真实页面里逐步捕获的 DOM 与 CSS</small></h2><div class="frame" id="devFrame"></div><div class="frame measure" id="measure"></div><div class="verdict" id="devVerdict"></div></div>
-      <div class="col"><h2>规格应为 <small>按建模定稿推出的结果</small></h2><div class="frame" id="specFrame"></div><div class="verdict" id="specVerdict"></div></div>
+      <div class="col"><h2>规格应为 <small>按规格（gugu-dev agent-dm-rendering/spec.md）推出的结果</small></h2><div class="frame" id="specFrame"></div><div class="verdict" id="specVerdict"></div></div>
     </div>
     <div class="note" id="note"></div>
   </main>

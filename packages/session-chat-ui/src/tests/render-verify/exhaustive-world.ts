@@ -1,8 +1,8 @@
 /**
- * Render-verify, display messages × timing (render-verify/穷举设计.md): the world, the alphabet, the rules and the families.
+ * Render-verify, display messages × timing: the world, the alphabet, the rules and the families.
  * No node imports: the state layer (display.exhaustive.test.ts) and the browser layer (display.browser.contract.test.tsx)
  * both drive it. Every order of a few events, through the real
- * code, judged by the spec's rules (render-verify/建模定稿.md) after every event.
+ * code, judged by the spec's rules (GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering/spec.md) after every event.
  *
  * Harness-free: the events are the timeline's own input (NormalizedEvent). The runtime's turn is built by the real
  * reducer (AcpTranscriptParser, as the session cell builds it) and handed to the real timeline (`syncActiveTurn`); the
@@ -33,7 +33,7 @@ import type { LifeView } from '../../../../../apps/desktop/src/session/shared/co
 
 // ── The page's rows (flattenTier with one row per item, as folded-page.test.ts lays a conversation out) ────────────
 const segmenters = new Proxy({}, { get: (_t, kind: string) => ({ kind, segment: (item: unknown) => [unit(kind, item as never, item as never, { key: 'self' })] }) }) as Record<string, ItemSegmenter>;
-// Every fold revealed: a folded row is still on the page (建模定稿.md §三 5: folding is not disappearing).
+// Every fold revealed: a folded row is still on the page (spec.md §三 5: folding is not disappearing).
 const ctx = (active: boolean, pending: ReadonlySet<string> = new Set()) => ({ actor: () => null, chatName: () => null, translate, agentConversation: true, active, expanded: () => true, revealAllFolds: true,
   isTurnProcessExpanded: () => true, pendingToolCallIds: () => pending, terminalSnapshot: () => null, plan: () => null, caches: {} }) as unknown as SegmentCtx;
 
@@ -55,7 +55,7 @@ export function alpha(rows: readonly RenderUnit[]): Seen[] {
       else out.push({ id: said.id, stage: said.stage, attachments: (data.attachments as unknown[] | undefined)?.length ?? 0 });
       return;
     }
-    // An agent message (建模定稿.md §一 ①): its words, a thinking, a tool call. The rows a paragraph draws around them
+    // An agent message (spec.md §一 ①): its words, a thinking, a tool call. The rows a paragraph draws around them
     // (its head, the process line, the reply's head) are the paragraph's chrome, not elements of their own.
     const message = data?.kind === 'message' ? data.conversationPart !== 'head' : data?.kind === 'thinking' || /tool-call$/.test(data?.kind ?? '');
     const size = typeof data?.text === 'string' ? data.text.length : undefined;
@@ -92,7 +92,7 @@ export const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K:
   N: 'the agent sends a message to the group (an A2A message)', D: 'the send is done (the server gave its id)' };
 const SEND = { kind: 'tool_call' as const, toolCallId: 's1', title: 'mcp__gugu__message_send', toolName: 'mcp__gugu__message_send', toolKind: 'other', parentToolCallId: null, locations: [],
   rawInput: JSON.stringify({ chat_id: 'g-1', to_user_ids: [HUMAN], text: 'Merged: yes, the CI is red on #4661' }) };
-/** Where my message is, as the world knows it; the stage the page must show for it (建模定稿.md §二). */
+/** Where my message is, as the world knows it; the stage the page must show for it (spec.md §二). */
 export type Mine = 'none' | 'queued' | 'sending' | 'host' | 'accepted' | 'failed' | 'taken';
 /** `accepted`: the host settled it, the agent has not read it; the spec's stage is not settled for it, only that it stays. */
 const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], accepted: ['waiting', 'delivered'], failed: ['failed'], taken: ['delivered'] };
@@ -104,7 +104,7 @@ const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { send
  * numbered and the hand-over is `no-receipt`.
  */
 /**
- * `picture`: my message carries a picture (建模定稿.md §一: its attachments are the same message as its words).
+ * `picture`: my message carries a picture (spec.md §一: its attachments are the same message as its words).
  * `queued`: my message opens the next turn (it waited in the queue above the composer, U, and was sent once the agent
  * stopped); else it is inserted mid-reply where the harness takes it (`inserted`, steering).
  */
@@ -355,7 +355,7 @@ export function pageOf(committed: TranscriptTurn[], active: TranscriptTurn | nul
   return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
 }
 
-// ── The rules (建模定稿.md §三) ─────────────────────────────────────────────────────────────────────────────────────
+// ── The rules (spec.md §三) ─────────────────────────────────────────────────────────────────────────────────────
 export type Finding = { rule: string; detail: string };
 export function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string, number>, step: number): Finding[] {
   const out: Finding[] = [];

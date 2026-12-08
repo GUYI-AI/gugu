@@ -22,7 +22,7 @@ import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 
 export type SaidState = 'held' | 'sending' | 'taken' | 'echoed' | 'echoed-unknown' | 'failed';
 /**
- * The four states a message the person sees has (render-verify/建模定稿.md §二, 12-08): sending (on its way to the host),
+ * The four states a message the person sees has (GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering/spec.md §二, 12-08): sending (on its way to the host),
  * waiting (the host has it, the agent has not taken it in: only a host receipt says so, ACP only), delivered, failed.
  * `state` keeps the finer reading the receipts give; `stage` is what the page says the person is shown.
  */
@@ -70,7 +70,7 @@ export function rvAttributes(marker: RvMarker | null): Record<string, string | u
 }
 
 /**
- * A paragraph (段落): one stretch of the agent's output between two inserts (建模定稿.md §一). Open while it may still
+ * A paragraph (段落): one stretch of the agent's output between two inserts (spec.md §一). Open while it may still
  * change, closed for good once it ran out, was inserted into, stopped or failed. Every row the paragraph draws (its head,
  * its run trace's steps, its outputs, its bubble) carries it, so render-verify reads which paragraph a row belongs to.
  */

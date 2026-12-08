@@ -1,5 +1,5 @@
 /**
- * Render-verify, harness entry layer (render-verify/穷举设计.md §六), record side: a harness's real record read by its real
+ * Render-verify, harness entry layer, record side: a harness's real record read by its real
  * reader into the timeline, laid out per turn as the shape the exhaustive world assumes for it: in which order the
  * person's messages, the agent's words and its tool calls stand; whether a message that came in during an answer is
  * written before or after that answer (the exhaustive variant `recordAnswerFirst`); whether the user lines keep their

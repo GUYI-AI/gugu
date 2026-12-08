@@ -2,7 +2,7 @@
  * Render-verify, display messages × timing, browser layer: representative event strings of every exhaustive family
  * (exhaustive-world.ts) fed step by step into the real session page (driver.ts `runScenario`), judged on every painted
  * frame from the DOM's rv markers:
- *   look   — my message is drawn as its stage says (建模定稿.md §二): sending a ring, waiting three dots, delivered
+ *   look   — my message is drawn as its stage says (GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering/spec.md §二): sending a ring, waiting three dots, delivered
  *            nothing, failed the failure line.
  *   R5     — a message of a closed paragraph keeps its box (content coordinates) and its size; what moved it is reported
  *            with it, so a fold (the one exception) can be told from a move.
