@@ -3,7 +3,8 @@ import { ExternalLink } from '@/lib/icons'
 import { CommandBlock } from '@/components/settings/addServer/CommandBlock';
 import '@/i18n/registerSettingsCatalog';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { AcpAuthLoginBinding, LoginRefusedError } from '@renderer/lib/acp/auth-login-binding';
+import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
+import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';

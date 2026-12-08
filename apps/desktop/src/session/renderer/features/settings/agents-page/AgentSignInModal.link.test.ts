@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
+import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
 
 const mocks = vi.hoisted(() => ({
   binding: null as null | {
@@ -17,13 +18,11 @@ const mocks = vi.hoisted(() => ({
   opened: [] as string[],
   startFailure: null as Error | null,
   logged: [] as unknown[],
-  LoginRefusedError: class LoginRefusedError extends Error {},
 }));
 
 const state = observable.box<AuthStatusModelState>({ status: { kind: 'unauthenticated' }, login: null }, { deep: false });
 
 vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
-  LoginRefusedError: mocks.LoginRefusedError,
   AcpAuthLoginBinding: {
     create: async () => {
       if (mocks.startFailure) throw mocks.startFailure;
@@ -211,7 +210,7 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
   });
 
   it('宿主拒绝起这趟登录 ⇒ 把它说的原因摆出来,不只说「登录未完成」', async () => {
-    mocks.startFailure = new mocks.LoginRefusedError('现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。');
+    mocks.startFailure = new LoginRefusedError('现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。');
     await render();
     expect(q('agent-sign-in-failed')?.textContent).toContain('现有 CLI 配置不支持在这里重新登录');
   });

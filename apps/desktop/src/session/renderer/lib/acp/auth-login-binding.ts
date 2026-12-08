@@ -13,6 +13,7 @@ import {
   type AgentConfigRuntimeRpcClient,
 } from '../agent-config/runtime-client';
 import { createXtermLogSink } from '../pty/xterm-log-sink';
+import { LoginRefusedError } from './login-refused-error';
 
 type AuthStatusHandle = {
   readonly ready: Promise<void>;
@@ -20,11 +21,6 @@ type AuthStatusHandle = {
   follow(listener: (state: AuthStatusModelState) => void): () => void;
   dispose(): void;
 };
-
-/** The host declined to start this sign-in and said why, in words written for the person (not a transport failure). */
-export class LoginRefusedError extends Error {
-  override name = 'LoginRefusedError';
-}
 
 export class AcpAuthLoginBinding {
   private disposed = false;
