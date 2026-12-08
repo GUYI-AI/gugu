@@ -50,10 +50,12 @@ describe('generate_image', () => {
     expect(ran).toBe(false)
   })
 
-  it('its schema takes a prompt and one of three sizes, and options that leave those alone', () => {
+  it('its schema takes a prompt and a 1K, 2K or 4K size, and options that leave those alone', () => {
     const tool = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean } } }>)
       .find((one) => one.name === 'generate_image')!
     expect(tool.schema.safeParse({ prompt: 'p', size: '1536x1024' }).success).toBe(true)
+    expect(tool.schema.safeParse({ prompt: 'p', size: '2560x1440' }).success).toBe(true)
+    expect(tool.schema.safeParse({ prompt: 'p', size: '2160x3840' }).success).toBe(true)
     expect(tool.schema.safeParse({ prompt: 'p', size: '512x512' }).success).toBe(false)
     expect(tool.schema.safeParse({ prompt: '' }).success).toBe(false)
     // The price is estimated for the size and format the tool sets, so options cannot change them.

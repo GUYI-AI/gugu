@@ -5,13 +5,18 @@ export const GENERATE_IMAGE_TOOL = 'generate_image'
 export const IMAGE_ROUTE = '/v1/images/generations'
 export const IMAGE_EDIT_ROUTE = '/v1/images/edits'
 
-const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
+/** Square, landscape and portrait at each tier: 1K, 2K and 4K. A model draws the tiers it has; the price is the size's. */
+const IMAGE_SIZES = [
+  '1024x1024', '1536x1024', '1024x1536',
+  '2048x2048', '2560x1440', '1440x2560',
+  '4096x4096', '3840x2160', '2160x3840',
+] as const
 /** The fields this tool sets on every request itself: the price is estimated for them, so options cannot change them. */
 const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
 
 export const imageGenerationArgs = z.object({
   prompt: z.string().trim().min(1).max(4000).describe('Describe the picture: subject, style, composition, colours'),
-  size: z.enum(IMAGE_SIZES).optional().describe('Width x height in pixels, defaults to 1024x1024'),
+  size: z.enum(IMAGE_SIZES).optional().describe('Width x height in pixels: 1K, 2K or 4K, square, landscape or portrait; defaults to 1024x1024. Larger costs more, and not every model draws every size'),
   image_path: z.string().trim().min(1).optional()
     .describe('To change a picture: its absolute path on this computer (PNG, JPEG or WebP, e.g. one generate_image saved); the prompt says what to change'),
   model: z.string().trim().min(1).max(128).optional()
