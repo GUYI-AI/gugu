@@ -927,6 +927,13 @@ export async function respond(
   if (result.ok && result.value.accepted) {
     recordAnsweredAsk(row.id, answeredAskOf(result.value.settlement));
     events.emit(sessionChangedChannel, { sessionId: row.id, projectId: row.projectId, changes: { lastAnswered: true } });
+    // 「拒绝并发送」: the words reach the agent as the next message, sent once the decision has landed (outside the
+    // session lock `respondOn` holds). No harness here takes a denial reason with the decision itself.
+    const note = result.value.settlement.note;
+    if (note) {
+      const sent = await send({ conversationId: row.id, text: note, steerIfBusy: true });
+      if (!sent.ok) return fail('note_not_sent', sent.error.message);
+    }
   }
   return result;
 }
@@ -977,6 +984,7 @@ async function respondOn(
       itemId: input.itemId,
       optionId: input.optionId,
       by: input.by,
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
     });
     if (!settled.ok) {
       return { ok: true, value: { accepted: false, settlement: settled.existing } };

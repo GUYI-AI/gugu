@@ -31,6 +31,11 @@ vi.mock('@/lib/notices', async original => {
   const notices = await original<typeof import('@/lib/notices')>();
   return { ...notices, notify: (notice: import('@/lib/notices').Notice) => { toasts.push(notice as typeof toasts[number]); return notices.notify(notice); } };
 });
+const sessionRespond = vi.fn(async (_input: unknown): Promise<unknown> => ({ ok: true, value: { accepted: true } }));
+vi.mock('@renderer/lib/ipc', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/ipc')>()),
+  rpcOn: () => ({ sessionTimeline: { sessionRespond } }),
+}));
 vi.mock('@renderer/lib/hooks/use-toast', async () => ({ toast: (await import('@/lib/notices')).notify }));
 
 
@@ -102,15 +107,10 @@ describe('#3507 会话不在时的其余副作用', () => {
   const absentSessionActions: Array<[
     label: string,
     title: string,
-    invoke: (store: InstanceType<StoreCtor>) => void | Promise<void>,
+    invoke: (store: InstanceType<StoreCtor>) => void | Promise<unknown>,
   ]> = [
     ['change mode', translateSessionMessage('acpFailure.changeSetting'), (store) => store.setMode('mode-1')],
     ['change effort', translateSessionMessage('acpFailure.changeSetting'), (store) => store.setEffort('high')],
-    [
-      'resolve permission',
-      translateSessionMessage('acpFailure.resolvePermission'),
-      (store) => store.resolvePermission('request-3507', 'allow-once'),
-    ],
   ];
   // The waiting messages are the host's rows: a change goes to the host with or without a native session, and its refusal is said.
   const refusedQueueActions: Array<[label: string, title: string, invoke: (store: InstanceType<StoreCtor>) => void | Promise<unknown>]> = [
@@ -221,19 +221,21 @@ describe('#3507 会话不在时的其余副作用', () => {
     expect(store.chatState.transcript.state.committedTurns).toHaveLength(1);
   });
 
-  it('permission decision reaches the displayed request when the session is present', () => {
+  it('a permission decision goes to the host timeline, with or without a native session', async () => {
     const store = makeStore();
-    const delivered: Array<{ requestId: string; optionId: string }> = [];
-    store.session = {
-      resolvePermission: (requestId: string, optionId: string) => {
-        delivered.push({ requestId, optionId });
-        return Promise.resolve({ success: true as const, data: undefined });
-      },
-      // 测试替身边界
-    } as any;
     store.resolvePermission('request-3507', 'allow-once');
-    expect(delivered).toEqual([{ requestId: 'request-3507', optionId: 'allow-once' }]);
+    await vi.waitFor(() => expect(sessionRespond).toHaveBeenCalledWith({
+      conversationId: store.runtimeSessionId, itemId: 'request-3507', kind: 'permission', optionId: 'allow-once', by: 'desktop',
+    }));
     expect(toasts).toEqual([]);
+  });
+
+  it('a denial note the host could not send comes back to the draft, loudly', async () => {
+    const store = makeStore();
+    sessionRespond.mockResolvedValueOnce({ ok: false, error: { code: 'note_not_sent', message: 'offline' } });
+    store.resolvePermission('request-3507', 'reject-once', 'use the staging db instead');
+    await vi.waitFor(() => expect(toasts.some((entry) => entry.title === translateSessionMessage('acpFailure.resolvePermission'))).toBe(true));
+    expect(store.draftText).toBe('use the staging db instead');
   });
 });
 

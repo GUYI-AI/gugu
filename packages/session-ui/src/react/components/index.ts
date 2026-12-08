@@ -55,12 +55,12 @@ export type {
   QueuedPromptsBandProps,
   ComposerQueuedPrompt as QueuedPromptsBandItem,
 } from './chat-composer/queued-prompts-band';
-export { PermissionBand } from './chat-composer/permission-band';
+export { ApprovalCard } from './chat-composer/approval-card';
 export type {
-  PermissionBandProps,
+  ApprovalCardProps,
   ComposerPermissionRequest,
   ComposerPermissionOption,
-} from './chat-composer/permission-band';
+} from './chat-composer/approval-card';
 export { ConfirmationDialog, type ConfirmationDialogProps } from './confirmation-dialog';
 export { AttachmentViewerDialog, type AttachmentViewerDialogProps } from './attachment-viewer';
 export { ComboboxPopover, type ComboboxPopoverProps } from './combobox-popover';

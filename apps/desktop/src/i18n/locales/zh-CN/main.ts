@@ -471,12 +471,13 @@ export default {
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
-        "read-only": { "name": "只读", "desc": "可读取，不可修改；执行操作前需你确认，在 harness 设置中已允许的工具除外" },
-        "edit": { "name": "可改文件", "desc": "修改文件无需确认，其他危险操作仍需确认" },
-        "ai-review": { "name": "自动模式", "desc": "需要授权时交给 AI 审查。连续被拒达到上限时会停下来请你处理。" },
-        "full-access": { "name": "全部放行", "desc": "跳过所有权限检查" }
+        "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
+        "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
+        "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
+        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
+        "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
       },
-      "permissionDefaultHint": "未指定时使用「可改文件」",
+      "permissionDefaultHint": "未指定时使用「完全访问」",
       "effort": "推理档",
       "effortDefaultHint": "未指定时使用引擎的默认强度",
       "permissionLabel": "权限档",

@@ -93,12 +93,6 @@ const diffStatusIcon = style({
   display: 'flex',
   flexShrink: 0,
 });
-export const diffPermissionIcon = style([
-  diffStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
 export const diffErrorIcon = style([
   diffStatusIcon,
   {

@@ -378,7 +378,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    settle: ({ itemId, optionId, by }) => {
+    settle: ({ itemId, optionId, by, note }) => {
       const existing = settlements.get(itemId);
       if (existing && existing.state !== 'pending') return { ok: false, existing };
       const settlement: Settlement = {
@@ -388,6 +388,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
         optionId,
         resolvedBy: by,
         resolvedAt: 1,
+        ...(note ? { note } : {}),
       };
       settlements.set(itemId, settlement);
       return { ok: true, settlement };
@@ -1053,6 +1054,20 @@ describe('session timeline service', () => {
     expect(state.deliverPermission).toHaveBeenCalledTimes(1);
     // The list learns of the one answer that won, with who gave it.
     expect(answeredAsks.get('conv-1')).toMatchObject({ itemId: 'req-1', optionId: 'allow-once', resolvedBy: 'phone' });
+  });
+
+  it('a refusal with words: the note is kept on the settlement and reaches the agent as the next message, after the decision', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    state.deliverText.mockResolvedValue({ accepted: 'started' });
+    const result = await service.respond({
+      conversationId: 'conv-1', itemId: 'req-1', optionId: 'reject-once', kind: 'permission', by: 'desktop', note: '  use the staging db  ',
+    });
+    expect(result).toMatchObject({ ok: true, value: { accepted: true, settlement: { optionId: 'reject-once', note: 'use the staging db' } } });
+    expect(state.deliverPermission).toHaveBeenCalledTimes(1);
+    expect(state.deliverText).toHaveBeenCalledTimes(1);
+    expect(state.deliverText.mock.calls[0]?.[1]).toMatchObject({ text: 'use the staging db' });
+    expect(state.deliverPermission.mock.invocationCallOrder[0]).toBeLessThan(state.deliverText.mock.invocationCallOrder[0]!);
   });
 
   it('投递失败时把结算放回去，并把 provider 的 code 原样带出来', async () => {

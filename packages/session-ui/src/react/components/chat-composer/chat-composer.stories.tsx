@@ -18,7 +18,7 @@ import type {
   MentionItem,
   CommandItem,
 } from '.';
-import { PermissionBand, type ComposerPermissionRequest } from './permission-band';
+import { ApprovalCard, type ComposerPermissionRequest } from './approval-card';
 import * as s from '@session-ui/react/story-layout.css';
 import { sx } from '@session-ui/styles/utilities/sprinkles.css';
 
@@ -637,7 +637,7 @@ export const WithQueuedPromptsAndPermissionRequests: Story = {
   render: () => <QueuedPromptsWithPermissionRequestsDemo />,
 };
 
-function PermissionBandOverflowStatesDemo() {
+function ApprovalCardOverflowStatesDemo() {
   const [lastAction, setLastAction] = useState<string | null>(null);
 
   return (
@@ -668,10 +668,10 @@ function PermissionBandOverflowStatesDemo() {
               {label} · {widthLabel}
             </div>
             <div style={{ width, maxWidth: '100%' }}>
-              <PermissionBand
+              <ApprovalCard
                 request={request}
                 queueCount={index === 0 ? 12 : index + 1}
-                onResolve={(optionId) => {
+                onResolve={(optionId: string) => {
                   console.log('permission overflow action:', request.requestId, optionId);
                   setLastAction(`${request.requestId}: ${optionId}`);
                 }}
@@ -688,8 +688,8 @@ function PermissionBandOverflowStatesDemo() {
   );
 }
 
-export const PermissionBandOverflowStates: Story = {
-  render: () => <PermissionBandOverflowStatesDemo />,
+export const ApprovalCardOverflowStates: Story = {
+  render: () => <ApprovalCardOverflowStatesDemo />,
 };
 
 function ContextUsageDemo({ usage }: { usage: ContextUsage }) {

@@ -22,7 +22,7 @@
 
 import type { JSX } from 'solid-js';
 import { Show } from 'solid-js';
-import { IconError, IconShieldAlert } from './icons';
+import { IconError } from './icons';
 import {
   chevron,
   chevronExpanded,
@@ -30,7 +30,6 @@ import {
   collapseHeaderLabel,
   collapsibleRow,
   collapseStatusError,
-  collapseStatusPermission,
 } from './collapse-header.css';
 import { runningText } from '@session-chat/styles/effects.css';
 import { useChatTranslator } from '@session-chat/localization';
@@ -113,10 +112,7 @@ export function CollapseHeader(props: CollapseHeaderProps) {
           ›
         </span>
       </Show>
-      <Show
-        when={props.awaitingPermission}
-        fallback={
-          <Show when={props.error}>
+      <Show when={props.error}>
             <span
               class={collapseStatusError}
               title={props.errorTitle ?? translate('transcript.failed')}
@@ -125,16 +121,6 @@ export function CollapseHeader(props: CollapseHeaderProps) {
               <IconError />
             </span>
           </Show>
-        }
-      >
-        <span
-          class={collapseStatusPermission}
-          title={translate('transcript.awaitingPermission')}
-          aria-label={translate('transcript.awaitingPermission')}
-        >
-          <IconShieldAlert />
-        </span>
-      </Show>
     </div>
   );
 }

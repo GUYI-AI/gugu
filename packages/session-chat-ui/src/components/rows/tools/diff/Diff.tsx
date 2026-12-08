@@ -4,7 +4,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { runningText } from '@session-chat/styles/effects.css';
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { FileMark, IconError, IconShieldAlert } from '@session-chat/components/primitives/icons';
+import { FileMark, IconError } from '@session-chat/components/primitives/icons';
 import { genericFileIcon } from '@session-chat/components/primitives/icons.css';
 import { applyTokensToElement } from '@session-chat/core/highlight/apply-tokens';
 import type { SharedCaches } from '@session-chat/core/caches';
@@ -35,10 +35,10 @@ function DiffHeader(props: DiffHeaderProps) {
       }}><span classList={{ [runningText]: running() }}>{label()}</span></button>;
     }}</For>
     <Show when={stats()}><span class={css.diffAddsCount}>+{props.section?.adds}</span><span class={css.diffDelsCount}>−{props.section?.dels}</span></Show>
-    <Show when={props.item.awaitingPermission} fallback={<Show when={props.item.status === 'error'}>
+    <Show when={props.item.status === 'error'}>
       <Show when={props.item.error}>{reason => <span class={`${summaryChip} ${css.diffPushRight}`} data-slot="tool-call-error" title={reason()}>{reason()}</span>}</Show>
       <span class={css.diffErrorIcon} classList={{ [css.diffPushRight]: !props.item.error }} title={props.item.error ?? translate('transcript.failed')} aria-label={translate('transcript.error')}><IconError /></span>
-    </Show>}><span class={`${css.diffPermissionIcon} ${css.diffPushRight}`} title={translate('transcript.awaitingPermission')} aria-label={translate('transcript.awaitingPermission')}><IconShieldAlert /></span></Show>
+    </Show>
   </div>;
 }
 

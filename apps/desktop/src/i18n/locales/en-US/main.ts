@@ -489,12 +489,13 @@ export default {
       "model": "Model",
       "permission": {
         "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Read-only", "desc": "Can read but not change; asks for confirmation before acting, except for tools allowed in the harness settings" },
-        "edit": { "name": "Can edit files", "desc": "File edits do not require confirmation; other risky actions still do" },
-        "ai-review": { "name": "Auto mode", "desc": "Send approval requests to an AI reviewer. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Skips all permission checks" }
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
+        "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
+        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
       },
-      "permissionDefaultHint": "Not set: uses Can edit files",
+      "permissionDefaultHint": "Not set: uses Full access",
       "effort": "Reasoning effort",
       "effortDefaultHint": "Not set: uses the engine default",
       "permissionLabel": "Permission mode",

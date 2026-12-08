@@ -45,6 +45,7 @@ import type { AgentWatchTimeline } from './agent-watch-store'
 import type { PendingSend } from './pending-sends'
 import { stopBackgroundTask } from './sessionpage-rpc'
 import { ConversationSettlements } from '@/components/chat/ConversationSettlements'
+import { useSettlementApproval } from '@/components/chat/settlement-approval'
 import { useConversationOptions } from '@/components/chat/useConversationOptions'
 import { useOpenedOutputOpener } from './opened-output-opener'
 import { sessionWorkingCopyReader } from '@/components/appSlot/phone-working-copy-file'
@@ -181,10 +182,11 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
     { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, sendTarget },
   )
+  const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond })
   const composer = renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-      phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop },
-    { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+      phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
+    { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
       workOwnsPermissions, skillDraft, localInputs, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview },
   )
@@ -659,12 +661,13 @@ function sessionComposerAnnotationTray(sessionId: string, count: number,
 
 function renderSessionComposer(
   { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-    phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop }: Pick<SessionConversationProps,
+    phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName }: Pick<SessionConversationProps,
     'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
-    | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop'> & { phoneHost: boolean },
-  { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+    | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean },
+  { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
     workOwnsPermissions, skillDraft, localInputs, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview }: {
+    approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
     receiptHistory: ReturnType<typeof usePendingDeliveryHistory>
@@ -704,7 +707,8 @@ function renderSessionComposer(
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, skillDraft) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, localInputs, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
-      onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline' }}
+      onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor}
+      permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName} editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline' }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
       onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
       attachmentExtra={sessionComposerAnnotationTray(sessionId, annotationItems.length,

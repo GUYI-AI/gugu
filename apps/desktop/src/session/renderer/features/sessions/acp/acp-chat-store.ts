@@ -35,7 +35,7 @@ import type {
 } from '@gugu/session-ui/react/components';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
-import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
+import { permissionWaitKind, type AcpPermissionRequest } from '@gugu/session-core/acp/models/permissions';
 import type { AcpStartStage, AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
 import type { StageName } from '@gugu/core/local/session-life/types';
 import { isDeepEqual } from '@gugu/session-shared';
@@ -71,7 +71,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
-import { rpc } from '@renderer/lib/ipc';
+import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@renderer/lib/core/sessions/prior-context';
 import { sessionRegistry } from '../stores/session-registry';
@@ -152,6 +152,9 @@ type PermissionQueueItem = {
   description?: string;
   options: Array<{ optionId: string; name: string; kind: string }>;
   waitKind: PermissionWaitKind;
+  /** What the approval card shows: the call that asks, and the structured subject (a command) when there is one. */
+  toolCall?: AcpPermissionRequest['toolCall'];
+  subject?: AcpPermissionRequest['subject'];
 };
 
 export { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
@@ -564,6 +567,8 @@ export class AcpChatStore {
         kind: option.kind,
       })),
       waitKind: permissionWaitKind(request),
+      toolCall: request.toolCall,
+      subject: request.subject,
     }));
   }
 
@@ -1405,13 +1410,23 @@ export class AcpChatStore {
 
   setFastMode(enabled: boolean): Promise<LiveSettingOutcome> { return settings.setFastMode(this, enabled); }
 
-  resolvePermission(requestId: string, optionId: string): void {
-    const session = this._requireSession('acpFailure.resolvePermission');
-    if (!session) return;
-    void session
-      .resolvePermission(requestId, optionId)
+  /**
+   * Answer a pending request the one way every end answers it: the host timeline settles it (who answered, which option,
+   * the note) and delivers the decision, so the answered record is the same whichever device answered. `note`: words sent
+   * with a denial; a note the host could not send comes back to the draft.
+   */
+  resolvePermission(requestId: string, optionId: string, note?: string): Promise<void> {
+    const sessionId = this.runtimeSessionId;
+    const waitKind = this.permissionQueue.find((request) => request.requestId === requestId)?.waitKind;
+    return rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline
+      .sessionRespond({
+        conversationId: sessionId, itemId: requestId, kind: waitKind === 'question' ? 'question' : 'permission', optionId,
+        by: 'desktop', ...(note ? { note } : {}),
+      })
       .then((result) => {
-        if (!result.success) this._toastError('acpFailure.resolvePermission', result.error);
+        if (result.ok) return;
+        if (note && result.error.code === 'note_not_sent') this.setDraftText([this.draftText.trim(), note].filter(Boolean).join('\n'));
+        this._toastError('acpFailure.resolvePermission', new Error(result.error.message));
       })
       .catch((error: unknown) => this._toastError('acpFailure.resolvePermission', error));
   }

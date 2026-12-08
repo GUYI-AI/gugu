@@ -21,8 +21,8 @@ import type {
 import type { ComposerContextThresholds } from './context-threshold';
 import { ContextUsageIndicator } from './context-usage-indicator';
 import type { ContextUsage } from './context-usage-indicator';
-import { PermissionBand } from './permission-band';
-import type { ComposerPermissionRequest } from './permission-band';
+import { ApprovalCard } from './approval-card';
+import type { ComposerPermissionRequest } from './approval-card';
 import { QueuedPromptsBand } from './queued-prompts-band';
 import type { ComposerQueuedPrompt } from './queued-prompts-band';
 import * as styles from './chat-composer.css';
@@ -246,12 +246,14 @@ export interface ChatComposerProps {
   onCommand?: (item: CommandItem) => void;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
   notice?: ComposerNotice | null;
-  /** A pending ACP request takes precedence over the notice band. */
+  /** A pending agent request: drawn as an approval card in the composer's place (the input is hidden meanwhile). */
   permissionRequest?: ComposerPermissionRequest | null;
-  /** Total number of queued permission requests. Drives the "1 of N" counter. */
+  /** Pending requests including this one; the phone shows the count. */
   permissionQueueCount?: number;
-  /** Called with the chosen optionId when the user resolves a permission request. */
-  onResolvePermission?: (optionId: string) => void;
+  /** The chosen option, with the words sent along a refusal. A returned promise keeps the card busy until it settles. */
+  onResolvePermission?: (optionId: string, note?: string) => void | Promise<unknown>;
+  /** Names the agent in the approval card's note placeholder. */
+  agentName?: string;
 
   /** Prompts accepted while the agent is busy and waiting to be sent. */
   queuedPrompts?: ComposerQueuedPrompt[];
@@ -763,22 +765,10 @@ function renderComposerQueueBand(props: ChatComposerProps, state: ComposerIntera
 }
 
 function renderComposerTopBand(props: ChatComposerProps, retainedNotice: ComposerNotice | null) {
-  const {
-    permissionRequest, permissionQueueCount = 1, onResolvePermission, notice,
-  } = props;
-  if (permissionRequest && onResolvePermission) {
-    return (
-    <PermissionBand
-      request={permissionRequest}
-      queueCount={permissionQueueCount}
-      onResolve={onResolvePermission}
-    />
-    );
-  }
+  const { notice } = props;
   /* Notice band — height + opacity animate on enter/exit via the
-      grid-rows 0fr↔1fr technique so add/remove transitions are smooth.
-      Hidden when the permission band is active. */
-  return !permissionRequest && (
+      grid-rows 0fr↔1fr technique so add/remove transitions are smooth. */
+  return (
     <div
       className={cx(
         styles.noticeAnimWrapper,
@@ -793,6 +783,23 @@ function renderComposerTopBand(props: ChatComposerProps, retainedNotice: Compose
   );
 }
 
+/** A pending request takes the composer's place; the composer stays mounted (hidden) so its draft survives. */
+function renderComposerApproval(props: ChatComposerProps, state: ComposerInteraction) {
+  const { permissionRequest, permissionQueueCount = 1, onResolvePermission, onStop, agentName } = props;
+  if (!permissionRequest || !onResolvePermission) return null;
+  return (
+    <ApprovalCard
+      request={permissionRequest}
+      queueCount={permissionQueueCount}
+      mobile={state.mobile}
+      agentName={agentName}
+      draftHeld={!(state.editorRef.current?.isEmpty() ?? true)}
+      onResolve={onResolvePermission}
+      onStop={onStop}
+    />
+  );
+}
+
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
   const { className, renderPhoneHeader } = props;
   const { rootRef, mobile, phoneCapsule, phoneEditor } = state;
@@ -801,6 +808,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
+  const approval = renderComposerApproval(props, state);
   return (
     <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -808,10 +816,13 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
       }
     }}>
 
-      {renderComposerQueueBand(props, state)}
-      {renderComposerTopBand(props, state.retainedNotice)}
-      {renderHeader?.(modelControl)}
-      {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
+      {approval}
+      <div data-slot="composer-inputs" style={{ display: approval ? 'none' : 'contents' }}>
+        {renderComposerQueueBand(props, state)}
+        {renderComposerTopBand(props, state.retainedNotice)}
+        {renderHeader?.(modelControl)}
+        {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
+      </div>
     </div>
   );
 }
@@ -821,7 +832,7 @@ function renderComposerBar(
   promptEditor: React.ReactNode, renderToolbar: () => React.ReactNode,
 ) {
   const {
-    permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
+    notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
     onAttachmentsChange, onRetryAttachment, onAttachmentReadOnlyChange,
   } = props;
   const {
@@ -830,8 +841,7 @@ function renderComposerBar(
   } = state;
   const { queueEdit } = state.queue;
   const { stripAttachments, removeAttachment } = state.files;
-  // The permission band takes priority over the notice band.
-  const hasBand = !!(permissionRequest ?? notice);
+  const hasBand = !!notice;
   return (
     <div
       data-slot="composer-bar"

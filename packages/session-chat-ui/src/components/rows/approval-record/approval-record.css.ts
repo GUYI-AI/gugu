@@ -19,7 +19,7 @@ export const line = style({
   selectors: {
     '&[data-collapse-id]': { cursor: 'pointer' },
     '&[data-collapse-id]:hover': { color: vars.fg },
-    '&:focus-visible': { outline: `2px solid ${vars.link}`, outlineOffset: '-2px' },
+    '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.link}`, outlineOffset: '-2px' },
   },
 });
 

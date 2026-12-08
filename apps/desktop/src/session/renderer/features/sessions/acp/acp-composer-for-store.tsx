@@ -276,16 +276,16 @@ export const ComposerForStore = observer(function ComposerForStore({
   const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
-    hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id));
+    hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
-    (optionId: string | null) => {
+    (optionId: string, note?: string) => {
       if (resolveHostAsk) {
         resolveHostAsk(optionId);
         return;
       }
-      if (!optionId || !permissionRequestId) return;
-      store.resolvePermission(permissionRequestId, optionId);
+      if (!permissionRequestId) return;
+      return store.resolvePermission(permissionRequestId, optionId, note);
     },
     [store, permissionRequestId, resolveHostAsk]
   );
@@ -1127,6 +1127,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
+        agentName={agents?.find((agent) => agent.id === providerId)?.name ?? undefined}
         queuedPrompts={queuedPrompts}
         // 排队条打印的是原文,而 @ 提及在原文里是它的地址 —— 显示成名字,与输入框里的 pill、
         // 聊天记录里的 pill 一致(点进去编辑仍是原文,那才是真要发出去的东西)。

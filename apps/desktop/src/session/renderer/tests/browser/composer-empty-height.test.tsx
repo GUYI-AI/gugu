@@ -96,7 +96,8 @@ describe('the session composer\'s box', () => {
       </SessionLocalizationProvider>
     )
     const tray = () => container!.getElementsByClassName(sessionComposerTrayClassName)[0] as HTMLElement
-    const card = () => container!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+    // A pending approval takes the input's place: the card is what sits under the tray then.
+    const card = () => container!.querySelector<HTMLElement>(kind === 'permission' ? '[data-slot="composer-permission-request"]' : '[data-slot="composer-bar"]')!
     await until('scheduled tray and input have layout', () => !!card() && card().getBoundingClientRect().height > 0)
     expect(tray().getBoundingClientRect().left - card().getBoundingClientRect().left).toBe(13)
     expect(card().getBoundingClientRect().right - tray().getBoundingClientRect().right).toBe(13)
