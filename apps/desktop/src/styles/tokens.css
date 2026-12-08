@@ -1190,10 +1190,21 @@ input {
   0%, 60%, 100% { transform: translateY(0); opacity: .45; }
   30% { transform: translateY(-2px); opacity: 1; }
 }
-.gg-receive-dot { animation: gg-receive-wave 1.05s ease-in-out infinite; }
+/* The ring unfolds into the dots: it turns on and fades while each dot leaves its place on the ring for its place in the row. */
+@keyframes gg-receive-unfold {
+  from { transform: translate(var(--gg-unfold-x), var(--gg-unfold-y)); opacity: 1; }
+  to { transform: translate(0, 0); opacity: .45; }
+}
+@keyframes gg-receive-ring-out {
+  from { transform: rotate(0); opacity: 1; }
+  to { transform: rotate(120deg); opacity: 0; }
+}
+.gg-receive-dot { animation: gg-receive-unfold .32s cubic-bezier(.2, .7, .2, 1) both, gg-receive-wave 1.05s ease-in-out infinite; }
+.gg-receive-ring { transform-origin: center; animation: gg-receive-ring-out .32s ease-out both; }
 @media (prefers-reduced-motion: reduce) {
   .gg-ring-march { animation: none; }
   .gg-receive-dot { animation: none; }
+  .gg-receive-ring { animation: none; opacity: 0; }
 }
 
 @keyframes msgEnter {
