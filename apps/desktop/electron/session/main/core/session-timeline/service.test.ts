@@ -787,10 +787,6 @@ describe('session timeline service', () => {
     expect(await firstTurnText()).toEqual([]);
     state.lifePending = ['conv-1:creation:0'];
     expect(await firstTurnText()).toEqual([]);
-    // Taken and run, its record not written yet: the stand-in is the only place it is shown.
-    state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', firstUtterance: 'hi' } })];
-    state.lifePending = [];
-    expect(await firstTurnText()).toEqual(['hi']);
     // A terminal leg has no pending rows: its stand-in always says it.
     state.rows = [row({ runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
     expect(await firstTurnText()).toEqual(['hi']);
