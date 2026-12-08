@@ -56,7 +56,7 @@ export type ChatHarness = ReturnType<typeof chatHarness>
 export function chatHarness(deliver: ChatOutboxDeps['deliver'], extra: Partial<ChatOutboxDeps> = {}, options: { storage?: ReturnType<typeof memoryStorage>; account?: ReturnType<typeof fakeAccount>; box?: Outbox } = {}) {
   const storage = options.storage ?? memoryStorage()
   const account = options.account ?? fakeAccount()
-  const box = options.box ?? createOutbox({ storage, account, online: () => () => {} })
+  const box = options.box ?? createOutbox({ storage, account, linkBack: () => () => {} })
   const events: string[] = []
   const outbox = createChatOutbox(box, {
     deliver,

@@ -95,7 +95,7 @@ describe('native session input persistence', () => {
     expect(rows()).toEqual([])
   })
 
-  it('shows an input undelivered (red) after three unanswered retries (1 s, 4 s, 15 s), then sends it again on recovery with the same id', async () => {
+  it('shows an input undelivered (red) after three unanswered retries (1 s, 4 s, 15 s), then the retry clock and recovery send it again with the same id', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     let online = false
     const sent: string[] = []
@@ -114,13 +114,16 @@ describe('native session input persistence', () => {
     expect(rows()[0]!.admission).toBeUndefined()
     expect(rows()).toMatchObject([{ id: input.id, text: 'retry me', undelivered: true, failure: { code: 'host-offline' } }])
     expect(inputSendLook(senderInputDelivery(rows()[0]!))).toBe('sending')
-    // Nothing polls: no timer sends it again.
+    // The one retry clock sends it again in the background with the same id (the host dedups by it); it stays undelivered.
     await vi.advanceTimersByTimeAsync(120_000); await settle()
-    expect(sent).toHaveLength(4)
+    expect(sent.length).toBeGreaterThan(4)
+    expect(new Set(sent)).toEqual(new Set([input.id]))
+    expect(rows()[0]).toMatchObject({ undelivered: true })
     online = true
+    const before = sent.length
     await retrySessionInputs() // the host came back (OutboxHost kicks on device and session-directory changes)
     await settle()
-    expect(sent).toEqual([input.id, input.id, input.id, input.id, input.id])
+    expect(sent).toHaveLength(before + 1)
     expect(rows()).toEqual([])
   })
 

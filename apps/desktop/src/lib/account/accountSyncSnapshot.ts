@@ -14,7 +14,6 @@ import { alignMessageStore } from '../messageStoreRecovery'
 import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messageAccessWrites } from '../messageRevisionWrites'
 import { createSupabaseAccountRevisionSource } from '../supabaseAccountRevisionSource'
-import { noteBackendAnswer } from '@gugu/core/cloud/backendReachability'
 
 const log = rendererLogger('im/snapshot')
 const row = z.record(z.string(), z.unknown())
@@ -77,13 +76,11 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
  */
 export async function commitAccountSnapshot(repository: AccountImRepository, signal: AbortSignal): Promise<void> {
   const startedAt = performance.now()
-  // This pull is also the reading of backendReachability (before the account has a cursor it is the beat's pull).
   // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
   // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
   // migration): then this call takes no argument.
   const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(readerSignal('account-snapshot', signal))
     .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
-  if (!signal.aborted) noteBackendAnswer(!error)
   if (error) throw error
   const snapshot = decodeAccountSnapshot(data, repository.accountId)
   const chats = assemble(snapshot.cells, repository.accountId)

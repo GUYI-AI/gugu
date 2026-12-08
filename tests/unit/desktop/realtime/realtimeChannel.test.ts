@@ -15,6 +15,7 @@ const { authPushedListeners, linkListeners } = vi.hoisted(() => ({
 }))
 // The connection owner says when the link is back (its own probing is tested in connectionOwner.test.ts).
 vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
+  linkUp: () => true,
   onLink: (listener: (link: 'up' | 'down') => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener) },
   noteChannel: vi.fn(),
   noteJoining: vi.fn(),

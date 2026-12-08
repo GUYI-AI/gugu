@@ -9,19 +9,16 @@ import {
 } from '../realtimeChannel'
 import { parseWakeHead } from '../chatProjection'
 import { dataClient } from '../supabase'
-import { noteBackendAnswer } from '@gugu/core/cloud/backendReachability'
 
 /** The server's side of the revision source; `resnapshot` writes the local account, so its owner adds it. */
 export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSource, 'resnapshot'> {
   return {
     async syncSince(cursor, limit, signal) {
-      // 这一拉是「后端能不能用」的唯一读数(backendReachability);被中止的不算。
       const { data, error } = await dataClient
         .schema('chat')
         .rpc('sync_since', { p_after_revision: cursor, p_limit: limit })
         .abortSignal(signal)
         .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
-      if (!signal.aborted) noteBackendAnswer(!error)
       if (error) throw error
       return parseRevisionPage(data)
     },
@@ -35,7 +32,6 @@ export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSourc
         .abortSignal(signal)
         .maybeSingle()
         .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
-      if (!signal.aborted) noteBackendAnswer(!error)
       if (error) throw error
       const revision = (data as { revision?: unknown } | null)?.revision ?? 0
       if (!/^(0|[1-9]\d*)$/.test(String(revision))) throw new Error('account revision head is malformed')

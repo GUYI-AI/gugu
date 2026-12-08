@@ -2,7 +2,6 @@ import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { onChannel, onLink } from '../lib/connection/connectionOwner'
-import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
 import type { AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
 import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
@@ -79,8 +78,6 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     const stopNative = desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, onPublication)
     const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
-    // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
-    const unbindProbe = bindBackendProbe(wake)
     // Reads this account could not write, and wakes it read, are this account's: they never carry over to the next one.
     return () => {
       cancelled = true
@@ -89,7 +86,6 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       window.removeEventListener('gugu:ios-push-reconcile', wake)
       stopNative?.()
       window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
-      unbindProbe()
       forgetMessageAgentWakes()
     }
   }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])

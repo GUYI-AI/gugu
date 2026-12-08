@@ -12,6 +12,11 @@ import { linkUp } from './connectionOwner'
 
 const DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 
+/** The clock's delay before retry number `failures` (1-based), for a retry the reader's library times (react-query). */
+export function retryDelayMs(failures: number): number {
+  return DELAYS_MS[Math.min(Math.max(failures, 1) - 1, DELAYS_MS.length - 1)]
+}
+
 export type ReadClock<Key> = {
   failed(key: Key): void
   answered(key: Key): void

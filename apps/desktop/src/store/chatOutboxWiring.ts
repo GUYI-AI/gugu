@@ -35,7 +35,7 @@ import {
 } from '../lib/imRepository'
 import { advanceReadWatermark, applyThreadSnapshot, type PatchChat } from './chatRealtimeMutations'
 import { createChatOutbox, UploadAgainError, type ChatOutbox } from './chatOutbox'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { onLink } from '../lib/connection/connectionOwner'
 import { outbox as accountOutbox } from '../lib/outbox'
 import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
@@ -95,7 +95,7 @@ export interface OutboxWiring {
     contentType?: 'text' | 'card'
     annotations?: TurnAnnotation[]
   }): Promise<void>
-  /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;并挂后端恢复 kick(backendReachability)。返回清理函数。 */
+  /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;链路回来时续传字节。返回清理函数。 */
   restoreAndWatch(): () => void
   /** 开话题时把该话题的未决行注入 threadMessages(applyThreadSnapshot 只保留已在场的乐观行)。 */
   injectThreadOutboxRows(chatId: string, rootId: string): void
@@ -722,8 +722,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           io.setMessagesAndCache((prev) => upsertMessageById(prev, row), record.chatId)
         }
       })().catch((err: unknown) => { if (active) console.error('[chatOutbox] restore failed', err) })
-      // The outbox sends failed rows again on recovery itself; the bytes of sent files are this wiring's to resume.
-      return subscribeBackendRecovered(() => { if (active) resumeUploads() })
+      // The outbox sends failed rows again on its own clock; the bytes of sent files are this wiring's to resume when the
+      // link comes back (the upload queue retries a failed upload on its own timer meanwhile).
+      return onLink((link) => { if (link === 'up' && active) resumeUploads() })
     },
     injectThreadOutboxRows(chatId, rootId) {
       const user = io.user()
