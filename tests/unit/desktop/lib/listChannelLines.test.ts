@@ -315,13 +315,13 @@ describe('list lines from channel events', () => {
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(true)
   })
 
-  it('a group roster change on its head channel re-reads that roster once per version; the row lists the new member', async () => {
+  it('a group roster change on its head channel re-reads that roster once per version; the roster lists the new member', async () => {
     expect(readHeadChannelEvent('g-1', 'roster', { chat_id: 'g-1', v: 2 }, ME)).toEqual([{ kind: 'roster', chat_id: 'g-1', v: 2 }])
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-1', PEER)])
-    const rows = await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
+    await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
     expect(calls.filter(call => call.key === 'rpc:list_rosters').map(call => call.ids)).toEqual([['g-1']])
-    expect(row(rows, 'g-1').member_user_ids).toContain(PEER)
+    expect(projection.rosters().get('g-1')?.seats.map(seat => seat.user_id)).toContain(PEER)
     calls.length = 0
     await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 1 }], '5', signal())
     expect(calls.filter(call => call.key === 'rpc:list_rosters')).toEqual([])

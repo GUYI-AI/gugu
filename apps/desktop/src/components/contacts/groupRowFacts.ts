@@ -7,7 +7,7 @@ import type { DisplayIdentity } from '@/lib/displayIdentity'
 import { useChatStore } from '../../store/chatContext'
 
 // 通讯录群行与群资料要的那几样事实:谁在里面、最近一次动静。全是客户端已有的:
-// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent —— 会话列表保证 member_user_ids 的身份都在)。
+// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent:群的名册,@@@roster-cell)。
 // ❌ 再读一次。
 
 export type GroupRowFacts = {

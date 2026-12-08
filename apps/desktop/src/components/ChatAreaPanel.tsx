@@ -107,7 +107,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
-  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
+  const { identitiesById, rosterIds, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'rosterIds', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
   const { user } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
@@ -278,7 +278,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const roster = useMemo(() => groupCollabSnapshot ? buildGroupRosterCandidates(groupCollabSnapshot, identitiesById) : [], [groupCollabSnapshot, identitiesById])
   const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
   const composerGroupMembers = useMemo(() => activeChat?.kind !== 'topic' ? roster
-    : topicMentionCandidates(roster, sourceChat?.member_user_ids, activeChat.member_user_ids, identitiesById), [roster, activeChat?.kind, activeChat?.member_user_ids, sourceChat?.member_user_ids, identitiesById])
+    : topicMentionCandidates(roster, rosterIds[activeChat.source_chat_id ?? ''], rosterIds[activeChat.id], identitiesById), [roster, activeChat?.kind, activeChat?.id, activeChat?.source_chat_id, rosterIds, identitiesById])
   // One presence subscription per agent drives headers, roster and profile cards.
   const groupAgentStatuses = useAgentDisplayStatuses(groupAgentIds)
   const shownAgent = useShownAgentStatus() // #7199 画头像 / 状态字用的那一份;在跑、提醒照旧读原读数

@@ -47,7 +47,7 @@ const recent = new Date(now - 5 * 60_000).toISOString();
 const longAgo = new Date(now - 60 * 24 * 60 * 60_000).toISOString();
 const chats = [
   chat({ id: 'dm-1', kind: 'dm', peer_user_id: 'peer-lin', name: '', avatar: null, last_message_at: recent, last_message_preview: '周六去爬山吗?', ...unread(3) }),
-  chat({ id: 'grp-1', kind: 'group', name: '周末小组', avatar: null, last_message_at: recent, last_message_preview: '好的', member_user_ids: ['peer-lin'] }),
+  chat({ id: 'grp-1', kind: 'group', name: '周末小组', avatar: null, last_message_at: recent, last_message_preview: '好的' }),
   chat({ id: 't-live', kind: 'topic', name: '去哪儿', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
   chat({ id: 't-sunk', kind: 'topic', name: '上个月的事', source_chat_id: 'grp-1', last_message_at: longAgo, ...unread(0) }),
 ];

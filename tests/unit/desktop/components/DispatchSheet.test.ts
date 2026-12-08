@@ -21,7 +21,7 @@ const chats: ChatItem[] = [
   pinned_message_id: null, last_read_seq: 0, next_message_seq: 1, ...overrides,
 }) as ChatItem)
 // The chat on screen and its messages: what the @ order reads (who spoke there lately).
-const store = { chats, identitiesById: { 'u-alpha': { display_name: 'Alpha', avatar: null, type: 'human' } }, activeChatId: null as string | null, messages: [] as unknown[] }
+const store = { chats, rosterIds: {} as Record<string, string[]>, identitiesById: { 'u-alpha': { display_name: 'Alpha', avatar: null, type: 'human' } }, activeChatId: null as string | null, messages: [] as unknown[] }
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({ useChatStore: () => store }))
 // The person's own agents (contacts they own), wherever they run.
 const agent = (id: string, display_name: string) => ({ id, display_name, avatar: null, type: 'agent', owner_user_id: 'me', created_at: '2026-11-02T08:00:00.000Z' })

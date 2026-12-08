@@ -10,7 +10,7 @@ import { sendGroupPreview } from '@/lib/sendGroupPreview'
 import { isChatOnScreen } from '../lib/onScreenChat'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
-import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
+import { imSelectors, type AccountImRepository, type IdentityPublication, type RosterPublication } from '../lib/imRepository'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
@@ -63,7 +63,7 @@ export function createChatListProjectionLedger() {
 async function applyFetchedChatList(
   ledger: ChatListProjectionLedger,
   repository: AccountImRepository,
-  snapshot: { fetched: readonly ChatItem[]; identities: IdentityPublication },
+  snapshot: { fetched: readonly ChatItem[]; identities: IdentityPublication; rosters?: RosterPublication },
   into: { currentChats: readonly ChatItem[]; activeChatId: string | null; revokeMissingActive: boolean; isConversationDeleted?: (id: string) => boolean; liveChats?: () => readonly ChatItem[] },
 ): Promise<ChatItem[]> {
   const { identities } = snapshot
@@ -82,7 +82,7 @@ async function applyFetchedChatList(
     const published = shareRows(live, mergeFetchedChatsPreservingActiveLocal([...fetched], live, activeChatId,
       { preserveMissingActive: !revokeMissingActive }).filter(chat => ids.has(chat.id)))
     return published
-  }, identities, isConversationDeleted)
+  }, identities, isConversationDeleted, snapshot.rosters)
   if (isConversationDeleted) ledger.forgetDeleted(isConversationDeleted)
   const visible = merged.filter(chat => !isConversationDeleted?.(chat.id))
   const missing = ledger.missingFrom(visible)
@@ -248,7 +248,8 @@ export function useChatProjectionBinding(deps: {
     })
     const revokeMissingActive = isDeleted(activeChatId) || missing(activeChatId) && canRevokeMembership(activeChatId)
     ledger.recordProjected(fetched, options.requestSeq)
-    const published = await applyFetchedChatList(ledger, repository, { fetched, identities },
+    const rosters = ownerRef.current?.accountId === accountId ? ownerRef.current.owner.rosters : undefined
+    const published = await applyFetchedChatList(ledger, repository, { fetched, identities, rosters },
       { currentChats: chatsRef.current, activeChatId, revokeMissingActive, isConversationDeleted,
         liveChats: () => repositoryRef.current?.accountId === accountId ? chatsRef.current : [] })
     if (!isCurrent()) return

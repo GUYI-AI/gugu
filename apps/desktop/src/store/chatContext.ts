@@ -83,6 +83,8 @@ export interface ChatContextValue {
   /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again whatever the listener keeps. */
   subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
   identitiesById: Readonly<Record<string, DisplayIdentity>>
+  /** Who sits in each room I hold a roster of (@@@roster-cell); a room not read yet has no entry. */
+  rosterIds: Readonly<Record<string, readonly string[]>>
   chats: ChatItem[]
   activeChatId: string | null
   activeChat: ChatItem | null
@@ -187,6 +189,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   getImRepository: async () => { throw new Error('ChatProvider repository is unavailable') },
   subscribeAccountRevision: () => () => undefined,
   identitiesById: {},
+  rosterIds: {},
   chats: [],
   activeChatId: null,
   activeChat: null,

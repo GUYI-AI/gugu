@@ -146,7 +146,7 @@ beforeEach(async () => {
   io.failWrite = false;
   io.toast.mockReset();
   io.rows.set('u/user', { user_id: 'u', scope: 'user', config: { sampleProject: { version: 1, dismissed: false } }, updated_at: '2026-11-12T00:00:00.000Z' });
-  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['human'] }]);
+  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }], undefined, { group: ['human'] });
   await lookAtSample();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);

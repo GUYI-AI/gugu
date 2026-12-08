@@ -41,7 +41,6 @@ export interface ChatItem {
   /** Private group display name owned by the signed-in account. */
   alias?: string | null
   avatar?: string | null
-  member_user_ids?: string[]
   name: string
   // @@@2264 会话排序的 canonical activity 投影底座:无消息的会话以创建时刻参与排序(chatActivityAt),
   // 必填 —— 每个构造点都得给出,排序键永不缺失。

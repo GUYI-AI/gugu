@@ -52,7 +52,6 @@ export default {
   "commonGroups": {
     "empty": "No groups in common",
     "joined": "Joined",
-    "loadFailed": "Could not load groups in common",
     "open": "Open group",
     "requested": "Requested",
     "requesting": "Requesting",
@@ -164,9 +163,6 @@ export default {
     "muted": "Mute notifications",
     "number": "Group ID",
     "people": "People",
-    "pendingSync": "{{count}} awaiting sync",
-    "pendingSync_one": "{{count}} awaiting sync",
-    "pendingSync_other": "{{count}} awaiting sync",
     "remainingMembers": "{{count}} more",
     "remainingMembers_one": "{{count}} more",
     "remainingMembers_other": "{{count}} more",

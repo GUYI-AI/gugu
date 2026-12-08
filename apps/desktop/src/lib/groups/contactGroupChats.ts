@@ -15,7 +15,7 @@ function compareByDisplayName(a: ContactUser, b: ContactUser): number {
  * 会话投影里我所在的活跃群 → 通讯录的「群聊」行。「我在哪些群」只有投影这一份(按键增量,#5394),
  * ❌ 另拉一张整表。成员数 = 投影里这条群带着的成员(身份还没到的那一位要等下一条 agent_changed 补上)。
  */
-export function contactGroupChatsOf(chats: readonly ChatItem[]): ContactGroupChat[] {
+export function contactGroupChatsOf(chats: readonly ChatItem[], rosterIds: Readonly<Record<string, readonly string[]>>): ContactGroupChat[] {
   return chats
     .filter((chat) => chat.kind === 'group' && chat.status === 'active')
     .map((chat) => ({
@@ -25,11 +25,11 @@ export function contactGroupChatsOf(chats: readonly ChatItem[]): ContactGroupCha
       name: chat.name,
       alias: chat.alias ?? null,
       avatar_url: chat.avatar ?? null,
-      member_count: chat.member_user_ids?.length ?? 0,
+      member_count: rosterIds[chat.id]?.length ?? 0,
       is_muted: chat.is_muted === true,
       // @@@1694 当前用户在该群的角色——群行右键菜单角色化（owner→解散群聊 / member→退出群聊）。
       my_role: chat.my_role ?? null,
-      member_user_ids: chat.member_user_ids ?? [],
+      member_user_ids: [...rosterIds[chat.id] ?? []],
     }))
 }
 

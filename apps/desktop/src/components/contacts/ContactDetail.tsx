@@ -7,10 +7,7 @@ import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
 import { rendererLogger } from '../../lib/log'
-import { useReplica } from '../../lib/replica'
-import { commonGroupChats } from '../../lib/commonGroupChats'
-import { useChatStore } from '../../store/chatContext'
-import { Unknown } from '../ui/Unknown'
+import { useContactsStore } from '../../store/contactsContext'
 import { agentContactPresentation, useShownAgentContactStatus } from '../contactAgentTone'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
@@ -54,24 +51,14 @@ function CommonGroups({
   contactId: string
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
-  const reading = useReplica(commonGroupChats, [contactId])
-  const { chats } = useChatStore('chats')
-  // The name I gave a group is mine, kept with my chat list: drawn over the shared rows.
-  const groups = useMemo(() => {
-    if (reading.state !== 'value') return null
-    const aliases = new Map(chats.map((chat) => [chat.id, chat.alias]))
-    return reading.value.map((row) => ({ ...row, alias: aliases.get(row.id) ?? null }))
-  }, [reading, chats])
-  const error = reading.state === 'error' ? (reading.error.message || ct('commonGroups.loadFailed')) : null
+  // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
+  const { groupChats } = useContactsStore()
+  const groups = useMemo(() => groupChats.filter((group) => group.member_user_ids?.includes(contactId)), [groupChats, contactId])
 
   return (
     <div className={detailBlockClass}>
       <div className={cn(detailCaptionClass, '!mb-2')}>{ct('commonGroups.title')}</div>
-      {error ? (
-        <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>{error}</div>
-      ) : groups === null ? (
-        <div className={detailNoticeClass}><Unknown className="w-40" /></div>
-      ) : groups.length === 0 ? (
+      {groups.length === 0 ? (
         <div className={detailNoticeClass}>{ct('commonGroups.empty')}</div>
       ) : (
         <div className="overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]">

@@ -246,6 +246,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     getImRepository: async () => { throw new Error('test repository not configured') },
     subscribeAccountRevision: () => () => undefined,
     identitiesById: {},
+    rosterIds: {},
     chats: [],
     activeChatId: null,
     activeChat: null,

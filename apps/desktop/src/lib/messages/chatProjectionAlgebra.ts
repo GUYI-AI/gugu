@@ -491,20 +491,10 @@ export function shareRows<T extends { id: string }>(current: readonly T[], next:
   return unchanged ? current as T[] : shared
 }
 
-/** What assembling one conversation reads: a cell value by key, and the conversation's members in display order. */
+/** What assembling one conversation reads: a cell value by key. */
 export type AssembleSource = {
   value<T extends EntityValue>(family: EntityFamily, id: string): T | undefined
-  members(chatId: string): readonly MembershipValue[]
   stamp(family: EntityFamily, id: string): string | undefined
-}
-
-/** Members in display order: joined_at, then user id. */
-export function sortMembers(members: MembershipValue[]): MembershipValue[] {
-  return members.sort((left, right) => (
-    left.joined_at === right.joined_at
-      ? (left.user_id < right.user_id ? -1 : left.user_id > right.user_id ? 1 : 0)
-      : (left.joined_at < right.joined_at ? -1 : 1)
-  ))
 }
 
 /** List order: most recent activity first; equal activity by id, so a full and an incremental assemble agree. */
@@ -573,11 +563,6 @@ function chatRowPeople(source: AssembleSource, chat: ChatValue, peerUserId: stri
     peer_alias: peerUserId ? (source.value<OverrideValue>('override', peerUserId)?.alias ?? null) : null,
     alias: chat.kind === 'group' ? (source.value<OverrideValue>('override', `group/${chat.id}`)?.alias ?? null) : null,
     avatar: isRoomChat(chat.kind) ? (chat.avatar_url ?? null) : null,
-    // 群成员引用与对端同一条规则:身份缺行的成员不进这一行(下一条 agent_changed 一到就补上)。从前原样带上
-    // 全部成员 id,读侧 readCompleteCachedChats 发现一个没身份就把整份冷启动缓存作废 —— 会话列表每次冷启都空白。
-    member_user_ids: isRoomChat(chat.kind)
-      ? source.members(chat.id).filter(member => source.value('identity', member.user_id)).map(member => member.user_id)
-      : undefined,
     name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
   }
 }
@@ -603,24 +588,15 @@ function readChatListActivity(preview: PreviewValue | null, own: MembershipValue
 export function assemble(cache: ProjectionCache, viewerId: string): ChatItem[] {
   if (!viewerId) throw new Error('assemble requires the viewer id')
   const values = new Map<EntityFamily, Map<string, EntityValue>>()
-  const membersByChat = new Map<string, MembershipValue[]>()
   for (const [key, cell] of cache) {
     if (!cell.value) continue
     const { family, id } = splitKey(key)
     let bucket = values.get(family)
     if (!bucket) values.set(family, bucket = new Map())
     bucket.set(id, cell.value)
-    if (family === 'membership') {
-      const membership = cell.value as MembershipValue
-      const members = membersByChat.get(membership.chat_id)
-      if (members) members.push(membership)
-      else membersByChat.set(membership.chat_id, [membership])
-    }
   }
-  for (const members of membersByChat.values()) sortMembers(members)
   const source: AssembleSource = {
     value: <T extends EntityValue>(family: EntityFamily, id: string) => values.get(family)?.get(id) as T | undefined,
-    members: (chatId) => membersByChat.get(chatId) ?? [],
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   const rows: ChatItem[] = []

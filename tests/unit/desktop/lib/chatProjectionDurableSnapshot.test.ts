@@ -91,6 +91,20 @@ async function storedList(): Promise<{ rows: ChatItem[]; identities: ReturnType<
   return { rows, identities: previous.identities() }
 }
 
+it('stores each room roster beside the list: written when it changes, dropped with its row (@@@roster-cell)', async () => {
+  const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
+  const { openImRepository, imSelectors, replaceChatRowsAndIdentities } = await import('../../../../apps/desktop/src/lib/imRepository')
+  const projection = createChatProjection(VIEWER)
+  const rows = await projection.hydrate('5', signal())
+  const repository = await openImRepository(VIEWER, { adapter: createMemoryLocalSyncDb(), initialize: async () => {} })
+  await replaceChatRowsAndIdentities(repository, rows, projection.identities(), undefined, projection.rosters)
+  expect(imSelectors.rosterIds(repository.snapshot())).toEqual({ 'g-1': [VIEWER], 'g-2': [VIEWER] })
+  rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-1', PEER)])
+  await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
+  await replaceChatRowsAndIdentities(repository, rows.filter(row => row.id !== 'g-2'), projection.identities(), undefined, projection.rosters)
+  expect(imSelectors.rosterIds(repository.snapshot())).toEqual({ 'g-1': [VIEWER, PEER] })
+})
+
 it('publishes a trusted group mention while another conversation still needs a list read', async () => {
   const projection = createChatProjection(VIEWER)
   await projection.hydrate('5', signal())

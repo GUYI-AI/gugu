@@ -70,7 +70,7 @@ export interface ContactGroupChat {
   member_count: number
   is_muted: boolean
   // @@@1694 当前用户在该群的角色（owner/admin/member）——通讯录群行右键菜单角色化「退出群聊/解散群聊」用。
-  // 来自会话投影的 chat_members.role；未取到为 null（如 getCommonGroupChats 不填）。
+  // 来自会话投影的 chat_members.role；未取到为 null。
   my_role?: GroupMemberRole | null
   member_user_ids?: string[]
 }

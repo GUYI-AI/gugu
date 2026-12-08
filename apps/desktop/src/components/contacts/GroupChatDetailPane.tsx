@@ -103,9 +103,6 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
                 {members && members.length > visible.length ? (
                   <div className={cn(detailCaptionClass, '!mt-3')}>{ct('groupDetail.remainingMembers', { count: members.length - visible.length })}</div>
                 ) : null}
-                {members && group.member_count > members.length ? (
-                  <div className={cn(detailCaptionClass, '!mt-3')}>{ct('groupDetail.pendingSync', { count: group.member_count - members.length })}</div>
-                ) : null}
               </>
             )}
           </div>

@@ -31,7 +31,7 @@ export type ChatSummary = {
   readonly lastMessagePreview: string | null
   /** 话题从哪个对话开出来;别的 = null。 */
   readonly sourceChatId: string | null
-  /** 成员(chat.member_user_ids);列表行没带成员的对话 = 空。 */
+  /** 成员(这个对话的名册,@@@roster-cell);名册还没读到 = 空。 */
   readonly memberUserIds: readonly string[]
   /** 群自己设的头像(chat.avatar);没设 = null。 */
   readonly avatar: string | null
@@ -49,9 +49,9 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
-const summaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
+const summaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): Omit<ChatSummary, 'memberUserIds'> =>
   replaceEqualDeep(read()?.get(chat.id), {
     ...(chat.alias ? { alias: chat.alias } : {}),
     ...(typeof chat.public_id === 'number' && Number.isSafeInteger(chat.public_id) && chat.public_id > 0 ? { publicId: chat.public_id } : {}),
@@ -64,16 +64,18 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
     kind: chat.kind,
     lastMessagePreview: chat.last_message_preview || null,
     sourceChatId: chat.source_chat_id || null,
-    memberUserIds: chat.member_user_ids ?? [],
     avatar: chat.avatar || null,
     notificationLevel: chat.notification_level ?? 'all',
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
 
+const NO_MEMBERS: readonly string[] = []
+const withMembers = memoizeByReference((summary: Omit<ChatSummary, 'memberUserIds'>, members: readonly string[]): ChatSummary => ({ ...summary, memberUserIds: members }))
+
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
-export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined): void {
+export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined, rosterIds?: Readonly<Record<string, readonly string[]>>): void {
   const current = read()
-  const next: Summaries = new Map(chats.map(chat => [chat.id, summaryOf(chat, nameOf?.(chat) ?? chat.name)]))
+  const next: Summaries = new Map(chats.map(chat => [chat.id, withMembers(summaryOf(chat, nameOf?.(chat) ?? chat.name), rosterIds?.[chat.id] ?? NO_MEMBERS)]))
   if (current && current.size === next.size && [...next].every(([id, summary]) => current.get(id) === summary)) return
   const namesChanged = !current || current.size !== next.size || [...next].some(([id, summary]) => {
     const was = current.get(id)

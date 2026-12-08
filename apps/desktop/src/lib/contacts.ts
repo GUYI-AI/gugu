@@ -8,14 +8,12 @@ import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
 import { validateAgentAvatarFile } from './agentAvatar'
 import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
-import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
 import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
-  ContactGroupChat,
   ContactUser,
   FriendRequest,
   FriendRequestStatus,
@@ -39,33 +37,8 @@ function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknow
 }
 // @@@no-email-select (#635) - email is PII and MUST NOT be fetched for peers. identity.users RLS is
 // @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——好友的云 agent 无 agent_type 富化,只有 'cloud:' 前缀可判
-const GROUP_CHAT_SELECT = 'id, public_id, kind, name, avatar_url'
 
 // @@@1752 — last_message_at 仅为分批合并后的客户端重排而 select（DB 排序在 chunk 间无意义）。
-type GroupChatRow = {
-  id: string
-  public_id: number | null
-  kind: 'group'
-  name: string | null
-  avatar_url: string | null
-  last_message_at: string | null
-}
-
-// @@@1752 — getCommonGroupChats 的「分批取活跃群 + last_message_at 客户端重排」。fail-loud：任一 chunk error 即整体 throw（原语义）。
-async function fetchActiveGroupChats(ids: string[]): Promise<GroupChatRow[]> {
-  const rows = await fetchInChunks(ids, async (chunk) => {
-    const { data, error } = await chat()
-      .from('chats')
-      .select(`${GROUP_CHAT_SELECT}, last_message_at`)
-      .in('id', chunk)
-      .in('kind', ['group'])
-      .eq('status', 'active')
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (data as GroupChatRow[] | null) ?? []
-  })
-  return rows.sort((a, b) => compareIsoDescNullsLast(a.last_message_at, b.last_message_at))
-}
-
 type ContactOverrideRow = {
   target_id: string
   alias: string | null
@@ -95,13 +68,6 @@ type ContactUserRow = ContactUser & { local_path?: string | null }
 type ContactGroupPatch = {
   name: string
   updated_at: string
-}
-
-type ChatMemberMuteRow = {
-  chat_id: string
-  notification_level: unknown
-  // @@@1694 当前用户在该群的角色，用于通讯录群行右键菜单角色化（owner→解散 / member→退出）。
-  role?: GroupMemberRole | null
 }
 
 type FriendRequestInsert = {
@@ -187,13 +153,6 @@ function requireChatMemberCount(members: Map<string, string[]>, chatId: string):
   const ids = members.get(chatId)
   if (!ids) throw new Error(`Missing members for chat ${chatId}`)
   return ids.length
-}
-
-function requireChatMemberMuted(members: Map<string, ChatMemberMuteRow>, chatId: string): boolean {
-  const member = members.get(chatId)
-  if (!member || member.notification_level == null) throw new Error(`Missing notification level for chat ${chatId}`)
-  if (typeof member.notification_level !== 'string') throw new Error(`Invalid notification level for chat ${chatId}`)
-  return member.notification_level === 'none'
 }
 
 function requirePositivePublicId(publicId: number): number {
@@ -655,47 +614,6 @@ export const contactsService = {
       .eq('id', groupId)
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
-  async getCommonGroupChats(userId: string, contactUserId: string): Promise<ContactGroupChat[]> {
-    const { data: myRows, error: myError } = await chat()
-      .from('active_members')
-      .select('chat_id, notification_level')
-      .eq('user_id', userId)
-
-    if (myError) throw new Error(messageForUser(myError), { cause: myError })
-    const myMemberMap = new Map(((myRows ?? []) as ChatMemberMuteRow[]).map(row => [row.chat_id, row]))
-    const myChatIds = [...myMemberMap.keys()]
-    if (myChatIds.length === 0) return []
-
-    // @@@1752 — chunked like #1666: my chat id list is unbounded (grows with group count).
-    const peerRows = await fetchInChunks(myChatIds, async (chunk) => {
-      const { data, error } = await chat()
-        .from('active_members')
-        .select('chat_id')
-        .eq('user_id', contactUserId)
-        .in('chat_id', chunk)
-      if (error) throw new Error(messageForUser(error), { cause: error })
-      return (data as { chat_id: string }[] | null) ?? []
-    })
-    const commonIds = [...new Set(peerRows.map((row) => row.chat_id))]
-    if (commonIds.length === 0) return []
-
-    const groupRows = await fetchActiveGroupChats(commonIds)
-    const groupIds = groupRows.map((row) => row.id)
-    const mutedByChat = new Map(groupIds.map((groupId) => [groupId, requireChatMemberMuted(myMemberMap, groupId)]))
-    const members = await loadChatMemberIds(groupIds)
-
-    return groupRows.map((row) => ({
-      id: row.id,
-      public_id: row.public_id,
-      kind: row.kind,
-      name: row.name ?? fallbackChatName(row.kind),
-      avatar_url: row.avatar_url ?? null,
-      member_count: requireChatMemberCount(members, row.id),
-      is_muted: mutedByChat.get(row.id) ?? requireChatMemberMuted(myMemberMap, row.id),
-      member_user_ids: members.get(row.id) ?? [],
-    }))
   },
 
   /** Send a friend request. */

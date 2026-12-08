@@ -103,8 +103,3 @@ it('uses an empty contacts group list when the groups query returns a null JSON 
   expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 
-it('uses an empty common group list when the current membership query returns a null JSON body', async () => {
-  respondWithNull('active_members')
-  await expect(contactsService.getCommonGroupChats(ownerId, 'contact')).resolves.toEqual([])
-  expect(fetchLists).toHaveBeenCalledTimes(1)
-})

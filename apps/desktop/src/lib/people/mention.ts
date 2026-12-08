@@ -60,7 +60,7 @@ export function buildGroupRosterCandidates(
  * 后果是 spec 指定「那时才有成员列表」的那个视图里,恰恰一个人都拉不进来:名单外的 @ 不进
  * to_user_ids,于是「看得见但没唤醒」。
  *
- * 来源线的成员从会话列表那一行的 member_user_ids 取(本地已有,零额外往返);身份解析不出来的
+ * 来源线的成员从它的名册取(@@@roster-cell,本地已有,零额外往返);身份解析不出来的
  * 不进集合 —— 与 buildGroupRosterCandidates 同一条定义:没有名字就不能按名字点名。
  */
 export function withSourceLineCandidates(

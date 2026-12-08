@@ -3,7 +3,7 @@ import { HERE_ALL, type EnablePlace } from './host-actions';
 import type { ExtensionManifest } from './manifest';
 
 /** A chat as the chat list holds it, as much as 「给哪些 agent」 draws: main reads these columns, the phone has them. */
-export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'member_user_ids' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'>;
+export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'> & { member_count: number };
 /** Who a member is, as the identity directory says; `agentOf`: the person an agent belongs to. */
 export type PlaceIdentity = { display_name: string; avatar?: string | null; agentOf?: string | null };
 
@@ -30,7 +30,7 @@ export function placesOfChats(
   const active = chats.filter((chat) => chat.status === 'active');
   const agents = active.flatMap((chat): EnablePlace[] => {
     if (chat.kind !== 'dm') return [];
-    const peer = chat.peer_user_id ?? (chat.member_user_ids ?? []).find((id) => id !== options.me);
+    const peer = chat.peer_user_id;
     const who = peer ? identities[peer] : undefined;
     if (!peer || !who || who.agentOf !== options.me) return [];
     return [{ id: chat.id, kind: 'agent', agentId: peer, name: who.display_name, avatar: who.avatar ?? null, enabled: options.enabled.has(chat.id), lastAt: chat.last_message_at ?? null }];
@@ -43,7 +43,7 @@ export function placesOfChats(
       name: chat.name,
       enabled: options.enabled.has(chat.id),
       avatar: chat.avatar ?? null,
-      memberCount: chat.member_user_ids?.length ?? 0,
+      memberCount: chat.member_count,
       lastAt: chat.last_message_at ?? null,
       topics: topics.get(chat.id) ?? [],
     }));

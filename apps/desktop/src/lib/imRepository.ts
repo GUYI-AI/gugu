@@ -35,6 +35,11 @@ import {
 type EntityValue = Record<string, unknown>
 /** Select identities in the serialized commit, after any earlier queued identity writes. */
 export type IdentityPublication = readonly unknown[] | (() => readonly unknown[])
+/** The rooms' rosters as the list holds them (@@@roster-cell), by room. */
+export type RosterPublication = () => ReadonlyMap<string, { readonly seats: ReadonlyArray<{ user_id: string; role: string | null; type: string; listen_mode: string | null }> }>
+// The roster value each repository last stored per room: a publication writes only the rosters that changed since.
+const storedRosters = new WeakMap<AccountImRepository, Map<string, unknown>>()
+let heldRosterIds: Readonly<Record<string, readonly string[]>> = {}
 const repositoryLog = rendererLogger('im/repository')
 
 export type IdentityRow = LocalImRow & { id: string; value: DisplayIdentity }
@@ -140,8 +145,12 @@ export const imSelectors = {
     .map((row) => row.value)
     .sort(compareChatsByActivityDesc)),
   chatRowsById: fromTable('chat', (rows) => new Map(rows.map(row => [row.id, row.value]))),
-  membershipsForChat: (chatId: string) => fromTable('membership', (rows) =>
-    rows.filter((row) => row.chatId === chatId)),
+  /** Who sits in each room, by the stored rosters (@@@roster-cell); a room never read has no entry. */
+  rosterIds: fromTable('membership', (rows): Readonly<Record<string, readonly string[]>> => {
+    const next: Record<string, string[]> = {}
+    for (const row of rows) (next[row.chatId] ??= []).push(row.identityId)
+    return heldRosterIds = replaceEqualDeep(heldRosterIds, next as Readonly<Record<string, readonly string[]>>)
+  }),
   outbox: (snapshot: ImRepositorySnapshot) => snapshot.outbox
     .map((row) => row.value)
     .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt)),
@@ -454,10 +463,7 @@ export function referencedIdentityIds(repository: AccountImRepository, also: Ite
   const snapshot = repository.snapshot()
   const listed = new Set(snapshot.chat.map(row => row.id))
   const ids = new Set<string>([repository.accountId, ...also])
-  for (const { value } of snapshot.chat) {
-    if (value.peer_user_id) ids.add(value.peer_user_id)
-    for (const id of value.member_user_ids ?? []) ids.add(id)
-  }
+  for (const { value } of snapshot.chat) if (value.peer_user_id) ids.add(value.peer_user_id)
   for (const row of snapshot.membership) if (listed.has(row.chatId)) ids.add(row.identityId)
   // Cached messages are the message store's windows (every platform), published per listed conversation.
   for (const chatId of listed) for (const value of messageWindow(repository.accountId, chatId) ?? []) {
@@ -476,25 +482,38 @@ export async function pruneUnreferencedIdentities(repository: AccountImRepositor
   return stale.length
 }
 
-/** Publish the conversation list with the identities it needs as one snapshot. */
+/** Publish the conversation list with the identities it needs, and the rosters that changed, as one snapshot. */
 export async function replaceChatRowsAndIdentities(
   repository: AccountImRepository,
   chats: readonly ChatItem[] | (() => readonly ChatItem[]),
   identities: IdentityPublication,
   isConversationDeleted?: (id: string) => boolean,
+  rosters?: RosterPublication,
 ): Promise<void> {
+  const stored = storedRosters.get(repository) ?? new Map<string, unknown>()
+  storedRosters.set(repository, stored)
+  const written = new Map<string, unknown>()
   await repository.transaction((transaction) => {
     const people = typeof identities === 'function' ? identities() : identities
     // Evaluate inside the serialized write: an older queued snapshot cannot undo a confirmed deletion.
     const changes = diffChatRows(imSelectors.chatRowsById(repository.snapshot()),
       (typeof chats === 'function' ? chats() : chats).filter(chat => !isConversationDeleted?.(chat.id)))
-    for (const chat of changes.changed) {
-      assertIdentityClosure('conversation list', chat.member_user_ids ?? [], people)
-      if (chat.peer_user_id) assertIdentityClosure('conversation list', [chat.peer_user_id], people)
-    }
+    for (const chat of changes.changed) if (chat.peer_user_id) assertIdentityClosure('conversation list', [chat.peer_user_id], people)
     writeChatRowChanges(repository, transaction, changes)
     for (const identity of people) transaction.putIdentity(identity)
+    // A room's seats are its roster's: rewritten when the roster changed, dropped with the room's row.
+    const changedRosters = [...rosters?.() ?? []].filter(([chatId, roster]) => stored.get(chatId) !== roster)
+    const dropped = new Set([...changes.deleted, ...changedRosters.map(([chatId]) => chatId)])
+    if (dropped.size > 0) for (const row of repository.snapshot().membership) {
+      if (dropped.has(row.chatId)) transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
+    }
+    for (const [chatId, roster] of changedRosters) {
+      for (const seat of roster.seats) transaction.putMembership(chatId, seat.user_id, { role: seat.role, type: seat.type, account_status: null, listen_mode: seat.listen_mode })
+      written.set(chatId, roster)
+    }
+    for (const id of changes.deleted) written.set(id, undefined)
   })
+  for (const [chatId, roster] of written) { if (roster) stored.set(chatId, roster); else stored.delete(chatId) }
 }
 
 export function readChatRows(repository: AccountImRepository): ChatItem[] {

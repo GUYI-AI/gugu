@@ -52,7 +52,6 @@ export default {
   "commonGroups": {
     "empty": "暂无共同群聊",
     "joined": "已加入",
-    "loadFailed": "加载共同群聊失败",
     "open": "打开群聊",
     "requested": "已申请",
     "requesting": "申请中",
@@ -164,9 +163,6 @@ export default {
     "muted": "消息免打扰",
     "number": "群号",
     "people": "人",
-    "pendingSync": "{{count}} 位待同步",
-    "pendingSync_one": "{{count}} 位待同步",
-    "pendingSync_other": "{{count}} 位待同步",
     "remainingMembers": "还有 {{count}} 位",
     "remainingMembers_one": "还有 {{count}} 位",
     "remainingMembers_other": "还有 {{count}} 位",

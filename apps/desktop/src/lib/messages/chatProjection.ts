@@ -22,7 +22,6 @@ import {
   batchFamilyKeys,
   compareListRows,
   reassemble,
-  sortMembers,
   touchedChats,
   type AssembleSource,
   type EntityValue,
@@ -145,6 +144,8 @@ export type ChatProjection = {
   current: () => ChatItem[]
   /** 已投影出的身份 —— 交给 applyFetchedChatList,与行**一起**登记(#4314)。 */
   identities: () => DisplayIdentity[]
+  /** The rooms' rosters held (@@@roster-cell): stored beside the list, where every surface reads seats. */
+  rosters: () => ReadonlyMap<string, RosterValue>
   /**
    * 「我在这条会话里的成员行**权威地不存在**」。
    * 这是撤销当前选中的判据(#4314):一个具体实体的权威读数,而不是从整表缺席反推 ——
@@ -236,30 +237,20 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const setRows = (next: ChatItem[]) => { rows = next; followRows?.(rows) }
   // @@@incremental-list: members by conversation and conversations by person, kept current as cells merge — the
   // incremental republish reads these instead of scanning the cache.
-  const membersByChat = new Map<string, Map<string, MembershipValue>>()
+  // A direct conversation's row names its peer (alias); a group's row names nobody (@@@roster-cell).
   const chatsByUser = new Map<string, Set<string>>()
+  const rosters = new Map<string, RosterValue>()
   const unpublished = new Set<EntityKey>()
   const identitiesById = new Map<string, DisplayIdentity>()
   // A projection read may replace only the identity it started from. Other readers
   // (contacts, lifecycle) publish to the same repository while this owner keeps its cells.
   const identityReads = new Map<string, { before: DisplayIdentity | undefined; value: DisplayIdentity }>()
   let identities: DisplayIdentity[] | undefined
-  // @@@roster-cell — a room's seats other than mine come from its roster; mine is my seat cell (the list read).
-  const seatRoster = (chatId: string, roster: RosterValue | null): void => {
-    const members = membersByChat.get(chatId) ?? new Map<string, MembershipValue>()
-    const seated = new Set(roster?.seats.map(seat => seat.user_id))
-    for (const userId of [...members.keys()]) {
-      if (userId !== viewerId && !seated.has(userId)) { members.delete(userId); chatsByUser.get(userId)?.delete(chatId) }
-    }
-    for (const seat of roster?.seats ?? []) {
-      if (seat.user_id === viewerId) continue
-      members.set(seat.user_id, membershipValue({ chat_id: chatId, user_id: seat.user_id, role: seat.role }) as MembershipValue)
-      let chats = chatsByUser.get(seat.user_id)
-      if (!chats) chatsByUser.set(seat.user_id, chats = new Set())
-      chats.add(chatId)
-    }
-    if (members.size > 0) membersByChat.set(chatId, members)
-    else membersByChat.delete(chatId)
+  const linkPeer = (chatId: string, peer: string | null | undefined): void => {
+    if (!peer) return
+    let chats = chatsByUser.get(peer)
+    if (!chats) chatsByUser.set(peer, chats = new Set())
+    chats.add(chatId)
   }
 
   const merge = (cells: Iterable<readonly [EntityKey, Cell]>): void => {
@@ -281,21 +272,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         identities = undefined
       }
       if (family === 'line') readLines.push(id)
-      if (family === 'roster') { seatRoster(id, cell.value as RosterValue | null); continue }
-      if (family !== 'membership') continue
-      const { chatId, userId } = splitMembershipId(id)
-      const value = cell.value as MembershipValue | null
-      let members = membersByChat.get(chatId)
-      let chats = chatsByUser.get(userId)
-      if (value) {
-        if (!members) membersByChat.set(chatId, members = new Map())
-        if (!chats) chatsByUser.set(userId, chats = new Set())
-        members.set(userId, value)
-        chats.add(chatId)
-      } else {
-        members?.delete(userId)
-        chats?.delete(chatId)
-      }
+      // @@@roster-cell — a room's seats live in its roster, published beside the list (not in its row).
+      if (family === 'roster') { if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id) }
+      if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
     }
     // A read line of a group or topic is as of the group's head channel number (@@@head-gap).
     for (const id of readLines) {
@@ -308,7 +287,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   }
   const source: AssembleSource = {
     value: <T extends EntityValue>(family: EntityFamily, id: string) => (cache.get(entityKey(family, id))?.value ?? undefined) as T | undefined,
-    members: chatId => sortMembers([...(membersByChat.get(chatId)?.values() ?? [])]),
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   /**
@@ -356,14 +334,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const people = durable.identities.map(identity => [entityKey('identity', identity.id), { value: identity as unknown as EntityValue, stamp: STORED_VALUE_STAMP }] as const)
     merge(people)
     for (const [key] of people) unpublished.delete(key)
-    for (const row of durable.rows) {
-      for (const userId of [row.peer_user_id, ...(row.member_user_ids ?? [])]) {
-        if (!userId) continue
-        let chats = chatsByUser.get(userId)
-        if (!chats) chatsByUser.set(userId, chats = new Set())
-        chats.add(row.id)
-      }
-    }
+    for (const row of durable.rows) linkPeer(row.id, row.peer_user_id)
     setRows(shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows)))
     snapshotAt = cursor
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
@@ -802,7 +773,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
             ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
           cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
-          membersByChat.get(event.chat_id)?.set(viewerId, next)
           unpublished.add(key)
           continue
         }
@@ -824,7 +794,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (current && seat && event.version > seat.version) {
             const next: MembershipValue = { ...seat, version: event.version, last_read_seq: Math.max(seat.last_read_seq, event.last_read_seq) }
             cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
-            membersByChat.get(event.chat_id)?.set(viewerId, next)
             unpublished.add(key)
           }
         }
@@ -941,6 +910,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
 
     current: () => rows,
     identities: identitySnapshot,
+    rosters: () => rosters,
     isMembershipRevoked(chatId) {
       const cell = cache.get(entityKey('membership', membershipId(chatId, viewerId)))
       // 从没读过这个键 ⇒ false。沉默是仪器还没读到,不是阴性读数(铁律 2)。
@@ -1016,7 +986,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       topicListsBehind.clear()
       restoredMembershipReads.clear()
       cache = new Map()
-      membersByChat.clear()
+      rosters.clear()
       chatsByUser.clear()
       unpublished.clear()
       identitiesById.clear()

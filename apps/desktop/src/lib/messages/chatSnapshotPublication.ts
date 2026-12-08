@@ -3,7 +3,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { subscribeIdentities } from '../chatMessageWindowPublication'
 import type { IdentityDirectorySnapshot } from '../identityDirectoryBridge'
 import type { DisplayIdentity } from '../displayIdentity'
-import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository } from '../imRepository'
+import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository, type RosterPublication } from '../imRepository'
 import { rendererLogger } from '../log'
 
 const publicationLog = rendererLogger('im/first-frame')
@@ -29,13 +29,11 @@ export function readDurableList(repository: AccountImRepository): { rows: ChatIt
 function splitCachedChats(repository: AccountImRepository): { chats: ChatItem[]; incomplete: string[] } {
   const identities = imSelectors.identitiesById(repository.snapshot())
   const incomplete: string[] = []
-  const chats = readChatRows(repository).filter((chat) => (chat.kind === 'group'
-    ? (chat.member_user_ids ?? []).every((id) => !!identities[id])
-    : !chat.peer_user_id || !!identities[chat.peer_user_id]) || (incomplete.push(chat.id), false))
+  const chats = readChatRows(repository).filter((chat) => !chat.peer_user_id || !!identities[chat.peer_user_id] || (incomplete.push(chat.id), false))
   return { chats, incomplete }
 }
 
-// @@@local-first-frame — the list and its people paint from the local store as soon as it is read, and the list counts as
+// @@@local-first-frame — the list, its people and the stored rosters paint from the local store as soon as it is read, and the list counts as
 // loaded from then on: names, topics and the open conversation draw from these rows. Whatever the account initialization
 // still waits on (a snapshot rebuild after an update, message alignment) runs behind this frame.
 export function paintLocalChats(repository: AccountImRepository, list: {
@@ -58,10 +56,12 @@ export function publishLocalFirstFrame(
   repository: AccountImRepository,
   isCurrent: () => boolean,
   onIdentities: (identities: IdentityDirectorySnapshot) => void,
+  onRosters: (rosterIds: Readonly<Record<string, readonly string[]>>) => void,
   paint: (repository: AccountImRepository) => void,
 ): void {
   if (!isCurrent()) return
   subscribeIdentities(repository, onIdentities) // people (incl. my own avatar) resolve from local rows too
+  repository.subscribe(imSelectors.rosterIds, onRosters)
   paint(repository)
 }
 
@@ -70,6 +70,7 @@ export function publishChatSnapshot(
   chats: readonly ChatItem[] | (() => readonly ChatItem[]),
   identities: IdentityPublication,
   isConversationDeleted?: (id: string) => boolean,
+  rosters?: RosterPublication,
 ): Promise<void> {
-  return replaceChatRowsAndIdentities(repository, chats, identities, isConversationDeleted)
+  return replaceChatRowsAndIdentities(repository, chats, identities, isConversationDeleted, rosters)
 }

@@ -55,7 +55,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   // 每来一条消息(chat_changed)、每次已读(chat_members_changed)都重拉一遍。
   // 每来一条消息 chats 就换一份,而群这几项(名字、成员、角色、免打扰)多半没变:只订阅这几项(@@@select-store),
   // 通讯录(常驻、藏着时也挂着)不跟着每条消息重渲。
-  const groupChats = useStoreValueBy((store) => contactGroupChatsOf(store.chats), (store) => contactGroupChatsOf(store.chats))
+  const groupChats = useStoreValueBy((store) => contactGroupChatsOf(store.chats, store.rosterIds), (store) => contactGroupChatsOf(store.chats, store.rosterIds))
   // 群里别人的 agent(不是我的、也不在通讯录里):身份就在投影带回来的那份里。
   const sharedGroupAgents = useMemo(() => sharedGroupAgentsOf(groupChats, identitiesById, userId), [groupChats, identitiesById, userId])
   // @@@6418 我管理的群收到的入群申请 —— 与好友申请同归「新的请求」。管理的群集合变了(新建群、被设为管理员、群解散)才重读;

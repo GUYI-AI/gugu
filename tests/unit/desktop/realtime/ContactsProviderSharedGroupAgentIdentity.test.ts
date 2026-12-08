@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// #5661 通讯录里的外部 Agent 只来自共同 active group。群和成员 id 来自会话投影,身份就是投影带回来的那份
-// (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
+// #5661 通讯录里的外部 Agent 只来自共同 active group。群来自会话投影,成员 id 来自它的名册(@@@roster-cell),
+// 身份就是本地那份,❌ 另拉一张群表、另读一遍身份。
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
@@ -29,7 +29,7 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
       updateOwnedAgentProfile: vi.fn(),
     },
     refreshChatsMock: vi.fn(),
-    chatState: { chats: [] as unknown[] },
+    chatState: { chats: [] as unknown[], rosterIds: {} as Record<string, string[]> },
   }
 })
 
@@ -38,6 +38,7 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
   const store = () => ({
     refreshChats: refreshChatsMock,
     chats: chatState.chats,
+    rosterIds: chatState.rosterIds,
     loadingChats: false,
     chatsLoadFailed: false,
     deleteChat: vi.fn(),
@@ -100,8 +101,8 @@ const sharedGroupAgent: ContactUser = {
 const sharedGroupRow = {
   id: 'group-1', kind: 'group' as const, status: 'active' as const, name: 'Small group', created_at: '2026-10-01T00:00:00Z',
   last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
-  member_user_ids: ['user-1', 'other-owner', sharedGroupAgent.id],
 }
+chatState.rosterIds[sharedGroupRow.id] = ['user-1', 'other-owner', sharedGroupAgent.id]
 
 beforeEach(() => {
   queryClient.clear()

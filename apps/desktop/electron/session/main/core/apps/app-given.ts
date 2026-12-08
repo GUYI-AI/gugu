@@ -53,7 +53,7 @@ async function placeChats(token: string, userId: string): Promise<{ chats: Place
     status: row.status,
     name: row.name ?? '',
     avatar: row.avatar_url,
-    member_user_ids: memberIds.get(row.id) ?? [],
+    member_count: memberIds.get(row.id)?.length ?? 0,
     last_message_at: row.last_message_at,
     source_chat_id: row.source_chat_id,
     peer_user_id: row.kind === 'dm' ? (memberIds.get(row.id) ?? []).find((id) => id !== userId) ?? null : null,
