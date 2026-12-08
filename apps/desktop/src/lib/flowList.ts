@@ -84,7 +84,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   const rangeRef = useRef({ key: resetKey, rowIds, start: 0, end: rowIds.length })
   // 上次判电平时离底多远、scrollTop、视口顶上那一行在哪(那一行在底部附近才找,从最后一行往上几行就到;橡皮筋回弹按回弹之后记)。
   // @@@baseline-at-report - 和电平在同一刻、用同一份几何记下(ResizeObserver 回调、layout effect、滚动的绘制后读数里,布局都是干净的)。
-  // 从前推到下一次绘制之后再读:最新一行恰好在「绘制之后、那次读之前」长高(Streamdown 异步排版、图片解码完),长出来的高度
+  // 从前推到下一次绘制之后再读:最新一行恰好在「绘制之后、那次读之前」长高(代码块异步高亮、图片解码完),长出来的高度
   // 被记进基准,ResizeObserver 看到离底「没变远」就不贴底,电平随即报不在底部 —— 读者没动,下一条消息却亮「N 条新消息」。
   const lastFrameRef = useRef<{ key: Slice['key']; gap: number; top: number; at?: { row: Element; top: number } }>({ key: resetKey, gap: 0, top: 0 })
   if (lastFrameRef.current.key !== resetKey) lastFrameRef.current = { key: resetKey, gap: 0, top: 0 }

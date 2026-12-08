@@ -737,7 +737,7 @@ describe('markdown block containment', () => {
 
   it('a wide table fades at its right edge while more columns are to the right, and not at the end or when it fits', async () => {
     // owner 2026-10-02: the clipped columns read as cut off — nothing says the box scrolls. The fade is a
-    // scroll-driven animation in markdown.css (one rule for this transcript's scroll box and Streamdown's);
+    // scroll-driven animation in markdown.css (one rule for this transcript's scroll box and the desktop table's);
     // a scroll timeline only resolves on the next frame, so this mounts its own box instead of the sync inspector.
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     const faded = (el: HTMLElement) => {
@@ -1008,7 +1008,7 @@ describe('table column alignment', () => {
 
 /**
  * Code inside a list or quote is coloured in place by `paintHighlight` (App pages colour all their code that way): one
- * span per token, the line breaks between them. A rule meant for Streamdown's line spans (`pre > code > span` as
+ * span per token, the line breaks between them. A rule meant for the desktop code block's line spans (`pre > code > span` as
  * blocks) used to catch these too, and every token stood on a line of its own.
  */
 describe('code coloured by paintHighlight', () => {

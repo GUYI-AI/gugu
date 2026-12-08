@@ -7,7 +7,7 @@ afterEach(() => { bubble?.remove() })
 it.each(['strong', 'code span'])('keeps code content when the press is on %s and the measuring clone is offscreen', async selector => {
   bubble = document.createElement('div')
   bubble.style.cssText = 'position:fixed;left:20px;top:20px;width:300px;font:16px/24px sans-serif;user-select:none'
-  // Streamdown 2.7 uses this exact optimization on its code-block container.
+  // CodeBlock uses this exact optimization on its container (markdown.css).
   bubble.innerHTML = `<div class="gg-md"><h1>Harbor notes</h1><p>The <strong>harbor</strong> opens.</p>
     <div data-md="code-block" style="content-visibility:auto;contain-intrinsic-size:auto 200px">
       <pre><code>const <span>harbor</span> = "open";\nconsole.log(harbor);</code></pre><button>Copy</button>

@@ -85,7 +85,7 @@ export function capturePhoneTextSelection(bubble: HTMLElement | null, x: number,
     current = parent
   }
   const clone = root.cloneNode(true) as HTMLElement
-  // Streamdown skips offscreen code blocks. The measuring clone must lay out their real text.
+  // A code block skips painting offscreen (content-visibility: auto). The measuring clone must lay out their real text.
   for (const element of [clone, ...clone.querySelectorAll<HTMLElement>('*')]) {
     element.style.setProperty('content-visibility', 'visible', 'important')
   }

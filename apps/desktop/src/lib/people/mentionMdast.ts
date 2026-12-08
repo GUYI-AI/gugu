@@ -7,7 +7,7 @@
 //    改正文伪造旧marker会换缓存key和nonce，发消息者不能预知新nonce。
 //  · 判定 ≡ 渲染(019 二审破口②):高亮名单 = 把**注入后的最终内容**再解析一遍(survivingMarkedNames)收集真正存活为
 //    本次 marker link 的名字 = 渲染真相。`\@X` 注入后被反斜杠转义破坏 link → 不存活 → 走兜底,不会误判可高亮而静默丢。
-//  · 缓存安全:Streamdown按内容缓存、无视插件状态。不同路由/名字各有随机nonce，注入内容不同；同一完整key回访复用。
+//  · 缓存安全:Markdown 按块内容缓存(MarkdownBlock memo)、无视插件状态。不同路由/名字各有随机nonce，注入内容不同；同一完整key回访复用。
 // link/inline-code/code-fence/image 里的 @X 不进注入(见 findInjectableMentionSpans)→ 走兜底徽标。
 
 import { markdownMentionReferences, parseMarkdown } from '@gugu/session-shared/markdown/dialect'
@@ -99,7 +99,7 @@ export function displayAgentReferences(content: string, addressed?: (id: string,
   return rendered
 }
 
-// @@@2017 把被背书的 @token 就地包成标记链接 `[@Name](marker)`(marker = 本次渲染唯一 nonce),交给 Streamdown 前完成
+// @@@2017 把被背书的 @token 就地包成标记链接 `[@Name](marker)`(marker = 本次渲染唯一 nonce),交给 Markdown 渲染前完成
 // → 缓存安全(不同寻址模型的随机nonce令内容不同，不串味)+ 免疫 markdown 对昵称的拆解 + 不可伪造(用户不知 nonce)。
 // 倒序 splice 保留靠前区间偏移。names 空 / 无命中 → 原样返回(零改动、零开销)。
 export function injectBackedMentions(content: string, names: readonly string[], marker: string): string {

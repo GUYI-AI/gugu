@@ -67,7 +67,7 @@ function buildMentionRender(
 
 // A cache hit reuses its random nonce only for the exact content, routes, names,
 // reply exclusion and locale. Editing a forged marker into the body changes the
-// key and receives a fresh unpredictable nonce. Streamdown therefore also keeps
+// key and receives a fresh unpredictable nonce. Markdown's per-block memo (keyed by content) therefore also keeps
 // different addressing models apart, without reparsing them on each revisit.
 const mentionRenders = new Map<string, MentionRenderModel & { marker: string }>()
 const MENTION_CACHE_ENTRIES = 512

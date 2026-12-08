@@ -6,7 +6,7 @@ import { MarkdownStreamingContext } from '@/components/markdown/markdownStreamin
  * 文本片段的渲染件。
  *
  * 官方那份自带一套 markdown 渲染（`@assistant-ui/react-markdown` + remark-gfm + 自己的代码块头），
- * 但咕咕已经有一套：统一的 `Markdown`（Streamdown —— markdown / 代码高亮 / GFM 表格 /
+ * 但咕咕已经有一套：统一的 `Markdown`（共享 dialect —— markdown / 代码高亮 / GFM 表格 /
  * KaTeX），并且 tokens.css 专门为它铺了 shadcn 语义色的桥。
  *
  * owner 2026-09-05 定的口径是「ui 和通用对话的 ui 渲染对齐」，所以**正文用咕咕这套**，
