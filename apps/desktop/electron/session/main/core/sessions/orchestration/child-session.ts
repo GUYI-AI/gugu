@@ -142,7 +142,8 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
 
 type SessionAttachment = Parameters<typeof attachAgentToSession>[0];
 type ChildSessionInput = Pick<SessionAttachment, 'projectId' | 'workspaceId' | 'provider' | 'inheritPlatformModelFrom' | 'birthGroup'> & {
-  /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. */
+  /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. A creation in a chat
+   *  always does (attachAgentToSession admits it there first). */
   bindIdentityFirst?: boolean;
   ledger: ReturnType<typeof createStageLedger>;
   transport: SessionRuntime;
@@ -188,7 +189,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
     runtime: transport,
     deferStart: true,
   }, db, input.relations);
-  const created = input.bindIdentityFirst && transport === 'acp'
+  const created = input.bindIdentityFirst && transport === 'acp' && !input.birthGroup
     ? bindIdentityThenCreate(
       async () => {
         const cwd = (await resolveWorkspace(projectId, input.workspaceId))?.path;

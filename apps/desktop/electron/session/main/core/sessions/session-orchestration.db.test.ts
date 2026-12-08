@@ -251,6 +251,9 @@ runInNewContext(manifestReaderRegistration?.getText(bootModule) ?? '', { appsSer
 // Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
 afterEach(() => setSessionNamer(null));
+// A child born in a chat is admitted there before its row (session-birth-identity.ts): the host's provisioner says yes here.
+beforeEach(() => setEmdashIdentityProvisioner(async () => ({ guguAgentUserId: 'born-agent', chatId: '' })));
+afterEach(() => setEmdashIdentityProvisioner(null));
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
