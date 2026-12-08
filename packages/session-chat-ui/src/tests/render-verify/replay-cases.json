@@ -136,8 +136,7 @@
       }
     },
     "specFocus": [
-      "[data-item-id*='t2']",
-      "[data-item-id*='q1']",
+      "[data-item-id*='tool:t2']",
       "[data-rv-id='q1']"
     ]
   },
