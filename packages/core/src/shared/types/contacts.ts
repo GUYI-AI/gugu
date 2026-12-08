@@ -10,7 +10,8 @@ export interface ContactUser {
   // @@@no-peer-email (#635) - email is never fetched for peers (PII; see contacts CONTACT_USER_SELECT).
   // Absent on every contact model; own email comes from the auth session, not this type.
   email?: string | null
-  bio: string | null
+  // A profile-cell field (@@@profile-cell): absent while only the identity cell is held.
+  bio?: string | null
   type?: 'human' | 'agent'
   alias?: string | null
   owner_user_id?: string | null

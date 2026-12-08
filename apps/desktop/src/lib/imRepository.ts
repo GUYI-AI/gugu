@@ -11,7 +11,7 @@ import type {
   GroupSchedulerState,
   MessageItem,
 } from '@gugu/core/shared/types/chat'
-import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
+import { identityFromRow, profileFromRow, type DisplayIdentity, type Identity, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import { assertIdentityClosure } from './identityClosure'
@@ -42,7 +42,8 @@ const storedRosters = new WeakMap<AccountImRepository, Map<string, unknown>>()
 let heldRosterIds: Readonly<Record<string, readonly string[]>> = {}
 const repositoryLog = rendererLogger('im/repository')
 
-export type IdentityRow = LocalImRow & { id: string; value: DisplayIdentity }
+export type IdentityRow = LocalImRow & { id: string; value: Identity }
+export type ProfileRow = LocalImRow & { id: string; value: Profile }
 export type ChatRow = LocalImRow & { id: string; value: ChatItem }
 type ChatRowChanges = { changed: readonly ChatItem[]; deleted: readonly string[] }
 export type MembershipRow = LocalImRow & { chatId: string; identityId: string; value: EntityValue }
@@ -93,6 +94,7 @@ export interface OutboxRecord {
 
 export interface ImRepositorySnapshot {
   identity: readonly IdentityRow[]
+  profile: readonly ProfileRow[]
   chat: readonly ChatRow[]
   membership: readonly MembershipRow[]
   outbox: readonly OutboxRow[]
@@ -135,10 +137,19 @@ function fromTable<S extends ImStoreName, T>(store: S, derive: (rows: ImReposito
   return snapshot => project(snapshot[store], undefined)
 }
 
+// A person as drawn: the identity cell, with the profile cell's fields where one is held (@@@profile-cell). The same two
+// cells give the same object, so an unchanged person stays the object it was (@@@table-selector).
+const withProfile = memoizeByReference((identity: Identity, profile: Profile): DisplayIdentity => ({ ...profile, ...identity }))
+const joinIdentities = memoizeByReference((identities: readonly IdentityRow[], profiles: readonly ProfileRow[]) => {
+  const profileOf = new Map(profiles.map((row) => [row.id, row.value]))
+  return Object.freeze(Object.fromEntries(identities.map((row) => {
+    const profile = profileOf.get(row.id)
+    return [row.id, profile ? withProfile(row.value, profile) : row.value]
+  }))) as Readonly<Record<string, DisplayIdentity>>
+})
+
 export const imSelectors = {
-  identitiesById: fromTable('identity', (rows) => Object.freeze(Object.fromEntries(
-    rows.map((row) => [row.id, row.value]),
-  )) as Readonly<Record<string, DisplayIdentity>>),
+  identitiesById: (snapshot: ImRepositorySnapshot) => joinIdentities(snapshot.identity, snapshot.profile),
   // List order is the projection's (activity, then id); it is sorted here, on a read, not stored per row — a stored
   // position would make one moved conversation rewrite every row below it.
   chats: fromTable('chat', (rows) => rows
@@ -374,6 +385,15 @@ function readTransactionView(key: string, operations: readonly LocalImDbOperatio
   return imSelectors.view(key)(stored)
 }
 
+const identityCells = memoizeByReference((rows: readonly IdentityRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
+const profileCells = memoizeByReference((rows: readonly ProfileRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
+const PROFILE_KEYS = ['bio', 'agent_public', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
+/** The profile cell a value carries: a full read has every profile field (null or not); people[] has none. */
+function profileFields(value: unknown): Profile | null {
+  if (!value || typeof value !== 'object' || !PROFILE_KEYS.every((key) => key in value)) return null
+  return profileFromRow(value)
+}
+
 function createTransaction(accountId: string, operations: LocalImDbOperation[], stored: ImRepositorySnapshot): ImRepositoryTransaction {
   const put = (store: ImStoreName, value: LocalImRow) => operations.push({ type: 'put', store, value })
   const removed = new Set<string>()
@@ -390,16 +410,19 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       const id = value && typeof value === 'object' && 'id' in value ? value.id : undefined
       const previous = typeof id === 'string' ? imSelectors.identitiesById(stored)[id] : undefined
       if (previous && !cleared && !identityWrites.has(previous.id) && replaceEqualDeep(previous, value) === previous) return
-      // An identity the projection already parsed is kept as that object (parsing it again only makes an equal
-      // copy, see @@@one-row-object); a raw row becomes its parsed form.
-      const parsed = displayIdentityFromRow(value)
-      const identity = replaceEqualDeep(value, parsed) === value ? value as DisplayIdentity : parsed
+      // The identity cell, and the profile cell when the value carries one (a full read; people[] carries none). A cell
+      // equal to the stored one is not written: it stays the object it was.
+      const identity = identityFromRow(value)
+      const profile = profileFields(value)
       // Removal is terminal on the server (a removed identity is immutable), so a row without
       // removed_at is an older observation and cannot bring a removed identity back.
       if (!identity.removed_at && (previous?.removed_at || removed.has(identity.id))) return
       if (identity.removed_at) removed.add(identity.id)
       identityWrites.add(identity.id)
-      put('identity', { accountId, id: identity.id, value: identity })
+      const storedIdentity = identityCells(stored.identity, undefined).get(identity.id)
+      if (cleared || replaceEqualDeep(storedIdentity, identity) !== storedIdentity) put('identity', { accountId, id: identity.id, value: identity })
+      const storedProfile = profileCells(stored.profile, undefined).get(identity.id)
+      if (profile && (cleared || replaceEqualDeep(storedProfile, profile) !== storedProfile)) put('profile', { accountId, id: identity.id, value: profile })
     },
     putChat: (id, value) => put('chat', { accountId, id: nonEmpty(id, 'chat.id'), value }),
     putMembership: (chatId, identityId, value) => put('membership', {
@@ -412,7 +435,10 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
     putView: (key, value) => put('view', { accountId, key: nonEmpty(key, 'view.key'), value }),
     putSyncState: (key, value) => put('sync_state', { accountId, key: nonEmpty(key, 'sync_state.key'), value }),
     delete: (store, key) => {
-      if (store === 'identity' && Array.isArray(key) && typeof key[1] === 'string') identityWrites.add(key[1])
+      if (store === 'identity' && Array.isArray(key) && typeof key[1] === 'string') {
+        identityWrites.add(key[1])
+        operations.push({ type: 'delete', store: 'profile', key })
+      }
       operations.push({ type: 'delete', store, key })
     },
   }
