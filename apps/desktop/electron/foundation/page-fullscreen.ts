@@ -30,7 +30,7 @@ function followPage(contents: WebContents): void {
     const win = windowOf(contents)
     if (!win || filledForPage.has(win) || win.isFullScreen()) return
     filledForPage.add(win)
-    win.setFullScreen(true)
+    setTimeout(() => { if (!win.isDestroyed() && filledForPage.has(win)) win.setFullScreen(true) }, 150)
   })
   contents.on('leave-html-full-screen', () => {
     const win = windowOf(contents)
