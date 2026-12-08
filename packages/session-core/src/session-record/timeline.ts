@@ -660,16 +660,16 @@ class RecordTimeline implements SessionTimeline {
     if (before === undefined || (at === 0 && this.stored.count === 0)) return { epoch, turns: [], hasOlder: false };
     let turns = resident.filter((turn) => turn.seq < before);
     let rows = Math.min(this.stored.count, this.rowsBefore(before));
-    let at = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (at < 0 && turns.length < limit && rows > 0) {
+    let found = until === undefined ? -1 : turns.findLastIndex(reached);
+    while (found < 0 && turns.length < limit && rows > 0) {
       const from = Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS;
       const read = (await this.storedTurns(from, rows)).filter((turn) => turn.seq < before);
-      if (until !== undefined) at = read.findLastIndex(reached);
+      if (until !== undefined) found = read.findLastIndex(reached);
       turns = [...read, ...turns];
       rows = from;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
-    const page = turns.slice(at >= 0 ? at : Math.max(0, turns.length - limit));
+    const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
     return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
   }
