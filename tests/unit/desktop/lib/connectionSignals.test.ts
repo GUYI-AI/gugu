@@ -68,13 +68,45 @@ describe('connection signals', () => {
     expect(seen).toEqual(['unknown', 'down', 'unknown', 'up', 'unknown', 'up'])
   })
 
-  it('probes the socket when the link may be back: a heartbeat over an open one, a restart of a closed one', () => {
+  it('on `online` heartbeats an open socket and reconnects a closed one at once; on foreground only heartbeats', () => {
     linkUp()
     setOnline(true)
     expect(realtime.sendHeartbeat).toHaveBeenCalledTimes(1)
     realtime.connected = false
     foreground.listener?.()
+    expect(restart.restartRealtimeSocket).not.toHaveBeenCalled() // a closed socket keeps its clock
+    setOnline(true)
     expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(1)
+  })
+
+  // @@@socket-clock: SPEC §2.3, one retry clock. Before, the library reconnected on its own 1/2/5/10 s, then every 10 s
+  // (24 attempts in a 182 s cut); now 1/2/5/10/30 s, nothing while the OS says offline, and the OS coming back starts over.
+  it('reconnects a closed socket on the one clock, waits while the OS says offline, starts over when it is back', () => {
+    vi.useFakeTimers()
+    try {
+      fire('open') // a clock from an earlier case is answered
+      realtime.connected = false
+      const closes = () => { fire('close') } // every failed attempt closes again
+      restart.restartRealtimeSocket.mockImplementation(closes)
+      fire('close')
+      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 30_000 + 30_000)
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(6)
+      vi.advanceTimersByTime(120_000)
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(10) // 182 s cut: 9 or 10, not 24
+      restart.restartRealtimeSocket.mockClear()
+
+      setOnline(false)
+      vi.advanceTimersByTime(300_000)
+      expect(restart.restartRealtimeSocket).not.toHaveBeenCalled()
+      restart.restartRealtimeSocket.mockImplementation(() => { realtime.connected = true; fire('open') })
+      setOnline(true)
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(300_000)
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(1)
+    } finally {
+      restart.restartRealtimeSocket.mockReset()
+      vi.useRealTimers()
+    }
   })
 
   it('does not reopen a socket on an expired token, nor one nobody subscribed to', () => {

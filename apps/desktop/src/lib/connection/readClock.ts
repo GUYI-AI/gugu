@@ -2,7 +2,8 @@
 // open conversation, an agent's presence) has one per id, so one bad key holds back no other key and no newly joined one.
 //
 // - A failed read goes on its key's clock: 1 / 2 / 5 / 10 / 30 s, then 30 s.
-// - While the link is down a due retry waits (nothing goes into a dead link); the next return runs it.
+// - While the link is down a due retry waits (nothing goes into a dead link); the next return runs it. (The socket's own
+//   clock runs while the link is unknown, the socket being one of the ways the link is found: connectionSignals.ts.)
 // - A push that names a key on its clock does not read it (`waiting`) and does not clear the clock.
 // - Only a return clears clocks (`back`): the channel that feeds these reads stood again, or the link came back. A cleared
 //   clock that was waiting runs its read now.
@@ -20,7 +21,8 @@ export type ReadClock<Key> = {
   stop(): void
 }
 
-export function createReadClock<Key>(read: (key: Key) => void): ReadClock<Key> {
+/** `runs`: whether a due retry may go now (default: the link is up); one that may not waits for `back`. */
+export function createReadClock<Key>(read: (key: Key) => void, runs: () => boolean = linkUp): ReadClock<Key> {
   type Tick = { keys: Set<Key>; timer: ReturnType<typeof setTimeout> }
   const clocks = new Map<Key, { attempt: number; timer: Tick | null; due: boolean }>()
   // Keys that failed together (one batched read) retry together: one timer fires them all in one task, so the reader
@@ -44,7 +46,7 @@ export function createReadClock<Key>(read: (key: Key) => void): ReadClock<Key> {
         const keys = new Set<Key>()
         const formed: Tick = tick = { keys, timer: setTimeout(() => {
           if (forming.get(delay) === formed) forming.delete(delay)
-          const up = linkUp()
+          const up = runs()
           for (const each of keys) {
             const c = clocks.get(each)
             if (!c) continue

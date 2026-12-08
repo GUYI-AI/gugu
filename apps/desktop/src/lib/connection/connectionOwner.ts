@@ -17,8 +17,8 @@
 //   unknown = the socket is not standing and no request has said either since it fell (or since `online`).
 //   Up: everything reads. Unknown: no scheduled read and no retry clock, but a read a person asks for (opening a screen,
 //   returning to the app, opening a conversation) goes once, and its outcome decides. Down: nothing on the sync path acts;
-//   the socket's own reconnect timer and the OS `online` are what end it. No timer of the owner's own probes anything:
-//   the evidence is the reads that go anyway (`noteRequest`, fed by the fetch layer) and the library's reconnect.
+//   the socket clock's reconnects and the OS `online` are what end it. No timer of the owner's own probes anything:
+//   the evidence is the reads that go anyway (`noteRequest`, fed by the fetch layer) and the socket clock's reconnects.
 //
 //   channel (per topic): `stood` (joined on the current socket) | `fell` (errored or closed, or the socket under it went
 //   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no
@@ -29,9 +29,9 @@
 // each of those joins has stood, been refused or timed out. Readers that re-read on a channel standing wait for it
 // (`afterWave`), so a screen reads once per wave, not once per channel (SPEC §2.2 "重读按屏合并").
 //
-// What it does on a signal: `online` or app foreground → run the bound probe now instead of waiting for the socket's next
-// backoff tick (connectionSignals: an open socket gets a heartbeat, so a dead one is found at once; a closed one reconnects
-// at once, unless the token it would join with has expired — then the refreshed token's push opens it, @@@realtime-fresh-token).
+// What it does on a signal: `online` → the bound probe reconnects a closed socket now (its clock starts over); app
+// foreground → the probe sends a heartbeat over an open socket, so one that died while the app slept is found at once.
+// A closed socket is reconnected on the socket clock (connectionSignals.ts), not by the library's own timer.
 //
 // Not its job: reading data, deciding what is viewed or which cells a channel feeds, choosing which topics exist,
 // refreshing the token (the session coordinator), retrying failed reads (the fetch layer's clocks). A request failing
@@ -53,7 +53,7 @@ let socketStanding = true // no socket asked for yet: nothing says down
 let evidence: 'none' | 'answered' | 'failed' = 'none'
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
-let probe: () => void = () => {}
+let probe: (why: 'online' | 'foreground') => void = () => {}
 // Topics the registry holds (joining or joined), the joins of the current wave not yet answered, and who waits for it.
 const held = new Set<string>()
 let wave: Set<string> | null = null
@@ -67,9 +67,15 @@ function settle(): void {
   listeners.forEach((listener) => listener(link))
 }
 
-/** The connection side binds the socket probe (heartbeat over an open socket, reconnect of a closed one). */
-export function bindProbe(next: () => void): void {
+/** The connection side binds the socket probe: `online` (the OS is back: reconnect now) or `foreground` (check an open
+ * socket with a heartbeat). */
+export function bindProbe(next: (why: 'online' | 'foreground') => void): void {
   probe = next
+}
+
+/** The OS's last word on the network (a closed socket is reconnected only while it says online). */
+export function osSaysOnline(): boolean {
+  return osOnline
 }
 
 /** The OS network state: its first reading at install, then each `online` / `offline`. `online` also probes the socket. */
@@ -77,12 +83,12 @@ export function noteOs(online: boolean, { initial = false } = {}): void {
   osOnline = online
   if (online && !initial) evidence = 'none' // what failed before the OS came back says nothing now
   settle()
-  if (online && !initial) probe()
+  if (online && !initial) probe('online')
 }
 
-/** The app came to the foreground: probe the socket now. */
+/** The app came to the foreground: check the socket now (an open one may have died while the app slept). */
 export function noteForeground(): void {
-  probe()
+  probe('foreground')
 }
 
 /** The realtime socket opened or closed; a close fells every channel that stood on it. */

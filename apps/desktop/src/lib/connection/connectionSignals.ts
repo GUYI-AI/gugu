@@ -1,23 +1,39 @@
 // @@@connection-signals — the one place in a renderer document that listens to the raw connectivity signals and feeds
 // them to the connection owner (connectionOwner.ts): the OS `online` / `offline`, the app coming to the foreground, the
-// realtime socket's open / close and heartbeat answers. It also binds the owner's probe to this document's realtime client.
+// realtime socket's open / close and heartbeat answers. It also binds the owner's probe to this document's realtime client,
+// and owns the socket's reconnect clock.
 // Installed once per document at its entry (main.tsx, the embedded session page) before anything reads the link.
 import { dataClient } from '../supabase'
 import { platform } from '../../platform'
 import { rendererLogger } from '../log'
 import { restartRealtimeSocket, realtimeTokenExpired } from '../account/realtimeSessionManager'
-import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteSocket } from './connectionOwner'
+import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteSocket, osSaysOnline } from './connectionOwner'
+import { createReadClock } from './readClock'
 
 const log = rendererLogger('connection/signals')
 let installed = false
 
-/** Probe the socket now: a heartbeat over an open one (finds a dead link at once), a reconnect of a closed one. */
-function probe(): void {
+/** Open the socket again, unless nothing is subscribed (signed out), it is already opening, or the token it would join
+ * with has expired: then the refreshed token's push opens it (@@@realtime-fresh-token). */
+function reconnect(): void {
+  const realtime = dataClient.realtime
+  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting() || realtimeTokenExpired()) return
+  restartRealtimeSocket()
+}
+
+// @@@socket-clock — a closed socket is reconnected on the one retry clock (SPEC §2.3: 1 / 2 / 5 / 10 / 30 s), not by the
+// library's own timer (its reconnectAfterMs is off, supabase.ts). The socket is one of the ways the link is found
+// (§2.2), so the clock runs while the link is unknown; it waits only while the OS says offline, and the OS coming back
+// starts it over with a reconnect at once. An open socket answers it.
+const socketClock = createReadClock<'socket'>(reconnect, osSaysOnline)
+
+/** `online`: reconnect a closed socket now, its clock starting over. `foreground`: a heartbeat over an open socket finds
+ * one that died while the app slept; a closed one keeps its clock. */
+function probe(why: 'online' | 'foreground'): void {
   const realtime = dataClient.realtime
   if (realtime.getChannels().length === 0) return // nothing subscribed (signed out): nothing to bring back
   if (realtime.isConnected()) { void realtime.sendHeartbeat(); return }
-  if (realtime.isConnecting() || realtimeTokenExpired()) return
-  restartRealtimeSocket()
+  if (why === 'online') { socketClock.forget('socket'); reconnect() }
 }
 
 export function installConnectionSignals(): void {
@@ -29,7 +45,7 @@ export function installConnectionSignals(): void {
   window.addEventListener('offline', () => noteOs(false))
   platform.subscribeAppForeground(noteForeground, (error) => log.error({ error }, 'app foreground subscription failed'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
-  callbacks.open.push(['gugu-connection-owner', () => noteSocket('open')])
-  callbacks.close.push(['gugu-connection-owner', () => noteSocket('close')])
+  callbacks.open.push(['gugu-connection-owner', () => { socketClock.answered('socket'); noteSocket('open') }])
+  callbacks.close.push(['gugu-connection-owner', () => { noteSocket('close'); socketClock.failed('socket') }])
   dataClient.realtime.onHeartbeat(noteHeartbeat)
 }

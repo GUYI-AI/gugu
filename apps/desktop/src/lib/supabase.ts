@@ -183,9 +183,13 @@ export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
 const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
 
+// The library never reconnects the socket by itself: the socket clock does (@@@socket-clock, connectionSignals.ts). The
+// timer it would arm is the longest a timer can wait (a larger delay overflows to an immediate one).
+const NEVER_MS = 2_147_483_647
 export const dataClient = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
+  realtime: { reconnectAfterMs: () => NEVER_MS },
 })), mainAccessToken, teamPublishFetch)
 
 export const chatDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
