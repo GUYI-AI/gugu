@@ -104,8 +104,7 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
 const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
 
 /** Findings are kept apart by the record's and the host's shape, as in the state layer. */
-const shapeOf = (v: Variant) => (v.hostDropsAcceptedOnFailure ? ' [host drops an accepted row when the turn fails]' : '')
-  + (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
+const shapeOf = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
 describe('render-verify: the session store between the host and the page', () => {
   console.warn(provenance().line);

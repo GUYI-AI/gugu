@@ -119,9 +119,7 @@ export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean;
   /** The answer is long enough to be folded (「展开全文」): for the reader's fold across the hand-over. */
   longAnswer?: boolean;
   /** Replay only: the answer to an approval drawn as my message (the spec's look, with the message component dev has). */
-  approvalReplyAsMessage?: boolean;
-  /** When the turn fails, the host drops a row it had accepted (it counts it consumed): what the page then has of it. */
-  hostDropsAcceptedOnFailure?: boolean };
+  approvalReplyAsMessage?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -193,7 +191,8 @@ export class World {
       // Queued ones are sent by the host once the agent stops (it holds them already); else the page sends it.
       case 'S': this.mine = this.queue.length ? 'host' : 'sending'; if (this.queue.length) this.receipted = true; return;
       case 'R': this.mine = 'host'; this.receipted = true; return;
-      // The host takes it in at once and the runtime injects it (dc28 12-08 IF1-IF4, Claude: receipt accepted, admission
+      // The host takes it in at once and lists it no more (an accepted row is the agent's: dc28 12-08 IF5, the host's
+      // LifeView at 0.12 s has count 0), and the runtime injects it (dc28 12-08 IF1-IF4, Claude: receipt accepted, admission
       // injected; the raw log has the `prompt` and no echo): the running turn draws it, under its host id. The record has it
       // only once the agent reads it, which this agent never does here.
       case 'I': {
@@ -300,9 +299,9 @@ export class World {
       ...[...this.deliveries].flatMap(([n, row]) => (row === 'queued' ? [{ seq: n, messageId: `msg:0000000${n}-0000-4000-8000-00000000000${n}`, preview: `question ${n}`, text: envelope(n),
         kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.sentAt + n }] : [])),
       // My message once the host has it: being handed to the agent, or failed (resendable in place).
-      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'failed' || (this.mine === 'accepted' && !(this.variant.hostDropsAcceptedOnFailure && this.ending === 'turn_failed')) ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
+      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'failed' ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
         // Queued while the agent works: waiting to be sent, in the queue above the composer (`waits`), not in the conversation.
-        state: this.mine === 'failed' ? 'failed' : this.mine === 'queued' ? 'queued' : this.mine === 'accepted' ? 'accepted' : 'dispatching',
+        state: this.mine === 'failed' ? 'failed' : this.mine === 'queued' ? 'queued' : 'dispatching',
         ...(this.mine === 'queued' ? { waits: true } : this.variant.queued ? {} : { inserted: true }),
         failure: this.mine === 'failed' ? 'send failed' : null, resendable: true, discardable: true, sentAt: this.sentAt + i })) : []),
     ];
@@ -556,7 +555,7 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'w', 'Z'], ['S', 'I']],
   tail: ['H'],
   legal: (path) => path.indexOf('I') < path.indexOf('Z'),
-  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, hostDropsAcceptedOnFailure: true }))],
+  variants: BOTH,
 }, {
   name: 'rewind to before my message',
   lanes: [['T', 'W', 'w', 'E'], ['S', 'R', 'M']],

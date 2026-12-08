@@ -190,7 +190,7 @@
     "name": "插话没读到就失败，消息整条消失",
     "rule": "规则 7：除了回退，出现过的不消失；规则 8：交接只能添",
     "family": "my message taken by the host, the turn fails before the agent reads it",
-    "variant": 4,
+    "variant": 0,
     "string": "T W w S I Z H",
     "saw": "agent 在跑命令时插了一句话，宿主立刻收下，agent 还没读到这一轮就失败了；这句话从对话里整条消失，「取回指令」拿回来的也不是它。",
     "focus": [

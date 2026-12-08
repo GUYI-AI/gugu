@@ -16,7 +16,7 @@ import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER
 const unturned = (id: string) => id.replace(/^(rv-claude:)(?:ref:|rec-turn-)(\d+)(?=:|$)/, '$1turn$2');
 const sameTurn = (page: Seen[], v: Variant): Seen[] => (v.recordNamesTurn ? page : page.map((s) => ({ ...s, id: unturned(s.id), ...(s.paragraph ? { paragraph: unturned(s.paragraph) } : {}) })));
 
-const recordShape = (v: Variant) => (v.hostDropsAcceptedOnFailure ? ' [host drops an accepted row when the turn fails]' : '') + (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
+const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
 describe('render-verify: display messages × timing, exhaustive', () => {
   const code = provenance();
