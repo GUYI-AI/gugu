@@ -77,7 +77,7 @@ beforeEach(() => {
     preview: { chat_id: id, id: `${id}-m1`, created_at: at, preview: `last in ${id}`, seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: `${id}-m1` },
   })))
 })
-const keysetReads = () => calls.filter(call => call.key === 'active_members' && call.columns === 'chat_id').length
+const wholeReads = () => calls.filter(call => call.key === 'rpc:my_list' && !call.ids).length
 const signal = () => new AbortController().signal
 
 /** What the previous run left in the repository: its published rows and their people. */
@@ -129,7 +129,7 @@ describe('warm start adopts the stored list', () => {
     const rows = await projection.advance([{ revision: '10', event: 'friendship_changed', chatId: null, entityId: PEER }], '10', signal())
     expect(rows!.find(row => row.id === 'd-1')).toMatchObject({ peer_user_id: PEER, peer_alias: 'Buddy' })
     expect(rows).toHaveLength(3)
-    expect(keysetReads()).toBe(0)
+    expect(wholeReads()).toBe(0)
   })
 
   it('a stored conversation whose chat and seat an operation reads still gets its list line read (no partial row)', async () => {
@@ -147,7 +147,7 @@ describe('warm start adopts the stored list', () => {
     ], '11', signal())
     expect(rows!.find(row => row.id === 'g-1')!.last_message_preview).toEqual(before.last_message_preview)
     expect(calls.filter(call => call.key === 'rpc:my_list').flatMap(call => call.ids ?? [])).toContain('g-1')
-    expect(keysetReads()).toBe(0)
+    expect(wholeReads()).toBe(0)
   })
 
   it('a stored person is still read when an operation names them', async () => {
@@ -155,7 +155,7 @@ describe('warm start adopts the stored list', () => {
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
     await projection.advance([{ revision: '7', event: 'agent_changed', chatId: null, entityId: PEER }], '9', signal())
     expect(calls.filter(call => call.key === 'identity').flatMap(call => call.ids ?? [])).toContain(PEER)
-    expect(keysetReads()).toBe(0)
+    expect(wholeReads()).toBe(0)
   })
 
   it.each(['personal-delete', 'membership-removed'] as const)('replays %s while the app was closed into authoritative removal facts', async (kind) => {
@@ -181,7 +181,7 @@ describe('warm start adopts the stored list', () => {
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     expect(projection.isConversationDeleted('g-1')).toBe(kind === 'personal-delete')
     expect(projection.isMembershipRevoked('g-1')).toBe(kind === 'membership-removed')
-    expect(keysetReads()).toBe(0)
+    expect(wholeReads()).toBe(0)
   })
 
   it('does not invent a removal fact for a stale layout id absent from the stored snapshot', async () => {
@@ -229,10 +229,11 @@ describe('warm start adopts the stored list', () => {
     expect(projection.current().map(row => row.id)).toContain('g-1')
   })
 
-  it('without a whole stored list it takes the keyset read', async () => {
+  it('without a whole stored list it reads the whole list once: no key set, no member rows, no aliases', async () => {
     const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
     expect(await projection.hydrate('9', signal())).toHaveLength(3)
-    expect(keysetReads()).toBe(1)
+    expect(wholeReads()).toBe(1)
+    expect(calls.filter(call => call.key !== 'rpc:my_list' && call.key !== 'identity')).toEqual([])
   })
 })
 

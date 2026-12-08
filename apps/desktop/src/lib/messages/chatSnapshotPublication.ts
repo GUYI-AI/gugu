@@ -18,7 +18,7 @@ function readCompleteCachedChats(repository: AccountImRepository): ChatItem[] {
 
 /**
  * The stored list and its people when it is a whole list (see @@@durable-snapshot). Null when a row lacks its people,
- * or when nothing is stored: an empty table cannot tell "no conversations" from "not written", and the keyset read
+ * or when nothing is stored: an empty table cannot tell "no conversations" from "not written", and the whole-list read
  * that settles it costs one request.
  */
 export function readDurableList(repository: AccountImRepository): { rows: ChatItem[]; identities: DisplayIdentity[] } | null {

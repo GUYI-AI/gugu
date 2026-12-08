@@ -5,8 +5,8 @@
 // (spec I7)。其它组件只读 `subscribe` 出来的 ChatItem[]。
 //
 // 快照与增量走**同一条**取数路径,区别只在这一轮的键从哪来(spec「输入」):
-// - **快照**(`hydrate`)= 一次「哪些会话属于我」的读拿到键集合(那不是某个实体的值,是键集合本身),
-//   然后走同一套族读与 assemble ⇒ 2 波。
+// - **快照**(`hydrate`)= 一次整表读(my_list 不带 id,@@@whole-list)填满列表的格,
+//   行里点名而缓存里没有的(人)再走同一套族读 ⇒ ≤2 波。
 // - **增量**(`advance`)= journal 命名哪个实体就只读那个实体 ⇒ ≤2 波实体读(I5)。
 //   预览里有块引用时,另读一次引用说明(有上界,走看的人自己的 RLS),发数与波数照记进同一本账。
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
@@ -118,8 +118,8 @@ type ChatProjectionLedgerEntry = {
 
 export type ChatProjection = {
   /**
-   * 快照:先采用本地已存的列表(@@@durable-snapshot,零发);本地没有完整列表时才一次「哪些会话属于我」的读
-   * → 键集合 → **与增量同一套**族读与 assemble ⇒ 2 波。快照成立之后再调只返回当前行,追新是 journal 的事。
+   * 快照:先采用本地已存的列表(@@@durable-snapshot,零发);本地没有完整列表时才一次整表读(@@@whole-list)
+   * → 缺的人走**与增量同一套**族读与 assemble ⇒ ≤2 波。快照成立之后再调只返回当前行,追新是 journal 的事。
    * 没有第二条拉取路(I7),也没有第二份装配逻辑。
    */
   hydrate: (cursor: string, signal: AbortSignal) => Promise<ChatItem[]>
@@ -304,14 +304,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   let tail: Promise<unknown> = Promise.resolve()
   /**
    * 已建立**完整快照**的游标(null = 一次都没成功过)。它是快照那一路的新鲜度戳:
-   * 同一游标上再 hydrate 一次是重放 ⇒ 一发都不打;而 null 意味着「键集合本身都还没读到」,
+   * 同一游标上再 hydrate 一次是重放 ⇒ 一发都不打;而 null 意味着「整表还没读到」,
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
   let snapshotAt: string | null = null
   // @@@list-read-clock — the list's reads have the one retry clock (SPEC §2.3): a key whose read failed waits on its clock
   // (1/2/5/10/30 s; nothing while the link is down) and is left out of every wave until the clock runs it, so a push that
-  // names it does not read it again; one bad key holds back no other key. The whole-list read (the snapshot's key set) has
-  // a clock of its own. Clocks clear only when a channel feeding the list stands again (`user:<me>`, a group head).
+  // names it does not read it again; one bad key holds back no other key. The whole-list read has a clock of its own. Clocks clear only when a channel feeding the list stands again (`user:<me>`, a group head).
   let retrigger: () => void = () => {}
   const listClock = createReadClock<EntityKey>(() => retrigger())
   const snapshotClock = createReadClock<'snapshot'>(() => retrigger())
@@ -319,8 +318,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   /**
    * @@@durable-snapshot — the stored list IS a snapshot at the committed cursor: every operation up to it was either
    * published into those rows before the inbox acknowledged it, or still waits in the inbox and is replayed into
-   * `advance`. So the warm start adopts it and only drains `sync_since`; the keyset read is for a list that was never
-   * stored. Its rows are published rows, not cells: a conversation the journal touches is read whole before it is
+   * `advance`. So the warm start adopts it and only drains `sync_since`; the whole-list read is for a list that was
+   * never stored. Its rows are published rows, not cells: a conversation the journal touches is read whole before it is
    * re-assembled (`incompleteTouched`). Stored people enter as cells stamped STORED_VALUE_STAMP — a known value whose
    * freshness is unknown, so any operation naming one still reads it.
    */
@@ -363,7 +362,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * identity cell holds the whole DisplayIdentity, so a peer is still read by the identity reader.
    */
   const readListRows = async (
-    ids: readonly string[], signal: AbortSignal, onReferenceRead: Parameters<FamilyReader>[2], alongside: Parameters<FamilyReader>[3],
+    ids: readonly string[] | null, signal: AbortSignal, onReferenceRead: Parameters<FamilyReader>[2], alongside: Parameters<FamilyReader>[3],
   ): Promise<Map<string, unknown>> => {
     const answer = await readMyList(ids, signal)
     const previews = await previewValues(answer.rows.map(row => row.preview ? { ...row.preview, chat_id: row.id } : null), signal, () => onReferenceRead())
@@ -378,7 +377,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
       if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
     }
-    return indexExact(ids, byChat)
+    return ids ? indexExact(ids, byChat) : byChat
   }
 
   const readers: Record<EntityFamily, FamilyReader> = {
@@ -470,7 +469,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     context: { trigger: string[]; from: string; requests?: number },
   ): Promise<{ requests: number; keys: EntityKey[] }> => {
     const startedAt = Date.now()
-    const requestsByFamily: Record<string, number> = { ...(context.requests ? { keyset: context.requests } : {}) }
+    const requestsByFamily: Record<string, number> = { ...(context.requests ? { list: context.requests } : {}) }
     let requests = context.requests ?? 0
     let waves = 0
     const dirtyAtEntry = planner.dirty.size
@@ -579,46 +578,45 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   }
 
   /**
-   * 快照的键集合:一次「我的、已发布进收件箱的成员行」的读 —— 那不是某个实体的值,是键集合本身。
-   * `inbox_published_at is not null` 是 conversation-data 的既有不变量:没发布的会话不进列表。
-   * 键走 `observeKeys` 入脏,与增量共用同一个新鲜度闸(已新鲜的键不入脏 ⇒ 同一游标上重放免费)。
+   * @@@whole-list — the whole list in one read (no ids): every row it lists fills its cells at once (@@@list-line), and a
+   * conversation whose line this owner holds but the answer does not list is not in my list now (SPEC §2.1): its line
+   * becomes a tombstone. What the rows name and the cache lacks (people) is left dirty for the waves after it.
    */
-  const observeSnapshotKeys = async (cursor: string, signal: AbortSignal): Promise<void> => {
-    const { data, error } = await chatDb.from('active_members')
-      .select('chat_id').eq('user_id', viewerId).not('inbox_published_at', 'is', null).abortSignal(readerSignal('list', signal))
-    if (error) throw new Error(error.message)
-    const chatIds = [...new Set((data ?? []).map((row) => String((row as { chat_id: unknown }).chat_id)))]
-    const keys: EntityKey[] = []
-    // The line read carries the conversation, my seat, the aliases and the peer (@@@list-line).
-    for (const chatId of chatIds) keys.push(entityKey('line', chatId))
-    // ❌ 不在这里点名 identity(viewerId):闭包本来就会补它,那时它与对端身份**合成同一发**。
-    // 提前点名只会让 identity 族被读两次(两波各一次)—— 波数没变,发数白多一个。
-    planner = observeKeys(planner, cache, keys, cursor)
+  const readWholeList = async (cursor: string, signal: AbortSignal): Promise<void> => {
+    const carried: CarriedRead[] = []
+    const lines = await readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value]))
+    for (const key of cache.keys()) {
+      const { family, id } = splitKey(key)
+      if (family === 'line' && !lines.has(id)) lines.set(id, null)
+    }
+    const { cells, settled } = projectionWaveCells([['line', lines]], carried, cursor)
+    merge(cells)
+    planner = observeKeys(planner, cache, missingDependencies(cache, viewerId, settled), cursor)
   }
 
   const startBatch = async (): Promise<ChatItem[] | null> => {
     const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
     open = null // 开跑即关批
-    // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
-    // The key-set read on its clock: this batch reads only what it already knows (@@@list-read-clock).
+    // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连整表那一读都不必发。
+    // The whole-list read on its clock: this batch reads only what it already knows (@@@list-read-clock).
     const isSnapshot = wantsSnapshot && snapshotAt === null && !snapshotClock.waiting('snapshot')
     const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
-    let keysetRequests = 0
+    let listRequests = 0
     if (isSnapshot) {
       try {
-        await observeSnapshotKeys(batch.head, batchSignal)
+        await readWholeList(batch.head, batchSignal)
       } catch (error) {
         if (!batchSignal.aborted) snapshotClock.failed('snapshot')
         throw error
       }
       snapshotClock.answered('snapshot')
-      keysetRequests = 1
+      listRequests = 1
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
       log.info({ trigger, head: batch.head }, 'chat projection wake covered')
       return null
     }
-    const { keys } = await runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: keysetRequests })
+    const { keys } = await runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: listRequests })
     // #2548 a group read as archived leaves the list below; say so first, for whoever lists it from another source.
     for (const key of keys) {
       if (!key.startsWith('chat:')) continue
