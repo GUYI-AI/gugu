@@ -49,7 +49,7 @@ it('ticking a friend in the Share sheet opened from the phone profile card keeps
   await expect.element(friend).toBeVisible()
   await friend.click()
   await expect.poll(() => document.querySelector('[data-profile-member-id="my-agent"]') !== null, { timeout: 1000 }).toBe(true)
-  await expect.element(page.getByText('林知夏', { exact: true })).toBeVisible()
+  await expect.element(page.getByRole('listbox').getByText('林知夏', { exact: true })).toBeVisible()
   const row = document.querySelector('[data-share-contact="alice"], [data-pick-row="alice"]')!
   expect(row.getAttribute('aria-pressed') ?? row.getAttribute('aria-selected')).toBe('true')
 })
