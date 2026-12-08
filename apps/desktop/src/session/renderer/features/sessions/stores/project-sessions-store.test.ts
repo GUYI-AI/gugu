@@ -288,6 +288,18 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  it('says why terminals could not be read back and reads them again on retry', async () => {
+    mocks.getTerminalsForSession.mockRejectedValueOnce(new Error('暂时无法连接「Linux 2」。')).mockResolvedValueOnce([]);
+    const terminals = new TerminalManagerStore('project-1', 'session-0');
+    await vi.waitFor(() => expect(terminals.failure('terminal-1')).toBe('暂时无法连接「Linux 2」。'));
+
+    terminals.retry('terminal-1');
+    await vi.waitFor(() => expect(terminals.isLoaded).toBe(true));
+    expect(terminals.failure('terminal-1')).toBeNull();
+    expect(mocks.getTerminalsForSession).toHaveBeenCalledTimes(2);
+    terminals.dispose();
+  });
+
   it('accepts a main-process session creation exactly once', () => {
     const manager = makeSessionManager();
     const session = makeSession();
