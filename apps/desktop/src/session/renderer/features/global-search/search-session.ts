@@ -30,7 +30,8 @@ let session = EMPTY
 const listeners = new Set<() => void>()
 
 export function updateSearchSession(change: Partial<SearchSession>): void {
-  session = { ...session, ...((change.text !== undefined || change.chips) && { throughSeq: undefined }), ...change }
+  session = { ...session, ...change }
+  if (change.throughSeq === undefined && (change.text !== undefined || change.chips)) delete session.throughSeq
   for (const listener of listeners) listener()
 }
 

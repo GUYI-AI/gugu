@@ -298,6 +298,9 @@ describe('global search panel', () => {
     const open = vi.spyOn(commandRegistry, 'dispatch').mockReturnValue(true)
     try {
       await act(async () => searchStarredMessage(list[101]!))
+      await act(async () => {
+        await Promise.all(replicaClient.getQueryCache().findAll({ queryKey: ['messageSearch'] }).map(query => query.promise))
+      })
       await settle()
       expect(open).toHaveBeenCalledWith('app.searchPanel')
       expect(latestSession).toMatchObject({ text: '', selectedId: `m:${list[101]!.id}`, chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] })

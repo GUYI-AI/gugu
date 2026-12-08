@@ -209,7 +209,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const options = { keepPrevious: throughSeq === undefined }
   const fromId = from?.userId ?? null, starred = kinds.includes('starred')
   const kindsAsked = kinds.filter((kind) => kind !== 'starred').sort()
-  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked, throughSeq] : null, options)
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked, ...(throughSeq === undefined ? [] : [throughSeq] as const)] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
