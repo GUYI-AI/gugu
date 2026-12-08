@@ -108,8 +108,9 @@ function snapshot(host: HTMLElement): string[] {
 }
 
 async function drawn(host: HTMLElement) {
-  await until('code highlighted, math typeset, table drawn', () =>
+  await until('code highlighted, math typeset, table drawn, link icons settled', () =>
     host.querySelector('.katex-display') !== null && host.querySelector('table') !== null
+    && [...host.querySelectorAll<HTMLImageElement>('.gg-md-link-icon img')].every((img) => img.naturalWidth > 0 || img.closest('[data-failed]'))
     && [...host.querySelectorAll('pre code span')].some((span) => (span as HTMLElement).style.cssText.includes('shiki')));
   await new Promise((resolve) => setTimeout(resolve, 300));
 }
