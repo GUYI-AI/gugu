@@ -30,6 +30,7 @@ describe('custom model Fast', () => {
     expect(draftFastMode({ ...draft, customSupported: false })).toBeUndefined();
     expect(draftFastMode(draft)).toBeUndefined();
   });
+});
 
 describe('native Fast on a create draft', () => {
   const capabilities = { acp: { kind: 'supported', liveSettings: { fast: { channel: 'acp-config-option', ack: 'echo' } } } } as never;
