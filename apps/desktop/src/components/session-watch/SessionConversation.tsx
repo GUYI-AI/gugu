@@ -32,6 +32,8 @@ import { SessionTranscriptView } from '@/components/assistant-ui/session-transcr
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
+import { registerPastedScreenshot } from '@/lib/pastedScreenshot'
+import { sendsCompressed } from '@/lib/files/compressImage'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
@@ -295,8 +297,9 @@ function useSessionAttachmentUploads(
 function sessionAttachmentActions({ attachmentsRef, fileSelection, setAttachments }: AttachmentState,
   uploads: SessionUploads, mobile: boolean,
 ) {
-  const addFiles = (files: File[]) => {
+  const addFiles = (files: File[], source?: 'paste' | 'drop') => {
     for (const { id, file } of fileSelection.choose(files)) {
+      if (sendsCompressed('agent', source)) registerPastedScreenshot(file)
       void uploads.add({ id, name: file.name, kind: file.type.startsWith('image/') ? 'image' : 'file', mimeType: file.type, hasLocalPreview: mobile }, file)
     }
   }

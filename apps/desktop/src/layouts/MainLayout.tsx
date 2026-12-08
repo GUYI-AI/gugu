@@ -632,11 +632,14 @@ function openAgentDraftFromContacts({
   setWatchCreateRequest: SetState<number>
 }): void {
   if (mobile) {
-    const from = shellTab.under()
-    if (from !== 'tasks') setWatchParentTab(from)
-    setWatchCreateFromCurrentRoute(from === 'tasks')
-    setActiveTab('tasks')
-    setWatchCreateRequest((n) => n + 1)
+    // One navigation: the layer opens already on its create page (AgentWatchPage consumes the request while rendering).
+    navigateMobile(() => {
+      const from = shellTab.under()
+      if (from !== 'tasks') setWatchParentTab(from)
+      setWatchCreateFromCurrentRoute(from === 'tasks')
+      setActiveTab('tasks')
+      setWatchCreateRequest((n) => n + 1)
+    }, 'push')
     return
   }
   setActiveTab('tasks')

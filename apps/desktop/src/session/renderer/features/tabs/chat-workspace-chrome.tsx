@@ -212,8 +212,9 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
-      {/* Only while the tools are shown: hidden, they are on their way off and the buttons are already the header's. */}
-      {divided && !toolsFirst && mode === 'split' && actionRow}
+      {/* Only while the tools are shown: hidden, they are on their way off and the buttons are already the header's.
+          A narrow split's one shared strip ends with them too: no other row is drawn there. */}
+      {(divided && !toolsFirst || sharedStrip) && mode === 'split' && actionRow}
     </div>
   );
   return (

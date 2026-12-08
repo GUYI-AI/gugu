@@ -22,7 +22,7 @@
    multiline text widths stay equal when the paperclip moves sides. */
 [data-slot='composer'][data-phone-capsule][data-voice-enabled]:not([data-voice-recording]) { --phone-composer-voice-gutter: 42px; }
 [data-slot='composer'][data-phone-capsule][data-voice-recording] [data-slot='composer-input'] {
-  grid-row: 3; border-radius: 24px 24px 0 0; padding: 14px 18px 0; min-height: 48px; max-height: 208px;
+  grid-row: 3; border-radius: 24px 24px 0 0; padding: 0 18px; border-block-width: 14px 0; min-height: 48px; max-height: 208px;
 }
 [data-slot='composer'][data-phone-capsule] [data-slot='composer-voice-row'] {
   grid-row: 4; grid-column: 1 / -1; border-radius: 0 0 24px 24px; background: var(--muted); padding: 8px 10px 11px;

@@ -3,6 +3,7 @@ import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { agentFolderChat } from '@/lib/sessionConversation';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
+import { sendsCompressed } from '@/lib/files/compressImage';
 import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { formatBytes } from '@renderer/utils/formatBytes';
@@ -36,7 +37,6 @@ export function useComposerAttachments(store: AcpChatStore, translate: Translate
   // 图片与文件同一条:贴上来就放进这个 agent 的文件夹(agentFolderChat:出生群,否则私聊),进度在 chip 上,这一轮带着它们发出去(P3)。
   // 私聊是 ensureAgentAddress 当场备好的那个:刚开出来的私聊,目录要到下一次列出才写上。
   const fileUploads = useComposerFileUploads({
-    screenshots: true,
     to: async () => {
       const owner = getRendererSession()?.user.id;
       if (!owner) throw new Error('attachments: not signed in');
@@ -75,7 +75,7 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
           kind: isImage ? 'image' : 'file',
           mimeType: file.type,
         };
-        if (source === 'paste') registerPastedScreenshot(file);
+        if (sendsCompressed('agent', source)) registerPastedScreenshot(file);
         void fileUploads.add(chip, file);
         if (!isImage) {
           // 文本类附件的内容在入列时读一份,chip 点开看的就是它(#5269)。
