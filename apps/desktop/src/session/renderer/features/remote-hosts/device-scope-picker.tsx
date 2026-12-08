@@ -14,8 +14,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
 import type { DeviceScopeNotice } from './device-scope-notice';
-import { isSshAttention } from './connection-status';
-import { headerConnectionState } from './header-connection-state';
+import { headerConnectionState, headerConnectionWord } from './header-connection-state';
 import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
@@ -93,7 +92,7 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
   return (
     <ConnectionStatus
       state={state}
-      word={isSshAttention(connection) ? translate(`remoteHost.ssh.${connection}`) : undefined}
+      word={headerConnectionWord(connection, translate)}
       lastSeenAt={device.lastSeenAt}
       subject={withName ? device.label : null}
       detail={detail}

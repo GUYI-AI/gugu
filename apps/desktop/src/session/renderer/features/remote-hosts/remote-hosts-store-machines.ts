@@ -6,6 +6,8 @@ import type { SessionHostClient } from '@shared/lib/ipc/session-host-client';
 import type { MachineLinkState } from '@renderer/lib/machine-clients';
 import type { DisplayIdentity } from '@/lib/displayIdentity';
 import { pickableWorkDevices, remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { serverUpdateStaleMs } from '@gugu/core/cloud/serverMachineHealth';
+import type { DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import { hostConnectionState, type HostConnectionState } from './connection-status';
 
 const REMOTE_PREFIX = 'remote:';
@@ -127,18 +129,22 @@ export function dialsAfter(dials: number, previous: MachineLinkState | null, lin
 export function machineConnectionState(
   state: Pick<RemoteHostState, 'device' | 'link' | 'synced'>,
   /** #7199 这一端正在叫醒它 / 叫醒没成(只对云电脑有)。 */
-  wake: CloudWake['status'] | null = null
+  wake: CloudWake['status'] | null,
+  /** Server clock (`serverNow()`): `lastSeenAt` is stamped by the backend. */
+  nowMs: number
 ): HostConnectionState {
   // 远程 SSH 的机器太旧:设备连接那一格说得更具体(正在替它升级 / 没升成),先看它。
   const ssh = state.device.sshLink;
   const desktopTooOld = state.device.notices?.some(notice => notice.kind === 'desktop-too-old');
   const versionMismatch = desktopTooOld || state.device.notices?.some(notice => notice.kind === 'server-too-old');
+  // Any other machine updates itself and says so in its heartbeat: the same states as an SSH machine.
+  // Its update cannot fix a desktop that is the older side.
+  const update = ssh || desktopTooOld ? undefined : reportedServerUpdate(state.device, nowMs);
   if ((state.link === 'tooOld' || versionMismatch) && !ssh) {
-    // Any other machine updates itself and says so in its heartbeat: the same states as an SSH machine, ❌ "too old".
-    // Its update cannot fix a desktop that is the older side.
-    const update = desktopTooOld ? undefined : state.device.serverUpdate?.state;
     return update === 'downloading' || update === 'switching' ? 'updating' : update === 'failed' ? 'update-failed' : 'outdated';
   }
+  // Switching packages drops its line and its row reads offline until the new version is up: updating, ❌ "offline".
+  if (update === 'switching' && state.link !== 'open') return 'updating';
   // 线没通就是在连:不管这一刻是在拨(connecting)还是在等下一次退避(closed)。只看 closed 的话,连上过的机器断了之后,
   // 每一次重连在飞的那几秒会读成「已连接」,再一失败又翻回「重连中」,直到心跳租约过期才停(#137)。
   const attempting = state.link === 'connecting' || state.link === 'closed';
@@ -151,4 +157,17 @@ export function machineConnectionState(
     wake: state.device.cloudComputer ? wake : null,
     linkUnknown: state.device.linkUnknown === true,
   });
+}
+
+/**
+ * The update a machine's heartbeat reports, while that report is still true. A machine that is online keeps writing
+ * it (and drops a stale one itself); one that went offline last said it at `lastSeenAt`, so the report lasts as long
+ * as the server would keep it (`serverUpdateStaleMs`) from that heartbeat. A machine that died mid-update then reads
+ * offline, ❌ "updating" forever.
+ */
+function reportedServerUpdate(device: RemoteHostDevice, nowMs: number): DeviceServerUpdate['state'] | undefined {
+  const update = device.serverUpdate?.state;
+  if (!update || update === 'idle') return undefined;
+  if (device.isOnline || !device.lastSeenAt) return update;
+  return nowMs - Date.parse(device.lastSeenAt) <= serverUpdateStaleMs(update) ? update : undefined;
 }

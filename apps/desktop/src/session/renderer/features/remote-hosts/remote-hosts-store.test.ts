@@ -11,9 +11,11 @@ import {
   dialsAfter,
   isRemoteKey,
   linkNeedsReopen,
-  machineConnectionState,
+  machineConnectionState as machineConnectionStateAt,
   remoteSessionKey,
 } from './remote-hosts-store';
+
+const machineConnectionState = (state: Parameters<typeof machineConnectionStateAt>[0]) => machineConnectionStateAt(state, null, Date.now());
 
 const device = (overrides: Partial<RemoteHostDevice> = {}): RemoteHostDevice => ({
   id: 'dev-1',
