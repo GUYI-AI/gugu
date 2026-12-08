@@ -569,7 +569,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
   try {
     const found = await resolveAttachmentPackage(args, phonePackageReads)
     // The person behind the publisher the server vouches for (an agent's owner): who published these bytes (app-identity.ts).
-    const publisher = await publisherOf(async (id) => (await readDisplayIdentities([id]))[0] ?? null, found.publisher)
+    const publisher = await publisherOf(async (id) => (await readDisplayIdentities([id], 'app-publisher'))[0] ?? null, found.publisher)
     await writable()
     // 摩擦单 F66: nobody clicked, and it could be no update of an App here — not downloaded.
     if (args.unasked && !couldUpdateUnasked(publisher.id, Object.keys(index.installed).flatMap((id) => installedHere(id) ?? []))) {

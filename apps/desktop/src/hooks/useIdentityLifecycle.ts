@@ -38,7 +38,7 @@ export function useIdentityLifecycle(userId: string | null | undefined, getRepos
       if (id !== null && !known.has(id)) return
       const ids = id === null ? [...known] : [id]
       await Promise.all([
-        readDisplayIdentities(ids).then(rows => { if (active) return repository.putIdentities(rows) }),
+        readDisplayIdentities(ids, 'identity-lifecycle').then(rows => { if (active) return repository.putIdentities(rows) }),
         refreshObservedAgentPresence(ids),
         ...(id === null ? [] : [reloadRef.current()]),
       ])

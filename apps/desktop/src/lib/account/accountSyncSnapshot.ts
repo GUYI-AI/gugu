@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { readerSignal } from '../readLedger'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from '../chatProjectionAlgebra'
 import { lineValue, membershipValue } from '../chatProjection'
@@ -80,7 +81,7 @@ export async function commitAccountSnapshot(repository: AccountImRepository, sig
   // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
   // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
   // migration): then this call takes no argument.
-  const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(signal)
+  const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(readerSignal('account-snapshot', signal))
     .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
   if (!signal.aborted) noteBackendAnswer(!error)
   if (error) throw error

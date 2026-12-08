@@ -2,20 +2,23 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { currentAuthSessionSignal } from './authSessionLoss'
 import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
 import { identityDb } from './supabase'
+import { readerSignal } from './readLedger'
 export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, agent_public, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
 async function readActiveDisplayIdentities(query: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<DisplayIdentity[]> {
   const { data, error } = await query
   if (error) throw new Error(error.message)
   return (data ?? []).map(displayIdentityFromRow)
 }
-export async function readDisplayIdentities(ids: readonly string[], signal: AbortSignal = currentAuthSessionSignal()): Promise<DisplayIdentity[]> {
-  const rows = await fetchInChunks([...new Set(ids.filter(Boolean))], async (chunk) => { const { data, error } = await identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).in('id', chunk).abortSignal(signal); if (error) throw new Error(error.message); return data ?? [] })
+/** `reader`: who needs these identities (`@@@read-ledger`). */
+export async function readDisplayIdentities(ids: readonly string[], reader: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<DisplayIdentity[]> {
+  const tagged = readerSignal(reader, signal)
+  const rows = await fetchInChunks([...new Set(ids.filter(Boolean))], async (chunk) => { const { data, error } = await identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).in('id', chunk).abortSignal(tagged); if (error) throw new Error(error.message); return data ?? [] })
   return rows.map(displayIdentityFromRow)
 }
-export async function readRequiredDisplayIdentities(ids: readonly string[]): Promise<DisplayIdentity[]> {
+export async function readRequiredDisplayIdentities(ids: readonly string[], reader: string): Promise<DisplayIdentity[]> {
   if (ids.some((id) => typeof id !== 'string' || id.trim() === '')) throw new Error('Canonical identity candidate has no id')
   const required = [...new Set(ids)]
-  const identities = await readDisplayIdentities(required)
+  const identities = await readDisplayIdentities(required, reader)
   const byId = new Map(identities.map((identity) => [identity.id, identity]))
   return required.map((id) => { const identity = byId.get(id); if (!identity) throw new Error(`Canonical identity ${id} was not returned`); return identity })
 }

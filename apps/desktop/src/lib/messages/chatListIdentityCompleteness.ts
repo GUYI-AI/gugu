@@ -13,7 +13,7 @@ export async function readChatListIdentities(
   let identities: Awaited<ReturnType<typeof readDisplayIdentities>> = []
   for (let attempt = 0; attempt < 10; attempt += 1) {
     signal.throwIfAborted()
-    identities = await readDisplayIdentities(required, signal)
+    identities = await readDisplayIdentities(required, 'list', signal)
     if (hasCompleteChatListIdentities(required, identities)) return identities
     if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1_000))
   }

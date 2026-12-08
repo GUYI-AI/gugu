@@ -13,6 +13,7 @@
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
 import { readListMemberships } from './readListMemberships'
+import { readerSignal } from '../readLedger'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -349,7 +350,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     chat: async (ids, signal) => {
       const { data, error } = await chatDb.from('chats')
         .select('id, public_id, kind, status, name, avatar_url, created_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
-        .in('id', [...ids]).abortSignal(signal)
+        .in('id', [...ids]).abortSignal(readerSignal('list', signal))
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
       return indexBy(ids, found, (row) => row.id)
@@ -358,7 +359,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
       const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
       const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const found = await readListMemberships(chatIds, signal, depth => onExtraRead('membership', depth))
+      const found = await readListMemberships(chatIds, readerSignal('list', signal), depth => onExtraRead('membership', depth))
       const byKey = new Map<string, unknown>()
       for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
       // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
@@ -370,7 +371,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // 身份格里存**完整** DisplayIdentity —— applyFetchedChatList 与各处 identity selector
       // 消费的是那整行;只存 {id,name} 会让「有身份」与「能显示」错开(#4314 的 name='' 陷阱)。
       const before = new Map(ids.map(id => [id, held?.identity(id)]))
-      const found = await readDisplayIdentities([...ids], signal)
+      const found = await readDisplayIdentities([...ids], 'list', signal)
       const byId = new Map<string, unknown>()
       for (const identity of found) {
         const value = shareObject(held?.identity(identity.id), identity)
@@ -383,7 +384,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
       // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
       // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(readerSignal('list', signal))
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
       const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
@@ -399,7 +400,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
     override: async (ids, signal) => {
       const { data, error } = await identityDb.from('contact_overrides')
-        .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(signal)
+        .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(readerSignal('list', signal))
       if (error) throw new Error(error.message)
       const byId = new Map<string, unknown>()
       for (const row of (data ?? []) as Array<{ target_kind: string; target_id: string; alias: string | null }>) {
@@ -545,7 +546,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    */
   const observeSnapshotKeys = async (cursor: string, signal: AbortSignal): Promise<void> => {
     const { data, error } = await chatDb.from('active_members')
-      .select('chat_id').eq('user_id', viewerId).not('inbox_published_at', 'is', null).abortSignal(signal)
+      .select('chat_id').eq('user_id', viewerId).not('inbox_published_at', 'is', null).abortSignal(readerSignal('list', signal))
     if (error) throw new Error(error.message)
     const chatIds = [...new Set((data ?? []).map((row) => String((row as { chat_id: unknown }).chat_id)))]
     const keys: EntityKey[] = []

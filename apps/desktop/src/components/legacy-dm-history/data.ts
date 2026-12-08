@@ -32,7 +32,7 @@ async function identify(rows: readonly DmRow[], scope: LegacyDmScope): Promise<L
   }));
   const peerIds = rows.flatMap(row => row.members.map(member => member.user_id)).filter(id => id !== scope.ownerUserId);
   const [identities, markers] = await Promise.all([
-    readDisplayIdentities(peerIds, signal),
+    readDisplayIdentities(peerIds, 'legacy-dm-history', signal),
     identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID }).abortSignal(signal),
   ]);
   if (markers.error) throw new Error(markers.error.message);

@@ -160,7 +160,7 @@ export const files = createAppFiles({
     [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   // Who people are, read the way the rest of this page reads them (the IM's one identity reader).
   identities: async (_token, ids) =>
-    (await readDisplayIdentities(ids)).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),
+    (await readDisplayIdentities(ids, 'app-host')).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),
   // Drawn here, as this page draws every face.
   faces: memberFaces,
   filesUrl: rendererFileServiceUrl,

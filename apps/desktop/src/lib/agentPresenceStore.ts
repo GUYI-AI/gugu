@@ -34,6 +34,7 @@ import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agentStatus'
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
 import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
+import { readerSignal } from './readLedger'
 
 /**
  * 本机宿主按 agent 的流里这个 agent 的那一条(spec agent-status-writer「宿主按 agent 的流」):这台机器就是它的
@@ -135,7 +136,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
       entry.dirty = false
       notify(entry)
     }
-    if (ctx.currentUserId) void fetchSnapshot(entry)
+    if (ctx.currentUserId) void fetchSnapshot(entry, 'presence.account-switch')
   }
 }
 
@@ -153,7 +154,7 @@ export async function refreshObservedAgentPresence(agentUserIds: readonly string
     if (entry.snapshotPromise) await entry.snapshotPromise
     if (accountContext.currentUserId !== owner || entries.get(id) !== entry) return
     if (entry.listeners.size === 0) entry.dirty = true
-    else await fetchSnapshot(entry, true)
+    else await fetchSnapshot(entry, 'presence.changed', true)
   }))
 }
 
@@ -222,7 +223,7 @@ async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise
     if (!entry || !entry.state.error) return
     if (entry.listeners.size === 0) entry.dirty = true
     // 还是看不到也是正常的答案(另一个成员挪了读水位),照旧记在这一条上,❌ 当成修订失败抛出去。
-    else await fetchSnapshot(entry)
+    else await fetchSnapshot(entry, 'presence.unseen-members')
   }))
 }
 
@@ -234,7 +235,7 @@ async function rereadAllAgentPresence(): Promise<void> {
   await Promise.all([...entries.values()].map((entry) => {
     if (entry.listeners.size === 0) { entry.dirty = true; return undefined }
     // A failed read stays on its entry (as a mount's does): an agent this account cannot see is an answer, not a retry.
-    return fetchSnapshot(entry)
+    return fetchSnapshot(entry, 'presence.reread-all')
   }))
 }
 
@@ -265,7 +266,7 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   if (!entry || sameLocal(entry.local, local)) return
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
-  if (bindingChanged && entry.holding !== null) void fetchSnapshot(entry)
+  if (bindingChanged && entry.holding !== null) void fetchSnapshot(entry, 'presence.local-binding')
   const projected = projectState(entry.state, Date.now(), entry.local, entry.holding)
   if (projected === entry.state) return
   entry.state = projected
@@ -361,7 +362,7 @@ export function prewarmAgentPresence(agentUserIds: readonly string[]): void {
     }
     const entry = createEntry(agentUserId)
     entry.cooledAt = now
-    void fetchSnapshot(entry)
+    void fetchSnapshot(entry, 'presence.prewarm')
   }
   evictCooledEntries()
 }
@@ -386,7 +387,7 @@ function ensureEntry(agentUserId: string): Entry {
   const existing = entries.get(agentUserId)
   if (existing) return existing
   const entry = createEntry(agentUserId)
-  void fetchSnapshot(entry)
+  void fetchSnapshot(entry, 'presence.subscribe')
   return entry
 }
 
@@ -401,7 +402,7 @@ function revive(entry: Entry): void {
   // 只有 lastSnapshotAt 是观测时刻。
   if (entry.dirty || Date.now() - (entry.state.lastSnapshotAt ?? 0) >= REVALIDATE_AFTER_MS) {
     entry.dirty = false
-    void fetchSnapshot(entry)
+    void fetchSnapshot(entry, 'presence.revive')
   }
 }
 
@@ -509,6 +510,7 @@ const BATCH_MAX_IDS = 200
 
 type BatchWaiter = {
   entry: Entry
+  reader: string
   throwOnError: boolean
   resolve: () => void
   reject: (error: unknown) => void
@@ -518,10 +520,11 @@ let batchQueue: BatchWaiter[] = []
 let batchScheduled = false
 let presenceClient: Promise<typeof import('./supabase')> | null = null
 
-function fetchSnapshot(entry: Entry, throwOnError = false): Promise<void> {
+/** `reader`: why this read is asked for (`@@@read-ledger`); a batch carries every waiter's reader. */
+function fetchSnapshot(entry: Entry, reader: string, throwOnError = false): Promise<void> {
   if (entry.snapshotPromise) return entry.snapshotPromise
   const promise = new Promise<void>((resolve, reject) => {
-    batchQueue.push({ entry, throwOnError, resolve, reject })
+    batchQueue.push({ entry, reader, throwOnError, resolve, reject })
   })
   if (!batchScheduled) {
     batchScheduled = true
@@ -604,6 +607,7 @@ async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
     const { data, error } = await dataClient
       .schema('identity')
       .rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
+      .abortSignal(readerSignal([...new Set(waiters.map((waiter) => waiter.reader))].sort().join('+')))
     if (error) {
       for (const waiter of waiters) settleWaiter(waiter, error.message)
       return

@@ -289,7 +289,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       // re-read below cannot turn it into a failure. Views reload their authority.
       await contactsService.removeOwnedAgent(agentId, options)
       try {
-        await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId]))
+        await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId], 'contacts'))
         window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: agentId } }))
         await Promise.all([
           refreshStrictly(contactRelations),

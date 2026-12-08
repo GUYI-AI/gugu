@@ -47,7 +47,7 @@ export const contactRequests = replica({
       listGroupInvitations(),
     ])
     const ids = [...new Set([...received, ...sent].flatMap((request) => [request.sender_id, request.receiver_id]))]
-    await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids))
+    await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids, 'contacts'))
     return { received, sent, invitations }
   },
 })
@@ -62,7 +62,7 @@ export const groupJoinRequests = replica({
   keep: 60_000,
   read: async (owner: string, _managedGroups: string): Promise<ManagedGroupJoinRequest[]> => {
     const rows = await listManagedGroupJoinRequests()
-    if (rows.length) await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(joinRequestIdentityIds(rows)))
+    if (rows.length) await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(joinRequestIdentityIds(rows), 'contacts'))
     return rows
   },
 })
