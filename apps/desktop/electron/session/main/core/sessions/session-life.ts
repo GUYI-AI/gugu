@@ -423,16 +423,17 @@ export class SessionLife {
   }
 
   /**
-   * The only way into the queue. A live insert comes from this account's own input or reader, so it delivers
+   * The only way into the queue. `creation`: the row is a creation turn (a stop already pressed on its session holds it).
+   * A live insert comes from this account's own input or reader, so it delivers
    * (v3.1 #8). A duplicate never starts anything: an accepted one retries its failed read marker, and a queued
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
-  enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
+  enqueue(input: EnqueuePending, creation = false): { seq: Seq; state: PendingRow['state'] } {
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
       const before = this.entries.get(sessionId)?.version;
-      this.deliver(sessionId, result.seq);
+      this.deliver(sessionId, result.seq, creation);
       // A new row is part of the projection whatever the state did with it (a failed or busy session keeps it queued
       // without a transition): the page's pending items follow the queue, not only state changes.
       const entry = this.entries.get(sessionId);
@@ -478,7 +479,7 @@ export class SessionLife {
     this.ports.logger.info('session-life: receipt', { sessionId, seq, messageId: row.message.id, sourceMessageIds: row.sources.map(source => source.row.id), receipt });
   }
 
-  private deliver(sessionId: string, seq: Seq): void {
+  private deliver(sessionId: string, seq: Seq, creation = false): void {
     const refused = this.account === null ? 'no account is signed in' : this.leaving ? 'sign-out is in progress'
       : this.quitting ? 'the app is quitting' : null;
     if (refused) {
@@ -486,7 +487,7 @@ export class SessionLife {
       this.ports.failed(sessionId, new Error(`Delivery of pending ${seq} held: ${refused}`));
       return;
     }
-    this.send(sessionId, { k: 'deliver', seq });
+    this.send(sessionId, { k: 'deliver', seq, ...(creation ? { creation: true as const } : {}) });
   }
 
   /** Explicit user intent may enter identity to establish a previously unresolved binding. */
