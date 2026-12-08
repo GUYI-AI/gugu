@@ -384,7 +384,8 @@ export function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string
       const was = before.find((b) => b.id === s.id);
       if (!was || !was.paragraph || was.open) continue;
       if (s.open) out.push({ rule: 'closed paragraph reopens', detail: `${s.paragraph} open again` });
-      else if (was.size !== s.size) out.push({ rule: 'closed paragraph changes', detail: `${s.id} grew ${was.size}→${s.size} after ${s.paragraph} closed` });
+      // The agent's send card fills in when the send completes (#222): the one change a closed paragraph may take.
+      else if (was.size !== s.size && !isSendCard(s.id)) out.push({ rule: 'closed paragraph changes', detail: `${s.id} grew ${was.size}→${s.size} after ${s.paragraph} closed` });
     }
     // A message's attachments are part of it (§一): once drawn, they stay.
     for (const s of now) {
@@ -416,12 +417,15 @@ export function stages(now: Seen[], mine: Mine, receipted: boolean, ids: readonl
   return out;
 }
 
-/** An A2A message (§一): on the page from the moment it is sent, as a message between paragraphs, ❌ inside the one it closes. */
+/** The agent's own send to a group or another agent (spec 08:53 §一, yangchichi #222): a result, not an insert. Its call
+ * stays in the trace and its message is drawn as a card in the paragraph, as a file an MCP tool made is; it neither closes
+ * nor folds the paragraph, and when the send completes the card fills in, even in a paragraph already closed. */
+export const isSendCard = (id: string) => id.endsWith(':tool:s1');
 export function sends(now: Seen[], done: readonly Letter[]): Finding[] {
   if (!done.includes('N')) return [];
-  const sent = now.find((s) => s.id.endsWith(':tool:s1'));
-  if (!sent) return [{ rule: 'A2A message on the page once sent', detail: done.includes('D') ? 'the sent message is not drawn' : 'nothing drawn while the send is under way' }];
-  return sent.paragraph ? [{ rule: 'A2A message is an insert', detail: `${sent.id} drawn inside ${sent.paragraph}` }] : [];
+  const sent = now.find((s) => isSendCard(s.id));
+  if (!sent) return [{ rule: 'A2A card in the paragraph', detail: done.includes('D') ? 'the sent message is not drawn' : 'nothing drawn while the send is under way' }];
+  return sent.paragraph ? [] : [{ rule: 'A2A card in the paragraph', detail: `${sent.id} drawn outside the paragraph` }];
 }
 
 /** §三 3: a request for approval is a message (an insert), and so is my answer to it. */

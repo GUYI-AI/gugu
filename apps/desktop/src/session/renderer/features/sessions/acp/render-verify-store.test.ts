@@ -74,7 +74,7 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   // As the page opens a session: the host's queue and the sender's outbox are watched from here (`bootstrap`).
   store.bootstrap();
   await settle();
-  store.session = { sessionState: { current: () => sessionState.get() } } as never;
+  runInAction(() => { store.session = { sessionState: { current: () => sessionState.get() } } as never; });
   await push();
   const page = (): Seen[] => {
     const t = store.chatState.transcript.state;
@@ -95,11 +95,13 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
     steps.push({ letter, page: now.map((s) => `${s.id}${s.stage ? `:${s.stage}` : ''}${s.paragraph ? `@${s.open ? 'open' : 'closed'}` : ''}`), findings: found.map((f) => `${f.rule}: ${f.detail}`) });
     before = now;
   }
-  (store as unknown as { session: unknown }).session = null;
+  runInAction(() => { (store as unknown as { session: unknown }).session = null; });
   store.dispose();
   world.timeline.dispose();
   return { family: familyName, variant, string: path.join(' '), steps };
 }
+
+const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
 
 /** Findings are kept apart by the record's and the host's shape, as in the state layer. */
 const shapeOf = (v: Variant) => (v.hostDropsAcceptedOnFailure ? ' [host drops an accepted row when the turn fails]' : '')
@@ -109,7 +111,11 @@ describe('render-verify: the session store between the host and the page', () =>
   console.warn(provenance().line);
   for (const family of FAMILIES) {
     it(family.name, { timeout: 900_000 }, async () => {
-      const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
+      const all = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
+      // A string through the real store costs ~0.2 s: a family of more than STORE_CAP strings is sampled evenly (the
+      // report says so); the state layer still runs it whole.
+      const every = Math.ceil(all.length / STORE_CAP);
+      const paths = all.filter((_, i) => i % every === 0);
       // The record names the turn (a prompt with a receipt: every run in the product, dc28 12-08).
       const variants = family.variants.filter((v) => v.recordNamesTurn);
       const byRule = new Map<string, { count: number; shortest: string; detail: string }>();
@@ -129,7 +135,7 @@ describe('render-verify: the session store between the host and the page', () =>
         }
       }
       mkdirSync('.report', { recursive: true });
-      writeFileSync(`.report/store-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify({ family: family.name, runs, ms: Math.round(performance.now() - started), byRule: Object.fromEntries(byRule) }, null, 2));
+      writeFileSync(`.report/store-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify({ family: family.name, runs, sampled: every > 1 ? `every ${every}th of ${all.length} strings` : null, ms: Math.round(performance.now() - started), byRule: Object.fromEntries(byRule) }, null, 2));
       console.warn(`[render-verify store] ${family.name}: ${runs} strings, ${Math.round(performance.now() - started)} ms`);
       for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest}: ${v.detail}`);
       expect(runs).toBeGreaterThan(0);

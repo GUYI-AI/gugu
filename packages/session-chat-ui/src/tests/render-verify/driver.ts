@@ -105,7 +105,8 @@ export async function runScenario(scenario: Scenario, shotDir: string, watch?: F
   host.className = scenario.dark ? 'emdark' : 'emlight';
   host.style.cssText = `position:fixed;left:0;top:0;width:${scenario.width ?? 640}px;height:${height}px;background:var(--chat-bg)`;
   document.body.append(host);
-  const view = createChatView({ context, state, parent: host, commands: { onMessageBodyMount: labelledMessageBody } });
+  // The commands the desktop passes that change what is drawn: 「继续」 on a stopped turn (acp-chat-panel.tsx).
+  const view = createChatView({ context, state, parent: host, commands: { onMessageBodyMount: labelledMessageBody, onContinueTurn: () => {} } });
   const m: Mounted = { state, host };
 
   const promised = new Map<string, Promised>();

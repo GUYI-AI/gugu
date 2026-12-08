@@ -83,6 +83,14 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
     if (first) atStepStart = before;
     if (import.meta.env.VITE_RV_TRACE && first) trace.push({ scenario: id, step: stepAt, letter: step.note, drawn: now.map((d) => `${d.id}${d.stage ? `:${d.stage}/${d.look}` : ''}${d.paragraph ? `@${d.open ? 'open' : 'closed'}` : ''}`),
       rows: [...host.querySelectorAll<HTMLElement>('[data-row-kind]')].map((r) => `${r.dataset.rowKind}${r.dataset.rvParagraph ? '¶' : ''}`).join(' ') });
+    // §二 stop (spec 08:56, yangchichi #224): a stopped paragraph ends with one line, 「你已停止」, ❌ the stopped badge with
+    // 「继续」 / 「丢弃」.
+    if (path.slice(0, Math.max(0, stepAt)).includes('X')) {
+      for (const row of host.querySelectorAll<HTMLElement>('[data-slot="turn-outcome"][data-outcome="cancelled"]')) {
+        const buttons = [...row.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter(Boolean);
+        if (buttons.length) report('stop: only the line 「你已停止」', `the stopped turn draws ${buttons.map((b) => `「${b}」`).join(' ')}`);
+      }
+    }
     for (const d of now) {
       // look: the stage is drawn as the spec draws it.
       if (d.stage && d.look !== LOOK[d.stage]) report('look', `${d.id} is ${d.stage}: owed ${LOOK[d.stage]}, drawn ${d.look}`);
@@ -107,6 +115,8 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
         }
         // §三 5's exception: a paragraph's trace folds the moment the paragraph closes (it ran out or an insert closed
         // it; yangchichi 12-08 #201). Folding at any other moment moves a closed paragraph: a violation.
+        // #222: the agent's send card filling in when the send completes may move what is below it.
+        if (above.length && above.every((a) => /:tool:s1/.test(a) && !/moved below|gone|appeared/.test(a))) continue;
         const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
         const closedThisStep = atStepStart.some((p) => p.paragraph === d.paragraph && p.open);
         if (ownTraceFolded && closedThisStep) continue;
