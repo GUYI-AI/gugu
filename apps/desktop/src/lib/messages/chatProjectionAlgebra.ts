@@ -39,7 +39,8 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  */
 const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   chat: IN_FILTER_CHUNK,
-  membership: IN_FILTER_CHUNK,
+  // My seat, read with its row by my_list (at most 200 conversations at once).
+  membership: 200,
   identity: IN_FILTER_CHUNK,
   // my_list reads at most 200 conversations at once.
   line: 200,

@@ -13,7 +13,6 @@ const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
 const failing = new Set<string>() // my_list for any of these ids fails (a backend read error)
 const bodiless = new Set<string>() // my_list for any of these ids answers 200 with an empty body (no rows, no error)
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
-  if (key === 'rpc:list_conversation_memberships') key = 'active_members'
   const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
   const chain: unknown = new Proxy(function noop() {} as unknown as object, {
     get(_target, prop) {

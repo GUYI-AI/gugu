@@ -12,7 +12,6 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
-import { readListMemberships } from './readListMemberships'
 import { readerSignal } from '../readLedger'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
@@ -421,17 +420,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
       return indexBy(ids, found.map(row => ({ ...row, peer_user_id: peerOf(row.id) })), (row) => row.id)
     },
-    membership: async (ids, signal, onExtraRead) => {
-      // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
-      const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
-      const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const found = await readListMemberships(chatIds, readerSignal('list', signal), depth => onExtraRead('membership', depth))
-      const byKey = new Map<string, unknown>()
-      for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
-      // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
-      // 丢掉再去问一遍就是白花一发(快照那一路的同伴成员行正是这么来的)。
-      // 请求过但没回来的键仍然落 `null` —— 那是它的 tombstone(spec I3)。
-      return new Map([...byKey, ...indexExact(ids, byKey)])
+    membership: async (ids, signal, onExtraRead, alongside) => {
+      // Only my seat is a membership cell (others' seats are rosters, @@@roster-cell): it is read with its row.
+      const seats = new Map<string, unknown>()
+      const { lines } = await readListRows([...new Set(ids.map(id => splitMembershipId(id).chatId))], signal, onExtraRead,
+        (family, id, value) => family === 'membership' ? seats.set(id, value) : alongside(family, id, value))
+      for (const [id, line] of lines) alongside('line', id, line)
+      return indexExact(ids, seats)
     },
     identity: async (ids, signal) => {
       // 身份格里存**完整** DisplayIdentity —— applyFetchedChatList 与各处 identity selector

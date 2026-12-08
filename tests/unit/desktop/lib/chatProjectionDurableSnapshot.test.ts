@@ -13,7 +13,6 @@ const rowsByKey = new Map<string, unknown[]>()
 const errorsByKey = new Map<string, { message: string }>()
 let delayedIdentities: Promise<DisplayIdentity[]> | null = null
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
-  if (key === 'rpc:list_conversation_memberships') key = 'active_members'
   const call: { key: string; columns?: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
   const chain: unknown = new Proxy(function noop() {} as unknown as object, {
     get(_target, prop) {
@@ -203,17 +202,16 @@ describe('warm start adopts the stored list', () => {
     const stored = { ...complete, rows: complete.rows.filter(row => row.id !== 'g-1') }
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
     await projection.hydrate('10', signal())
-    const members = rowsByKey.get('active_members') as Array<Record<string, unknown>>
-    rowsByKey.set('active_members', kind === 'membership-removed'
-      ? members.filter(row => row.chat_id !== 'g-1' || row.user_id !== VIEWER)
-      : members.map(row => row.chat_id === 'g-1' && row.user_id === VIEWER
-        ? { ...row, conversation_deleted_at: kind === 'personal-delete' ? '2026-11-19T00:00:00Z' : null } : row))
+    // My seat is read with its row: deleted for me or removed, my_list leaves g-1 out (SPEC §2.1: not listed = gone).
+    const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: Record<string, unknown> & { id: string } }>
+    rowsByKey.set('rpc:my_list', kind === 'archived'
+      ? lines.map(line => line.chat.id === 'g-1' ? { ...line, chat: { ...line.chat, status: 'archived' } } : line)
+      : lines.filter(line => line.chat.id !== 'g-1'))
     if (kind === 'archived') rowsByKey.set('chats', (rowsByKey.get('chats') as Array<Record<string, unknown>>).map(row => row.id === 'g-1' ? { ...row, status: 'archived' } : row))
     await projection.readRestoredLayoutMemberships(['g-1', 'g-1'], '10', signal())
-    expect(projection.isConversationDeleted('g-1')).toBe(kind === 'personal-delete')
-    expect(projection.isMembershipRevoked('g-1')).toBe(kind === 'membership-removed')
+    expect(projection.isMembershipRevoked('g-1')).toBe(kind !== 'archived')
     expect(projection.isConversationArchived('g-1')).toBe(kind === 'archived')
-    expect(calls).toEqual([{ key: 'active_members', ids: ['g-1'] }, expect.objectContaining({ key: 'chats', ids: ['g-1'] })])
+    expect(calls.map(call => [call.key, call.ids])).toEqual([['rpc:my_list', ['g-1']], ['chats', ['g-1']]])
     await projection.readRestoredLayoutMemberships(['g-1'], '10', signal())
     expect(calls).toHaveLength(2)
   })
@@ -222,14 +220,14 @@ describe('warm start adopts the stored list', () => {
     const stored = await storedList()
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
     await projection.hydrate('10', signal())
-    errorsByKey.set('active_members', { message: 'offline' })
+    errorsByKey.set('rpc:my_list', { message: 'offline' })
     await expect(projection.readRestoredLayoutMemberships(['g-1'], '10', signal())).rejects.toThrow('offline')
     expect(projection.isConversationDeleted('g-1')).toBe(false)
     expect(projection.isMembershipRevoked('g-1')).toBe(false)
     await projection.readRestoredLayoutMemberships(['g-1'], '10', signal())
     errorsByKey.clear()
     await projection.advance([{ revision: '11', event: 'chat_meta_changed', chatId: 'g-2', entityId: null }], '11', signal())
-    expect(calls.filter(call => call.key === 'active_members' && call.ids?.includes('g-1'))).toHaveLength(1)
+    expect(calls.filter(call => call.key === 'rpc:my_list' && call.ids?.includes('g-1'))).toHaveLength(1)
     expect(projection.current().map(row => row.id)).toContain('g-1')
   })
 
