@@ -1,4 +1,4 @@
-import { sessionFileChanges } from '@gugu/session-chat-ui';
+import { sessionFileChanges } from '@gugu/session-chat-ui/headless';
 import { observer } from 'mobx-react-lite';
 import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { useSessionViewContext, useWorkspace, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';

@@ -1,6 +1,7 @@
 import { useObserver } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { resolveConversationMessageReference, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { resolveConversationMessageReference } from '@gugu/session-chat-ui/headless';
+import type { ChatView, TranscriptTurn } from '@gugu/session-chat-ui';
 import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';

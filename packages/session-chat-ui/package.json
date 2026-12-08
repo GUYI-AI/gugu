@@ -13,6 +13,7 @@
   "exports": {
     "./package.json": "./package.json",
     ".": "./src/index.tsx",
+    "./headless": "./src/headless.ts",
     "./turn-fold": "./src/state/turn-fold.ts",
     "./tool-run": "./src/state/tool-run.ts",
     "./background-rosters": "./src/lib/background-rosters.ts",
@@ -50,7 +51,7 @@
     "@vanilla-extract/dynamic": "^2.1.5",
     "@vanilla-extract/recipes": "^0.5.7",
     "@vanilla-extract/sprinkles": "^1.6.5",
-    "@vanilla-extract/vite-plugin": "^5.2.2",
+    "@vanilla-extract/vite-plugin": "^5.2.6",
     "clsx": "^2.1.1",
     "hast-util-to-html": "^9.0.5",
     "katex": "^0.16.47",
