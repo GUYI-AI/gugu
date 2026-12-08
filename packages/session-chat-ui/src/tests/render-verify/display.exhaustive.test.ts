@@ -72,9 +72,10 @@ const PROMPT: NormalizedEvent = { kind: 'message', role: 'user', messageId: 'u0'
 const MINE = 'and check the flaky one too';
 
 /** A letter of the alphabet: what it does to the world. */
-type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
+type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'g' | 'a' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
 const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
-  G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
+  G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in',
+  g: 'a second group delivery reaches the host', a: 'the agent takes the second delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
   F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
   X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message',
@@ -102,7 +103,8 @@ class World {
   timeline!: Awaited<ReturnType<typeof createSessionTimeline>>;
   /** What the record will hold for this turn (written at H), in the order the runtime saw it. */
   readonly record: NormalizedEvent[] = [];
-  host: 'none' | 'queued' | 'gone' = 'none';
+  /** Each group delivery's row at the host, by its number. */
+  readonly deliveries = new Map<number, 'queued' | 'gone'>();
   mine: Mine = 'none';
   /** The host gave a receipt for my message once (R): without one there is no 'waiting' (§二). */
   receipted = false;
@@ -147,12 +149,13 @@ class World {
         // Codex: an answer cut by an insert never reaches the record (12-08 juma3 SX2).
         return this.live({ kind: 'message', role: 'assistant', messageId: 'a1', contentMode: 'append', text: `word${this.words} ` }, !(this.cut && !this.variant.recordKeepsCutAnswer));
       }
-      case 'G': this.host = 'queued'; return;
-      case 'A': {
-        this.host = 'gone';
+      case 'G': case 'g': this.deliveries.set(letter === 'G' ? 1 : 2, 'queued'); return;
+      case 'A': case 'a': {
+        const n = letter === 'A' ? 1 : 2;
+        this.deliveries.set(n, 'gone');
         this.cut = true;
         if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
-        return this.live({ kind: 'message', role: 'user', messageId: 'd1', text: envelope(1), steering: true });
+        return this.live({ kind: 'message', role: 'user', messageId: `d${n}`, text: envelope(n), steering: true });
       }
       case 'S': this.mine = 'sending'; return;
       case 'R': this.mine = 'host'; this.receipted = true; return;
@@ -211,9 +214,10 @@ class World {
   /** The host's queue as it holds it now: it outlives the page (a page opened now reads it too). */
   hostView(): LifeView {
     const items = [
-      ...(this.host === 'queued' ? [{ seq: 1, messageId: 'msg:00000001-0000-4000-8000-000000000001', preview: 'question 1', text: envelope(1), kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.clock }] : []),
+      ...[...this.deliveries].flatMap(([n, row]) => (row === 'queued' ? [{ seq: n, messageId: `msg:0000000${n}-0000-4000-8000-00000000000${n}`, preview: `question ${n}`, text: envelope(n),
+        kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.sentAt + n }] : [])),
       // My message once the host has it: being handed to the agent, or failed (resendable in place).
-      ...(this.mine === 'host' || this.mine === 'failed' ? [{ seq: 2, messageId: 'm1', preview: MINE, text: MINE, kind: 'ordinary', state: this.mine === 'host' ? 'dispatching' : 'failed',
+      ...(this.mine === 'host' || this.mine === 'failed' ? [{ seq: 10, messageId: 'm1', preview: MINE, text: MINE, kind: 'ordinary', state: this.mine === 'host' ? 'dispatching' : 'failed',
         failure: this.mine === 'failed' ? 'send failed' : null, resendable: true, discardable: true, sentAt: this.sentAt }] : []),
     ];
     return { sessionId: 'rv', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, processExited: false, nativeSession: null,
@@ -338,6 +342,12 @@ const FAMILIES: Family[] = [{
   lanes: [['T', 'K', 'W', 'w', 'E'], ['G', 'A']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E'),
+  variants: BOTH,
+}, {
+  name: 'two deliveries during output (12 events)',
+  lanes: [['T', 'K', 'W', 'w', 'w', 'E'], ['G', 'A'], ['g', 'a']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('A') < path.indexOf('E') && path.indexOf('a') < path.indexOf('E'),
   variants: BOTH,
 }, {
   name: 'my message, with a receipt',
