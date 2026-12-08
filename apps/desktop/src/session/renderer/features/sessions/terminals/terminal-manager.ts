@@ -132,18 +132,14 @@ export class TerminalManagerStore implements IDisposable {
     return { id: params.id, created };
   }
 
-  /**
-   * Why this terminal's shell would not start, or why the terminals could not be read back at all (the machine they are on
-   * is unreachable); observable, null while it runs, starts or is being read.
-   */
+  /** Why this terminal's shell would not start (observable); null while it runs or starts. */
   failure(terminalId: string): string | null {
-    return this.failures.get(terminalId)?.text ?? (this.list.data === null && !this.list.loading ? (this.list.error ?? null) : null);
+    return this.failures.get(terminalId)?.text ?? null;
   }
 
   retry(terminalId: string): void {
     const failed = this.failures.get(terminalId);
     if (failed) this.createTerminal(failed.params).created.catch(() => undefined);
-    else this.list.invalidate();
   }
 
   createDefaultTerminal(shell?: TerminalShellId): { id: string; created: Promise<Terminal | undefined> } {
