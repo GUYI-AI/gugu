@@ -29,8 +29,10 @@ export const shows = (e: Element, fact: SaidFact) => ids(e).includes(fact.id) ||
 function allowed(e: Element, truth: Truth): boolean {
   const rows = ids(e).map((id) => truth.host.get(id));
   const recorded = truth.record.some((fact) => !fact.rewound && shows(e, fact));
+  const held = rows.some((row) => row === 'queued' || row === 'dispatching');
   const by: Record<SaidState, boolean> = {
-    sending: rows.some((row) => row === 'queued' || row === 'dispatching'),
+    held,
+    sending: held,
     // Taken: the host let it go as taken and the record has no copy yet. Its only evidence is the host's past row.
     taken: !recorded && rows.some((row) => row === 'gone'),
     echoed: recorded,
@@ -107,22 +109,26 @@ export function moves(before: readonly Element[], after: readonly Element[]): { 
 }
 
 /**
- * The edge table: the moves recording mode (RV_RECORD) walked on dev over the corpus, each reviewed. Staying put is not
- * a move; a move not listed here is a violation (default red). The moves in REWIND are legal only when a rewind dropped
- * the line (checked by the drivers): the record's copy goes, and a row the host still holds is drawn again (v2: when the
- * record changes generation, the host's held rows stay). Not walked yet, so not legal yet: absent→taken (a page that opens on a taken message
- * cannot know it), sending→failed, failed→sending (the corpus has no failed receipt).
+ * The edge table: the moves recording mode (RV_RECORD) walked on dev, each reviewed. Staying put is not a move; a move
+ * not listed here is a violation (default red). The moves in REWIND are legal only when a rewind dropped the line
+ * (checked by the drivers): the record's copy goes, and a row the host still holds is drawn again (v2: when the record
+ * changes generation, the host's held rows stay).
  *
- *   absent→sending   1800   the host queued it
- *   sending→taken    1725   the host let it go as taken, the record has no copy yet (#4855)
- *   taken→echoed     1571   the record's copy arrived
- *   sending→echoed     75   the record's copy arrived while the host still held it
- *   absent→echoed    6560   read from the record
- *   echoed→absent    1006   a rewind dropped its line
- *   echoed→sending          a rewind dropped its line while the host still held the row
+ *   state layer, 10 Claude records × 200 interleavings, seed 42:
+ *   absent→echoed    6637   read from the record
+ *   absent→sending   1800   the host queued it; its receipt is in flight
+ *   sending→echoed   1800   the record's copy took its place
+ *   echoed→absent    1237   a rewind dropped its line
+ *   browser layer, hand-cut scenarios:
+ *   held→echoed         2   a session's first input, no receipt yet, then the record's copy (first-message-*)
+ *   absent→held             the host shows an input it holds, no receipt yet (a move from absent: not judged on the page)
+ *   by the rewind default, not walked yet: echoed→sending
+ *
+ * Not walked, so not legal: anything into `taken` (the host keeps a receipt in flight until the record has the copy,
+ * 12-07 juma3), sending→failed and failed→sending (the corpus has no failed receipt).
  */
 export const EDGES: ReadonlySet<Move> = new Set<Move>([
-  'absent→sending', 'sending→taken', 'taken→echoed', 'sending→echoed', 'absent→echoed', 'echoed→absent', 'echoed→sending',
+  'absent→echoed', 'absent→sending', 'sending→echoed', 'echoed→absent', 'echoed→sending', 'held→echoed', 'absent→held',
 ]);
 export const REWIND: ReadonlySet<Move> = new Set<Move>(['echoed→absent', 'echoed→sending']);
 

@@ -142,14 +142,18 @@ async function update(m: Model, r: Real): Promise<void> {
   found.push(...placeKept(r.shown, live));
   r.shown = live;
   for (const v of found) {
-    // Reported by rule and record: a version of the product is told apart from dev by a pair dev never shows.
-    if (reported(v.rule)) { const key = `${v.rule} @ ${r.name}`; if (!findings.has(key)) findings.set(key, `${v.detail}; ${where}`); continue; }
+    // Reported by rule, record and element: a version of the product is told apart from dev by one dev never shows.
+    if (reported(v.rule)) { const key = `${v.rule} @ ${r.name} # ${v.detail.split(' ')[0]}`; if (!findings.has(key)) findings.set(key, `${v.detail}; ${where}`); continue; }
     throw new Error(`layer ${v.layer} ${v.rule}: ${v.detail}; ${where}`);
   }
 }
 
+/**
+ * Ops the record may hold now: never a delivery's line before the host queued it. The host writes a delivery into the
+ * record when it queues it (a queued_command attachment, 12-07 juma3), so the line may follow at once.
+ */
 const readable = (m: Model, sent: readonly Sent[], total: number) =>
-  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' || m.rows[i] === 'queued' ? [s.fact.at] : []))) - m.read;
+  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' ? [s.fact.at] : []))) - m.read;
 
 class Read implements fc.AsyncCommand<Model, Real> {
   constructor(readonly n: number) {}
@@ -186,13 +190,17 @@ class Host implements fc.AsyncCommand<Model, Real> {
   // turn it lands in (RV_LAG=1 lifts this: the page then may lag the record by a whole turn, the F2/F3 candidates).
   check = (m: Readonly<Model>) => this.d < m.rows.length && NEXT[m.rows[this.d]!] !== null
     && (this.d === 0 || ORDER.indexOf(m.rows[this.d - 1]!) > ORDER.indexOf(m.rows[this.d]!));
-  ready = (m: Model, r: Real) => m.rows[this.d] !== 'none' || !!process.env.RV_LAG || m.read > r.sent[this.d]!.turnAt;
+  // The receipt stays in flight until the record has the delivery's copy: the host lets a row go only then (12-07 juma3:
+  // no settled-before-recorded receipt in any trial).
+  ready = (m: Model, r: Real) => m.rows[this.d] === 'dispatching' ? m.read > r.sent[this.d]!.fact.at
+    : m.rows[this.d] !== 'none' || !!process.env.RV_LAG || m.read > r.sent[this.d]!.turnAt;
   async run(m: Model, r: Real) {
     if (!this.ready(m, r)) return;
     // Queueing is one row at a time; the agent takes in at one tool boundary everything queued (product, 12-07 juma3
     // r1: every queued_command dequeued in the same millisecond), so a dispatch or a release moves the whole cohort.
     const from = m.rows[this.d]!;
     if (from === 'none') m.rows[this.d] = 'queued';
+    else if (from === 'dispatching') m.rows = m.rows.map((row, i) => (row === 'dispatching' && m.read > r.sent[i]!.fact.at ? 'gone' : row));
     else m.rows = m.rows.map((row) => (row === from ? NEXT[row]! : row));
     await update(m, r);
   }
@@ -230,10 +238,18 @@ describe('render-verify v2 state layer: said', () => {
             const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0 };
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
+            // Queue what is left (a line can carry several deliveries: all are queued before the record holds it), then
+            // let each go once the record has its copy.
             for (let i = 0; i < sent.length; i += 1) {
-              if (model.rows[i] === 'none' && model.read <= sent[i]!.turnAt) await new Read(sent[i]!.turnAt + 1 - model.read).run(model, real);
+              if (model.rows[i] !== 'none') continue;
+              if (model.read <= sent[i]!.turnAt) await new Read(sent[i]!.turnAt + 1 - model.read).run(model, real);
+              await new Host(i).run(model, real);
+              if (model.rows[i] === 'none') throw new Error(`driver: host row ${i} cannot be queued`);
+            }
+            for (let i = 0; i < sent.length; i += 1) {
               while (model.rows[i] !== 'gone') {
                 const was = model.rows[i];
+                if (was === 'dispatching' && model.read <= sent[i]!.fact.at) await new Read(sent[i]!.fact.at + 1 - model.read).run(model, real);
                 await new Host(i).run(model, real);
                 if (model.rows[i] === was) throw new Error(`driver: host row ${i} cannot move from ${was}`);
               }
