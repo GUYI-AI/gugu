@@ -13,8 +13,8 @@ const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 export const REVISION_PAGE_SIZE = 500
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
-// @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole account
-// once. Measured 12-07 on the shared test backend (desktop, presence no longer in the log since gugu-supabase#583): a page
+// @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole list
+// once (my_list; the numbers below measured sync_snapshot, since retired, and are to be measured again). Measured 12-07 on the shared test backend (desktop, presence no longer in the log since gugu-supabase#583): a page
 // of 500 ≈ 19 KB and 80–110 ms end to end; sync_snapshot of a 349-chat account ≈ 132 KB and 1.4–2.0 s, caught up 2.5–2.7 s.
 // Paging caught up 3932 rows in 1.0 s and 7951 rows in 2.1 s. On a phone link (100 ms RTT, 1 MB/s) a page costs ≈ 0.2 s
 // and a heavy account's snapshot (880 KB) ≈ 1.6 s, so the crossover is ≈ 8 pages. A drain learns the head before it pages
@@ -48,10 +48,11 @@ export type AccountRevisionSource = {
     onSubscribed: () => void,
   ) => () => void
   /**
-   * Replace this account's local state with the server's whole account (the cold start's snapshot) and move the cursor to
-   * its revision. Taken when the cursor is too far behind the head (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
+   * Catch up by the whole list (@@@whole-list) and move the cursor to the revision it is as of. Taken when there is no
+   * cursor yet (`again: false`: a whole read the list already made counts), and when the cursor is too far behind the
+   * head (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap) (`again: true`).
    */
-  resnapshot: (signal: AbortSignal) => Promise<void>
+  resnapshot: (signal: AbortSignal, again: boolean) => Promise<void>
 }
 
 /** The server no longer holds the rows after this cursor (sync_since: `revision gap after <n>, first available <m>`). */
@@ -127,9 +128,11 @@ export function createAccountRevisionRuntime(
     }, delay)
   }
 
+  // No cursor yet: the first drain catches up by the whole list (@@@whole-list).
+  const hasCursor = (): boolean => imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)(repository.snapshot()) !== undefined
   const readCursor = (): string => {
     const value = imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)(repository.snapshot())
-    if (value === undefined) throw new Error('account revision cursor requires a snapshot')
+    if (value === undefined) throw new Error('account revision cursor requires a whole list read')
     const revision = (value as { revision?: unknown }).revision
     if (!isDecimalRevision(revision, true)) throw new Error('account revision cursor is malformed')
     return revision
@@ -150,7 +153,7 @@ export function createAccountRevisionRuntime(
     const signal = abortController!.signal
     // Both ends are known here: a replay longer than the bound is the snapshot instead (it clears the skipped record).
     if (through - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
-      await resnapshot(signal, { reason: 'skipped-replay', behindRows: String(through - BigInt(cursor)) })
+      await resnapshot(signal, { reason: 'skipped-replay', behindRows: String(through - BigInt(cursor)) }, true)
       return
     }
     while (currentRun(runGeneration) && BigInt(cursor) < through) {
@@ -179,11 +182,11 @@ export function createAccountRevisionRuntime(
     }
   }
 
-  const resnapshot = async (signal: AbortSignal, facts: Record<string, unknown>): Promise<void> => {
+  const resnapshot = async (signal: AbortSignal, facts: Record<string, unknown>, again: boolean): Promise<void> => {
     const startedAt = performance.now()
-    await source.resnapshot(signal)
+    await source.resnapshot(signal, again)
     signal.throwIfAborted()
-    runtimeLog.info({ accountId, ...facts, revision: readCursor(), ms: Math.round(performance.now() - startedAt) }, 'account revision catch-up replaced by the account snapshot')
+    runtimeLog.info({ accountId, ...facts, revision: readCursor(), ms: Math.round(performance.now() - startedAt) }, 'account revision catch-up replaced by the whole list')
   }
 
   const applyPage = async (page: AccountRevisionPage, cursor: string, runGeneration: number): Promise<string> => {
@@ -245,9 +248,13 @@ export function createAccountRevisionRuntime(
       // The distance decides replay vs snapshot before the first page: a head the wake did not carry is read first.
       const head = knownHead ?? await source.head(signal)
       if (!currentRun(runGeneration)) return
+      if (!hasCursor()) {
+        await resnapshot(signal, { reason: 'no-cursor', head }, false)
+        if (!currentRun(runGeneration)) return
+      }
       let cursor = readCursor()
       if (BigInt(head) - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
-        await resnapshot(signal, { reason: 'far-behind', cursor, head })
+        await resnapshot(signal, { reason: 'far-behind', cursor, head }, true)
         cursor = readCursor()
       }
       let hasMore = BigInt(head) > BigInt(cursor)
@@ -264,7 +271,7 @@ export function createAccountRevisionRuntime(
         if (!currentRun(runGeneration)) return
         if (page === null) {
           gapResnapshotted = true
-          await resnapshot(signal, { reason: 'revision-gap', cursor })
+          await resnapshot(signal, { reason: 'revision-gap', cursor }, true)
           cursor = readCursor()
           continue
         }
@@ -284,7 +291,7 @@ export function createAccountRevisionRuntime(
   // @@@head-aware-wake A covered broadcast head needs no sync_since round trip (#5394 saw 15 redundant requests).
   const scheduleWake = (head: string | null = null) => {
     if (!active) return
-    if (head !== null && isCovered(head, readCursor())) return
+    if (head !== null && hasCursor() && isCovered(head, readCursor())) return
     wakePending = true
     // @@@5649 Keep the highest pending head; only pull again when uncovered or unknown.
     // Unconditional catch-up cost two ~400 ms round trips for a single read receipt.

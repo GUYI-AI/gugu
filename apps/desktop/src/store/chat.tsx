@@ -53,7 +53,7 @@ import {
   type AccountRevisionResync,
 } from '../lib/accountRevisionCoordinator'
 import { createSupabaseAccountRevisionSource } from '../lib/supabaseAccountRevisionSource'
-import { commitAccountSnapshot, initializeAccountSync } from '../lib/accountSyncSnapshot'
+import { initializeAccountSync, resnapshotFromWholeList } from '../lib/account/accountWholeList'
 import { useAccountStartBeat, type RevisionRegistration } from './accountStartBeat'
 import { subscribeAgentPresenceChanges, subscribeAgentPresenceRevisions } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
@@ -158,46 +158,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     return repository
   }, [cache, imRepositoryScope, paintLocal, userId])
 
-  const getRevisionCoordinator = useCallback(async (): Promise<AccountRevisionCoordinator> => {
-    if (revisionCoordinatorRef.current) return revisionCoordinatorRef.current
-    if (revisionCoordinatorPromiseRef.current) return revisionCoordinatorPromiseRef.current
-    const promise = getImRepository().then((repository) => {
-      if (!userId || imRepositoryScope.disposed) throw new Error('Account revision scope disposed before start')
-      const coordinator = createAccountRevisionCoordinator(
-        userId,
-        repository,
-        { ...createSupabaseAccountRevisionSource(), resnapshot: signal => commitAccountSnapshot(repository, signal) },
-        catchupPriority?.scheduling,
-      )
-      revisionCoordinatorRef.current = coordinator
-      for (const registration of revisionRegistrationsRef.current) {
-        registration.unsubscribe ??= coordinator.subscribe(registration.events, registration.listener, registration.resync)
-      }
-      coordinator.start()
-      return coordinator
-    })
-    revisionCoordinatorPromiseRef.current = promise
-    try {
-      return await promise
-    } finally {
-      if (revisionCoordinatorPromiseRef.current === promise) revisionCoordinatorPromiseRef.current = null
-    }
-  }, [catchupPriority, getImRepository, imRepositoryScope, userId])
-
-  const subscribeAccountRevision = useCallback((
-    events: AccountRevisionEvent | readonly AccountRevisionEvent[],
-    listener: AccountRevisionListener,
-    resync: AccountRevisionResync,
-  ): (() => void) => {
-    const registration = { events, listener, resync, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener, resync) ?? null }
-    revisionRegistrationsRef.current.add(registration)
-    // A failed start is advanced again by the account's reconcile beat (the startup effect); this only kicks it.
-    if (!registration.unsubscribe) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
-    return () => {
-      revisionRegistrationsRef.current.delete(registration)
-      registration.unsubscribe?.()
-    }
-  }, [getRevisionCoordinator])
   useEffect(() => {
     imRepositoryScope.disposed = false // StrictMode replays setup; a real unmount has no re-arm.
     return () => {
@@ -280,6 +240,48 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   })
 
   const loadChats = useChatListRefresh(userId, chatProjection, chatsRef, listRequestSeqRef, setChatsLoad, catchupPriority)
+
+  const getRevisionCoordinator = useCallback(async (): Promise<AccountRevisionCoordinator> => {
+    if (revisionCoordinatorRef.current) return revisionCoordinatorRef.current
+    if (revisionCoordinatorPromiseRef.current) return revisionCoordinatorPromiseRef.current
+    const promise = getImRepository().then((repository) => {
+      if (!userId || imRepositoryScope.disposed) throw new Error('Account revision scope disposed before start')
+      const coordinator = createAccountRevisionCoordinator(
+        userId,
+        repository,
+        { ...createSupabaseAccountRevisionSource(), resnapshot: (signal, again) =>
+          resnapshotFromWholeList(repository, whole => chatProjection.readWhole(userId, whole, again), signal) },
+        catchupPriority?.scheduling,
+      )
+      revisionCoordinatorRef.current = coordinator
+      for (const registration of revisionRegistrationsRef.current) {
+        registration.unsubscribe ??= coordinator.subscribe(registration.events, registration.listener, registration.resync)
+      }
+      coordinator.start()
+      return coordinator
+    })
+    revisionCoordinatorPromiseRef.current = promise
+    try {
+      return await promise
+    } finally {
+      if (revisionCoordinatorPromiseRef.current === promise) revisionCoordinatorPromiseRef.current = null
+    }
+  }, [catchupPriority, chatProjection, getImRepository, imRepositoryScope, userId])
+
+  const subscribeAccountRevision = useCallback((
+    events: AccountRevisionEvent | readonly AccountRevisionEvent[],
+    listener: AccountRevisionListener,
+    resync: AccountRevisionResync,
+  ): (() => void) => {
+    const registration = { events, listener, resync, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener, resync) ?? null }
+    revisionRegistrationsRef.current.add(registration)
+    // A failed start is advanced again by the account's reconcile beat (the startup effect); this only kicks it.
+    if (!registration.unsubscribe) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
+    return () => {
+      revisionRegistrationsRef.current.delete(registration)
+      registration.unsubscribe?.()
+    }
+  }, [getRevisionCoordinator])
 
   // @@@message-arrivals — the announcement comes once its list row is published: the row says muted, read and the title.
   const { chatMessages: notificationsEnabled, chatSound: soundEnabled } = devicePreferences
@@ -597,7 +599,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   useEffect(() => registerReactions(), [])
 
   const createGroupChat = useGroupCreation({ userId, loadChats, setChats, toast })
-
 
   const removeMessage = useCallback((messageId: string, chatId = activeChatIdRef.current) => {
     if (chatId) setMessagesAndCache((rows) => rows.filter((row) => row.id !== messageId), chatId)

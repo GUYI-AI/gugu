@@ -297,3 +297,20 @@ it('resume retries a consumer waiting in its backoff at once', async ({ onTestFi
   expect(listener).toHaveBeenCalledTimes(2)
   expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
 })
+
+it('with no cursor yet, the first drain catches up by the whole list once (not again), then replays from its revision', async ({ onTestFinished }) => {
+  const repository = await openImRepository('revision-runtime-user', { adapter: createMemoryLocalSyncDb() })
+  onTestFinished(() => repository.close())
+  const syncSince = endlessPages(() => 7)
+  const resnapshot = vi.fn(async (_signal: AbortSignal, _again: boolean) => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '5' }))
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, head: async () => '7', subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+  runtime.register('sample', () => undefined)
+
+  runtime.start()
+  await runtime.whenIdle()
+  expect(resnapshot.mock.calls.map(([, again]) => again)).toEqual([false])
+  expect(syncSince.mock.calls[0]?.[0]).toBe('5')
+})

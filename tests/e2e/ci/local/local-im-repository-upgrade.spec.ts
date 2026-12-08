@@ -404,9 +404,9 @@ test('malformed current v4 outbox row fails at repository open', async ({ page }
 })
 
 for (const store of ['identity', 'chat', 'membership', 'view', 'sync_state'] as const) {
-  test(`malformed current v4 ${store} row drops alone and the account snapshot rebuilds it`, async ({ page }) => {
+  test(`malformed current v4 ${store} row drops alone and forgets the cursor (the whole list read rebuilds it)`, async ({ page }) => {
     await seedMalformedCurrentVersion(page, store)
-    await expectDroppedAloneThenRebuilt(page, { store, reason: `invalid current ${store} row` })
+    await expectDroppedAlone(page, { store, reason: `invalid current ${store} row` })
   })
 }
 
@@ -685,46 +685,17 @@ function healthyRows() {
   }
 }
 
-// The shape the server's sync_snapshot returns; chat-1 and identity-1 are the ids the malformed seeds use.
-function accountSnapshot() {
-  const at = '2026-10-23T00:00:00Z'
-  const identity = (id: string) => ({
-    id, type: 'human', display_name: id, avatar: null, gugu_number: null, bio: null, owner_user_id: null, agent_public: null,
-    desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
-  })
-  return {
-    account_id: 'account-a', revision: '422010',
-    chats: [{
-      id: 'chat-1', public_id: null, kind: 'group', status: 'active', name: 'Rebuilt', avatar_url: null, created_at: at,
-      next_message_seq: 2, pinned_message_id: null, source_chat_id: null, source_message_id: null,
-    }],
-    memberships: ['account-a', 'identity-1'].map((user_id) => ({
-      chat_id: 'chat-1', user_id, last_read_seq: 0, version: 1, notification_level: 'all',
-      is_pinned: false, updated_at: at, joined_at: at, inbox_published_at: at, role: user_id === 'account-a' ? 'owner' : 'member',
-    })),
-    identities: [identity('account-a'), identity('identity-1')],
-    previews: [{
-      chat_id: 'chat-1', id: 'message-rebuilt', created_at: at, preview: 'Rebuilt', seq: 1, content_type: 'text',
-      sender_user_id: 'identity-1', client_message_id: null,
-    }],
-    // One attention row per conversation in my list (chat.list_attention): a chat without one is not listed.
-    attention: [{ chat_id: 'chat-1', first_unread: { message_id: 'message-rebuilt', seq: 1 }, calls: 0, first_call: null, latest_seq: 1, head_seq: 1 }],
-    overrides: [], presence: {},
-  }
-}
-
-async function expectDroppedAloneThenRebuilt(
+// A dropped row forgets the revision cursor; opening reads nothing: the revision runtime's first drain catches up by the
+// whole list (@@@whole-list).
+async function expectDroppedAlone(
   page: Page,
   drop: { store: string; reason: string; kept?: Record<string, readonly string[]> },
 ): Promise<void> {
-  await page.route('**/rest/v1/rpc/sync_snapshot', (route) => route.fulfill({
-    json: accountSnapshot(), headers: { 'access-control-allow-origin': '*' },
-  }))
   const result = await page.evaluate(async () => {
     const repositoryUrl = '/src/lib/imRepository.ts'
-    const snapshotUrl = '/src/lib/accountSyncSnapshot.ts'
+    const wholeListUrl = '/src/lib/account/accountWholeList.ts'
     const repositoryModule = await import(/* @vite-ignore */ repositoryUrl)
-    const { initializeAccountSync } = await import(/* @vite-ignore */ snapshotUrl)
+    const { initializeAccountSync } = await import(/* @vite-ignore */ wholeListUrl)
     // This fixture has no signed-in session; explicitly reset the auth boundary for this request.
     const authBoundaryUrl = '/src/lib/authSessionLoss.ts'
     const { resetAuthSessionBoundary } = await import(/* @vite-ignore */ authBoundaryUrl)
@@ -746,14 +717,14 @@ async function expectDroppedAloneThenRebuilt(
         initialize: initializeAccountSync,
       })
       const droppedAtFirstOpen = [...dropped]
-      const rebuilt = rowKeys(repository)
+      const opened = rowKeys(repository)
       repository.close()
       await new Promise((resolve) => setTimeout(resolve, 0))
       dropped.length = 0
       const reopened = await repositoryModule.openImRepository('account-a')
-      const afterRebuild = rowKeys(reopened)
+      const afterReopen = rowKeys(reopened)
       reopened.close()
-      return { firstFrame, droppedAtFirstOpen, rebuilt, afterRebuild, droppedAfterRebuild: dropped }
+      return { firstFrame, droppedAtFirstOpen, opened, afterReopen, droppedAfterReopen: dropped }
     } finally {
       console.error = consoleError
     }
@@ -762,18 +733,15 @@ async function expectDroppedAloneThenRebuilt(
   const healthy = {
     identity: ['identity-ok'], chat: ['chat-ok'], membership: ['chat-ok/identity-ok'],
     outbox: ['outbox-ok'], view: ['list-scroll'],
-    // The revision cursor is forgotten on any drop: that is what sends this start through the full snapshot.
+    // The revision cursor is forgotten on any drop: that is what sends this start through the whole list read.
     sync_state: ['other'],
   } as Record<string, string[]>
   for (const [store, keys] of Object.entries(drop.kept ?? {})) healthy[store] = [...healthy[store]!, ...keys].sort()
   expect(result.firstFrame).toEqual(healthy)
   expect(result.droppedAtFirstOpen).toEqual([expect.objectContaining({ store: drop.store, reason: expect.stringContaining(drop.reason) })])
-  expect(result.rebuilt).toMatchObject({
-    identity: ['account-a', 'identity-1'], chat: ['chat-1'], membership: ['chat-1/account-a', 'chat-1/identity-1'],
-    outbox: ['outbox-ok'], sync_state: ['account-revision-cursor'],
-  })
-  expect(result.afterRebuild).toEqual(result.rebuilt)
-  expect(result.droppedAfterRebuild).toEqual([])
+  expect(result.opened).toEqual(healthy)
+  expect(result.afterReopen).toEqual(healthy)
+  expect(result.droppedAfterReopen).toEqual([])
 }
 
 async function seedMalformedCurrentVersion(

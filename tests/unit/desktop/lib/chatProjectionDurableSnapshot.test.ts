@@ -229,6 +229,16 @@ describe('warm start adopts the stored list', () => {
     expect(projection.current().map(row => row.id)).toContain('g-1')
   })
 
+  it('a whole read again is one my_list read and says the revision it is as of; without again it takes the one made', async () => {
+    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
+    await projection.hydrate('9', signal())
+    expect((await projection.readWhole('9', signal(), false)).revision).toBe('0')
+    expect(wholeReads()).toBe(1)
+    const again = await projection.readWhole('9', signal(), true)
+    expect(wholeReads()).toBe(2)
+    expect(again.rows).toHaveLength(3)
+  })
+
   it('without a whole stored list it reads the whole list once: no key set, no member rows, no aliases', async () => {
     const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
     expect(await projection.hydrate('9', signal())).toHaveLength(3)

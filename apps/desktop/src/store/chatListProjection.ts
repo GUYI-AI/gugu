@@ -296,9 +296,20 @@ export function useChatProjectionBinding(deps: {
     if (revokeSelected && selectedChatId) onActiveRevoked(selectedChatId)
   }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, acceptRows, repositoryRef, requestSeqRef])
 
-  /** 冷启快照:一次「哪些会话属于我」的读 + 与增量同一套族读 ⇒ 2 波(spec I7,没有第二条拉取路)。 */
+  /** 冷启快照:一次整表读 + 缺的人走与增量同一套族读 ⇒ ≤2 波(spec I7,没有第二条拉取路)。 */
   const hydrate = useCallback((accountId: string) => ownerFor(accountId)
     .hydrate(readProjectionCursor(repositoryRef.current), currentAuthSessionSignal()), [ownerFor, repositoryRef])
+
+  /** The whole list read again (@@@whole-list), published like any batch; the account revision it is as of. */
+  const readWhole = useCallback(async (accountId: string, signal: AbortSignal, again: boolean) => {
+    const binding = ownerRef.current
+    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
+    const whole = await binding.owner.readWhole(readProjectionCursor(repositoryRef.current), signal, again)
+    if (ownerRef.current !== binding) throw new Error('Conversation projection was replaced during the whole list read')
+    await publish(whole.rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false,
+      preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
+    return { revision: whole.revision, chatIds: whole.rows.map(row => row.id) }
+  }, [publish, repositoryRef, requestSeqRef])
 
   const hasDeletedConversation = useCallback((accountId: string, chats: readonly ChatItem[]) =>
     chats.some(chat => ownerFor(accountId).isConversationDeleted(chat.id)), [ownerFor])
@@ -335,5 +346,5 @@ export function useChatProjectionBinding(deps: {
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
   // Keep subscriptions stable across renders (#4314).
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows])
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole])
 }

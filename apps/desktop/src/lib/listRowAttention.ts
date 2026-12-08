@@ -3,7 +3,7 @@ import type { LineValue } from './chatProjectionAlgebra'
 /**
  * @@@replayable-attention — a list row's unread between two reads (delivery contract §2, design lead 11-29).
  *
- * A read (list_rows / sync_snapshot attention) gives the three fields as of the conversation's latest_seq at that
+ * A read (my_list) gives the three fields as of the conversation's latest_seq at that
  * moment, and the row's mark (`seen_seq`) starts there (chatProjection lineValue). Every message then reaches each
  * person as exactly one event — a group's or topic's head, which says whom it calls; in a direct conversation a call
  * (the other side's messages, a whisper to me) or a head (mine, or one that calls no one) — so one mark counts each

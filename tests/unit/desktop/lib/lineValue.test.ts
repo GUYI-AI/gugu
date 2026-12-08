@@ -5,7 +5,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataCl
 const { lineValue } = await import('../../../../apps/desktop/src/lib/chatProjection')
 
 describe('a conversation\'s list line as the server gives it (delivery contract §2, §4)', () => {
-  it('reads a row as list_rows and sync_snapshot attention both give it', () => {
+  it('reads a row as my_list gives it', () => {
     expect(lineValue({ chat_id: 'c', first_unread: { message_id: 'm3', seq: 3 }, calls: 2, first_call: { message_id: 'm5', seq: 5 }, latest_seq: 7, head_seq: 12 }, null))
       .toEqual({ chat_id: 'c', preview: null, latest_seq: 7, first_unread: { message_id: 'm3', seq: 3 }, calls: 2, first_call: { message_id: 'm5', seq: 5 },
         order: 12, seen_seq: 7, origin: 'read' })

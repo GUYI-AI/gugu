@@ -131,6 +131,12 @@ export type ChatProjection = {
    * the same scheduler as `advance`; returns that run's rows (null when nothing changed).
    */
   applyChannel: (events: readonly LineEvent[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
+  /**
+   * @@@whole-list — the whole list read again, in this owner's scheduler (no cursor yet, or the journal is far behind or
+   * has a gap): its rows replace the list's, and `revision` is the account revision the answer is as of (the cursor moves
+   * there). `again: false` takes the whole read this owner already made (a cold start's hydrate) instead of a second one.
+   */
+  readWhole: (cursor: string, signal: AbortSignal, again: boolean) => Promise<{ rows: ChatItem[]; revision: string }>
   /** 接到 revision 派发上:认领哪些 event、payload 怎么变成键、批怎么合成,全在本域(I7)。 */
   attach: (attachment: ChatProjectionAttachment) => () => void
   /** Once per owner lifetime: authoritative facts for ids named by the restored layout; failures are not retried. */
@@ -308,6 +314,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
   let snapshotAt: string | null = null
+  // The account revision the last whole read was as of (null: none yet).
+  let wholeRevision: string | null = null
   // @@@list-read-clock — the list's reads have the one retry clock (SPEC §2.3): a key whose read failed waits on its clock
   // (1/2/5/10/30 s; nothing while the link is down) and is left out of every wave until the clock runs it, so a push that
   // names it does not read it again; one bad key holds back no other key. The whole-list read has a clock of its own. Clocks clear only when a channel feeding the list stands again (`user:<me>`, a group head).
@@ -363,7 +371,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    */
   const readListRows = async (
     ids: readonly string[] | null, signal: AbortSignal, onReferenceRead: Parameters<FamilyReader>[2], alongside: Parameters<FamilyReader>[3],
-  ): Promise<Map<string, unknown>> => {
+  ): Promise<{ lines: Map<string, unknown>; revision: string }> => {
     const answer = await readMyList(ids, signal)
     const previews = await previewValues(answer.rows.map(row => row.preview ? { ...row.preview, chat_id: row.id } : null), signal, () => onReferenceRead())
     const byChat = new Map<string, unknown>()
@@ -377,7 +385,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
       if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
     }
-    return ids ? indexExact(ids, byChat) : byChat
+    return { lines: ids ? indexExact(ids, byChat) : byChat, revision: answer.personal_state_observed_revision }
   }
 
   const readers: Record<EntityFamily, FamilyReader> = {
@@ -417,7 +425,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       return indexExact(ids, byId)
     },
-    line: (ids, signal, onReferenceRead, alongside) => readListRows(ids, signal, onReferenceRead, alongside),
+    line: async (ids, signal, onReferenceRead, alongside) => (await readListRows(ids, signal, onReferenceRead, alongside)).lines,
     override: async (ids, signal) => {
       const { data, error } = await identityDb.from('contact_overrides')
         .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(readerSignal('list', signal))
@@ -584,7 +592,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    */
   const readWholeList = async (cursor: string, signal: AbortSignal): Promise<void> => {
     const carried: CarriedRead[] = []
-    const lines = await readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value]))
+    const { lines, revision } = await readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value]))
     for (const key of cache.keys()) {
       const { family, id } = splitKey(key)
       if (family === 'line' && !lines.has(id)) lines.set(id, null)
@@ -592,6 +600,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const { cells, settled } = projectionWaveCells([['line', lines]], carried, cursor)
     merge(cells)
     planner = observeKeys(planner, cache, missingDependencies(cache, viewerId, settled), cursor)
+    wholeRevision = revision
   }
 
   const startBatch = async (): Promise<ChatItem[] | null> => {
@@ -675,6 +684,19 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // Reuse the queued revision work; do not return a partial cold list or start a retry.
       while (next === null && inflight) next = await inflight
       return next ?? rows
+    },
+
+    async readWhole(cursor, signal, again) {
+      assertRevision(cursor, 'projection cursor')
+      if (again || wholeRevision === null) {
+        snapshotAt = null
+        wholeRevision = null
+        let next = await schedule({ head: cursor, from: cursor, trigger: ['whole'] }, true, signal)
+        while (next === null && inflight) next = await inflight
+      }
+      if (wholeRevision === null) throw new Error('chat projection whole list read did not settle')
+      assertRevision(wholeRevision, 'whole list revision')
+      return { rows, revision: wholeRevision }
     },
 
     async advance(operations, cursor, signal) {
@@ -974,6 +996,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       inflight = null
       tail = Promise.resolve()
       snapshotAt = null
+      wholeRevision = null
     },
   }
   return owner
@@ -1072,11 +1095,11 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-/** One conversation's list line, as my_list (nested positions) and sync_snapshot's attention (flat columns) give it. */
+/** One conversation's list line, as my_list gives it. */
 export function lineValue(row: Record<string, unknown>, preview: PreviewValue | null): LineValue {
   const chatId = row.chat_id
   if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
-  // my_list and sync_snapshot attention give a position the same way: {message_id, seq} or null.
+  // my_list gives a position as: {message_id, seq} or null.
   const position = (value: unknown, field: string): ChatMessagePosition | null => {
     if (value === null) return null
     const at = value && typeof value === 'object' ? value as { message_id?: unknown; seq?: unknown } : {}
@@ -1105,7 +1128,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
 }
 
 /**
- * The preview line of each list_chat_previews-shaped row (null = nothing visible): what my_list, sync_snapshot and the
+ * The preview line of each list_chat_previews-shaped row (null = nothing visible): what my_list and the
  * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
  */
 async function previewValues(
