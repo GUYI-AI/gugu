@@ -482,4 +482,40 @@ describe('the list after a reconnect', () => {
     expect(lineReads()).toEqual([['d-1', 'g-1', 't-1']])
     detach()
   })
+
+  // SPEC §4: the recovery read is one wave; list_rows takes at most 200 conversations, so the wave is ceil(lines / 200)
+  // calls whose keys are pairwise disjoint and together are exactly the lines the wave made dirty.
+  it('one wave of ceil(lines / 200) disjoint list_rows calls covering every dirty line', async () => {
+    const topics = Array.from({ length: 250 }, (_, index) => `t-${String(index).padStart(3, '0')}`)
+    rowsByKey.set('active_members', [seat('g-1', ME), ...topics.map(id => seat(id, ME)), seat('d-1', ME), seat('d-1', PEER)])
+    rowsByKey.set('chats', [chatRow('g-1', 'group'), ...topics.map(id => chatRow(id, 'topic', 'g-1')), chatRow('d-1', 'dm')])
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), ...topics.map(id => listRow(id, 1, 4)), listRow('d-1', 1, null)])
+    const projection = await started()
+    const subscribed = new Map<string, () => void>()
+    const detach = projection.attach({
+      subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
+      topics: {
+        subscribe: (topic: string, _event: string, _on: unknown, options: { onSubscribed: () => void }) => {
+          if (!subscribed.has(topic)) subscribed.set(topic, options.onSubscribed); return topic
+        },
+        unsubscribe: () => undefined,
+      },
+    } as never)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    calls.length = 0
+    const ledgerBefore = projection.ledger().length
+    for (const topic of subscribed.keys()) noteJoining(topic)
+    noteSocket('open')
+    // The joins answer one by one, as a real wave does; each channel standing on its own would read on its own.
+    for (const [topic, onSubscribed] of subscribed) { noteChannel(topic, 'stood'); onSubscribed(); await new Promise(resolve => setTimeout(resolve, 0)) }
+    for (let tick = 0; tick < 4; tick += 1) await new Promise(resolve => setTimeout(resolve, 0))
+    const batches = lineReads()
+    const lines = ['d-1', 'g-1', ...topics]
+    expect(batches).toHaveLength(Math.ceil(lines.length / 200))
+    expect(batches.flat()).toHaveLength(new Set(batches.flat()).size)
+    expect(new Set(batches.flat())).toEqual(new Set(lines))
+    const advanced = projection.ledger().slice(ledgerBefore).filter(entry => entry.requests > 0)
+    expect(advanced.map(entry => [entry.waves, entry.requestsByFamily.line])).toEqual([[1, 2]])
+    detach()
+  })
 })
