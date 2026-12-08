@@ -79,7 +79,7 @@ const PLAYWRIGHT_STDOUT_TAIL_CHARS = 480
 
 function isTestModule(moduleName: string): boolean {
   return moduleName === 'vitest'
-    || moduleName === '@playwright/test'
+    || moduleName === 'playwright/test'
     || /(?:^|\/)support\/(?:agent-runtime|test)$/.test(moduleName)
 }
 
