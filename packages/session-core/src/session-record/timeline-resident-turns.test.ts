@@ -139,6 +139,18 @@ it('reads a long record in segments across archive round trips as one whole read
   expect(await allPages(stored)).toEqual(expected);
   expect(await scrolledBack(stored, 20)).toEqual(expected);
   expect(await scrolledBack(stored, 70)).toEqual(expected);
+
+  // Read back to a turn far above: one answer from that turn to the one asked before, whatever the page size.
+  const newest = storedSnapshot.turns[0]!;
+  const upTo = expected.findIndex((turn) => turn.id === newest.id);
+  const far = expected[3]!;
+  const toTurn = await stored.getOlder({ beforeTurnId: newest.id, limit: 20, until: far.id });
+  expect(toTurn).toEqual({ epoch: 'e', turns: expected.slice(3, upTo), hasOlder: true });
+  // By a message in it, as a reader that was shown the message names it.
+  const message = expected[70]!.items.find((item) => item.kind === 'message')!;
+  expect((await stored.getOlder({ beforeTurnId: newest.id, until: message.id })).turns).toEqual(expected.slice(70, upTo));
+  // A turn this history does not have: everything there is above.
+  expect(await stored.getOlder({ beforeTurnId: newest.id, until: 'no-such-turn' })).toEqual({ epoch: 'e', turns: expected.slice(0, upTo), hasOlder: false });
 });
 
 it('drains as it reads: a record read cold with a store holds the same turns', async () => {

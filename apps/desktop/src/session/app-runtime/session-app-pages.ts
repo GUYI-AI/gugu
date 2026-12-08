@@ -88,10 +88,12 @@ export function taskPagesApi(host: SessionAppPageHost) {
             page.closures.add(listener);
             return () => { page.closures.delete(listener); };
           },
-          async close() {
+          /** `{ page: true }` also closes the page itself (its tab), inside a call of the task (API 78). */
+          async close(options: { page?: boolean } = {}) {
             if (page.closed) return;
-            try { await host.pages!.release({ id: leased.id }); }
-            finally { finish(watchId, 'Released by its App'); }
+            const closePage = options.page === true;
+            try { await host.pages!.release(closePage ? { id: leased.id, close: true } : { id: leased.id }); }
+            finally { finish(watchId, closePage ? 'Closed by its App' : 'Released by its App'); }
           },
         });
       } catch (error) {

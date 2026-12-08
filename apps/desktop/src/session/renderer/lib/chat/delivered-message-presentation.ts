@@ -1,5 +1,3 @@
-import { filePictureKey } from '@/components/markdown/pictureBox';
-import { knownPictureSize, rememberPictureSize } from '@/lib/files/pictureSizes';
 import { hasAttachmentDeliveryHints, type ChatAttachment, type ChatState, type DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -11,8 +9,7 @@ import { sentFileCopy, sentFilePreview } from '@/lib/sentFileCopies';
 import { openImageViewer } from '@/lib/imageViewer';
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { originalSize, validSize } from '@/components/chat/originalSize';
-import type { FileMetadata } from '@gugu/core/shared/fileResolver';
+import { originalSize } from '@/components/chat/originalSize';
 import { keptDataUrl } from './kept-data-urls';
 
 export function originalMessagePresentation(message: MessageItem): DeliveryMessagePresentation | null {
@@ -142,17 +139,4 @@ async function thumbOf(source: Parameters<typeof sentFileCopy>[0]): Promise<Blob
     if (bytes.status !== 'pending' || source.kind !== 'message') return null;
     await nextAttachmentChange(source.messageId);
   }
-}
-
-/** Return this device's first-frame dimensions. Late metadata is for the next transcript to open this picture. */
-export function readFolderPictureSize(itemId: string, metadata: (id: string) => Promise<FileMetadata>, onError: (error: unknown) => void) {
-  const key = filePictureKey({ itemId });
-  const known = knownPictureSize(key);
-  if (!known) {
-    void metadata(itemId).then(file => {
-      const size = validSize(file.status === 'ready' ? file.revision : file.status === 'pending' ? file : undefined);
-      if (size) rememberPictureSize(key, size);
-    }).catch(onError);
-  }
-  return known;
 }

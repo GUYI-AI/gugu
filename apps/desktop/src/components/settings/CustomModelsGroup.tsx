@@ -76,6 +76,9 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
   // be on a subscription, so their probes wait until the account rows, which show a placeholder meanwhile, have their reading.
   const accountReadings = useReplicas(connectionDetails, accountAgents.map(agent => [machine, agent.id, 'native'] as [string | null, string, string]));
   const accountsRead = accountReadings.every(reading => reading.state !== 'unknown');
+  // A subscription already signed in through the CLI is listed: the button then adds another account.
+  const nativeSignedIn = accountReadings.some(reading => reading.state === 'value' && reading.value.status.kind === 'authenticated'
+    && reading.value.status.credentialKind === 'subscription');
   const [userEdit, setEditing] = useState<CustomModelConnection | NewModel | null>(null);
   const [editingModel, setEditingModel] = useState<string | undefined>(undefined);
   const editModel = (connection: CustomModelConnection, modelId?: string) => {
@@ -140,7 +143,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
           data-testid="coding-plan-refresh" disabled={refreshing} onClick={() => void refreshPlans()}>{refreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-4" />}</Button>}
         <Button size="sm" variant="ghost"
           onClick={() => setEditing({ group: group === 'coding-plan' ? group : 'api' })} data-testid={addId}>
-          <Plus aria-hidden="true" className="size-4" />{translate(add)}
+          <Plus aria-hidden="true" className="size-4" />{translate(group === 'coding-plan' && nativeSignedIn ? 'customModels.addAnotherAccount' : add)}
         </Button>
       </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>
       {group === 'coding-plan' && accountAgents.sort((a, b) => Number(a.id === 'claude') - Number(b.id === 'claude')).map(agent => (

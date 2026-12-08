@@ -55,6 +55,7 @@ import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
+import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
 import {
   type Command,
@@ -2340,6 +2341,8 @@ export class SessionCell {
         // Where this one message came from, as it was queued: every message, first or steered, carries its own. Readers
         // decide by message, never by turn: whether the owner typed it is `isOwnerTypedInput` (personal-conversation.ts).
         ...(prompt.origin ? { guguOrigin: prompt.origin } : {}),
+        // The linked pictures' sizes, as the sender measured them: every page and push of this message carries them.
+        ...(prompt.pictureSizes ? { [STORED_PICTURE_SIZES]: prompt.pictureSizes } : {}),
       },
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],

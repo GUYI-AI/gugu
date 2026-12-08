@@ -297,7 +297,7 @@ export function useCreateSessionCallback({
     submission.uploads.clear();
   }, [draft]);
 
-  const createSessionNow = useCallback((cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
+  const createSessionNow = useCallback(async (cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
 
@@ -339,7 +339,7 @@ export function useCreateSessionCallback({
      */
     const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
     const firstWords = filesAfterCreation
-      ? withFileLinkLines(input.prompt.trim(), input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {})))
+      ? withFileLinkLines(input.prompt.trim(), await Promise.all(input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {}))))
       : input.prompt;
     const baseSession = buildInitialSession({ ...input, prompt: firstWords }, {
       startupOrigin: 'session-page',
@@ -522,7 +522,7 @@ export function useCreateSessionCallback({
     // A retry is not recovery: retain this failure episode until the send succeeds. Its files were held when it was
     // submitted and its words link them, so it never takes the draft again: the live draft stays for retainNewerInput.
     const retry = pendingMessage();
-    if (retry) { createSessionNow([]); return; }
+    if (retry) { void createSessionNow([]); return; }
     if (draft) draft.setFailedCreationInput(null);
     else failedCreationRef.current = null;
     setDeliveryError(null);
@@ -533,7 +533,7 @@ export function useCreateSessionCallback({
     const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
     void Promise.resolve().then(() => card ? input.placeAttachments(() => folderFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
-      createSessionNow(cardFiles, submission);
+      return createSessionNow(cardFiles, submission);
     }).catch((error: unknown) => {
       finishSubmission(submission, true);
       setIsCreating(false);

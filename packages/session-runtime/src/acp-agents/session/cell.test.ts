@@ -1110,6 +1110,22 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
+  it('carries the sizes the sender measured for its linked pictures on the person\'s message', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(() => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; }));
+    const pictureSizes = { '83f78a54-dd2e-464e-a3f2-63830653f64c': { width: 1600, height: 1000 } };
+
+    const first = cell.prompt({ text: 'look\n\n[shot.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', pictureSizes });
+    await flushDrains();
+
+    const person = cell.history().active?.items.find((item) => item.kind === 'message' && item.role === 'user') as { _meta?: Record<string, unknown> } | undefined;
+    expect(person?._meta).toMatchObject({ guguFilePictureSizes: pictureSizes });
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
   it('records each message\'s own origin (guguOrigin) on the first and the steered message, and no second owner flag', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });

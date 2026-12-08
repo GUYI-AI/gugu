@@ -38,7 +38,11 @@ export function readFileLinkLines(text: string): { text: string; files: LinkedFo
 }
 
 export type StoredPictureSize = { width: number; height: number };
-/** Display information from a legacy host receipt. The file itself is identified by its link in the words. */
+/**
+ * A user message's `_meta` key: the size of each folder picture its words link, by item id, as the sender measured it
+ * (`PromptInput.pictureSizes`, kept in the host's prompt receipt) or as an older record listed it beside the words.
+ * Display only: the file itself is identified by its link in the words. Readers draw from it first (`createTranscript`).
+ */
 export const STORED_PICTURE_SIZES = 'guguFilePictureSizes';
 export function isStoredPictureSize(value: unknown): value is StoredPictureSize {
   if (!value || typeof value !== 'object') return false;

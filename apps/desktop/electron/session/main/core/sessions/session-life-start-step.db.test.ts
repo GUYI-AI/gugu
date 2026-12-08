@@ -21,7 +21,7 @@ afterEach(() => { fixture.close(); mocks.db = undefined; });
 /** The `channel` stage waits until the test opens it; the leg reports its steps through `report`. */
 function rig() {
   const channel = Promise.withResolvers<void>();
-  let report: ((step: LegStartStep | null) => void) | null = null;
+  let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
   const published: LifeView[] = [];
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
@@ -38,7 +38,7 @@ function rig() {
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
-  return { owner, channel, published, unsubscribed, report: (step: LegStartStep | null) => report?.(step), subscribed: () => report !== null };
+  return { owner, channel, published, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
 }
 
 it('shows the step the leg reports inside channel, and drops it once the session is ready', async () => {

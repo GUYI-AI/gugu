@@ -13,6 +13,7 @@ import {
   type AgentConfigRuntimeRpcClient,
 } from '../agent-config/runtime-client';
 import { createXtermLogSink } from '../pty/xterm-log-sink';
+import { LoginRefusedError } from './login-refused-error';
 
 type AuthStatusHandle = {
   readonly ready: Promise<void>;
@@ -53,7 +54,9 @@ export class AcpAuthLoginBinding {
       ...(args.headless ? { headless: true } : {}),
       ...(args.manualBrowser ? { manualBrowser: true } : {}),
     });
-    if (!result.success) throw new Error(errorMessage(result));
+    if (!result.success) {
+      throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message) : new Error(errorMessage(result));
+    }
 
     const key = target;
     const status = followAuthStatus(args.machine ?? null, args.providerId, args.connectionId);

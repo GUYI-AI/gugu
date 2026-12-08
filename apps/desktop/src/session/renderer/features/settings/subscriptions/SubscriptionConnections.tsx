@@ -1,4 +1,5 @@
 import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
+import { signInAccount } from '@/components/settings/sign-in-accounts'
 import { metadataSeparator } from '@/i18n/format'
 import { Unknown } from '@/components/ui/Unknown';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
@@ -43,6 +44,7 @@ import { LinkSignIn } from '../agents-page/AgentSignInModal'
 import { SubscriptionAuthPanel } from '../agents-page/SignInLinkBody'
 import { dropIfNeverSignedIn } from './drop-unsigned-connection'
 import { rendererLogger } from '@/lib/log'
+import { notify } from '@/lib/notices'
 import { refreshFailure, refreshTag } from '@/lib/replica'
 import type { SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins'
 import {
@@ -339,6 +341,12 @@ export function SubscriptionConnections({
   })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
+    // The CLI's own login belongs to its terminal (the host refuses to sign it in here): signing in means adding an account.
+    if (connectionId === 'native') {
+      setOpen(false)
+      setAdding(true)
+      return
+    }
     if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
       reauthenticateCodex.mutate(connectionId, {
         onSuccess: (attempt) => signIn(attempt, true),
@@ -430,7 +438,7 @@ export function SubscriptionConnections({
   const current = listed?.find((c) => c.current)
   const currentDetails = useConnectionDetails(machine, agent.id, current?.id)
   const currentStatus = currentDetails.state === 'value' ? currentDetails.value.status : undefined
-  const currentSignIn = canSignIn && current && canSignInAccount(currentStatus) && (
+  const currentSignIn = canSignIn && current && current.id !== 'native' && canSignInAccount(currentStatus) && (
     <Button
       size="xs"
       variant="outline"
@@ -449,7 +457,7 @@ export function SubscriptionConnections({
         agent={agent}
         machine={machine}
         busy={action.isPending}
-        onSignIn={canSignIn ? () => signIn(connection.id) : undefined}
+        onSignIn={canSignIn && connection.id !== 'native' ? () => signIn(connection.id) : undefined}
         onRemove={() => action.mutate({ kind: 'remove', id: connection.id })}
       />
     ))
@@ -540,6 +548,11 @@ export function SubscriptionConnections({
                   if (!status.success) throw new ConnectionActionError(status.error)
                   if (status.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed')
                   await stop().catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'confirmed login did not stop'))
+                  // The same account as the CLI's own login is merged into that row: say so, or the sign-in looks lost.
+                  const nativeStatus = native.state === 'value' ? native.value.status : undefined
+                  if (status.data.account && nativeStatus?.kind === 'authenticated' && nativeStatus.account === status.data.account) {
+                    notify({ tier: 'info', title: translate('subscriptions.connections.mergedIntoExisting', { product: signInAccount(agent.id).product }) })
+                  }
                   refresh()
                   if (nothingCurrent) adopt(id)
                   else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)

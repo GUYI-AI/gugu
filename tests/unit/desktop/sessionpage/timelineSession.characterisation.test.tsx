@@ -126,7 +126,7 @@ it('shares an older-page request and prepends the result only once', async () =>
     request.resolve({ epoch: 'a', turns: [{ ...snapshot('a', 'older').turns[0], seq: 2 }], hasOlder: false })
     await Promise.all(reads)
   })
-  expect(client.fetchOlder).toHaveBeenCalledExactlyOnceWith('older-device', 'session', 'tail', undefined, 'folded')
+  expect(client.fetchOlder).toHaveBeenCalledExactlyOnceWith('older-device', 'session', 'tail', undefined, 'folded', undefined)
   expect(view.read().timeline.turns.map((turn) => turn.id)).toEqual(['older', 'tail'])
   await act(async () => { await view.read().loadOlder() })
   expect(client.fetchOlder).toHaveBeenCalledTimes(1)

@@ -57,17 +57,21 @@ export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
 }
 
-/** The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`, which is said as connecting to the model service. */
+/**
+ * The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`,
+ * which is said as connecting to the model service. The words only move forward through a start: the engine is checked
+ * until the channel's own step says it is starting (the host's `process` stage and a channel that reported no step yet
+ * have not started it), then the session opens.
+ */
 export function startWordOf(at: StageName, step?: AcpStartStage | null): StartWord | null {
   switch (at) {
     case 'identity': case 'workspace': case 'capabilities': return 'prepare';
     case 'platform': return null;
-    case 'cli': return 'engine-check';
-    case 'process': return 'engine';
+    case 'cli': case 'process': return 'engine-check';
     case 'channel': switch (step) {
-      case 'preparing-adapter': case 'checking-executable': return 'engine-check';
+      case 'starting-engine': return 'engine';
       case 'opening-session': return 'session';
-      default: return 'engine';
+      default: return 'engine-check';
     }
   }
 }
