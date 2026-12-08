@@ -37,7 +37,8 @@ import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import type { Nodes, Root, RootContent } from 'mdast';
 import { toHast, type State } from 'mdast-util-to-hast';
-import { unified } from 'unified';
+import { unified, type PluggableList } from 'unified';
+import { VFile } from 'vfile';
 import { fenceClosed, HTML_RENDER_LANGUAGE, readHtmlRenderDeclaredHeight } from '../html-render/page';
 import type { Block, BlockId, HtmlBlock } from './document';
 import type { MdastMention } from './mdast-mention';
@@ -292,6 +293,35 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 
+// Parsers per dialect option set, and rehype processors per surface plugin list: a chat renders many messages.
+const parsers = new Map<string, ReturnType<typeof createMarkdownParser>>();
+const rehypes = new Map<string, WeakMap<PluggableList, Processor>>();
+type Processor = ReturnType<typeof rehypeProcessor>;
+const rehypeProcessor = (options: MarkdownDialectOptions, after: PluggableList) => unified().use(markdownRehypePlugins(options, after)).freeze();
+
+/**
+ * A whole document → its sanitized hast: the dialect's grammar, sanitizer and math, then the surface's own `after` plugins
+ * (run after the one sanitize pass). `sourceLines` stamps each block with the lines it was written on (`rehypeSourceLines`).
+ * One pipeline for every surface that paints a whole document: an App page turns it into HTML (`documentToHtml`), the
+ * desktop's React Markdown into elements.
+ */
+export function markdownToHast(text: string, options: MarkdownDialectOptions & { sourceLines?: boolean }, after: PluggableList = []): HastRoot {
+  const key = `${options.trust}|${options.hardBreaks ? 1 : 0}|${options.frontmatter ? 1 : 0}|${options.keepImageNodes ? 1 : 0}|${options.messageChat ?? ''}`;
+  let parser = parsers.get(key);
+  if (!parser) parsers.set(key, (parser = createMarkdownParser(options)));
+  const source = normalizeMarkdownSourceWithLines(text);
+  // The file goes with the tree: hard breaks read the source it was parsed from to keep each line's position.
+  const file = new VFile(source.text);
+  const tree = parser.runSync(parser.parse(file), file) as Root;
+  const hast = toHast(tree, { allowDangerousHtml: options.trust === 'document' }) as HastRoot;
+  if (options.sourceLines) return rehypeProcessor(options, [rehypeSourceLines(source.lineOf, source.text), ...after]).runSync(hast as never) as unknown as HastRoot;
+  let byAfter = rehypes.get(key);
+  if (!byAfter) rehypes.set(key, (byAfter = new WeakMap()));
+  let rehype = byAfter.get(after);
+  if (!rehype) byAfter.set(after, (rehype = rehypeProcessor(options, after)));
+  return rehype.runSync(hast as never) as unknown as HastRoot;
+}
+
 /**
  * A whole document → one sanitized HTML string for `.gg-md`, with the transcript's image chips and table scroll boxes
  * (an image is a link chip in either trust: nothing is fetched on render). Each chip with a source is marked
@@ -299,15 +329,9 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
  * `document` trust keeps raw HTML for the sanitizer to read; `chat` has turned it into text before.
  */
 export function documentToHtml(text: string, options: MarkdownDialectOptions & { sourceLines?: boolean }): string {
-  const parser = createMarkdownParser(options);
-  const source = normalizeMarkdownSourceWithLines(text);
-  const tree = parser.runSync(parser.parse(source.text)) as Root;
-  // The dialect turned a leading `---` block into a yaml code node; a fenced ```yaml on line 1 starts with fences, not `---`.
-  const frontmatter = !!options.frontmatter && /^---\r?\n/.test(source.text) && tree.children[0]?.type === 'code';
-  const hast = toHast(tree, { allowDangerousHtml: options.trust === 'document' }) as HastRoot;
-  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf, source.text)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
-  const rehype = unified().use(markdownRehypePlugins(options, after)).freeze();
-  return toHtml(rehype.runSync(hast as never) as unknown as HastRoot);
+  // A leading `---` block the dialect read as front matter is the first block, a yaml code block (rehypeDocumentBlocks).
+  const frontmatter = !!options.frontmatter && /^---\r?\n/.test(normalizeMarkdownSourceWithLines(text).text);
+  return toHtml(markdownToHast(text, options, [rehypeChips([], true), rehypeDocumentBlocks(frontmatter)]));
 }
 
 function isDisplayMath(node: Element): boolean {

@@ -22,6 +22,7 @@
     "./logger/node": "./src/logger/node/index.ts",
     "./markdown": "./src/markdown/index.ts",
     "./markdown/dialect": "./src/markdown/dialect.ts",
+    "./markdown/fresh": "./src/markdown/fresh.ts",
     "./markdown.css": "./src/markdown/markdown.css",
     "./plugins": "./src/plugins/index.ts",
     "./result": "./src/result/index.ts",
