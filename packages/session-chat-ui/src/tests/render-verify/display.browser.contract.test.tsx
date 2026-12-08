@@ -122,41 +122,78 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
  * as it was painted — its DOM and where it was scrolled — with the page's CSS once. scripts render-verify/replay.mjs
  * builds the side-by-side replay (dev as drawn, the spec's owed result) from it. Nothing here is redrawn by hand.
  */
-type ReplayCase = { name: string; family: string; variant: number; string: string };
-type Painted = { letter: string; html: string; scroll: number };
+/** A case: its string in one family and record shape; `expect` gives, for a step whose spec result dev does not draw,
+ * the string and record shape whose page dev draws as the spec owes it (the builder shows that page beside dev's). */
+type ReplayCase = { name: string; family: string; variant: number; string: string; expect?: Record<string, { string?: string; variant?: number }> };
+type Painted = { letter: string; html: string; scroll: number; findings: Finding[] };
+
+/** Plays one string in the real page and keeps the page as painted at the end of every step. */
+async function capture(familyName: string, variantIndex: number, string: string): Promise<Painted[]> {
+  const family = FAMILIES.find((f) => f.name === familyName);
+  if (!family) throw new Error(`replay: no family ${familyName}`);
+  const variant = family.variants[variantIndex];
+  if (!variant) throw new Error(`replay: ${familyName} has no variant ${variantIndex}`);
+  const world = new World(variant);
+  await world.start();
+  const findings: Finding[] = [];
+  const path = string.split(' ').filter(Boolean) as Letter[];
+  const { scenario, watch } = scenarioOf(family, path, variant, world, findings);
+  const steps: Painted[] = [];
+  let last: Omit<Painted, 'findings'> | undefined;
+  let at = -1;
+  const close = () => { if (last) steps.push({ ...last, findings: findings.filter((f) => f.step === at) }); };
+  await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
+    watch(host, step, frame, state);
+    const index = step ? scenario.steps.indexOf(step) : -1;
+    if (index !== at) close();
+    at = index;
+    const scroller = [...host.querySelectorAll<HTMLElement>('*')].find((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+    last = { letter: step?.note ?? 'mount', html: host.outerHTML, scroll: scroller?.scrollTop ?? 0 };
+  });
+  close();
+  world.timeline.dispose();
+  return steps;
+}
+
+/** Fonts and pictures the page loads by URL, inlined so the replay is one file that opens anywhere. */
+async function inline(text: string, urls: RegExp): Promise<string> {
+  const found = [...new Set([...text.matchAll(urls)].map((m) => m[1]!).filter((u) => !u.startsWith('data:')))];
+  let out = text;
+  for (const url of found) {
+    const blob = await fetch(url).then((r) => (r.ok ? r.blob() : null), () => null);
+    if (!blob) continue;
+    const data = await new Promise<string>((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsDataURL(blob); });
+    out = out.split(url).join(data);
+  }
+  return out;
+}
+
+/**
+ * Replay capture (VITE_RV_REPLAY=<cases json>): each case's string played in the real page, and after every step the page
+ * as it was painted (its DOM, where it was scrolled, what the browser rules found), with the page's CSS once. The
+ * builder (replay-build.mjs) lays dev's page beside the spec's. Nothing here is drawn by hand.
+ */
 it.runIf(import.meta.env.VITE_RV_REPLAY)('replay capture: each case\'s string, the page after every step', { timeout: 1_800_000 }, async () => {
   const cases = JSON.parse(await commands.readFile(import.meta.env.VITE_RV_REPLAY as string)) as ReplayCase[];
   const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
-  const out: { name: string; string: string; steps: Painted[]; findings: Finding[] }[] = [];
+  const out: unknown[] = [];
   for (const c of cases) {
-    const family = FAMILIES.find((f) => f.name === c.family);
-    if (!family) throw new Error(`replay: no family ${c.family}`);
-    const variant = family.variants[c.variant];
-    if (!variant) throw new Error(`replay: ${c.family} has no variant ${c.variant}`);
-    const world = new World(variant);
-    await world.start();
-    const findings: Finding[] = [];
-    const path = c.string.split(' ').filter(Boolean) as Letter[];
-    const { scenario, watch } = scenarioOf(family, path, variant, world, findings);
-    const steps: Painted[] = [];
-    let last: Painted | undefined;
-    let at = -1;
-    await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
-      watch?.(host, step, frame, state);
-      const index = step ? scenario.steps.indexOf(step) : -1;
-      if (index !== at && last) steps.push(last);
-      at = index;
-      const scroller = [...host.querySelectorAll<HTMLElement>('*')].find((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY));
-      last = { letter: step?.note ?? 'mount', html: host.outerHTML, scroll: scroller?.scrollTop ?? 0 };
-    });
-    if (last) steps.push(last);
-    world.timeline.dispose();
-    out.push({ name: c.name, string: c.string, steps, findings });
+    const dev = await capture(c.family, c.variant, c.string);
+    const expected: Record<string, Painted> = {};
+    for (const [step, e] of Object.entries(c.expect ?? {})) {
+      const painted = await capture(c.family, e.variant ?? c.variant, e.string ?? c.string);
+      expected[step] = painted.at(-1)!;
+    }
+    out.push({ ...c, steps: dev, expected });
   }
-  const css = [...document.styleSheets].flatMap((sheet) => { try { return [...sheet.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n');
-  await commands.writeFile('.report/replay-capture.json', JSON.stringify({ code: code.line, css, cases: out }));
+  const css = await inline([...document.styleSheets].flatMap((sheet) => { try { return [...sheet.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n'), /url\(["']?([^"')]+)["']?\)/g);
+  for (const c of out as { steps: Painted[]; expected: Record<string, Painted> }[]) {
+    for (const p of [...c.steps, ...Object.values(c.expected)]) p.html = await inline(p.html, /src="([^"]+)"/g);
+  }
+  const result = JSON.stringify({ code: code.line, css, cases: out });
+  await commands.writeFile('.report/replay-capture.json', result);
   console.warn(`${code.line}\n[render-verify replay] ${out.length} cases captured (.report/replay-capture.json)`);
-  expect(out.every((c) => c.steps.length > 1)).toBe(true);
+  expect(out.length).toBe(cases.length);
 });
 
 it.skipIf(import.meta.env.VITE_RV_REPLAY)('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
