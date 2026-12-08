@@ -70,9 +70,11 @@ export class BrowserTabResource implements TabResource {
     // Subscribe to open-in-new-tab requests for this browser.
     this._unsubscribeOpenInNewTab = events.on(
       browserOpenInNewTabChannel,
-      ({ sourceBrowserId, url }: { sourceBrowserId: string; url: string }) => {
+      ({ sourceBrowserId, url, browserId }: { sourceBrowserId: string; url: string; browserId?: string }) => {
         if (sourceBrowserId !== this.browserId) return;
-        handle.open('browser', { initialUrl: url }, { intent: 'newTab' });
+        // A page this one opened (browserId) stays in this tab's browser profile: it already runs in its partition.
+        const opened = browserId ? { browserId, profileId: browserSessionStore.getSession(this.browserId)?.profileId } : {};
+        handle.open('browser', { initialUrl: url, ...opened }, { intent: 'newTab' });
       }
     );
 

@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, type Size, type WebContents } from 'electron';
+import { BrowserWindow, WebContentsView, session, type BrowserWindowConstructorOptions, type Size, type WebContents } from 'electron';
 import { getMainWindow } from '@main/app/window';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
@@ -88,6 +88,34 @@ const RELEASE_GRACE_MS = 5_000;
 
 const pages = new Map<string, BrowserPage>();
 const hostsWired = new WeakSet<BrowserWindow>();
+
+/**
+ * @@@opened-page-tab - pages a browser tab opened (window.open, target=_blank), waiting for their new tab to mount
+ * them. The view wraps the WebContents Chromium created in the opener's browsing context, so the opener link survives.
+ * One the renderer never mounts (its tab could not open) is closed after the grace period.
+ */
+type OpenedPage = { view: WebContentsView; domReady: boolean; timer: ReturnType<typeof setTimeout> };
+const openedPages = new Map<string, OpenedPage>();
+const OPENED_PAGE_GRACE_MS = 10_000;
+
+browserWebContentsRegistry.setOpenedPageKeeper((browserId, options: BrowserWindowConstructorOptions) => {
+  // Electron hands the new WebContents in `options` (createWindow must use them): adopt it, never build another.
+  const view = new WebContentsView(options as ConstructorParameters<typeof WebContentsView>[0]);
+  view.setBackgroundColor('#ffffff');
+  const opened: OpenedPage = {
+    view,
+    domReady: false,
+    timer: setTimeout(() => {
+      if (openedPages.get(browserId) !== opened) return;
+      openedPages.delete(browserId);
+      log.warn('an opened page was never mounted in a tab; closing it', { browserId });
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }, OPENED_PAGE_GRACE_MS),
+  };
+  view.webContents.once('dom-ready', () => { opened.domReady = true; });
+  openedPages.set(browserId, opened);
+  return view.webContents;
+});
 
 function emitPageEvent(page: BrowserPage, type: BrowserPageEventType, detail: Record<string, unknown> = {}): void {
   if (page.webContents.isDestroyed() || page.runtime.initializing) return;
@@ -217,14 +245,44 @@ export function mountBrowserPage(args: {
     return { success: true, reused: true, ready: page.ready, state: pageState(page.webContents) };
   }
 
+  const opened = openedPages.get(args.browserId);
+  if (opened) {
+    openedPages.delete(args.browserId);
+    clearTimeout(opened.timer);
+    const contents = opened.view.webContents;
+    if (contents.isDestroyed()) return { success: false, error: 'the opened page was closed' };
+    // The page lives in its opener's partition; the tab must have registered that same one.
+    if (contents.session !== session.fromPartition(args.partition)) {
+      contents.close();
+      return { success: false, error: 'opened-page-partition-mismatch' };
+    }
+    page = createBrowserPage(args, opened.view);
+    installBrowserPage(page);
+    adoptOpenedPage(page, validation.url, opened);
+    return { success: true, reused: false, ready: false, state: pageState(page.webContents) };
+  }
+
   page = createBrowserPage(args);
   installBrowserPage(page);
   navigatePage(page, validation.url);
   return { success: true, reused: false, ready: false, state: pageState(page.webContents) };
 }
 
-function createBrowserPage(args: { browserId: string; partition: string; windowName: string }): BrowserPage {
-  const view = new WebContentsView({
+/** An opened page is already loading its own address: bring its runtime up without loading it again. */
+function adoptOpenedPage(page: BrowserPage, url: string, opened: OpenedPage): void {
+  page.runtime.adopt(url).then(() => {
+    if (pages.get(page.browserId) !== page || page.webContents.isDestroyed()) return;
+    // dom-ready may have come while the runtime was still starting (those events are not reported): report it now.
+    if ((opened.domReady || !page.webContents.isLoading()) && !page.ready) {
+      page.ready = true;
+      emitPageEvent(page, 'dom-ready');
+    }
+    if (!page.webContents.isLoading()) emitPageEvent(page, 'did-stop-loading');
+  }, (error: unknown) => navigationFailed(page, url, error));
+}
+
+function createBrowserPage(args: { browserId: string; partition: string; windowName: string }, adopted?: WebContentsView): BrowserPage {
+  const view = adopted ?? new WebContentsView({
     // 锁定态(生产包)下 DevTools 一并关掉,同咕咕别的窗口(devtools-lock.ts)。
     webPreferences: hardenWebPreferences({
       partition: args.partition,
