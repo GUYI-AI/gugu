@@ -71,7 +71,7 @@ export const iosPlatform: AppPlatform = {
   subscribeAppForeground(listener, onError) {
     let active = true
     let remove: (() => Promise<void>) | undefined
-    void App.addListener('resume', () => { if (active) listener() }).then((handle) => {
+    void App.addListener('resume', () => { if (active) listener('resume') }).then((handle) => {
       if (active) remove = () => handle.remove()
       else void handle.remove().catch(onError)
     }, onError)

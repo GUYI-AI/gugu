@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // @@@connection-owner: the owner is state alone. It loads with no window, no platform and no supabase client behind it
 // (this file runs in node and mocks nothing), and so does the read clock built on it.
 import {
-  _resetConnectionOwnerForTesting, afterWave, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground,
+  _resetConnectionOwnerForTesting, afterWave, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
   noteHeartbeat, noteJoining, noteOs, noteRequest, noteSocket, onChannel, onLink,
 } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { createReadClock } from '../../../../apps/desktop/src/lib/connection/readClock'
@@ -43,12 +43,14 @@ describe('connection owner', () => {
     expect(seen).toEqual(['unknown', 'up', 'down', 'unknown', 'up', 'unknown'])
   })
 
-  it('probes on `online` and on foreground, not on the first OS reading', () => {
+  it('probes `back` on online, resume and a return, `focus` on a window focus; not on the first OS reading', () => {
     noteOs(true, { initial: true })
     expect(probe).not.toHaveBeenCalled()
     noteOs(true)
-    noteForeground()
-    expect(probe).toHaveBeenCalledTimes(2)
+    noteForeground('resume')
+    noteReturn()
+    noteForeground('focus')
+    expect(probe.mock.calls).toEqual([['back'], ['back'], ['back'], ['focus']])
   })
 
   it('keeps the join state of each topic; a socket closing fells every channel that stood on it', () => {

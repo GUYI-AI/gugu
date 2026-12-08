@@ -23,17 +23,18 @@ function reconnect(): void {
 
 // @@@socket-clock — a closed socket is reconnected on the one retry clock (SPEC §2.3: 1 / 2 / 5 / 10 / 30 s), not by the
 // library's own timer (its reconnectAfterMs is off, supabase.ts). The socket is one of the ways the link is found
-// (§2.2), so the clock runs while the link is unknown; it waits only while the OS says offline, and the OS coming back
-// starts it over with a reconnect at once. An open socket answers it.
+// (§2.2), so the clock runs while the link is unknown; it waits only while the OS says offline. Coming back — the OS
+// online, the system resuming, the person returning to the app — starts it over with a reconnect at once (a window
+// taking focus does not: it is too frequent). An open socket answers it.
 const socketClock = createReadClock<'socket'>(reconnect, osSaysOnline)
 
-/** `online`: reconnect a closed socket now, its clock starting over. `foreground`: a heartbeat over an open socket finds
- * one that died while the app slept; a closed one keeps its clock. */
-function probe(why: 'online' | 'foreground'): void {
+/** `back`: reconnect a closed socket now, its clock starting over (not while the OS says offline). `focus`: only the
+ * heartbeat. Either way a heartbeat over an open socket finds one that died while the app slept. */
+function probe(why: 'back' | 'focus'): void {
   const realtime = dataClient.realtime
   if (realtime.getChannels().length === 0) return // nothing subscribed (signed out): nothing to bring back
   if (realtime.isConnected()) { void realtime.sendHeartbeat(); return }
-  if (why === 'online') { socketClock.forget('socket'); reconnect() }
+  if (why === 'back' && osSaysOnline()) { socketClock.forget('socket'); reconnect() }
 }
 
 export function installConnectionSignals(): void {

@@ -11,7 +11,7 @@ const realtime = vi.hoisted(() => ({
   channels: 1,
   sendHeartbeat: vi.fn(async () => undefined),
 }))
-const foreground = vi.hoisted(() => ({ listener: null as (() => void) | null }))
+const foreground = vi.hoisted(() => ({ listener: null as ((why: 'focus' | 'resume') => void) | null }))
 const restart = vi.hoisted(() => ({ restartRealtimeSocket: vi.fn(), expired: false }))
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
@@ -27,14 +27,14 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({
-  platform: { subscribeAppForeground: (listener: () => void) => { foreground.listener = listener; return () => undefined } },
+  platform: { subscribeAppForeground: (listener: (why: 'focus' | 'resume') => void) => { foreground.listener = listener; return () => undefined } },
 }))
 vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', () => ({
   restartRealtimeSocket: restart.restartRealtimeSocket,
   realtimeTokenExpired: () => restart.expired,
 }))
 
-import { _resetConnectionOwnerForTesting, channelState, linkUp, noteChannel, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { _resetConnectionOwnerForTesting, channelState, linkUp, noteChannel, noteReturn, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { installConnectionSignals } from '../../../../apps/desktop/src/lib/connection/connectionSignals'
 
 const fire = (kind: 'open' | 'close') => realtime.stateChangeCallbacks[kind].forEach(([, callback]) => callback())
@@ -68,12 +68,12 @@ describe('connection signals', () => {
     expect(seen).toEqual(['unknown', 'down', 'unknown', 'up', 'unknown', 'up'])
   })
 
-  it('on `online` heartbeats an open socket and reconnects a closed one at once; on foreground only heartbeats', () => {
+  it('on `online` heartbeats an open socket and reconnects a closed one at once; on a window focus only heartbeats', () => {
     linkUp()
     setOnline(true)
     expect(realtime.sendHeartbeat).toHaveBeenCalledTimes(1)
     realtime.connected = false
-    foreground.listener?.()
+    foreground.listener?.('focus')
     expect(restart.restartRealtimeSocket).not.toHaveBeenCalled() // a closed socket keeps its clock
     setOnline(true)
     expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(1)
@@ -109,6 +109,36 @@ describe('connection signals', () => {
     }
   })
 
+  // T22: back from sleep, or back in the app, the socket must not wait out its clock (up to 30 s).
+  it('with the clock at its 30 s step, a resume or a return reconnects at once; a focus does not; offline nothing', () => {
+    vi.useFakeTimers()
+    try {
+      fire('open')
+      realtime.connected = false
+      restart.restartRealtimeSocket.mockImplementation(() => { fire('close') })
+      fire('close')
+      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 1_000) // four failed: the next try is 30 s away
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(4)
+      foreground.listener?.('focus')
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(4)
+      foreground.listener?.('resume')
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(5)
+      vi.advanceTimersByTime(999)
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(5)
+      vi.advanceTimersByTime(1) // started over: the next try is 1 s after the reconnect, not 30 s
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(6)
+      noteReturn()
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(7)
+      setOnline(false)
+      foreground.listener?.('resume')
+      noteReturn()
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(7)
+    } finally {
+      restart.restartRealtimeSocket.mockReset()
+      vi.useRealTimers()
+    }
+  })
+
   it('does not reopen a socket on an expired token, nor one nobody subscribed to', () => {
     linkUp()
     realtime.connected = false
@@ -116,7 +146,7 @@ describe('connection signals', () => {
     setOnline(true)
     restart.expired = false
     realtime.channels = 0
-    foreground.listener?.()
+    foreground.listener?.('focus')
     expect(restart.restartRealtimeSocket).not.toHaveBeenCalled()
     expect(realtime.sendHeartbeat).not.toHaveBeenCalled()
   })

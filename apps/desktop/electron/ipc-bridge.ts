@@ -84,7 +84,7 @@ export function setMainWindow(win: BrowserWindow): void {
   win.on('leave-full-screen', notifyFullScreenChange)
   win.on('focus', () => {
     notifyFocusChange()
-    notifyRendererForeground()
+    notifyRendererForeground('focus')
   })
   win.on('blur', notifyFocusChange)
   win.once('closed', () => {
@@ -236,10 +236,10 @@ export function isHostWindowFocused(): boolean {
 
 const focusListeners = new Set<() => void>()
 
-/** Renderer lifecycle signal used by the auth coordinator after macOS sleep/wake. */
-export function notifyRendererForeground(): void {
+/** Renderer lifecycle signal: the main window took focus, or the system resumed from sleep. */
+export function notifyRendererForeground(why: 'focus' | 'resume'): void {
   if (!_window || _window.isDestroyed()) return
-  _window.webContents.send('app:foreground')
+  _window.webContents.send('app:foreground', why)
 }
 
 /** Notifies when the host window gains or loses the foreground. */

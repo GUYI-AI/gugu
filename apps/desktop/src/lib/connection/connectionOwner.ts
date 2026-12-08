@@ -53,7 +53,7 @@ let socketStanding = true // no socket asked for yet: nothing says down
 let evidence: 'none' | 'answered' | 'failed' = 'none'
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
-let probe: (why: 'online' | 'foreground') => void = () => {}
+let probe: (why: 'back' | 'focus') => void = () => {}
 // Topics the registry holds (joining or joined), the joins of the current wave not yet answered, and who waits for it.
 const held = new Set<string>()
 let wave: Set<string> | null = null
@@ -67,9 +67,10 @@ function settle(): void {
   listeners.forEach((listener) => listener(link))
 }
 
-/** The connection side binds the socket probe: `online` (the OS is back: reconnect now) or `foreground` (check an open
- * socket with a heartbeat). */
-export function bindProbe(next: (why: 'online' | 'foreground') => void): void {
+/** The connection side binds the socket probe: `back` (the OS online, the system resumed, the person returned to the
+ * app: reconnect a closed socket now, its clock starting over) or `focus` (a window took focus, often: only check an
+ * open socket with a heartbeat). */
+export function bindProbe(next: (why: 'back' | 'focus') => void): void {
   probe = next
 }
 
@@ -83,12 +84,18 @@ export function noteOs(online: boolean, { initial = false } = {}): void {
   osOnline = online
   if (online && !initial) evidence = 'none' // what failed before the OS came back says nothing now
   settle()
-  if (online && !initial) probe('online')
+  if (online && !initial) probe('back')
 }
 
-/** The app came to the foreground: check the socket now (an open one may have died while the app slept). */
-export function noteForeground(): void {
-  probe('foreground')
+/** The app came to the foreground: `resume` (the system woke, or a phone app resumed) is a return; `focus` only checks
+ * the socket (an open one may have died while the app slept). */
+export function noteForeground(why: 'focus' | 'resume'): void {
+  probe(why === 'resume' ? 'back' : 'focus')
+}
+
+/** The person returned to the app (the window shown again after they left: lib/foregroundReturn.ts). */
+export function noteReturn(): void {
+  probe('back')
 }
 
 /** The realtime socket opened or closed; a close fells every channel that stood on it. */

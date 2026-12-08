@@ -41,8 +41,8 @@ for (const key of Object.keys(MAIN_UI_EVENTS) as (keyof typeof MAIN_UI_EVENTS)[]
 
 // Main emits this after a window focus or system wake. Keep it as a narrow lifecycle
 // signal; auth ownership and refresh policy remain in the renderer SessionCoordinator.
-ipcRenderer.on('app:foreground', () => {
-  window.dispatchEvent(new Event('gugu:app-foreground'))
+ipcRenderer.on('app:foreground', (_event, why: 'focus' | 'resume') => {
+  window.dispatchEvent(new CustomEvent('gugu:app-foreground', { detail: why }))
 })
 
 function sendRendererCommandResult(domain: RendererCommandDomain, reqId: string, result: unknown): void {
@@ -147,8 +147,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('window:sync-tone', tone, themeColors)
   },
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
-  onAppForeground: (callback: () => void): (() => void) => {
-    const listener = () => callback()
+  onAppForeground: (callback: (why: 'focus' | 'resume') => void): (() => void) => {
+    const listener = (event: Event) => callback((event as CustomEvent<'focus' | 'resume'>).detail)
     window.addEventListener('gugu:app-foreground', listener)
     return () => window.removeEventListener('gugu:app-foreground', listener)
   },

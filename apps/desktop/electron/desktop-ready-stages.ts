@@ -76,7 +76,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       getAppGatewayHost: mcpHosts.getAppGatewayHost,
     })
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
-    installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
+    installNativeResumeSource(powerMonitor, () => notifyRendererForeground('resume'), resumeAccountMessaging)
     // The opt-in signal lets locked-down tests exercise the same resume reconciliation.
     // @@@test-seam The focus and resume events cannot be exercised on a locked test host; this opt-in signal calls exactly the same reconciler.
     registerHostResumeTestSignal({

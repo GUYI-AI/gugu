@@ -46,8 +46,8 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/platform/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
-import { readByLink } from './lib/replica'
-import { currentLink, onLink } from './lib/connection/connectionOwner'
+import { onReturn, readByLink } from './lib/replica'
+import { currentLink, noteReturn, onLink } from './lib/connection/connectionOwner'
 import { installConnectionSignals } from './lib/connection/connectionSignals'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
@@ -74,6 +74,7 @@ installScrollbarAutoHide()
 installReadOnReturn()
 installConnectionSignals()
 readByLink((set) => { set(currentLink()); return onLink(set) })
+onReturn(noteReturn)
 installPasswordSaveCards()
 
 // @@@1238-platform-attr / @@@822 — surface the OS to CSS. Mac keeps native traffic lights (titleBarStyle:hiddenInset);

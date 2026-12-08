@@ -219,7 +219,7 @@ export const capacitorPlatform: AppPlatform = {
   subscribeAppForeground(listener, onError) {
     let active = true
     let handle: { remove: () => Promise<void> } | null = null
-    void App.addListener('resume', () => { if (active) listener() }).then((registered) => {
+    void App.addListener('resume', () => { if (active) listener('resume') }).then((registered) => {
       handle = registered
       if (!active) void registered.remove().catch(onError)
     }, onError)

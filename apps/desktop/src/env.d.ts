@@ -43,7 +43,7 @@ interface Window {
     /** @@@window-tone 渲染层把主题真值告诉主进程,主进程据此改写无边框窗口的底色。 */
     syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>) => void
     relaunchApp: () => Promise<void>
-    onAppForeground: (callback: () => void) => () => void
+    onAppForeground: (callback: (why: 'focus' | 'resume') => void) => () => void
     subscribeAppActive: (callback: (active: boolean) => void) => () => void
     subscribeAppPresence: (callback: (present: boolean) => void) => () => void
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
