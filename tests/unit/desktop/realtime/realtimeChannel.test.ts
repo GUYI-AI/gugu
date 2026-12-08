@@ -16,6 +16,7 @@ const { authPushedListeners, linkListeners } = vi.hoisted(() => ({
 // The connection owner says when the link is back (its own probing is tested in connectionOwner.test.ts).
 vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   onLink: (listener: (link: 'up' | 'down') => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener) },
+  noteChannel: vi.fn(),
 }))
 const linkBack = () => linkListeners.forEach((listener) => listener('up'))
 let fakeChannel: FakeChannel
@@ -63,13 +64,12 @@ vi.mock('../../../../apps/desktop/src/lib/realtimeSessionManager', () => ({
   }),
 }))
 import { dataClient } from '../../../../apps/desktop/src/lib/supabase'
+import { noteChannel } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { ensureRealtimeAuth } from '../../../../apps/desktop/src/lib/realtimeSessionManager'
 import {
   _resetRealtimeChannelRegistryForTesting,
-  _simulateStaleSubscriptionForTesting,
   debugEmitRealtimeChannelStatus,
   listRealtimeChannelRegistry,
-  runStaleSubscriptionCheck,
   subscribePrivateUserEventBus,
   subscribeAuthenticatedRealtimeChannel,
   unsubscribePrivateUserEventBus,
@@ -185,10 +185,10 @@ describe('realtime channel registry', () => {
     const ownerHandle = subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:list'), 'chat:list')
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
-    firstChannel._subscribe('CHANNEL_ERROR')
-    vi.advanceTimersByTime(1000)
+    firstChannel._subscribe('CLOSED')
+    linkBack()
     expect(listRealtimeChannelRegistry()).toMatchObject([
-      { id: 'rt-1', label: 'chat:list', status: 'reconnecting', lastError: 'CHANNEL_ERROR' },
+      { id: 'rt-1', label: 'chat:list', status: 'reconnecting', lastError: 'CLOSED' },
     ])
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     unsubscribeAuthenticatedRealtimeChannel(ownerHandle)
@@ -204,7 +204,9 @@ describe('realtime channel registry', () => {
       { id: 'rt-1', label: 'chat:list', status: 'closed' },
     ])
   })
-  it('reconnects an errored channel and restores subscribed state', async () => {
+  // @@@one-channel-clock: Phoenix rejoins an errored channel itself; a channel the server closed is replaced when the
+  // link is back, never on a timer of ours.
+  it('leaves an errored channel to Phoenix, and replaces one the server closed when the link is back', async () => {
     vi.useFakeTimers()
     const firstChannel = makeFakeChannel()
     const secondChannel = makeFakeChannel()
@@ -217,9 +219,16 @@ describe('realtime channel registry', () => {
     expect(listRealtimeChannelRegistry()).toMatchObject([
       { id: 'rt-1', label: 'chat:list', status: 'error', lastError: 'CHANNEL_ERROR' },
     ])
-    vi.advanceTimersByTime(1000)
+    vi.advanceTimersByTime(60_000)
+    await flushAuthQueue()
+    expect(firstChannel.unsubscribe).not.toHaveBeenCalled()
+    expect(dataClient.channel).toHaveBeenCalledTimes(1)
+    firstChannel._subscribe('CLOSED')
+    vi.advanceTimersByTime(60_000)
+    expect(firstChannel.unsubscribe).not.toHaveBeenCalled()
+    linkBack()
     expect(listRealtimeChannelRegistry()).toMatchObject([
-      { id: 'rt-1', label: 'chat:list', status: 'reconnecting', lastError: 'CHANNEL_ERROR' },
+      { id: 'rt-1', label: 'chat:list', status: 'reconnecting', lastError: 'CLOSED' },
     ])
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     await flushAuthQueue()
@@ -265,61 +274,29 @@ describe('realtime channel registry', () => {
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
   })
 
-  it('a join that waits on a down socket is not timed out by the watchdog; over an open socket a failed channel is replaced', async () => {
+  it('tells the connection owner each join answer: stood, refused over an open socket, fell with the socket, timed out', async () => {
     vi.useFakeTimers()
-    const first = makeFakeChannel(), second = makeFakeChannel()
-    vi.mocked(dataClient.channel).mockReturnValueOnce(first as never).mockReturnValueOnce(second as never)
+    vi.mocked(noteChannel).mockClear()
+    const first = makeFakeChannel()
+    vi.mocked(dataClient.channel).mockReturnValueOnce(first as never)
     vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
-    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('device-rpc'), 'device-rpc')
+    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:g:head'), 'chat:g:head')
     await flushAuthQueue()
-    vi.advanceTimersByTime(10_000)
+    // a join waiting on a down socket is not timed out by us: Phoenix's join timeout is the one
+    vi.advanceTimersByTime(60_000)
     expect(listRealtimeChannelRegistry()[0]).toMatchObject({ status: 'subscribing' })
-    // the socket is back, and the server refuses the join: now the channel is replaced
-    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
     first._subscribe('CHANNEL_ERROR')
-    vi.advanceTimersByTime(1000)
-    await flushAuthQueue()
-    await flushAuthQueue()
-    expect(first.unsubscribe).toHaveBeenCalledTimes(1)
-    expect(second.subscribe).toHaveBeenCalledTimes(1)
-    second._subscribe('SUBSCRIBED')
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
+    first._subscribe('SUBSCRIBED')
+    first._subscribe('CHANNEL_ERROR', new Error('Unauthorized: You do not have permissions to read from this Channel topic'))
+    first._subscribe('TIMED_OUT')
+    expect(vi.mocked(noteChannel).mock.calls).toEqual([
+      ['chat:g:head', 'fell'], ['chat:g:head', 'stood'], ['chat:g:head', 'refused'], ['chat:g:head', 'timed-out'],
+    ])
     linkBack()
-    expect(second.unsubscribe, 'a healthy subscribed channel is not churned by the link coming back').not.toHaveBeenCalled()
+    expect(first.unsubscribe, 'Phoenix rejoins a refused or timed-out channel; the link coming back does not replace it').not.toHaveBeenCalled()
   })
 
-  it('retries a reconnect attempt that gets stuck in subscribing', async () => {
-    vi.useFakeTimers()
-    const firstChannel = makeFakeChannel()
-    const stuckChannel = makeFakeChannel()
-    const recoveredChannel = makeFakeChannel()
-    vi.mocked(dataClient.channel)
-      .mockReturnValueOnce(firstChannel as never)
-      .mockReturnValueOnce(stuckChannel as never)
-      .mockReturnValueOnce(recoveredChannel as never)
-    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:list'), 'chat:list')
-    await flushAuthQueue()
-    firstChannel._subscribe('SUBSCRIBED')
-    firstChannel._subscribe('CHANNEL_ERROR')
-    vi.advanceTimersByTime(1000)
-    await flushAuthQueue()
-    await flushAuthQueue()
-    expect(stuckChannel.subscribe).toHaveBeenCalledTimes(1)
-    expect(listRealtimeChannelRegistry()).toMatchObject([
-      { id: 'rt-1', label: 'chat:list', status: 'subscribing', lastError: null },
-    ])
-    vi.advanceTimersByTime(5000)
-    expect(listRealtimeChannelRegistry()).toMatchObject([
-      { id: 'rt-1', label: 'chat:list', status: 'error', lastError: 'SUBSCRIBE_TIMEOUT' },
-    ])
-    vi.advanceTimersByTime(2000)
-    await flushAuthQueue()
-    await flushAuthQueue()
-    expect(recoveredChannel.subscribe).toHaveBeenCalledTimes(1)
-    recoveredChannel._subscribe('SUBSCRIBED')
-    expect(listRealtimeChannelRegistry()).toMatchObject([
-      { id: 'rt-1', label: 'chat:list', status: 'subscribed', lastError: null },
-    ])
-  })
   it('cleans up the recovered physical channel when the owner releases a stale handle', async () => {
     vi.useFakeTimers()
     const firstChannel = makeFakeChannel()
@@ -330,8 +307,8 @@ describe('realtime channel registry', () => {
     const ownerHandle = subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:list'), 'chat:list')
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
-    firstChannel._subscribe('CHANNEL_ERROR')
-    vi.advanceTimersByTime(1000)
+    firstChannel._subscribe('CLOSED')
+    linkBack()
     await flushAuthQueue()
     await flushAuthQueue()
     secondChannel._subscribe('SUBSCRIBED')
@@ -388,7 +365,9 @@ describe('realtime channel registry', () => {
     expect(listRealtimeChannelRegistry()).toMatchObject([
       { id: 'rt-1', label: 'chat:list', status: 'auth_error', lastError: 'JWT expired' },
     ])
-    vi.advanceTimersByTime(1000)
+    vi.advanceTimersByTime(60_000)
+    expect(firstChannel.unsubscribe, 'no timer of ours replaces it').not.toHaveBeenCalled()
+    authPushedListeners.forEach((listener) => listener())
     expect(listRealtimeChannelRegistry()).toMatchObject([
       { id: 'rt-1', label: 'chat:list', status: 'reconnecting', lastError: 'JWT expired' },
     ])
@@ -448,9 +427,9 @@ describe('realtime channel registry', () => {
     subscribePrivateUserEventBus('user-1', 'message_created', listener)
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
-    const injected = debugEmitRealtimeChannelStatus('gugu:user:user-1:events', 'CHANNEL_ERROR')
-    expect(injected).toMatchObject({ status: 'error', lastError: 'CHANNEL_ERROR' })
-    vi.advanceTimersByTime(1000)
+    const injected = debugEmitRealtimeChannelStatus('gugu:user:user-1:events', 'CLOSED')
+    expect(injected).toMatchObject({ status: 'error', lastError: 'CLOSED' })
+    linkBack()
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     await flushAuthQueue()
     await flushAuthQueue()
@@ -475,16 +454,6 @@ describe('realtime channel registry', () => {
       },
     })
   })
-  it('does not use healthy silence as a reconnect signal for the durable account wake bus', async () => {
-    subscribePrivateUserEventBus('user-1', 'im_revision_advanced', vi.fn())
-    await flushAuthQueue()
-    fakeChannel._subscribe('SUBSCRIBED')
-    expect(_simulateStaleSubscriptionForTesting('gugu:user:user-1:events')).toBe(true)
-    runStaleSubscriptionCheck()
-    expect(listRealtimeChannelRegistry()).toMatchObject([
-      { label: 'gugu:user:user-1:events', status: 'subscribed', lastError: null },
-    ])
-  })
   it('runs catch-up when a private user event bus listener joins an already subscribed bus', async () => {
     const firstSubscribed = vi.fn()
     const lateSubscribed = vi.fn()
@@ -497,22 +466,5 @@ describe('realtime channel registry', () => {
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
     expect(fakeChannel.subscribe).toHaveBeenCalledTimes(1)
     expect(lateSubscribed).toHaveBeenCalledTimes(1)
-  })
-})
-// @@@stale-subscription-watchdog (#840)
-describe('stale subscription watchdog', () => {
-  async function subscribeAndJoin(label: string): Promise<void> {
-    subscribeAuthenticatedRealtimeChannel(fakeChannel as never, label)
-    await flushAuthQueue()
-    fakeChannel._subscribe('SUBSCRIBED')
-  }
-  it('does NOT reconnect when a real broadcast refreshed lastEventAt (the #840 fix)', async () => {
-    await subscribeAndJoin('agent:a2:presence')
-    // Age it stale, then deliver a real broadcast — the layer-owned wildcard listener must bump
-    // lastEventAt back to now. Without the fix the broadcast would not bump it → still stale.
-    expect(_simulateStaleSubscriptionForTesting('agent:a2:presence')).toBe(true)
-    fakeChannel._broadcast('presence_changed', { agentUserId: 'a2' })
-    runStaleSubscriptionCheck()
-    expect(listRealtimeChannelRegistry()[0]).toMatchObject({ status: 'subscribed' })
   })
 })

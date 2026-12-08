@@ -135,7 +135,6 @@ export function useAgentMessagePreview(
       `message-preview:${chatId}:${agentId}`,
       {
         shouldSubscribe: () => active,
-        reconnectWhenIdle: false,
         onSubscribed: () => {
           if (!active) return
           // 重连后再请求一次(幂等):断线期间宿主可能已经拆了这份。

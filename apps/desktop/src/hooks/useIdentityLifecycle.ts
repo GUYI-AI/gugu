@@ -53,7 +53,7 @@ export function useIdentityLifecycle(userId: string | null | undefined, getRepos
         return
       }
       refresh(payload.id)
-    }), 'identity lifecycle', { onSubscribed: () => refresh(null), reconnectWhenIdle: false })
+    }), 'identity lifecycle', { onSubscribed: () => refresh(null) })
     return () => { active = false; void unsubscribeAuthenticatedRealtimeChannel(channel) }
   }, [userId, getRepository])
 }

@@ -34,7 +34,7 @@ vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', () =>
   realtimeTokenExpired: () => restart.expired,
 }))
 
-import { _resetConnectionOwnerForTesting, linkUp, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { _resetConnectionOwnerForTesting, channelState, linkUp, noteChannel, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 
 const fire = (kind: 'open' | 'close') => realtime.stateChangeCallbacks[kind].forEach(([, callback]) => callback())
 const setOnline = (online: boolean) => {
@@ -86,5 +86,17 @@ describe('connection owner', () => {
     foreground.listener?.()
     expect(restart.restartRealtimeSocket).not.toHaveBeenCalled()
     expect(realtime.sendHeartbeat).not.toHaveBeenCalled()
+  })
+
+  it('keeps the join state of each topic; a socket closing fells every channel that stood on it', () => {
+    linkUp()
+    const seen: string[] = []
+    onChannel((topic, state) => seen.push(`${topic} ${state}`))
+    noteChannel('user:me', 'stood')
+    noteChannel('chat:g:head', 'refused')
+    fire('close')
+    expect(channelState('user:me')).toBe('fell')
+    expect(channelState('chat:g:head')).toBe('refused')
+    expect(seen).toEqual(['user:me stood', 'chat:g:head refused', 'user:me fell'])
   })
 })

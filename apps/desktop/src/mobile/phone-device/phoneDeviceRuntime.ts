@@ -247,7 +247,6 @@ export function startPhoneDevice(options: {
       .on('broadcast', { event: '*' }, handlers.onMessage)
     topic = subscribeAuthenticatedRealtimeChannel(create, `phone-device-asker:${name}`, {
       shouldSubscribe: isAlive,
-      reconnectWhenIdle: false,
       onSubscribed: () => {
         clearTimeout(timer)
         if (joined) { handlers.onRejoined(); return }
@@ -347,7 +346,6 @@ export function startPhoneDevice(options: {
       shouldSubscribe: isAlive,
       // 这条频道只在被调用时才有消息:❌ 空闲 2 分钟就判它停滞、退订重订(每次重订有一两秒收不到请求,还白耗手机电)。
       // 连接真断了由 Realtime 自己的心跳重连;漏掉的请求调用方 10 秒后会再发一次。
-      reconnectWhenIdle: false,
       onSubscribed: () => {
         joined = true
         void channel?.send({ type: 'broadcast', event: 'broadcast', payload: { type: 'taskhost.ready' } }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone ready announce failed'))

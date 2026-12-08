@@ -1,15 +1,21 @@
 // @@@connection-owner — the one owner of "is this process connected" in the renderer (sync refactor SPEC §2.2).
 //
 // Responsibility: link (does this process have a network: OS online/offline, the realtime socket open/closed, a heartbeat
-// that went unanswered). It is the only module on the sync path that listens to those raw signals; everyone else asks it
-// (`linkUp()`) or subscribes to its events (`onLink`).
+// that went unanswered), and each realtime topic's join state. It is the only module on the sync path that listens to
+// those raw signals; everyone else asks it (`linkUp()`, `channelState()`) or subscribes to its events (`onLink`,
+// `onChannel`). The channel registry reports each join answer here (`noteChannel`); Phoenix's own rejoin timer and join
+// timeout are the one channel clock.
 //
 // States: link `up` | `down`.
 //   down = the OS says offline, or the socket closed / a heartbeat timed out and the socket has not reopened since.
 //   up   = the OS says online and the socket is open, or no socket has been asked for yet (nothing to contradict the OS).
 //   While down nothing on the sync path acts; the socket's own reconnect timer is the one probe that keeps running.
 //
-// Events: `link up` / `link down`, each once per change.
+//   channel (per topic): `stood` (joined on the current socket) | `fell` (errored or closed, or the socket under it went
+//   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no
+//   answer within the join timeout). Refused counts as answered; fell and timed-out wait for Phoenix's rejoin.
+//
+// Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall.
 //
 // What it does on a signal: `online` or app foreground → probe the socket now instead of at its next backoff tick
 // (an open socket gets a heartbeat, so a dead one is found at once; a closed one reconnects at once, unless the token it
@@ -27,6 +33,10 @@ const log = rendererLogger('connection/owner')
 
 export type Link = 'up' | 'down'
 type LinkListener = (link: Link) => void
+export type ChannelState = 'stood' | 'fell' | 'refused' | 'timed-out'
+type ChannelListener = (topic: string, state: ChannelState) => void
+const channels = new Map<string, ChannelState>()
+const channelListeners = new Set<ChannelListener>()
 
 let socketDown = false
 let link: Link = 'up'
@@ -59,7 +69,11 @@ function install(): void {
   platform.subscribeAppForeground(probe, (error) => log.error({ error }, 'app foreground subscription failed'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
   callbacks.open.push(['gugu-connection-owner', () => { socketDown = false; settle() }])
-  callbacks.close.push(['gugu-connection-owner', () => { socketDown = true; settle() }])
+  callbacks.close.push(['gugu-connection-owner', () => {
+    socketDown = true
+    for (const [topic, state] of channels) if (state === 'stood') noteChannel(topic, 'fell')
+    settle()
+  }])
   dataClient.realtime.onHeartbeat((status) => {
     if (status === 'timeout' || status === 'disconnected') { socketDown = true; settle() }
   })
@@ -78,8 +92,27 @@ export function onLink(listener: LinkListener): () => void {
   return () => { listeners.delete(listener) }
 }
 
+/** The channel registry reports a join answer or a fall of `topic`. */
+export function noteChannel(topic: string, state: ChannelState): void {
+  channels.set(topic, state)
+  channelListeners.forEach((listener) => listener(topic, state))
+}
+
+/** The last known state of `topic`'s channel; undefined before its first answer. */
+export function channelState(topic: string): ChannelState | undefined {
+  return channels.get(topic)
+}
+
+/** Called on each join answer or fall. */
+export function onChannel(listener: ChannelListener): () => void {
+  channelListeners.add(listener)
+  return () => { channelListeners.delete(listener) }
+}
+
 export function _resetConnectionOwnerForTesting(): void {
   listeners.clear()
+  channels.clear()
+  channelListeners.clear()
   socketDown = false
   link = 'up' // the raw-signal hooks stay installed: they are once per process
 }
