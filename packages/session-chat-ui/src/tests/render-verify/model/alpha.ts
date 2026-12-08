@@ -16,6 +16,8 @@ export type Element = {
   text: string;
   hash: string;
   box?: { top: number; height: number; left: number; width: number };
+  /** The height of the list row it sits in (the row reserves room under the card, e.g. a failure line). */
+  rowHeight?: number;
   /** DOM only: how many times one part of it is drawn (a head and a body row are two parts of one drawing). */
   drawn?: number;
   parts?: string[];
@@ -38,6 +40,15 @@ export function alphaFromTurns(turns: readonly TranscriptTurn[]): Element[] {
   }));
 }
 
+/** The height of the list row a marked node sits in, when that row draws only it (a batch row of several deliveries
+ * is another measure: its height counts its siblings). */
+function rowOfOne(node: HTMLElement, id: string): number | undefined {
+  const row = node.closest<HTMLElement>('[data-index]');
+  if (!row) return undefined;
+  const ids = new Set([...row.querySelectorAll<HTMLElement>('[data-rv-kind]')].map((n) => n.dataset.rvId));
+  return ids.size === 1 && ids.has(id) ? row.getBoundingClientRect().height : undefined;
+}
+
 /** DOM → elements, in document order; one element drawn in several parts is one element, its box the union. */
 export function alphaFromDom(host: HTMLElement): Element[] {
   const byId = new Map<string, Element>();
@@ -51,7 +62,7 @@ export function alphaFromDom(host: HTMLElement): Element[] {
     const text = squash(words ?? node.textContent ?? '');
     const known = byId.get(id);
     if (!known) {
-      byId.set(id, { kind: 'said', id, state: node.dataset.rvState as SaidState, text, hash: fnv(text), box: { top: r.top, height: r.height, left: r.left, width: r.width }, drawn: 1, parts: [node.dataset.conversationPart ?? 'whole'] });
+      byId.set(id, { kind: 'said', id, state: node.dataset.rvState as SaidState, text, hash: fnv(text), box: { top: r.top, height: r.height, left: r.left, width: r.width }, rowHeight: rowOfOne(node, id), drawn: 1, parts: [node.dataset.conversationPart ?? 'whole'] });
       continue;
     }
     const part = node.dataset.conversationPart ?? 'whole';

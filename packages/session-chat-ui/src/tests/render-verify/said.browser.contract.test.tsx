@@ -5,7 +5,8 @@
  *
  * Every painted frame, judged against the truth the last step handed over (record lines read so far, the host's rows):
  *   layer 1 — each state has its evidence (permission); one element per id; a state change is a recorded edge.
- *   layer 2 — said elements never overlap; when an element changes state it keeps, once settled, its place and height.
+ *   layer 2 — said elements never overlap; when an element changes state it keeps, once settled, its place and height,
+ *             and its list row keeps its height (unless the failure line comes or goes).
  *   layer 3 — the two collection points agree: what the DOM shows is what the row list says (state per source id).
  * A finding against evidence counts once it outlasts LATE_FRAMES painted frames (the page may draw a step a few frames
  * late); one drawn twice, an overlap or an illegal move counts on its first frame.
@@ -67,9 +68,9 @@ function watcher(scenario: Scenario, lines: string[] | null) {
   const findings: Finding[] = [];
   const open = new Map<string, Finding>();
   let before: Element[] = [];
-  let beforeTop = new Map<string, { top: number; height: number }>();
+  let beforeTop = new Map<string, { top: number; height: number; row?: number }>();
   /** Elements that changed state, with their place before: judged once the page has settled (rows animate height). */
-  const settling = new Map<string, { prior: { top: number; height: number }; move: string; at: number }>();
+  const settling = new Map<string, { prior: { top: number; height: number; row?: number }; move: string; at: number }>();
   const watch: FrameWatch = (host, step, frame, state) => {
     if (!step) return;
     const truth: Truth = lines && step.truth ? { record: claudeEvidence(lines.slice(0, step.truth.lines)), host: hostRows(step.truth.rows) }
@@ -98,7 +99,7 @@ function watcher(scenario: Scenario, lines: string[] | null) {
     }
     // An element's place is its own box (the marked node holds its status line); in content coordinates, so scrolling
     // is not a move. (Measuring its row instead mixed two measures: a row of one card is taller than the card.)
-    const tops = new Map(drawn.map((e) => [e.id, { top: e.box!.top + offset, height: e.box!.height }]));
+    const tops = new Map(drawn.map((e) => [e.id, { top: e.box!.top + offset, height: e.box!.height, row: e.rowHeight }]));
     const was = new Map(before.map((e) => [e.id, e.state]));
     for (const e of drawn) {
       const prior = beforeTop.get(e.id);
@@ -112,6 +113,11 @@ function watcher(scenario: Scenario, lines: string[] | null) {
       if (import.meta.env.VITE_RV_TRACE) trace.push({ scenario: scenario.id, id, move: change.move, prior: change.prior, settled: at, frame });
       if (Math.abs(at.top - change.prior.top) > 1 || Math.abs(at.height - change.prior.height) > 1) {
         seen.push({ layer: 2, rule: 'edge-geometry', detail: `${id} ${change.move} moved ${Math.round(at.top - change.prior.top)}px, height ${Math.round(change.prior.height)}→${Math.round(at.height)}` });
+      }
+      // Its row keeps its height too (what follows does not move), unless the move draws or drops the failure line.
+      const failing = /failed|unknown/.test(change.move);
+      if (!failing && at.row !== undefined && change.prior.row !== undefined && Math.abs(at.row - change.prior.row) > 1) {
+        seen.push({ layer: 2, rule: 'edge-row', detail: `${id} ${change.move} row height ${Math.round(change.prior.row)}→${Math.round(at.row)}` });
       }
     }
     // Layer 3: the DOM and the row list agree on each drawn source id's state.

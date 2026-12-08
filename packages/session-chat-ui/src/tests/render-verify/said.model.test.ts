@@ -34,7 +34,7 @@ import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src
 import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { alphaFromTurns, type Element } from './model/alpha';
 import { claudeEvidence, type SaidFact } from './model/evidence';
-import { EDGES, REWIND, equivalence, judge, moves, placeKept, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
+import { EDGES, REWIND, arrivalOrder, equivalence, judge, moves, placeKept, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
 
 /** Rules whose findings are reported, not failed: each waits on a reproduction in the product (see the PR body). */
 /**
@@ -42,9 +42,10 @@ import { EDGES, REWIND, equivalence, judge, moves, placeKept, queueOrder, record
  * - record-order: the product bug F5, reproduced in the product (12-07 juma3 r2/r4/r5): deliveries taken in after the
  *   final answer open a turn the runtime has not reached, and it is drawn above the turn still running. A fix is in
  *   progress; this goes back to the gate when it lands.
+ * - arrival-order: holds F5 too (its turn is drawn above one that arrived first); gated with record-order once the fix lands.
  * - taken-only-live, edge-place, queue-order: candidates not reproduced yet.
  */
-const REPORT = (process.env.RV_REPORT ?? 'record-order,queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
+const REPORT = (process.env.RV_REPORT ?? 'record-order,arrival-order,queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
 const reported = (rule: string) => REPORT.some((r) => rule === r || rule.startsWith(`${r} `));
 
 type Row = 'none' | 'queued' | 'dispatching' | 'gone';
@@ -52,7 +53,9 @@ const NEXT: Record<Row, Row | null> = { none: 'queued', queued: 'dispatching', d
 const ORDER: readonly Row[] = ['none', 'queued', 'dispatching', 'gone'];
 
 /** A fact placed in the decoded stream: the op that carries its line, and the reset that drops it if a rewind does. */
-type Placed = SaidFact & { from: number; at: number; droppedAt: number };
+type Placed = SaidFact & { from: number; at: number; droppedAt: number;
+  /** When its line was written (the record's timestamp). */
+  time: number };
 /** A delivery the host sends: one source id, its envelope as the host holds it. */
 type Sent = { fact: Placed; text: string; sentAt: number;
   /** The op of the typed line that opens the turn it lands in: the host queues it once the page has that turn. */
@@ -69,7 +72,7 @@ function place(record: DecodedRecord): { facts: Placed[]; sent: Sent[] } {
     let at = first;
     for (let i = first; i < (nextReset < 0 ? record.ops.length : nextReset); i += 1) if (holds(i)) at = i;
     const reset = record.ops.findIndex((op, i) => i > at && isReset(op));
-    return [{ ...fact, from: first, at, droppedAt: fact.rewound ? (reset < 0 ? Infinity : reset) : Infinity }];
+    return [{ ...fact, time: Date.parse(rows[fact.line]!.timestamp ?? ''), from: first, at, droppedAt: fact.rewound ? (reset < 0 ? Infinity : reset) : Infinity }];
   });
   const sent = facts.filter((fact) => !fact.id.startsWith('typed:')).map((fact) => {
     const raw = JSON.stringify(rows[fact.line]);
@@ -138,7 +141,13 @@ async function update(m: Model, r: Real): Promise<void> {
   const host = new Map<string, HostRow>(r.sent.flatMap((s, i) => m.rows[i] === 'none' ? [] : [[s.fact.id, m.rows[i] as HostRow]]));
   const truth: Truth = { record: r.facts.filter((f) => f.from < m.read).map((f) => ({ ...f, rewound: m.read > f.droppedAt, partial: f.at >= m.read })), host };
   const where = `${r.name}: host ${m.rows.join('/') || '-'}, record ${m.read}/${r.record.ops.length}, runtime turn ${m.runtime}`;
-  const found: Violation[] = [...judge(live, truth), ...recordOrder(live, truth), ...queueOrder(live, truth),
+  // An element arrived when the record wrote its line, else when the host was handed it.
+  const arrival = (e: Element) => {
+    const fact = truth.record.find((f) => !f.rewound && shows(e, f)) as Placed | undefined;
+    if (fact) return Number.isNaN(fact.time) ? undefined : fact.time;
+    return r.sent.find((s) => e.id.split(',').includes(s.fact.id))?.sentAt;
+  };
+  const found: Violation[] = [...judge(live, truth), ...recordOrder(live, truth), ...queueOrder(live, truth), ...arrivalOrder(live, arrival),
     // A taken element's only evidence is the host's past row, which a page opened now never had: reported apart.
     ...equivalence(live.filter((e) => e.state !== 'taken'), cold)];
   for (const e of live) if (e.state === 'taken') found.push({ layer: 3, rule: 'taken-only-live', detail: `${e.id} shown live as taken, absent from a page opened now` });
@@ -158,11 +167,13 @@ async function update(m: Model, r: Real): Promise<void> {
 }
 
 /**
- * Ops the record may hold now: never a delivery's line before the host queued it. The host writes a delivery into the
- * record when it queues it (a queued_command attachment, 12-07 juma3), so the line may follow at once.
+ * Ops the record may hold now: never a delivery's line before the agent took it in. At arrival Claude writes only a
+ * `queue-operation enqueue` line (no entry the reader draws); the delivery's own copy (a user line, or a queued_command
+ * attachment when it steers a running turn) is written when the agent takes it in (12-08 juma3 ST2/SX2, dc28fb3f): the
+ * host has handed it over by then (dispatching).
  */
 const readable = (m: Model, sent: readonly Sent[], total: number) =>
-  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' ? [s.fact.at] : []))) - m.read;
+  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' || m.rows[i] === 'queued' ? [s.fact.at] : []))) - m.read;
 
 class Read implements fc.AsyncCommand<Model, Real> {
   constructor(readonly n: number) {}
@@ -177,6 +188,26 @@ class Read implements fc.AsyncCommand<Model, Real> {
     await update(m, r);
   }
   toString = () => `read(${this.n})`;
+}
+
+/**
+ * The source reports entries it already reported (a polling re-read, a forked copy: timeline.ts dedupes by key): the
+ * last `n` ops read, again. A read of the record's file is not exactly-once.
+ */
+class Reread implements fc.AsyncCommand<Model, Real> {
+  constructor(readonly n: number) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    const from = Math.max(0, m.read - this.n);
+    // Only entries since the last reset: a reset starts a new reading of the record.
+    const batch = kept(r.record.ops.slice(from, m.read), from, r.skip);
+    const last = batch.findLastIndex((op) => isReset(op));
+    const again = batch.slice(last + 1);
+    if (!again.length) return;
+    r.push(again);
+    await update(m, r);
+  }
+  toString = () => `reread(${this.n})`;
 }
 
 /**
@@ -239,7 +270,7 @@ describe('render-verify v2 state layer: said', () => {
         const whole = await createSessionTimeline(handFedSource(record.locator, kept(record.ops, 0, skip)).source, timelineOptions('claude'));
         const wholeTurns = whole.getSnapshot({ limit: 500 }).turns;
         shapes.set(lost, { skip, turnIds: wholeTurns.map((turn) => turn.id),
-          takenIn: wholeTurns.map((turn, i) => i > 0 && turn.items.find((item) => item.kind === 'message' && item.role === 'user')?.text.trimStart().startsWith('<gugu_delivery') === true) });
+          takenIn: wholeTurns.map((turn, i) => i > 0 && (turn.items.find((item) => item.kind === 'message' && item.role === 'user') as { text: string } | undefined)?.text.trimStart().startsWith('<gugu_delivery') === true) });
         whole.dispose();
       }
       await fc.assert(fc.asyncProperty(
@@ -247,6 +278,7 @@ describe('render-verify v2 state layer: said', () => {
         fc.commands([
           fc.integer({ min: 1, max: 6 }).map((n) => new Read(n)),
           fc.constant(new Runtime()),
+          fc.integer({ min: 1, max: 4 }).map((n) => new Reread(n)),
           ...(sent.length ? [fc.nat({ max: sent.length - 1 }).map((d) => new Host(d))] : []),
         ], { maxCommands: 40 }),
         async (lost, commands) => {
@@ -261,10 +293,18 @@ describe('render-verify v2 state layer: said', () => {
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
             // Queue what is left (a line can carry several deliveries: all are queued before the record holds it), then
-            // let each go once the record has its copy.
+            // let each go once the record has its copy. A read held back by a queued delivery's line waits for the host
+            // to hand the queue over (the agent takes it in).
             for (let i = 0; i < sent.length; i += 1) {
               if (model.rows[i] !== 'none') continue;
-              if (model.read <= sent[i]!.turnAt) await new Read(sent[i]!.turnAt + 1 - model.read).run(model, real);
+              while (model.read <= sent[i]!.turnAt) {
+                const before = model.read;
+                await new Read(sent[i]!.turnAt + 1 - model.read).run(model, real);
+                if (model.read !== before) continue;
+                const queued = model.rows.indexOf('queued');
+                if (queued < 0) throw new Error(`driver: record held back at ${model.read} with nothing queued`);
+                await new Host(queued).run(model, real);
+              }
               await new Host(i).run(model, real);
               if (model.rows[i] === 'none') throw new Error(`driver: host row ${i} cannot be queued`);
             }

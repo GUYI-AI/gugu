@@ -35,6 +35,7 @@ function allowed(e: Element, truth: Truth): boolean {
     sending: held,
     // Taken: the host let it go as taken and the record has no copy yet. Its only evidence is the host's past row.
     taken: !recorded && rows.some((row) => row === 'gone'),
+    // The record's copy is itself the evidence the agent took it in (Claude writes it then), whatever the host's row.
     echoed: recorded,
     'echoed-unknown': recorded && rows.some((row) => row === 'unknown'),
     failed: !recorded && rows.some((row) => row === 'failed' || row === 'unknown'),
@@ -84,6 +85,17 @@ export function queueOrder(elements: readonly Element[], truth: Truth): Violatio
   const at = held.map((id) => queue.indexOf(id));
   const back = at.findIndex((q, i) => i > 0 && q < at[i - 1]!);
   return back < 0 ? [] : [{ layer: 3, rule: 'queue-order', detail: `drawn ${held.join(' | ')}, queued ${queue.join(' | ')}` }];
+}
+
+/**
+ * Layer 3, accounting: everything said is drawn in the order it arrived (owner, 12-08: messages read in arrival order),
+ * including what only the host knows of (taken, with no copy in the record). `arrival` gives an element's time, or
+ * undefined when nothing tells it.
+ */
+export function arrivalOrder(elements: readonly Element[], arrival: (e: Element) => number | undefined): Violation[] {
+  const timed = elements.flatMap((e) => { const at = arrival(e); return at === undefined ? [] : [{ e, at }]; });
+  const back = timed.findIndex((x, i) => i > 0 && x.at < timed[i - 1]!.at);
+  return back < 0 ? [] : [{ layer: 3, rule: 'arrival-order', detail: `${timed[back]!.e.id} arrived before ${timed[back - 1]!.e.id} and is drawn after it` }];
 }
 
 /** Layer 3, equivalence: the live page's α equals α of a page opened now on the same truth (state, content, order). */
