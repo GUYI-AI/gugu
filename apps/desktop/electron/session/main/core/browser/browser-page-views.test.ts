@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 同一宿主内按页签状态显示或隐藏,前后台切换不改变原生窗口归属;页签挪走留一会儿、关了当场收,界面整页重载 / 窗关了一并收。
  */
 
+type OpenedPage = { url: string; loaded: unknown[]; emit(event: string): boolean; close(): void; isDestroyed(): boolean };
+type OpenedPageKeeper = (browserId: string, options: { webPreferences?: { partition?: string } }) => OpenedPage;
+
 const state = vi.hoisted(() => ({
   views: [] as any[],
   windows: [] as any[],
@@ -17,7 +20,7 @@ const state = vi.hoisted(() => ({
   nativeSessions: new Map<string, object>(),
   owners: new Map<string, any>(),
   adoptHook: undefined as (() => void) | undefined,
-  keepOpened: undefined as ((browserId: string, options: any) => any) | undefined,
+  keepOpened: undefined as OpenedPageKeeper | undefined,
 }));
 
 vi.mock('electron', async () => {
@@ -176,7 +179,7 @@ vi.mock('./browser-webcontents-registry', async () => {
     isRegisteredForSession: (id: string, sid: string, partition: string) => sid === 'fixture-session' && state.registered.get(id) === partition,
     browsersOfSession: () => [...state.owners].map(([browserId, webContents]) => ({ browserId, webContents })),
     browserIdFor: (id: number) => [...state.owners].find(([, wc]) => wc.id === id)?.[0],
-    setOpenedPageKeeper: (keep: (browserId: string, options: any) => any) => { state.keepOpened = keep; },
+    setOpenedPageKeeper: (keep: OpenedPageKeeper) => { state.keepOpened = keep; },
     adoptPageWebContents: (browserId: string, contents: any, placement: (typeof state.adopted)[number]['placement']) => {
       state.owners.set(browserId, contents);
       contents.once('destroyed', () => { if (state.owners.get(browserId) === contents) state.owners.delete(browserId); });
