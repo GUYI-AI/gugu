@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   nativeSessions: new Map<string, object>(),
   owners: new Map<string, any>(),
   adoptHook: undefined as (() => void) | undefined,
+  keepOpened: undefined as ((browserId: string, options: any) => any) | undefined,
 }));
 
 vi.mock('electron', async () => {
@@ -39,6 +40,9 @@ vi.mock('electron', async () => {
     }
     getTitle() {
       return 'title';
+    }
+    isLoading() {
+      return false;
     }
     loadURL(url: string) {
       this.loaded.push(url);
@@ -105,6 +109,7 @@ vi.mock('electron', async () => {
     app: state.nativeApp,
     webContents: { getAllWebContents: () => state.views.map(view => view.webContents) },
     WebContentsView,
+    session: { fromPartition: (partition: string) => state.nativeSessions.get(partition) },
     BaseWindow: class { constructor() { throw new Error('browser pages must not create windows'); } },
     BrowserWindow: { getAllWindows: () => state.windows },
     dialog: {
@@ -171,6 +176,7 @@ vi.mock('./browser-webcontents-registry', async () => {
     isRegisteredForSession: (id: string, sid: string, partition: string) => sid === 'fixture-session' && state.registered.get(id) === partition,
     browsersOfSession: () => [...state.owners].map(([browserId, webContents]) => ({ browserId, webContents })),
     browserIdFor: (id: number) => [...state.owners].find(([, wc]) => wc.id === id)?.[0],
+    setOpenedPageKeeper: (keep: (browserId: string, options: any) => any) => { state.keepOpened = keep; },
     adoptPageWebContents: (browserId: string, contents: any, placement: (typeof state.adopted)[number]['placement']) => {
       state.owners.set(browserId, contents);
       contents.once('destroyed', () => { if (state.owners.get(browserId) === contents) state.owners.delete(browserId); });
@@ -230,6 +236,39 @@ beforeEach(() => {
 afterEach(() => {
   for (const browserId of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9']) destroyBrowserPage(browserId);
   vi.useRealTimers();
+});
+
+describe('@@@opened-page-tab a page a tab opened', () => {
+  it('becomes its new tab as itself: no second load, its dom-ready reported, closing itself closes the tab', async () => {
+    const opened = state.keepOpened!('b3', { webPreferences: { partition: PARTITION } });
+    opened.url = 'https://example.com/popup';
+    opened.emit('dom-ready');
+    const { result, view } = mount('b3', 'https://example.com/popup');
+    expect(result).toMatchObject({ success: true, reused: false });
+    expect(view.webContents).toBe(opened);
+    await settled(view);
+    await Promise.resolve();
+    expect(opened.loaded).toEqual([]);
+    expect(state.emitted).toContainEqual(expect.objectContaining({ browserId: 'b3', type: 'dom-ready' }));
+    opened.close();
+    expect(state.emitted).toContainEqual(expect.objectContaining({ browserId: 'b3', type: 'closed' }));
+  });
+
+  it('a tab closing its own page does not report it as closed by the page', () => {
+    mount('b5');
+    destroyBrowserPage('b5');
+    expect(state.emitted).not.toContainEqual(expect.objectContaining({ browserId: 'b5', type: 'closed' }));
+  });
+
+  it('is closed when no tab mounts it, and refused by a tab of another partition', () => {
+    vi.useFakeTimers();
+    const unclaimed = state.keepOpened!('b4', { webPreferences: { partition: PARTITION } });
+    vi.advanceTimersByTime(10_000);
+    expect(unclaimed.isDestroyed()).toBe(true);
+    const other = state.keepOpened!('b6', { webPreferences: { partition: 'persist:other' } });
+    expect(mount('b6').result).toMatchObject({ success: false, error: 'opened-page-partition-mismatch' });
+    expect(other.isDestroyed()).toBe(true);
+  });
 });
 
 describe('#7274 建网页', () => {

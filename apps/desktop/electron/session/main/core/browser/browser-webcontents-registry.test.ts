@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
@@ -306,7 +306,7 @@ describe('BrowserWebContentsRegistry', () => {
     });
 
     // A page the site opens (link target=_blank, window.open) is kept as itself for its new tab: opener intact.
-    const kept = vi.fn((_id: string, options: { webContents?: unknown }) => options.webContents as never);
+    const kept = vi.fn((_id: string, options: BrowserWindowConstructorOptions) => (options as { webContents: WebContents }).webContents);
     registry.setOpenedPageKeeper(kept);
     for (const [url, disposition] of [['https://example.com/docs', 'foreground-tab'], ['https://example.com/popup', 'new-window']] as const) {
       const opened = handler({ url, disposition } as Parameters<typeof handler>[0]);
