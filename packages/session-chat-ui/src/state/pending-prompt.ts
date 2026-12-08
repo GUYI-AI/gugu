@@ -36,7 +36,6 @@ export type PendingPrompt = {
   hostSequence?: number;
   /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
   senderRejected?: boolean;
-  stopped?: boolean;
   /** Once found, a receipt stays on this native message even if a later history window omits it. */
   nativeEcho?: { turnId: string; itemId: string };
 };
@@ -141,7 +140,7 @@ export function endedDelivery(input: PendingPrompt): boolean {
 
 /** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
 function takenDelivery(input: PendingPrompt): boolean {
-  return input.delivery?.state === 'accepted' && !input.stopped;
+  return input.delivery?.state === 'accepted';
 }
 
 /**
@@ -319,7 +318,6 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
     id: `pending:${prompt.id}:turn`,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
-    ...(prompt.stopped ? { outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } } : {}),
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),
     items: [{
       kind: 'message',

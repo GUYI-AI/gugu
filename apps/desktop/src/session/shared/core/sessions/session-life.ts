@@ -47,6 +47,15 @@ export interface LifeView {
   readonly nativeSession: 'preserved' | 'replaced' | 'route-switched' | null;
 }
 
+/**
+ * A message waiting in the queue above the composer: the person's own, still queued, sent while the agent worked
+ * (`waits`) or held by their stop (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi #224:
+ * what a stop holds stays in the pending area). The one rule for the host's queue actions, its queue feed and the page.
+ */
+export function waitingMessage(row: LifeView['pending']['items'][number], hold: LifeView['hold']): boolean {
+  return row.state === 'queued' && (row.waits === true || (hold === 'user-stop' && row.discardable === true));
+}
+
 /** Inputs held by a failed start stay queued until the person retries. Sign-out is not a send failure. */
 export function lifeHoldIsFailure(hold: LifeView['hold']): boolean {
   return hold === 'start-failed' || hold === 'effect-fault';

@@ -2,22 +2,17 @@
 /**
  * turn-outcome —— 一个 turn 结束后的收尾行（对照表 #12 error-state / #18 stopped-run）。
  *
- * # ⚠️ 普通 provider 的三颗按钮：retry ❌ / continue ✅ / discard ✅
+ * # 被停止的一轮：一行「你已停止」，没有按钮
+ * 规格（GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二，yangchichi 12-08 #224）：用户停止以后，这一段的末尾
+ * 只画一行「你已停止」，左对齐的灰字下面一条发丝线（照 Codex 桌面版），❌ 「已停止」徽章，❌ 「继续」「丢弃」。停止时
+ * 被扣下的消息不在这里：它们留在输入框上面的待发送区（`waitingMessage`），在那里发出、改、删。
+ *
+ * # 失败那一支不画 retry
  * Native phone interruption (#2812) is a separate recorded capability: its
  * explicit Retry creates an idempotent new attempt and retains the old ledger.
  * It does not claim that an ordinary provider supports rewind.
  *
- * 上游 `elements-error-state` 有 retry、`elements-stopped-run` 有 continue/discard。
- *
- * ⚠️ **这一段此前把 retry 与 continue 并列判成「都做不到」，那是错的**，而且是在同一条证据链里
- * 错的：⑤ 自己写着「`cancel` 之后会话是活的」，却接着断言 continue 做不到 —— 它把
- * **rewind**（原样续写被切断的那半句，协议里确实没有）与 **continue**（在那个还活着的会话里
- * 再发一条「接着往下」的指令，一直都有）当成了同一件事。上游自己也没做 rewind：官方文档写明
- * `reload()` “Restarts generation; it does not resume the cut-off text.” ⇒ 上游的 continue
- * 就是「在这一轮上重新起跑」，而这件事本仓做得到、现在也做了（`onContinueTurn`）。
- *
- * discard 也画了 —— 见 ⑤。只有 retry 依旧不画，理由在下面 ①–④，是查出来的证据链，
- * 不是「handler 的名字看着不像」：
+ * 上游 `elements-error-state` 有 retry。本仓不画它，理由在下面 ①–④，是查出来的证据链：
  *
  * ① **协议层没有**（标准 ACP 至今没有，SDK 2.7.0 亦然；咕咕的 `_session/revert` 与各家扩展见下面 #3529 那段）。ACP 客户端接口的方法全集是
  *    `initialize / newSession / loadSession / prompt / cancel / setSessionConfigOption /
@@ -38,16 +33,6 @@
  *    抛出来之前 agent 可能已经写过文件、调过工具。加上 ① 的「没有 rewind」，
  *    再发一次就是在一段**已经含着那次失败与它的副作用**的上下文后面追加第二条指令。
  *    **重发不是重试。** 不等价还接上去，就是一个会骗人的按钮 —— 比没有按钮更糟。
- * ⑤ **discard 画了，但它的语义比上游窄一格，而这一格必须说出来。** 上游那颗接
- *    `aui.message.delete()`，删的是**它自己 runtime 里的那条消息**，而那份 thread state 就是
- *    喂给模型的上下文 ⇒ 在上游，删掉即等于模型也忘了。本仓不是这个形状：上下文在 agent 进程里，
- *    transcript 只是它的一份投影，协议全集（见 ①）里没有删除 turn 的动词。
- *    ⇒ 这里的「丢弃」拿掉的是**这一次看到的列表**：那一轮的助手输出与这一行一起从对话里消失，
- *    只留用户自己那条指令；重开会话会从 provider 重放，它会回来。
- *    这正是上游**独立用法**给出的语义（官方文档原话：discard 就是「whatever removes the draft
- *    from your own list」）⇒ 不是降级，是这个动作在本仓的真实落点。
- *    ⚠️ 差的那一格写在按钮的无障碍名字里（「agent 那边仍然记得」），❌ 不许让用户以为自己撤销了什么。
- *
  * ⇒ 缺的是 turn 级的 rewind（#3529）。它后来有了，但**只在 agent 自己支持的地方**有：插件的 `acp.revert`
  * 钩子（咕咕自己的桥走 `_session/revert`，厂商走自己的 ACP 扩展）把 agent 那边的上下文截到这一轮之前；
  * 没有这个钩子的那一家，消息上就没有退回点。⇒ 失败行上，这一轮的用户消息
@@ -65,11 +50,6 @@
  * 要不要真的再跑一次由用户按发送决定 —— ④ 那个不可判定的副作用风险，
  * 交给唯一判断得了它的那个人，而不是由一个按钮替他假设。
  *
- * 而**被停止**的那一支还多一颗「继续」（`onContinueTurn`）：它向那个还活着的会话再发一条
- * 指令，agent 的上下文里带着刚才那半截输出 ⇒ 它读到的是「你写到一半被打断了，接着做」。
- * 它同样不假装能原样续写那半句。两颗按钮的分工与「为什么这颗能接、`onRestorePrompt` 那颗
- * 明令不许接成发送」逐句写在 `commands.ts` 的 `onContinueTurn` 上。
- *
  * Failure previews and their raw details share one disclosure and one measured row.
  */
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -78,13 +58,9 @@ import { readableLabel, rowTranslator, wrappedRowHeight } from '../readable-labe
 import { CreditExhaustionRow, creditExhaustionLayout, isCreditExhaustion } from './credit-exhaustion';
 import { ROW_H } from '@session-chat/components/engine/row-metrics';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import {
-  IconContinueTurn,
-  IconRestorePrompt,
-  IconStop,
-} from '@session-chat/components/primitives/icons';
+import { IconRestorePrompt } from '@session-chat/components/primitives/icons';
 import { defineUnit } from '@session-chat/core/units';
-import { turnDiscardedId, turnOutcomeDetailId } from '@session-chat/state/flatten';
+import { turnOutcomeDetailId } from '@session-chat/state/flatten';
 import type { ChatCommands } from '@session-chat/commands';
 import type { TranscriptTurnOutcome, TurnOutcomeItem } from '@session-chat/model';
 import { vars } from '@session-chat/styles/theme.css';
@@ -105,19 +81,18 @@ import {
   DETAIL_PAD_X,
   outcomeDetail as outcomeDetailBand,
   outcomeShell,
-  outcomeBadgeGlyph,
   outcomeBadgeLabel,
   outcomeBadgeSeparator,
   OUTCOME_BADGE_GAP_PX,
   outcomeReason,
   outcomeRow,
   outcomeRuleTrail,
-  outcomeSpacer,
+  outcomeStoppedLine,
+  STOPPED_LINE_H,
 } from './turn-outcome.css';
 
 type OutcomeOf<K extends TranscriptTurnOutcome['kind']> = Extract<TranscriptTurnOutcome, { kind: K }>;
 type ErrorReason = NonNullable<OutcomeOf<'error'>['reason']>;
-type CancelledReason = NonNullable<OutcomeOf<'cancelled'>['reason']>;
 
 /**
  * 内部枚举 → 人话文案键。**类型上穷尽**：少一个键编译不过，
@@ -136,11 +111,6 @@ const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
   set_mode_failed: 'transcript.reasonSetModeFailed',
 };
 
-/** `interrupted_for_message` has no words: `flatten` draws no row for a turn stopped to take a new message. */
-const CANCELLED_REASON_KEY: Record<Exclude<CancelledReason, 'interrupted_for_message'>, ChatTranslationKey> = {
-  cancelled: 'transcript.reasonCancelledByUser',
-};
-
 /** 原因的人话说明；没有 reason 时返回 null（文案自己已经说清了发生什么）。 */
 function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): string | null {
   switch (outcome.kind) {
@@ -153,8 +123,6 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
       // #7103 上游自己说了的(网关回给 codex 的那一句):直接说它,❌ 笼统的「回合未能完成」。原文照旧在详情里。
       if (outcome.said) return outcome.said;
       return outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null;
-    case 'cancelled':
-      return outcome.reason && outcome.reason !== 'interrupted_for_message' ? translate(CANCELLED_REASON_KEY[outcome.reason]) : null;
     default:
       return null;
   }
@@ -162,8 +130,6 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
 
 function outcomeLabel(outcome: TranscriptTurnOutcome, translate: ChatTranslator): string {
   switch (outcome.kind) {
-    case 'cancelled':
-      return translate('transcript.turnCancelled', { reason: '' });
     case 'error':
       if (outcome.phoneInterruption) return translate('transcript.interrupted');
       return translate('transcript.turnFailed', { reason: '' });
@@ -197,7 +163,7 @@ function badgeParts(
   translate: ChatTranslator
 ): { label: string; reason: string | null } {
   const reason = reasonText(outcome, translate);
-  if ((outcome.kind === 'cancelled' || (outcome.kind === 'error' && outcome.reason === 'send_failed')) && reason) return { label: reason, reason: null };
+  if (outcome.kind === 'error' && outcome.reason === 'send_failed' && reason) return { label: reason, reason: null };
   return { label: outcomeLabel(outcome, translate), reason };
 }
 
@@ -231,25 +197,21 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
-  if (outcome.kind === 'cancelled' && outcome.reason !== 'interrupted_for_message') {
-    if (commands?.onContinueTurn) actions.push(actionWidth(t('transcript.continueTurn'), true));
-    actions.push(actionWidth(t('transcript.discardTurn')));
-  } else if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
+  if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
   else if (hasRestorablePrompt(data) && refusalLabel === undefined && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
   if (outcome.kind === 'error' && commands?.onReportTurn) actions.push(actionWidth(t('transcript.reportTurn')));
   return actions;
 }
 
 
-function layoutCompactOutcome(outcome: TranscriptTurnOutcome, ctx: MeasureCtx, labelText: string, reason: string | null, actions: readonly number[]) {
-  const glyph = outcome.kind === 'cancelled' ? 16 : 0;
-  const label = readableLabel(labelText, ctx, ctx.width - 20 - glyph, 12, 18);
+function layoutCompactOutcome(ctx: MeasureCtx, labelText: string, reason: string | null, actions: readonly number[]) {
+  const label = readableLabel(labelText, ctx, ctx.width - 20, 12, 18);
   const separator = reason ? 2 * OUTCOME_BADGE_GAP_PX : 0;
-  const natural = label.width + (reason ? readableLabel(reason, ctx).width + separator : 0) + 20 + glyph;
+  const natural = label.width + (reason ? readableLabel(reason, ctx).width + separator : 0) + 20;
   const badgeWidth = Math.min(ctx.width, natural);
-  const description = reason ? readableLabel(reason, ctx, badgeWidth - 20 - glyph - label.width - separator) : null;
+  const description = reason ? readableLabel(reason, ctx, badgeWidth - 20 - label.width - separator) : null;
   const badgeHeight = Math.max(24, label.height + 6, (description?.height ?? 0) + 6);
-  const rule = outcome.kind !== 'cancelled' ? [{ width: 8, height: 1 }] : [];
+  const rule = [{ width: 8, height: 1 }];
   const wrapped = badgeWidth + actions.reduce((sum, value) => sum + value + 8, 0) + (rule.length ? 16 : 0) > ctx.width;
   const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...rule, ...actions.map(width => ({ width, height: 28 }))], ctx.width, 8, 4);
   return { label: label.text, reason: description?.text, detail: null, badgeWidth, badgeHeight, wrapped, height: Math.max(32, height + 4) };
@@ -261,7 +223,7 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const { label, reason: defaultReason } = badgeParts(outcome, t);
   const reason = refused?.text ?? defaultReason;
   const actions = measureOutcomeActions(data, ctx, t, refused?.action?.label);
-  if (!isStuckOutcome(outcome)) return layoutCompactOutcome(outcome, ctx, label, reason, actions);
+  if (!isStuckOutcome(outcome)) return layoutCompactOutcome(ctx, label, reason, actions);
   const available = Math.max(1, ctx.width - FAILURE_INSET);
   const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
   const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(label, ctx, available, 14, 20).width;
@@ -285,6 +247,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
 
   measure(data, ctx) {
     if (isCreditExhaustion(data.outcome)) return creditExhaustionLayout(ctx, ctx.commands, data.outcome).height;
+    if (data.outcome.kind === 'cancelled') return STOPPED_LINE_H;
     return outcomeLaneLayout(data, ctx).height;
   },
 
@@ -293,11 +256,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const lane = createMemo(() => outcomeLaneLayout(props.data, props.ctx.measureCtx!()));
     const commands = useCommands();
     const isError = () => isStuckOutcome(props.data.outcome);
-    const isCancelled = () => props.data.outcome.kind === 'cancelled';
-    // 为插话停下的一轮:下一轮就是接着干(那条消息),所以❌ 没有「继续 / 丢弃」可言。
-    const isUserStopped = () =>
-      props.data.outcome.kind === 'cancelled' && props.data.outcome.reason !== 'interrupted_for_message'
-      && commands().isLatestTurn?.(props.data.turnId) !== false;
     // #7103 咕咕拒了这一轮的票:原因那一截与那颗按钮都由宿主按原因表给。
     const refusal = () => {
       const outcome = props.data.outcome;
@@ -314,16 +272,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
      * 缺任何一个都不渲染 —— 本仓铁律「控件要么真生效，要么不渲染」在这里是结构约束，
      * 不是靠人记得别渲染。
      */
-    /**
-     * 「继续」的两个门：宿主接了回调 **且** 这一轮是**被停止**的。
-     * 失败 / 中断没有「接着往下」这回事 —— 那两支不是话说到一半，是这一轮没能进行下去。
-     */
-    const continuable = () => {
-      if (!isUserStopped()) return null;
-      const go = commands().onContinueTurn;
-      if (!go) return null;
-      return { go };
-    };
 
     const rewindable = () => rewindItemId(props.data, commands());
 
@@ -343,7 +291,13 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detailId = () => turnOutcomeDetailId(props.data.turnId);
     // 反转语义:存下来的 "collapsed" 就是「展开了」—— 与 `ctx.expanded(id)` 同一个开关。
     const detailOpen = () => Boolean(detail()) && props.ctx.viewState.isCollapsed(detailId());
-    return <Show when={isCreditExhaustion(props.data.outcome)} fallback={(
+    // The person stopped this turn: one line, 「你已停止」 (spec §二 #224; see the head of this file).
+    const stoppedLine = () => (
+      <div data-slot="turn-outcome" data-outcome="cancelled" class={outcomeShell} style={{ height: `${STOPPED_LINE_H}px` }}>
+        <div data-slot="turn-outcome-stopped" role="status" class={outcomeStoppedLine}>{translate('transcript.youStopped')}</div>
+      </div>
+    );
+    return <Show when={isCreditExhaustion(props.data.outcome)} fallback={props.data.outcome.kind === 'cancelled' ? stoppedLine() : (
       <div
         data-slot="turn-outcome"
         data-outcome={props.data.outcome.kind}
@@ -364,8 +318,8 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
             color: isError() ? vars.fgError : vars.fgMuted,
           }}
         >
-          {/* 徽章：上游 `elements-stopped-run` 下半条的那颗 pill。行里的一切读的都是 accessor
-              （`parts()` / `isCancelled()`），❌ 不在 Show 回调外把它们捕获成常量 —— 行组件按下标
+          {/* 徽章。行里的一切读的都是 accessor
+              （`parts()` / `isError()`），❌ 不在 Show 回调外把它们捕获成常量 —— 行组件按下标
               复用，捕获过的值换单元时不会重算（对照钉在 turn-process-fold.contract.test.tsx）。 */}
           <Dynamic
             style={{ width: `${lane().badgeWidth}px`, height: `${lane().badgeHeight}px` }}
@@ -391,11 +345,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
           >
             <Show when={detailOpen()} fallback={
               <span class={isError() ? failurePreview : undefined} style={{ display: isError() ? undefined : 'contents' }}>
-                <Show when={isCancelled()}>
-                  <span data-slot="turn-outcome-badge-glyph" aria-hidden="true" class={outcomeBadgeGlyph}>
-                    <IconStop />
-                  </span>
-                </Show>
                 <span data-slot="turn-outcome-label" class={isError() ? undefined : outcomeBadgeLabel}>{lane().label}</span>
                 <Show when={lane().reason}>{reason => <>
                   <Show when={isError()} fallback={<span aria-hidden="true" class={outcomeBadgeSeparator} />}>{FAILURE_SEPARATOR}</Show>
@@ -408,12 +357,8 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
               <pre data-slot="turn-outcome-detail" class={outcomeDetailBand} style={{ height: lane().badgeHeight + 'px' }}>{detail()}</pre>
             </Show>
           </Dynamic>
-          <Show when={!isCancelled()} fallback={
-            <span data-slot="turn-outcome-spacer" aria-hidden="true" class={outcomeSpacer} style={{ display: lane().wrapped ? 'none' : undefined }} />
-          }>
-            <span data-slot="turn-outcome-rule" data-rule={isError() ? 'leading' : 'trail'} aria-hidden="true"
-              class={isError() ? failureRule : outcomeRuleTrail} />
-          </Show>
+          <span data-slot="turn-outcome-rule" data-rule={isError() ? 'leading' : 'trail'} aria-hidden="true"
+            class={isError() ? failureRule : outcomeRuleTrail} />
           <Show when={refusal()?.action}>
             {(action) => (
               <button
@@ -436,43 +381,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
                 try { await action.go({ itemId: props.data.id, jobId: action.jobId }); }
                 finally { setRetryingJob(null); }
               }}>{translate('transcript.retryPhoneTask')}</button>}
-          </Show>
-          <Show when={continuable()}>
-            {(target) => (
-              <button
-                type="button"
-                data-slot="turn-outcome-continue"
-                class={outcomeActionPrimary}
-                // 可见文案只有「继续」；它**会发出一条新指令**这件事写进无障碍名字，
-                // 免得一颗 12px 的胶囊悄悄替用户按下发送。
-                aria-label={translate('transcript.continueTurnHint')}
-                title={translate('transcript.continueTurnHint')}
-                onClick={() => target().go({ itemId: props.data.id, source: 'turn-outcome' })}
-              >
-                {translate('transcript.continueTurn')}
-                <IconContinueTurn />
-              </button>
-            )}
-          </Show>
-          {/* 「丢弃」——上游 stopped-run 的第二颗。它把这一轮 agent 写到一半的输出从对话里拿掉，
-              只留用户自己那条指令（上游删的也正是那条被取消的助手消息）。
-              身上挂 `data-collapse-id` ⇒ 走 ChatRoot 里既有的那条点击委派，不经宿主回调。
-              ⚠️ 它拿掉的是**这一次看**：重开会话会从 provider 重放，那一轮会回来。ACP 里没有删除
-              turn 的动词（agent 面九个方法读过，`forkSession` 也只按会话整条分叉），所以任何本地
-              实现都到不了「模型也忘了」。上游独立用法给的正是这个语义：把它从你自己的列表里拿掉。 */}
-          <Show when={isUserStopped() && commands().canDiscardTurn?.(props.data.turnId) !== false}>
-            <button
-              type="button"
-              // Native: the transcript's click delegate toggles this row away before a delegated handler would run.
-              on:click={() => commands().onDiscardTurn?.({ turnId: props.data.turnId })}
-              data-slot="turn-outcome-discard"
-              data-collapse-id={turnDiscardedId(props.data.turnId)}
-              class={outcomeAction}
-              aria-label={translate('transcript.discardTurnHint')}
-              title={translate('transcript.discardTurnHint')}
-            >
-              {translate('transcript.discardTurn')}
-            </button>
           </Show>
           <Show when={rewindable()}>
             {(itemId) => (

@@ -3,7 +3,7 @@ import type { ChatCaches } from '@session-chat/core/caches';
 import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import type { SegmentCtx } from '@session-chat/core/units';
 import type { ChatState } from './chat-state';
-import { backgroundTasksView, turnDiscardedId } from './flatten';
+import { backgroundTasksView } from './flatten';
 import { latestVisibleTurnId } from './pending-prompt';
 
 /**
@@ -34,7 +34,6 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     isBubbleExpanded: (key: string) => state.viewState.isCollapsed(key),
     // 「丢弃」与折叠共用同一套 per-id 开关，只是换一个 id 命名空间 —— 收尾行那颗按钮身上挂的是
     // `data-collapse-id`，于是它走的就是 ChatRoot 既有的那条点击委派，❌ 不新开一条通路。
-    isTurnDiscarded: (id: string) => state.viewState.isCollapsed(turnDiscardedId(id)),
     plan: () => state.session.state.plan,
     translate: context.translate,
     pendingToolCallIds: () => state.session.state.pendingToolCallIds,
