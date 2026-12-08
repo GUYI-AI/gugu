@@ -44,7 +44,7 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
       }
       return new Response(JSON.stringify(user), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
+    const { supabase, mainAuthSessionStorage } = await import('../../../../apps/desktop/src/lib/supabase')
     const { phoneHostGetSession, phoneHostRefreshSession, phoneHostSignOut } = await import('../../../../apps/desktop/src/lib/account/phoneHostAuth')
     const { publishRendererSession } = await import('../../../../apps/desktop/src/lib/sessionPublication')
     const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
@@ -58,7 +58,7 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
       signOut: () => phoneHostSignOut(sdkLogout),
       hydrateUser: async value => ({ id: value.id, email: value.email ?? '', nickname: 'Test', bio: null }),
       publishSession: publishRendererSession, writeMirror: async () => {}, clearMirror: async () => {},
-      loadPersistedSession: async () => mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY),
+      loadPersistedSession: async () => mainAuthSessionStorage.read(),
       getPersistedSessionState: () => mainAuthSessionStorage.getState(),
       commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
       clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),

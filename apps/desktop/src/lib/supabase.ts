@@ -105,9 +105,26 @@ export const mainAuthTemporaryStorage = {
   },
 }
 
+/** auth-js 2.103.0 EXPIRY_MARGIN_MS: any session load this close to expiry refreshes inside auth-js. */
+export const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
+const readPersisted = (): string | null | Promise<string | null> =>
+  Capacitor.isNativePlatform() ? ordered(readNativeStorage) : mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY)
+// @@@single-refresher — auth-js only ever sees a session it would not refresh. Every auth-js session load (getSession,
+// the INITIAL_SESSION emission of onAuthStateChange, setSession, signOut) refreshes a session inside its margin by
+// itself, with its own retry loop, and its result never reaches the persisted pair (setItem is a no-op below): a cold
+// start with an expired pair sent one refresh from the subscription and one more with the same token (400, reused).
+// Inside the margin the session is the coordinator's to renew; auth-js reads "no session".
+function authJsView(raw: string | null): string | null {
+  if (raw === null) return null
+  const expiresAt = readStoredSession(raw).expires_at
+  return expiresAt && expiresAt * 1_000 - Date.now() < AUTH_JS_EXPIRY_MARGIN_MS ? null : raw
+}
+
 export const mainAuthSessionStorage = {
+  /** The persisted pair as stored (expired or not), for the session coordinator. Also loads the boot candidate. */
+  read: readPersisted,
   storage: {
-    getItem: (key) => isAuthTemporaryStorageKey(key) ? mainAuthTemporaryStorage.getItem(key) : key !== MAIN_AUTH_STORAGE_KEY ? null : Capacitor.isNativePlatform() ? ordered(readNativeStorage) : mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY),
+    getItem: (key) => isAuthTemporaryStorageKey(key) ? mainAuthTemporaryStorage.getItem(key) : key !== MAIN_AUTH_STORAGE_KEY ? null : Promise.resolve(readPersisted()).then(authJsView),
     setItem: (key, value) => { if (isAuthTemporaryStorageKey(key)) return mainAuthTemporaryStorage.setItem(key, value) },
     removeItem: (key) => { if (isAuthTemporaryStorageKey(key)) return mainAuthTemporaryStorage.removeItem(key) },
   } satisfies GuguSupabaseStorage,

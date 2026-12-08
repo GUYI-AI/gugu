@@ -9,7 +9,7 @@ import { linkUp, onLink } from './connection/connectionOwner'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
-import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
+import { AUTH_JS_EXPIRY_MARGIN_MS, mainAuthSessionStorage, supabase } from './supabase'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
 import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
@@ -79,9 +79,13 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
 // @@@refresh-outside-sdk-margin (#6723) — auth-js(2.103.0 的 EXPIRY_MARGIN_MS)每次加载会话时,只要离到期
 // 不足 90s 就自己刷新;这时 SDK 的 getSession / setSession 会和协调器的续期各发一次请求
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
-// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器发出(@@@one-refresh-request)。数据请求不经 SDK 会话,见 supabase.ts。
-const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
+// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器发出(@@@one-refresh-request);进了边界的会话 SDK 根本读不到
+// (supabase.ts @@@single-refresher)。数据请求不经 SDK 会话,见 supabase.ts。
 const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
+/** The session is inside the window where the coordinator renews it (and where auth-js would otherwise renew it itself). */
+function refreshDue(session: Session): boolean {
+  return !!session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
+}
 
 // 服务端不认这张通行证(签名章换了、被提前作废)。它不是「会话没了」—— 刷新凭证照样能换新证 ——
 // 也不是「暂时失败」:拿同一张证重试永远不会好(#6338:换章后在线用户卡满一小时、重启也不好)。
@@ -343,7 +347,7 @@ export class SessionCoordinator {
     if (this.refreshFlight) return this.refreshFlight
     const session = this.snapshot.session
     if (!session) return Promise.resolve()
-    // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:getSession 正在换新它。前台对账、被拒的请求
+    // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:它正在换新这张证。前台对账、被拒的请求
     // 再起一次 refresh 会拿同一个旧 refresh token 再换一次(实测:恢复落地的同一刻又发一次),撞上服务端的复用检测。
     // 等恢复落地;落地后的会话由调用方重新读。
     if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
@@ -377,7 +381,7 @@ export class SessionCoordinator {
    * @@@boot-candidate-first 启动先画「上一次是谁」,网络在后面跑。
    *
    * boot candidate 是本地持久化里同步可读的上一份会话。本地 IM 仓库、本地列表只需要它的 userId,
-   * 不需要一张有效的通行证。所以先把它作为降级的已登录外壳发布出去,再去 getSession(令牌过期时它要联网刷新)。
+   * 不需要一张有效的通行证。所以先把它作为降级的已登录外壳发布出去,再去换证(过期就续一次,见 @@@boot-refresh-once)。
    * ❌ 不再给启动单设一个更短的预算:有外壳可画之后,等待不再挡住任何人,刷新只受一般 auth 预算约束;
    * 短预算只会把一次慢但成功的刷新丢掉、拿同一个旧 refresh token 再刷(T2:连发 5 次,次次 200)。
    * 外壳期间的数据请求带着候选的通行证:过期就被服务端 401,由 recoverRejectedAccessToken 等这次恢复落地再重发,
@@ -387,7 +391,8 @@ export class SessionCoordinator {
     const handoff = this.beginAuthHandoff()
     let settle!: () => void
     const settled = new Promise<void>((resolve) => { settle = resolve })
-    const flight: { accessToken: string | null; settled: Promise<void> } = { accessToken: null, settled }
+    // A retried restore already shows the candidate: a link-up reconcile starting with it joins this flight, not a second refresh.
+    const flight: { accessToken: string | null; settled: Promise<void> } = { accessToken: this.snapshot.session?.access_token ?? null, settled }
     this.restoreFlight = flight
     // 恢复的结果一落地(发布了新会话,或失败转入重试/过期)就放行等它的请求;❌ 不跟 generation 走,
     // 因为发布新会话本身就会换代,而换代之前那一小段请求仍然拿着候选证。
@@ -406,7 +411,13 @@ export class SessionCoordinator {
       }
       const shown = this.snapshot.session
       if (shown) flight.accessToken = shown.access_token
-      const { data, error } = await withAuthBudget('getSession', this.deps.getSession())
+      // @@@boot-refresh-once 过期(或已进续期窗口)的候选由协调器自己续:一次 refreshSessionOnce,失败走
+      // authCallFailed 的退避。❌ 交给 getSession —— auth-js 会在它自己的锁里按 200·2ⁿ ms 重试最长 30 s,
+      // 断网醒来时那段睡眠既不听网络恢复,也不归协调器的时钟管。没到续期窗口的候选,getSession 只读存储、不联网。
+      // 这次续期和 refresh() 一样跟着真实调用落地(@@@one-refresh-call):超预算重发会拿同一个 refresh token 再换一次。
+      const { data, error } = candidate && refreshDue(candidate)
+        ? await this.deps.refreshSession(candidate)
+        : await withAuthBudget('getSession', this.deps.getSession())
       if (!this.generationIsCurrent(generation)) return
       if (error) { await this.restoreFailed(error, generation); return }
       if (data.session) await this.acceptSession('INITIAL_SESSION', data.session, true, { generation }, release)
@@ -445,7 +456,7 @@ export class SessionCoordinator {
       return
     }
     if (event !== 'SIGNED_OUT' || (this.logoutWork && this.workIsCurrent(this.logoutWork)) || !this.snapshot.session) return
-    // #6723 auth-js 刷新失败(429 这类也算)会顺带发 SIGNED_OUT;启动恢复的 getSession 遇到过期会话也会先刷新。
+    // #6723 auth-js 刷新失败(429 这类也算)会顺带发 SIGNED_OUT。
     // 我们自己的续期 / 恢复 / 启动恢复还在飞时,这条就是那次调用的失败,由它的结果决定:永久错误转过期,
     // 其余走 scheduleRetry 退避。❌ 当场再恢复一次 —— 那会绕过退避。
     if (this.refreshFlight || this.recoveryFlight || this.restoring) return
@@ -534,8 +545,7 @@ export class SessionCoordinator {
     }
     const { session } = this.snapshot
     if (!session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
-    const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
-    return refreshDue ? this.refresh() : Promise.resolve()
+    return refreshDue(session) ? this.refresh() : Promise.resolve()
   }
 
   private recoverUnexpectedSignOut(): Promise<void> {
@@ -553,7 +563,10 @@ export class SessionCoordinator {
     const persisted = this.deps.getPersistedSessionState().bootCandidate
     const session = persisted && persisted.user.id === snapshotSession.user.id
       && persisted.refresh_token !== snapshotSession.refresh_token ? persisted : snapshotSession
-    const flight = this.deps.restoreSession({ access_token: session.access_token, refresh_token: session.refresh_token }).then(async ({ data, error }) => {
+    // 过期的一对交给 setSession 也会落进 auth-js 自己的重试循环(@@@boot-refresh-once),所以到期就由协调器续一次。
+    const call = refreshDue(session) ? this.deps.refreshSession(session)
+      : this.deps.restoreSession({ access_token: session.access_token, refresh_token: session.refresh_token })
+    const flight = call.then(async ({ data, error }) => {
       if (!this.workIsCurrent(work)) return
       if (error || !data.session) { await this.authCallFailed(error, 'Session recovery failed', session, 'SESSION_RESTORE_EXPIRED', 'recovery', work, () => this.recoverUnexpectedSignOut()); return }
       if (data.session.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'RECOVERY_OWNER_DRIFT', session); return }
@@ -699,7 +712,7 @@ export const sessionCoordinator = new SessionCoordinator({
   refreshSession: (session) => phoneHostRefreshSession(session.refresh_token, async () => {
     if (!phoneHostAuthAvailable()) return refreshSessionOnce(session.refresh_token)
     // A stopped native host may have rotated the token since this renderer snapshot was published.
-    const raw = await mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)
+    const raw = await mainAuthSessionStorage.read()
     const saved = raw ? JSON.parse(raw) as Session : null
     const current = sessionCoordinator.getSnapshot().session
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
@@ -720,7 +733,7 @@ export const sessionCoordinator = new SessionCoordinator({
   publishSession: publishRendererSession,
   writeMirror: writeHostMirror,
   clearMirror: clearHostMirror,
-  loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
+  loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.read()),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),
   commitPersistedSession: (session, signal) => mainAuthSessionStorage.commit(session, signal),
   clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
