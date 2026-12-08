@@ -24,11 +24,11 @@ export function useComposerNotification(input: {
     members: input.mentionMembers, sender: input.currentUserId, annotations: input.annotations ?? [] })
   const enabled = input.enabled && !!input.text.trim() && !!input.agents
   const files = useReplica(citedRecipients, enabled ? address.files : null)
-  const ready = !address.files || (files.state === 'value' && !files.error)
-  const ids = address.recipients(files.state === 'value' ? files.value : [])
-  // Key by the structural address, so typing ordinary text does not issue more requests.
-  const audience = useReplica(notificationAudience, enabled && ready && input.chatId
-    ? [input.chatId, ids, input.replyId ?? null] : null)
+  // With no file citation the address is complete. When a cited file is still
+  // loading, wait for its authors before asking whom the draft will notify.
+  const authors = !address.files ? [] : files.state === 'value' && !files.error ? files.value : null
+  const audience = useReplica(notificationAudience, enabled && input.chatId && authors !== null
+    ? [input.chatId, address.recipients(authors), input.replyId ?? null] : null)
   return audience.state === 'value' && !audience.error && input.agents
     ? composerNotification(audience.value, input.members, input.agents, address.explicit) : null
 }

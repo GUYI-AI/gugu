@@ -72,13 +72,13 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     sendingRef.current = true
     setSending(true)
     const toUserIds = address.recipients(address.files ? await citeRecipientIds(...address.files) : [])
-    const sendOptions = { toUserIds, replyToMessageId, ...(whisperTarget ? { isWhisper: true } : {}) }
+    const sendOptions = { toUserIds: toUserIds ?? [], replyToMessageId, ...(whisperTarget ? { isWhisper: true } : {}) }
 
     const scope = JSON.stringify([currentUserId, chatId])
     const revision = draft.revisionOf(draftChatId)
     const getSubmission = () => {
       const annotationRevision = annotated.length ? annotated : undefined
-      const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...(sendOptions.toUserIds ?? [])].sort()])
+      const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...sendOptions.toUserIds].sort()])
       const previous = submissions.current.get(scope)
       if (previous?.revision === revision && previous.annotations === annotationRevision && previous.destination === destination) return previous
       const id = crypto.randomUUID()
@@ -109,7 +109,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       rendererLogger('chat/send').error({ chatId, error: reason }, 'message send failed')
       // Conversation-owned files retry there. Restore only unsent files into the original chat.
       const unsent = filesOwned ? [] : attachments
-      const mentions = sendOptions.toUserIds?.length ? activeMentionTargets : []
+      const mentions = sendOptions.toUserIds.length ? activeMentionTargets : []
       if (activeChatIdRef.current === draftChatId) {
         // Preserve edits made while sending; the restored draft reacquires the same files' previews.
         writeDraft(chatId, { at: 'start', text: typed })
