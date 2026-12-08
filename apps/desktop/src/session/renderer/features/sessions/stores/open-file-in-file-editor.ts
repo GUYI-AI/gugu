@@ -572,8 +572,7 @@ async function acquireBrowserPage(
   if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
     throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
   }
-  let chosen = existing.find(({ tab }) => tab.tabId === request.tabId)
-    ?? existing.find(({ tab }) => tab.isFocused)
+  let chosen = request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;

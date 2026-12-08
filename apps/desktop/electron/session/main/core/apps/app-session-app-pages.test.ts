@@ -30,7 +30,7 @@ function setup(closePage?: () => Promise<void>) {
 
 describe('choosing the page (API 79)', () => {
   it('passes the named tab of the calling task to the host, and refuses a tab with a url or a malformed tab', async () => {
-    const select = vi.fn(async () => ({
+    const select = vi.fn(async (_input: Record<string, unknown>) => ({
       projectId: 'project', title: 'Page', url: 'https://example.org/',
       protocol: { send: vi.fn(), onMessage: () => () => {}, onClose: () => () => {}, close: () => {} }, setActive: vi.fn(), release: () => {},
     }) as never);
