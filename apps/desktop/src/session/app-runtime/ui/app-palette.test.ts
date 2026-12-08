@@ -49,8 +49,19 @@ describe('the App palette, from tokens.css', () => {
     expect(dark.get('--em-color-white')).toBe('#fff');
     expect(light.get('--em-color-white')).toBe('#fff');
     expect(dark.get('--em-accent-contrast')).not.toBe(light.get('--em-accent-contrast'));
-    expect(css).not.toMatch(/display-p3/);
+    expect(dark.get('--em-accent-9')).not.toMatch(/display-p3/);
+    expect(light.get('--em-accent-9')).not.toMatch(/display-p3/);
     expect(dark.get('--em-background')).not.toBe(light.get('--em-background'));
+  });
+
+  it('exposes distinct source syntax colors for each theme', () => {
+    for (const palette of [dark, light]) {
+      const colors = ['keyword', 'string', 'number', 'type'].map(role => palette.get(`--em-syntax-${role}`));
+      expect(colors.every(color => color?.startsWith('color('))).toBe(true);
+      expect(new Set(colors).size).toBe(4);
+      expect(colors).not.toContain(palette.get('--em-foreground'));
+    }
+    expect(light.get('--em-syntax-keyword')).not.toBe(dark.get('--em-syntax-keyword'));
   });
 
   it('gives the keyboard focus ring the host\'s colour: --focus-ring, the --live blue of each theme (#7333)', () => {

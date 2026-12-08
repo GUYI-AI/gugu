@@ -8,7 +8,7 @@ import type {
 } from '@gugu/session-core/acp';
 import { acpErr } from '@gugu/session-core/acp';
 import type { AcpProcessHandle, AcpProcessHost } from '@gugu/session-core/acp/node';
-import type { AcpAgentApi, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { AcpAgentApi, AcpErrorExplanation, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import type { Result } from '@gugu/session-shared';
 import { ok, toSerializedError, type Serializable, type SerializedError } from '@gugu/session-shared';
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
@@ -239,8 +239,7 @@ export async function createAcpAgentConnection(
     });
     await connectionScope.dispose();
     const failed = withAdapterExit(cause, exit, stoppedByGugu);
-    const explanation = behavior.explainError?.(failed);
-    return acpErr.initializeFailed(explanation ? { ...failed, message: `${failed.message} ${explanation}` } : failed);
+    return acpErr.initializeFailed(withExplanation(failed, behavior.explainError?.(failed)));
   }
 }
 
@@ -593,4 +592,13 @@ function redactSecrets(text: string): string {
     // 末尾的 `(?![:/])` 把 scp 形式的 git 远端(`git@github.com:owner/repo`)排除在外:
     // 那不是一个邮箱地址,而是一条有用的 stderr。
     .replace(/\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b(?![:/])/g, '<redacted>@$1');
+}
+
+/** The harness's explanation travels as data (a catalog key the renderer translates), never spliced into the text. */
+export function withExplanation(cause: SerializedError, explanation: AcpErrorExplanation | undefined): SerializedError {
+  if (!explanation) return cause;
+  const data = cause.data && typeof cause.data === 'object' && !Array.isArray(cause.data)
+    ? (cause.data as Record<string, Serializable>)
+    : cause.data === undefined ? {} : { details: cause.data as Serializable };
+  return { ...cause, data: { ...data, explanation: { key: explanation.key, ...(explanation.params ? { params: explanation.params } : {}) } } };
 }

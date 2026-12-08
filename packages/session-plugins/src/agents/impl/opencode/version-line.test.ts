@@ -47,7 +47,7 @@ describe('opencode --version', () => {
     await expect(probe(stdout)).resolves.toMatchObject({ harnessVersion: version });
   });
 
-  it('the terminal leg refuses v2, pointing to General mode', async () => {
+  it('the terminal leg refuses v2, naming the hint the renderer shows', async () => {
     const refused = resolveSessionRuntimeCompatible({
       providerId: 'opencode',
       surface: 'tui',
@@ -57,7 +57,7 @@ describe('opencode --version', () => {
       executionContext: contextPrinting('opencode v2.4.3\n'),
     });
     await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*General mode/);
+    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*hint: sessionError\.opencodeTerminalUnsupported/);
   });
 
   it('a readable version below the floor is still refused', async () => {
@@ -81,7 +81,7 @@ describe('opencode --version', () => {
   it('explains 1.x refusing a database 2.x created, and nothing else', () => {
     const explain = provider.behavior.acp!.explainError!;
     const exited = (stderrTail: string) => ({ name: 'Error', message: 'ACP agent process exited before initialize completed', data: { exitCode: 1, stderrTail } });
-    expect(explain(exited('Error: Database is not empty and has no session table'))).toMatch(/OpenCode 2\.x created it.*move that file/);
+    expect(explain(exited('Error: Database is not empty and has no session table'))).toEqual({ key: 'chat.opencodeDatabaseFrom2x' });
     expect(explain(exited('some other failure'))).toBeUndefined();
   });
 });

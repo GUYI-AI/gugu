@@ -48,7 +48,7 @@ function render(kind: 'native' | 'account') {
   const onSignIn = vi.fn();
   const html = renderToStaticMarkup(<SubscriptionModelRows agent={agent} machine={null} busy={false}
     connections={[{ id: kind === 'native' ? 'native' : 'saved', kind, name: '', current: true }]}
-    onSignIn={onSignIn} onRemove={vi.fn()} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
+    onSignIn={onSignIn} onRemove={vi.fn()} removable={() => true} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
   return { html, onSignIn };
 }
 

@@ -260,6 +260,21 @@ export function SubscriptionConnections({
   const select = (id: string) => {
     if (form) action.mutate({ kind: 'select', id })
   }
+  // The CLI's own sign-in is removed like any account where its CLI can sign out; removing it signs the terminal out too.
+  const signOut = method?.kind === 'cli-login' && !!method.logoutArgs
+  const removable = (connection: HarnessConnection) => connection.kind !== 'native' || signOut
+  const confirm = useSurfaceModal('confirmActionModal')
+  const remove = ({ id, kind }: HarnessConnection) => {
+    if (kind !== 'native') return action.mutate({ kind: 'remove', id })
+    // Codex reads the terminal's own CODEX_HOME; Claude Code's sign-in here is Gugu's own config root, apart from ~/.claude.
+    const terminal = agent.id === 'codex'
+    confirm({
+      title: translate(terminal ? 'subscriptions.connections.removeTerminalTitle' : 'subscriptions.connections.removeOwnCopyTitle', { agent: agent.name }),
+      description: translate(terminal ? 'subscriptions.connections.removeTerminalBody' : 'subscriptions.connections.removeOwnCopyBody', { agent: agent.name }),
+      confirmLabel: translate('customModels.remove'),
+      onSuccess: () => action.mutate({ kind: 'remove', id }),
+    })
+  }
   const { busy, closeUnsupported, closing, failure, tone } = switchFeedback(action, agent, translate)
   const [progress, setProgress] = useState<{ closed: number; total: number } | null>(null)
   useEffect(() => {
@@ -458,7 +473,7 @@ export function SubscriptionConnections({
         machine={machine}
         busy={action.isPending}
         onSignIn={canSignIn && connection.id !== 'native' ? () => signIn(connection.id) : undefined}
-        onRemove={() => action.mutate({ kind: 'remove', id: connection.id })}
+        onRemove={removable(connection) ? () => remove(connection) : undefined}
       />
     ))
   const renderPicker = () => (
@@ -528,7 +543,7 @@ export function SubscriptionConnections({
   )
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
-        onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
+        onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
         onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
@@ -660,7 +675,7 @@ function ConnectionOption({
   agent: AgentPayload
   machine: string | null
   busy: boolean
-  onRemove: () => void
+  onRemove?: () => void
   onSignIn?: () => void
 }) {
   const { translate } = useSessionMessages()
@@ -702,7 +717,7 @@ function ConnectionOption({
           {signInLabel}
         </DropdownMenuItem>
       )}
-      {connection.kind !== 'native' && <DropdownMenuItem disabled={busy} variant="destructive" onClick={onRemove}>
+      {onRemove && <DropdownMenuItem disabled={busy} variant="destructive" onClick={onRemove}>
         {translate('subscriptions.connections.remove')}
       </DropdownMenuItem>}
     </>
@@ -742,8 +757,8 @@ function ConnectionOption({
       >
         {choiceContents()}
       </DropdownMenuRadioItem>
-      {/* 当前连接也能删(落回原生);「现有 CLI 配置」是 CLI 自己那一份，删不掉。 */}
-      {(connection.kind !== 'native' || canSignIn) &&
+      {/* 当前连接也能删(落回原生);CLI 自己那一份能删 = 它的 CLI 能登出。 */}
+      {(onRemove || canSignIn) &&
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
               aria-label={translate('subscriptions.connections.options', { name })}
