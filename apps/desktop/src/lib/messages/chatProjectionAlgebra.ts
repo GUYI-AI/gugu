@@ -238,6 +238,8 @@ export type ProjectionOperation = {
   own?: boolean
   /** An alias edit carries its value: the override cell is written from it, nothing is read (readAliasChange). */
   alias?: { alias: string | null }
+  /** agent_changed for a removal carries removed_at: the identity cell is written from it, nothing is read. */
+  removedAt?: string
 }
 
 /** The override cell an alias edit writes: a contact's, or my name for a group. */
@@ -253,7 +255,7 @@ export function aliasKey(operation: ProjectionOperation): EntityKey {
  * 未知 event 响亮失败 —— 静默忽略会让收敛证明的前提悄悄失效。
  */
 function operationKeys(operation: ProjectionOperation): EntityKey[] {
-  if (operation.alias) return []
+  if (operation.alias || operation.removedAt) return []
   const { event, chatId, entityId } = operation
   switch (event) {
     // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own

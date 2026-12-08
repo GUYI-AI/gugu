@@ -35,6 +35,17 @@ export function readAliasChange(payload: unknown): { alias: string | null } | nu
   return { alias: raw.alias }
 }
 
+/**
+ * An identity's removal reaches the account log as agent_changed carrying removed_at: the event writes the value, it is
+ * not a hint to read the identity. Null: not a removal.
+ */
+export function readIdentityRemoval(payload: unknown): string | null {
+  const raw = payload as { removed_at?: unknown } | null
+  if (raw?.removed_at === undefined || raw.removed_at === null) return null
+  if (typeof raw.removed_at !== 'string' || !Number.isFinite(Date.parse(raw.removed_at))) throw new Error('an identity removal requires its removed_at')
+  return raw.removed_at
+}
+
 export function readRevisionResourceKey(
   payload: unknown,
   event: AccountRevisionEvent,

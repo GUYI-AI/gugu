@@ -4,7 +4,6 @@ import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf, sharedGroupAgentsOf } from '../lib/contactGroupChats'
 import { contactGroups, contactRelations, contactRequests, groupJoinRequests, refreshStrictly, type ContactRelation } from '../lib/contactsReplicas'
-import { joinRequestIdentityIds } from '../lib/groupAgentJoin'
 import { useReplica, useReplicaFetching } from '../lib/replica'
 import { useAuth } from './auth'
 import { useChatStore, useStoreValueBy } from './chatContext'
@@ -15,11 +14,10 @@ import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared
 import { readRequiredDisplayIdentities } from '../lib/identityReadAdapter'
 import type { DisplayIdentity } from '../lib/displayIdentity'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { useIdentityLifecycle } from '../hooks/useIdentityLifecycle'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
 import { retiredAssistant } from '../lib/retiredAssistant'
-import { readAliasChange, type AccountRevisionOperation } from '../lib/accountRevisionOperations'
+import { readAliasChange, readIdentityRemoval, type AccountRevisionOperation } from '../lib/accountRevisionOperations'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 
@@ -140,7 +138,13 @@ export function ContactsProvider({ children, active = true }: { children: React.
       subscribeAccountRevision('friend_requests_changed', handleRequestChange, handleRequestChange),
       subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests), () => refreshStrictly(contactRequests)),
       subscribeAccountRevision('friendship_changed', handleFriendshipChange, refreshFriendshipSurfaces),
-      subscribeAccountRevision('agent_changed', refreshAgentSurfaces, refreshAgentSurfaces),
+      subscribeAccountRevision('agent_changed', (operations) => {
+        // A removal: the rosters on screen that seat this identity read again (the identity cell is written from the event).
+        for (const { payload } of operations) {
+          if (readIdentityRemoval(payload)) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: (payload as { agent_user_id: string }).agent_user_id } }))
+        }
+        return refreshAgentSurfaces()
+      }, refreshAgentSurfaces),
     ]
 
     return () => {
@@ -148,16 +152,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
   }, [userId, subscribeAccountRevision])
-
-  // The identities this domain names, all kept by the lifecycle prune: contacts, both ends of every friend request and the
-  // join requesters (their replicas write these identities; ❌ only the contacts — the prune then dropped request senders).
-  useIdentityLifecycle(userId, getImRepository, () => Promise.all([refreshStrictly(contactRelations), refreshChats({ preserveMissingActive: false, throwOnError: true })]),
-    () => {
-      const relations = contactRelations.peek()
-      const requests = contactRequests.peek()
-      if (relations.state !== 'value' || requests.state !== 'value') return null
-      return [...relations.value.map((relation) => relation.id), ...[...requests.value.received, ...requests.value.sent].flatMap((request) => [request.sender_id, request.receiver_id]), ...joinRequestIdentityIds(managedJoinRequests)]
-    })
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const sendRequest = useCallback(

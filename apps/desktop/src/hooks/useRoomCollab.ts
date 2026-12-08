@@ -60,11 +60,10 @@ export const groupRoster = replica({
 // An identity that changed may be a member of a roster on screen: read those again.
 if (typeof window !== 'undefined') {
   window.addEventListener(UI_EVENTS.identityInvalidated, (event) => {
-    const id = (event as CustomEvent<{ id: string | null }>).detail.id
+    const id = (event as CustomEvent<{ id: string }>).detail.id
     for (const { args, reading } of groupRoster.entries()) {
       // A roster not read yet will be read anyway; one drawn is read again if the identity is among its members.
-      const among = reading.state === 'value' && [...reading.value.humans, ...reading.value.agents].some((member) => member.id === id)
-      if (id === null || among) void groupRoster.refresh(...args)
+      if (reading.state === 'value' && [...reading.value.humans, ...reading.value.agents].some((member) => member.id === id)) void groupRoster.refresh(...args)
     }
   })
 }

@@ -44,7 +44,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: readonly string[]) => ids.map((id) => displayIdentity(id, { display_name: `name-${id}`, type: 'human' })),
 }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
-const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
+const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
 const { _resetConnectionOwnerForTesting, noteChannel, noteJoining, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 
@@ -326,6 +326,15 @@ describe('list lines from channel events', () => {
     calls.length = 0
     const rows = await projection.advance([{ revision: '6', event: 'chat_meta_changed', chatId: 'g-1', entityId: null, alias: { alias: 'Mine' } }], '6', signal())
     expect(row(rows, 'g-1')).toMatchObject({ alias: 'Mine' })
+    expect(calls).toEqual([])
+  })
+
+  it('a removal in the account log writes removed_at into the identity held, with no read', async () => {
+    const projection = await started()
+    expect(toProjectionOperations([{ revision: '6', event: 'agent_changed', payload: { agent_user_id: PEER, removed_at: '2026-12-01T00:00:00Z' } }]))
+      .toEqual([{ revision: '6', event: 'agent_changed', chatId: null, entityId: PEER, removedAt: '2026-12-01T00:00:00Z' }])
+    await projection.advance([{ revision: '6', event: 'agent_changed', chatId: null, entityId: PEER, removedAt: '2026-12-01T00:00:00Z' }], '6', signal())
+    expect(projection.identities().find(identity => identity.id === PEER)).toMatchObject({ removed_at: '2026-12-01T00:00:00Z' })
     expect(calls).toEqual([])
   })
 

@@ -79,8 +79,8 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     if (raw?.chat_id === chatId && raw.seq === undefined) channel.reopen()
   }, { onSubscribed: () => undefined })
   const invalidateMembers = (event: Event) => {
-    const id = (event as CustomEvent<{ id: string | null }>).detail.id
-    if (id !== null && !(id in line.readMemberReadSeqs())) return
+    const id = (event as CustomEvent<{ id: string }>).detail.id
+    if (!(id in line.readMemberReadSeqs())) return
     void readMembers().catch(error => log.error({ error }, 'Member identity invalidation failed'))
   }
   window.addEventListener(UI_EVENTS.identityInvalidated, invalidateMembers)

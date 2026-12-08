@@ -64,8 +64,6 @@ vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) =>
   retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
 const { readRequiredDisplayIdentitiesMock } = vi.hoisted(() => ({ readRequiredDisplayIdentitiesMock: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: readRequiredDisplayIdentitiesMock }))
-// The private identity_removed channel is not under test here; keep it off the real realtime socket.
-vi.mock('../../../../apps/desktop/src/hooks/useIdentityLifecycle', () => ({ useIdentityLifecycle: vi.fn() }))
 
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
@@ -250,23 +248,6 @@ describe('confirmed Agent deletion has one identity receipt', () => {
       refreshChatsMock.mockRejectedValue(new Error('refresh unavailable'))
       await act(async () => { await expect(store!.removeOwnedAgent('agent-1')).resolves.toBeUndefined() })
       expect(notify).not.toHaveBeenCalled()
-    } finally { harness.cleanup() }
-  })
-})
-
-describe('the identity prune keeps what the contacts domain names', () => {
-  it('a friend request sender stays: its identity is named by the request, not only by contacts', async () => {
-    const { useIdentityLifecycle } = await import('../../../../apps/desktop/src/hooks/useIdentityLifecycle')
-    const lifecycle = vi.mocked(useIdentityLifecycle)
-    lifecycle.mockClear()
-    contactsServiceMock.getContacts.mockResolvedValue([{ ...sharedGroupAgent, id: 'friend-1', type: 'human', owner_user_id: null }])
-    contactsServiceMock.getReceivedRequests.mockResolvedValue([{ id: 'req-1', sender_id: 'sender-1', receiver_id: 'user-1', message: null, status: 'pending', created_at: '2026-11-21T00:00:00Z' }])
-    contactsServiceMock.getSentRequests.mockResolvedValue([{ id: 'req-2', sender_id: 'user-1', receiver_id: 'asked-1', message: null, status: 'pending', created_at: '2026-11-21T00:00:00Z' }])
-    const harness = await renderProvider()
-    try {
-      await flushReact()
-      const keep = lifecycle.mock.calls.at(-1)![3]()
-      expect(keep).toEqual(expect.arrayContaining(['friend-1', 'sender-1', 'asked-1']))
     } finally { harness.cleanup() }
   })
 })

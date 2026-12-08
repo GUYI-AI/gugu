@@ -56,7 +56,7 @@ import {
   type PreviewValue,
   aliasKey,
 } from '../chatProjectionAlgebra'
-import { readAliasChange } from '../accountRevisionOperations'
+import { readAliasChange, readIdentityRemoval } from '../accountRevisionOperations'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from '../accountRevisionRuntime'
 import {
   readMemberRosterRevision,
@@ -203,7 +203,8 @@ export function toProjectionOperations(operations: readonly AccountRevisionOpera
     const raw = payload as Record<string, unknown>
     const field = ENTITY_ID_FIELDS.find((name) => typeof raw[name] === 'string' && raw[name])
     const alias = readAliasChange(payload)
-    return { revision, event, chatId: null, entityId: field ? String(raw[field]) : null, ...(alias ? { alias } : {}) }
+    const removedAt = event === 'agent_changed' ? readIdentityRemoval(payload) : null
+    return { revision, event, chatId: null, entityId: field ? String(raw[field]) : null, ...(alias ? { alias } : {}), ...(removedAt ? { removedAt } : {}) }
   })
 }
 
@@ -726,6 +727,16 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // An alias edit is its own value, as of its revision (no read).
       merge(operations.flatMap((operation): Array<readonly [EntityKey, Cell]> => operation.alias
         ? [[aliasKey(operation), { value: { alias: operation.alias.alias } as unknown as Cell['value'], stamp: operation.revision }]] : []))
+      // A removal is its own value too: written into the identity held (a blank cell stays blank until a read shows it).
+      merge(operations.flatMap((operation): Array<readonly [EntityKey, Cell]> => {
+        if (!operation.removedAt || !operation.entityId) return []
+        const before = held?.identity(operation.entityId)
+        const current = (cache.get(entityKey('identity', operation.entityId))?.value as DisplayIdentity | null | undefined) ?? before
+        if (!current) return []
+        const value = { ...current, removed_at: operation.removedAt }
+        readBefore.set(value, before)
+        return [[entityKey('identity', operation.entityId), { value: value as unknown as Cell['value'], stamp: operation.revision }]]
+      }))
       // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
       planner = observe(planner, cache, operations)
       const arrival: ProjectionBatch = {
