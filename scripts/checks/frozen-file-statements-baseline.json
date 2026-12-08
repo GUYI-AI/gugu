@@ -1,7 +1,7 @@
 {
-  "apps/desktop/src/lib/chat.ts": 287,
-  "apps/desktop/src/store/chat.tsx": 502,
-  "apps/desktop/src/components/ChatAreaPanel.tsx": 274,
+  "apps/desktop/src/lib/chat.ts": 278,
+  "apps/desktop/src/store/chat.tsx": 492,
+  "apps/desktop/src/components/ChatAreaPanel.tsx": 272,
   "apps/desktop/src/components/ContactsPanel.tsx": 412,
   "apps/desktop/src/components/chat/GroupMembersSection.tsx": 142,
   "apps/desktop/src/components/chat/MessageBubble.tsx": 194

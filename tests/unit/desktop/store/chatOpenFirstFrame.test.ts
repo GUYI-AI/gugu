@@ -67,8 +67,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     archiveChat: vi.fn(async () => {}),
     deleteMessage: vi.fn(async () => {}),
     toggleReaction: vi.fn(async () => {}),
-    setChatNotificationLevel: vi.fn(async () => {}),
-    setChatPinned: vi.fn(async () => {}),
     createGroupChat: vi.fn(async () => { throw new Error('noop') }),
     _callCountsBySource: {} as Record<string, number>,
   },

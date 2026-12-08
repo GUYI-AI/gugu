@@ -9,6 +9,7 @@ import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
 import { announceMessageGone } from '../lib/messageGone'
 import { chatService } from '../lib/chat'
+import { writeSeatSettings } from '../lib/seatSettings'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
@@ -646,18 +647,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const pinChat = useCallback(async (chatId: string, pinned: boolean) => {
     if (!userId) throw new Error('Not authenticated')
-    const previous = chatsRef.current.find((chat) => chat.id === chatId)
-    const previousPinned = previous?.is_pinned ?? false, previousVersion = previous?.settings_version ?? 0
-    // Held over older rows until the server's row reaches the version this write commits (@@@seat-settings-hold).
-    setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: pinned, settings_version: previousVersion + 1 } : c))
-    try {
-      const committed = await chatService.setChatPinned(chatId, userId, pinned)
-      setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
-    } catch (err) {
-      // Undone only while the row still holds this write: a newer row (another device) has the last word.
-      setChats((prev) => prev.map((c) => c.id === chatId && c.settings_version === previousVersion + 1 ? { ...c, is_pinned: previousPinned, settings_version: previousVersion } : c))
-      throw err
-    }
+    await writeSeatSettings(chatsRef, setChats, chatId, userId, { is_pinned: pinned })
   }, [chatsRef, setChats, userId])
 
   const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
@@ -685,23 +675,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [userId, removeLocalChat])
   const setChatNotificationLevel = useCallback(async (chatId: string, level: NotificationLevel) => {
     if (!userId) throw new Error('Not authenticated')
-    const previousChat = chatsRef.current.find((chat) => chat.id === chatId)
-    const previousLevel = previousChat?.notification_level ?? 'all'
-    const previousMuted = previousChat?.is_muted ?? (previousLevel === 'none')
-    const previousVersion = previousChat?.settings_version ?? 0
-    // Held over older rows until the server's row reaches the version this write commits (@@@seat-settings-hold).
-    setChats((prev) => prev.map((c) => c.id === chatId
-      ? { ...c, notification_level: level, is_muted: level === 'none', settings_version: previousVersion + 1 }
-      : c))
-    try {
-      const committed = await chatService.setChatNotificationLevel(chatId, userId, level)
-      setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
-    } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId && c.settings_version === previousVersion + 1
-        ? { ...c, notification_level: previousLevel, is_muted: previousMuted, settings_version: previousVersion }
-        : c))
-      throw err
-    }
+    await writeSeatSettings(chatsRef, setChats, chatId, userId, { notification_level: level })
   }, [chatsRef, setChats, userId])
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
