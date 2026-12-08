@@ -56,7 +56,7 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
     delivery_status: null,
     local_send_state: 'sending',
     ...(dimensions ? { image_dimensions: dimensions } : {}),
-    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
+    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size, local_send_index: sendGroup.index } : {}),
     ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
@@ -83,15 +83,15 @@ type BatchArgs = {
 }
 type StagedRow = ReturnType<typeof placeholderRow>
 /** #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. */
-type SendGroup = { id: string; size: number }
+type SendGroup = { id: string; size: number; index: number }
 
 /** Each file's send: every SEND_GROUP_MAX_FILES files in a row are one send; a file left on its own is no send of several. */
 function sendGroupsOf(count: number): (SendGroup | undefined)[] {
   const groups: (SendGroup | undefined)[] = []
   for (let start = 0; start < count; start += SEND_GROUP_MAX_FILES) {
     const size = Math.min(SEND_GROUP_MAX_FILES, count - start)
-    const group = size > 1 ? { id: crypto.randomUUID(), size } : undefined
-    groups.push(...Array<SendGroup | undefined>(size).fill(group))
+    const id = crypto.randomUUID()
+    for (let index = 0; index < size; index++) groups.push(size > 1 ? { id, size, index } : undefined)
   }
   return groups
 }
