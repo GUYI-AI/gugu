@@ -16,7 +16,19 @@ it('every GET built from a client without library retry fails once: from, schema
     client.rpc('list_rows', {}, { get: true }),
   ].map(read => Promise.resolve(read).then(answer => answer.error ? 'failed' : 'answered', () => 'failed'))
   await vi.advanceTimersByTimeAsync(0)
-  await expect(Promise.all(reads)).resolves.toEqual(['failed', 'failed', 'failed'])
+  // A library retry would still be asleep here: the read neither answered nor failed.
+  await expect(Promise.all(reads.map(read => Promise.race([read, Promise.resolve('still pending')])))).resolves.toEqual(['failed', 'failed', 'failed'])
   expect(fetchMock).toHaveBeenCalledTimes(3)
   vi.useRealTimers()
+})
+
+// The switch lives in one place: every renderer data client (the ones reading with the published access token) is made
+// through it. A new data client made without it would bring the library retry back under its reads.
+it('every renderer data client is made without library retry', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../../../../apps/desktop/src/lib/supabase.ts', import.meta.url), 'utf8')
+  const dataClients = source.match(/createGuguSupabaseClient\(\{\s*(schema: '\w+',\s*)?accessToken: mainAccessToken/g) ?? []
+  const wrapped = source.match(/withoutLibraryRetry\(createGuguSupabaseClient\(\{\s*(schema: '\w+',\s*)?accessToken: mainAccessToken/g) ?? []
+  expect(dataClients.length).toBe(3)
+  expect(wrapped.length).toBe(dataClients.length)
 })
