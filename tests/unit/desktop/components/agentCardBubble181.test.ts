@@ -13,6 +13,7 @@ import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { AGENT_NAMING_WINDOW_MS } from '@gugu/core/shared/agentDefaultName'
 import { freshReplicaAccount } from '../../../support/replicaAccount'
+import * as messageStars from '../../../../apps/desktop/src/lib/messages/messageStar'
 import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
 import type { Device } from '@gugu/core/shared/types/chat'
 
@@ -303,15 +304,24 @@ describe('Agent card resource access', () => {
   // #446:手机上任务那枚页签 = 开在卡上的话题,点卡就切过去;谁的卡都一样,❌ 去开会话页。
   it.each([true, false])('on the phone a tap opens the card\'s topic (mine=%s), not the session', async (isMine) => {
     const onOpenTopic = vi.fn()
-    await renderWithAppProviders(harness, createNode(MessageBubble, {
-      msg: message({ id: 'card-1', is_mine: isMine, content_type: 'card', content: serializeComposerCard(CARD) }),
-      onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic,
-    }))
-    const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
-    expect(card.tagName).toBe('BUTTON')
-    await act(async () => { card.click() })
-    expect(onOpenTopic).toHaveBeenCalledWith('card-1')
-    expect(cardOpen.open).not.toHaveBeenCalled()
+    const starred = vi.spyOn(messageStars, 'useMessageStarred').mockReturnValue(true)
+    try {
+      await renderWithAppProviders(harness, createNode(MessageBubble, {
+        msg: message({ id: 'card-1', seq: 1, is_mine: isMine, content_type: 'card', content: serializeComposerCard(CARD) }),
+        onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic, onOpenFile: vi.fn(),
+      }))
+      const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
+      const star = harness.container.querySelector<HTMLButtonElement>('[data-testid="message-star"]')!
+      expect(card.contains(star)).toBe(false)
+      expect(star.closest('button')).toBe(star)
+      await act(async () => { star.click() })
+      expect(document.querySelector('[data-testid="message-star-unstar"]')).not.toBeNull()
+      expect(onOpenTopic).not.toHaveBeenCalled()
+      expect(card.tagName).toBe('BUTTON')
+      await act(async () => { card.click() })
+      expect(onOpenTopic).toHaveBeenCalledWith('card-1')
+      expect(cardOpen.open).not.toHaveBeenCalled()
+    } finally { starred.mockRestore() }
   })
 
   // A task's attachments are files in its agent's DM folder: the phone opens them by id, as it opens any chat file.

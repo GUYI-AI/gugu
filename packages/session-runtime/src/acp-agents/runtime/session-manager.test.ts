@@ -2399,7 +2399,7 @@ describe('AcpRuntime session manager', () => {
   it('explains when Claude user availableModels excludes the selected platform model', async () => {
     const h = makeAcpHarness();
     const provider = h.deps.agentHost.resolveAcp('claude');
-    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => '你的 ~/.claude/settings.json availableModels 排除了该模型。';
+    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => ({ key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } });
     const rt = new AcpRuntime(h.deps);
     h.agent.newSession.mockResolvedValueOnce({
       sessionId: 'session-claude-model-rejected',
@@ -2420,7 +2420,7 @@ describe('AcpRuntime session manager', () => {
     expect(isOk(result)).toBe(true);
     // 那句解释是这条行唯一能让用户自己修好问题的线索 —— 它必须跟着进 detail。
     expect(JSON.stringify(rt.getChatHistory('conv-claude-model-rejected')))
-      .toContain('你的 ~/.claude/settings.json availableModels 排除了该模型');
+      .toContain('"explanation":{"key":"chat.modelExcludedByUserAllowlist","params":{"setting":"~/.claude/settings.json availableModels"}}');
   });
 
   // 会话内换平台模型、活会话没报那一条 ⇒ 渲染层走 reload(model-switch-plan)。启动注入若真漏了那条模型,

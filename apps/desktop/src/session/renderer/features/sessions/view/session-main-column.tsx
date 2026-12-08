@@ -197,7 +197,7 @@ const PaneCell = observer(function PaneCell({
   return (
     <PaneProvider group={group} isFocusedPane={focused}>
       <SplitPaneHotkey chatLayout={paneLayout} />
-      <div className="h-full min-h-0 min-w-0" onPointerDown={(event) => { if (makesPaneCurrent(event)) paneLayout.setActiveGroup(paneId); }} onFocusCapture={(event) => { if (makesPaneCurrent(event)) paneLayout.setActiveGroup(paneId); }} data-pane-cell={paneId}>
+      <div className="h-full min-h-0 min-w-0" onPointerDown={(event) => { if (makesPaneCurrent(event.target)) paneLayout.setActiveGroup(paneId); }} onFocusCapture={(event) => { if (makesPaneCurrent(event.target)) paneLayout.setActiveGroup(paneId); }} data-pane-cell={paneId}>
         <PaneContent
           part={part}
           conversationsOnly={!workspaceId}

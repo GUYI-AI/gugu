@@ -2,7 +2,7 @@ import { readdir, rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { cleanupOrphanedFileSinks } from './fileSnapshots.ts'
 
-const REMOTE_FILE_TTL_MS = 60 * 60 * 1000
+const CHUNK_CACHE_TTL_MS = 60 * 60 * 1000
 
 export function sanitizeRemoteFileName(value: string): string {
   const leaf = [...basename(value.replaceAll('\\', '/'))]
@@ -17,22 +17,11 @@ export function sanitizeRemoteFileName(value: string): string {
   return `${leaf.slice(0, 200 - extension.length)}${extension}`
 }
 
-export async function cleanupRemoteFileDirectory(directory: string): Promise<void> {
-  await rm(directory, { recursive: true, force: true })
-}
-
-/** Keep the existing one-hour native-open cache lifetime, including failed OS opens. */
-export function trackRemoteFileDirectory(directories: Set<string>, directory: string): void {
-  if (directories.has(directory)) return
-  directories.add(directory)
-  const timer = setTimeout(() => { directories.delete(directory); void cleanupRemoteFileDirectory(directory) }, REMOTE_FILE_TTL_MS)
-  timer.unref()
-}
-
+/** Startup removes the sinks of processes that are gone and resumable chunk caches (`open-*`) untouched for an hour. */
 export async function cleanupStaleRemoteFileDirectories(
   tempRoot: string,
   now = Date.now(),
-  ttlMs = REMOTE_FILE_TTL_MS,
+  ttlMs = CHUNK_CACHE_TTL_MS,
   startedAt = performance.timeOrigin,
 ): Promise<void> {
   await cleanupOrphanedFileSinks(tempRoot, startedAt)
@@ -45,6 +34,6 @@ export async function cleanupStaleRemoteFileDirectories(
     .map(async (entry) => {
       const directory = join(tempRoot, entry.name)
       const metadata = await stat(directory)
-      if (now - metadata.mtimeMs >= ttlMs) await cleanupRemoteFileDirectory(directory)
+      if (now - metadata.mtimeMs >= ttlMs) await rm(directory, { recursive: true, force: true })
     }))
 }

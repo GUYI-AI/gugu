@@ -327,6 +327,16 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
+  // What tools/list serves now, and so what catalog_list calls native: one rule for both (a tool this session cannot
+  // use is in neither).
+  const lists = (name: string) => {
+    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
+    const latest = getContext()
+    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
+    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
+    return true
+  }
   // Last: catalog_list's description names the families of every tool registered above that only the catalog holds.
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
@@ -339,19 +349,12 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   }, async () => {
     const context = getContext()
     return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
-  }, listedTools)
+  }, listedTools, lists)
   switchGuguTools(server, off)
   liveGuguServers.add(server)
   const closed = server.server.onclose
   server.server.onclose = () => { liveGuguServers.delete(server); closed?.() }
-  serveToolsList(server, getContext, (name: string) => {
-    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
-    const latest = getContext()
-    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
-    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
-    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
-    return true
-  })
+  serveToolsList(server, getContext, lists)
   return server
 }
 

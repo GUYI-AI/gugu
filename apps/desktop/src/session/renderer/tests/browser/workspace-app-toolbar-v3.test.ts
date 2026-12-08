@@ -34,8 +34,7 @@ it.each([483, 320])('the actual Workspace document toolbar retains More inside a
   expect(more.width).toBeGreaterThan(0);
   expect(more.right).toBeLessThanOrEqual(width);
   expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-  // One row of pills (@@@doc-pills: 12px above, a 34px pill, 6px below), not a wrapped head.
-  expect(get('preview').getBoundingClientRect().top).toBeLessThanOrEqual(52);
+  expect(get('preview').getBoundingClientRect().top).toBeLessThanOrEqual(48);
 });
 
 it.each([483, 360])('a narrow head cuts the file name, never 未应用 beside Discard and Apply (%spx)', async (width) => {

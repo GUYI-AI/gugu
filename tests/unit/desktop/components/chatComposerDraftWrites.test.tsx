@@ -18,7 +18,7 @@ import * as sessionRpc from '../../../../apps/desktop/src/components/session-wat
 
 // The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  useGroupMounts: (chatId: string | null) => chatId === 'chat'
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
     : { state: 'unknown' },
 }))

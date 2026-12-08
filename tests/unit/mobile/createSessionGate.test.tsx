@@ -9,6 +9,9 @@ import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-w
 import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
+import { myMounts } from '../../../apps/desktop/src/lib/groups/groupMounts'
+import { publishChatSummaries } from '../../../apps/desktop/src/lib/chatSummariesBridge'
+import { installOwnedAgentEntry } from '../../../apps/desktop/src/lib/ownedAgentConversation'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
@@ -31,16 +34,6 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
-// A group task starts only in one of the group's folders: every group here has one on the computer the tests pick.
-vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
-  ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
-  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
-  myMounts: (await import('../../../apps/desktop/src/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
-    read: async () => [{ chatId: 'any-chat', deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }),
-  useGroupMounts: (chatId: string | null) => chatId
-    ? { state: 'value', value: [{ chatId, deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }
-    : { state: 'unknown' },
-}))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
@@ -76,9 +69,22 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
   store.devices = [on]
   return createNode(CreateSessionPage, props)
 }
+let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
   await freshReplicaAccount('create-gate-owner')
+  removeOwnedAgentEntry = installOwnedAgentEntry({ owns: peer => peer === 'my-agent', open: () => false })
+  const chats = [
+    { id: 'task-dm', kind: 'dm', peer_user_id: 'my-agent', path: '/work/build' },
+    { id: 'group-1', kind: 'group', path: '/work/build' },
+    { id: 'group-2', kind: 'group', path: '/work/build' },
+    { id: 'other-group', kind: 'group', path: '/work/group-only' },
+    { id: 'human-dm', kind: 'dm', peer_user_id: 'friend', path: '/work/private-only' },
+  ]
+  publishChatSummaries(chats.map(chat => ({ ...chat, first_unread: null, calls: 0 })))
+  myMounts.set([], chats.map(chat => ({
+    chatId: chat.id, deviceId: device.device_id, path: chat.path, createdAt: '2026-12-04T10:00:00.000Z',
+  })))
 
   harness = createReactHarness()
   setLocalePreference('zh-CN')
@@ -92,6 +98,8 @@ beforeEach(async () => {
 })
 afterEach(() => {
   harness.cleanup()
+  removeOwnedAgentEntry()
+  publishChatSummaries([])
   Element.prototype.scrollTo = scrollTo
 })
 function folderFile(file: File) {

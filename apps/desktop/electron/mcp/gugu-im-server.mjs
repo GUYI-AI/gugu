@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { fileStoreDirectory, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, recordFileOrigin, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -1035,7 +1035,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   const { size } = await uploadTarget('app_install', args)
   const kind = size > WORKSPACE_TEXT_MAX_BYTES
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
-    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
+    : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
   const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
@@ -2707,8 +2707,7 @@ async function documentUploadBytes(label, args) {
   const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
   const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
+  return workspaceUploadKind(resolveUploadName(args), new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
 
 // gugu_file:send-file-as-owner = 字节经 attachments/upload 直传 OSS,再由 attachments/share 以 owner 名义发出;send-file 走声明路径
@@ -2720,9 +2719,19 @@ async function uploadForSend(args, deps, requestId, send) {
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
   const sha = await blobSha256(bytes)
+  await rememberOrigin(deps, sha, (await uploadTarget('message_send_as_owner', args)).target)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))
+}
+
+/**
+ * A file sent from this computer stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file a person sent from it, and never fetches them back. A session with no gugu home has no such record to keep.
+ */
+async function rememberOrigin(deps, sha256, path) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (home) await recordFileOrigin(home, sha256, path)
 }
 
 /**
@@ -2827,6 +2836,8 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
   // Hashing reads the whole file on this computer: a failure there is the file's (file_unreadable), never the upload's.
   const sha256 = await readUploadFile(local.target, () => blobSha256(bytes instanceof Blob ? bytes : new Blob([bytes])))
+  // A live text document is not these bytes once written: only a stored file is read from where it is.
+  if (!documentBytes) await rememberOrigin(deps, sha256, local.target)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next

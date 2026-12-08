@@ -27,7 +27,7 @@ import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
 import { folderItem, groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
-import { chatLayoutOf, closeChatTab, openPanelItem, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { closeChatTab, openPanelItem, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { refusedLine } from '../appBundle/installedHere'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
@@ -184,10 +184,8 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   useBackLayer(back, mobile)
   // An App took the person to this chat (`gugu.compose`): out from over the chat, so what it pointed at is seen — out of
   // fullscreen, or, when this tab sits in front of the chat's own tab in one strip (a topic's), the chat's tab brought forward.
-  // In the tools' full view the chat's own composer floats over this page (@@@full-view-float): the draft is seen there.
   useSlotMakesWay(chatId, () => {
     if (mobile) showChatOnly(chatId)
-    else if (panelFull(chatId, tabId) && chatLayoutOf(chatId).chatWorkspaceMode === 'full') return
     else if (panelFull(chatId, tabId)) setPanelFull(chatId, tabId, false)
     else if (!chatTabShown(chatId)) showChatOnly(chatId)
   })

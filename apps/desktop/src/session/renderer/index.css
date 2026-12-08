@@ -2,11 +2,6 @@
 @import 'tw-animate-css';
 @import '@xterm/xterm/css/xterm.css';
 
-/* Tailwind v4 默认**不扫** node_modules,`@config` 的 content 也不驱动扫描 → Streamdown 的样式
-   全是它在 dist 里吐的工具类,不显式 @source 就整套静默消失(class 都在,样式一条不生成)。
-   主 app 的 styles/tokens.css:12 同样为此留了一行,那边先踩过。 */
-@source '../../../node_modules/streamdown/dist';
-
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 @custom-variant dark-black (&:is(.dark-black *));
 @custom-variant emlight (&:is(.emlight *));
@@ -205,14 +200,6 @@
   --color-background-2: var(--background-2);
   --color-background-3: var(--background-3);
 
-  /* Streamdown 的代码块容器与操作条用的是 shadcn 口径的 `sidebar` 色标
-     (bg-sidebar / border-sidebar / bg-sidebar/80 / bg-sidebar/70,dist 里共 9 处)。
-     会话页原本没登记这个 key,而 Tailwind v4 对 @theme 里没有的 color key
-     **静默丢掉整条 utility**(#2374 同一个坑)⇒ 代码块既没有底色也没有边框色,
-     class 照常挂着、控制台一声不吭。
-     取 --background-2:迁移前那份手写皮肤给代码块用的就是 bg-background-2/60,
-     映到同一个面,观感与迁移前一致。 */
-  --color-sidebar: var(--background-2);
 
   /* 列表行的交互三态。取 gugu 皮肤的交互 token —— 会话页自己的 background 阶梯在
      gugu 皮肤下会塌成同一个白色，选中与未选中肉眼分不出。括号里的兜底供脱离 gugu 皮肤时
@@ -1046,12 +1033,6 @@
   /* display:只定「这是页面自己的声音」这一面,❌ 不定字号(同 tokens.css 那份的理由)。 */
   .gg-type-display {
     font-family: var(--font-display);
-  }
-
-  /* 完整视图里浮在页底的对话输入框(@@@full-view-float):那一摞在这里占自己的高,浮层的高就是它盖住的那条。 */
-  [data-chat-composer-float] [data-chat-bottom-dock],
-  [data-chat-composer-float] > [data-chat-composer-placement] {
-    position: relative !important;
   }
 
   /* 聊天页头的高度独立于普通工作区和两工具并排。 */

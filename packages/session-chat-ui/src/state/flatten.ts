@@ -261,14 +261,6 @@ export function flattenTier(
       activityEvent = undefined;
       return false;
     }
-    // Only a discarded cancelled turn hides its assistant output. Keep the user's leading messages.
-    if (!ctx.active && turn.outcome?.kind === 'cancelled' && ctx.isTurnDiscarded?.(turn.id)) {
-      for (const item of items) {
-        if (!itemIsUser(item)) break;
-        processItem(item);
-      }
-      return false;
-    }
     return true;
   }
 
@@ -639,14 +631,10 @@ export function backgroundTasksView<T extends { commands: readonly { id: string 
   return { ...sessions, commands: markOpenCommands(sessions.commands, isOpen), expanded: isOpen(BACKGROUND_TASKS_TOGGLE) };
 }
 
-export function turnDiscardedId(turnId: string): string {
-  return `${turnId}:discarded`;
-}
-
 /**
  * 「这一轮失败的原文详情」展开开关的 id(#5858)。
  *
- * 与 `turnDiscardedId` 同一套视图状态、只换一个后缀分命名空间 —— 于是收尾行那颗「详情」
+ * 用视图状态（`viewState`）、带一个后缀分命名空间 —— 于是收尾行那颗「详情」
  * 只要带上 `data-collapse-id`,走的就是 ChatRoot 里既有的那条点击委派,❌ 不新开通路、
  * 也不必让宿主接一个回调。它同时是 `measure()` 里 `ctx.expanded(id)` 读的那个 id:
  * **量高度与画内容读的是同一个开关**,否则行会长成一个高度与内容对不上的框。

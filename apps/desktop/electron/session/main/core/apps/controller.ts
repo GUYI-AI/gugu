@@ -35,7 +35,6 @@ import {
 } from '@main/core/apps/apps-root';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
-import type { ExtensionSurfaceCover } from '@shared/extensions/bridge-protocol';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
@@ -539,7 +538,6 @@ export const appsController = createRPCController({
     y?: number;
     clip?: { x: number; y: number; width: number; height: number };
     occluded?: boolean;
-    cover?: ExtensionSurfaceCover;
   }) => {
     updateAppSurfaceLayout(args.webContentsId, {
       visible: args.visible,
@@ -549,7 +547,6 @@ export const appsController = createRPCController({
       x: args.x,
       y: args.y,
       clip: args.clip,
-      ...(args.cover ? { cover: args.cover } : {}),
     });
     return { success: true };
   },

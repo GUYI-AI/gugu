@@ -5,6 +5,11 @@ import { defineEvent } from '@shared/lib/ipc/events';
 export const browserOpenInNewTabChannel = defineEvent<{
   sourceBrowserId: string;
   url: string;
+  /**
+   * The page opened itself (window.open / target=_blank): main already holds it under this browserId, with its
+   * opener kept. The new tab adopts that page instead of loading `url` again. Absent: a fresh page loads `url`.
+   */
+  browserId?: string;
 }>('browser:open-in-new-tab');
 
 /**
@@ -37,7 +42,9 @@ export type BrowserPageEventType =
   | 'page-favicon-updated'
   | 'focus'
   | 'blur'
-  | 'input-idle';
+  | 'input-idle'
+  /** The page closed itself (window.close() in a page a site opened): its tab closes too. */
+  | 'closed';
 export type BrowserPageEvent = {
   browserId: string;
   type: BrowserPageEventType;

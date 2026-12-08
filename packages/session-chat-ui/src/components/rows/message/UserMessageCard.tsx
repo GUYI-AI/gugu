@@ -138,9 +138,8 @@ function useUserMessageContent(
   // chunk would re-parse the reply and remount its settled blocks (and lose a selection in them).
   const parse = (ctx: MeasureCtx) => (props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks)(props.data.id, props.data.text);
 
-  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in, its code highlights
-  // as each block settles. Read once at mount, as there: a row mounted for a committed message never animates.
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true, () => mCtx()?.caches.settledBlockCount(props.data.id) ?? 0);
+  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in. Read once at mount, as there: a row mounted for a committed message never animates.
+  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
 
   /** What the agent sent to people is drawn by the host's MessageBody in slots (`SentMessageBodies`), not as text here. */
   const sent = createMemo(() => {

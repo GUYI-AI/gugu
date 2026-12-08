@@ -5,12 +5,9 @@
 // 阴影同理:原来这里平行定义了一份 boxShadow.{dropdown,modal,card,panel},与 tokens.css 同名不同值。
 // design.md 的口径是「阴影全局清零,只有浮层可以 lift」⇒ 唯一一档是 tokens.css 的 --shadow-lift。
 const config = {
-  // #1077 Streamdown 输出 Tailwind 工具类(font-semibold / space-y-4 / bg-gray-* / dark:* 等),
-  // 须把其 dist 纳入扫描,否则这些类不生成 → 消息 markdown 裸样式。pnpm 实体在 .pnpm 下。
   content: [
     './apps/desktop/src/**/*.{ts,tsx}',
     './apps/desktop/index.html',
-    './node_modules/.pnpm/streamdown@*/node_modules/streamdown/dist/**/*.{js,mjs}',
   ],
   // #1077 Tailwind v4: dark 变体改用 tokens.css 的 @custom-variant 接 [data-theme=dark](v4 原生),
   // 不在 JS 配置里定 darkMode,避免与 @custom-variant 双重定义。

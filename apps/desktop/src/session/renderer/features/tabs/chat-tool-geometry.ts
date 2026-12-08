@@ -8,6 +8,9 @@ export const CHAT_TOOL_MIN_VISIBLE_PANE_PX = 324;
 /** Below this tool width the header's exit-full-view button keeps only its icon, so the tabs keep room for their names. */
 export const CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX = 420;
 
+export const CHAT_TOOL_DROP_PREFIX = 'chat-tool-group-edge-';
+export const chatToolDropId = (side: ChatToolSide, chatPaneId: string) => `${CHAT_TOOL_DROP_PREFIX}${side}-${chatPaneId}`;
+
 export function chatDividerAt(offset: number, width: number, leftMin: number, rightMin: number): {
   sizes: [number, number];
   preview: ChatToolSide | undefined;

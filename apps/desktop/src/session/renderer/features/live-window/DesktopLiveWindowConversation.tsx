@@ -9,7 +9,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings';
 import { desktopLiveWindowTransport, desktopSourceTab } from './desktop-transport';
 import { liveWindowConversationKey, useLiveWindowConversation } from './use-live-window-conversation';
-import type { LiveWindowAction, LiveWindowContext } from './types';
+import type { LiveWindowContext } from './types';
 import { DesktopLiveWindow } from './DesktopLiveWindow';
 import { bindDesktopLiveWindowActivity } from './desktop-context';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
@@ -44,19 +44,11 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   const live = useLiveWindowConversation({ context, platform: 'desktop', connected, transport });
   useEffect(() => { bindDesktopLiveWindowActivity(live.conversation); }, [live.conversation]);
   const key = liveWindowConversationKey(context);
-  const dispatch = (action: LiveWindowAction) => {
-    const kind = live.source?.kind;
-    live.dispatch(action);
-    if ((action.type === 'show-tab' || action.type === 'close-small') && kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind, key));
-  };
+  // The small window steps aside while the source's own tab is on screen and comes back when that tab leaves.
+  const openTab = () => { const kind = live.source?.kind; if (kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind, key)); };
   useEffect(() => {
     const root = surface.current;
     if (!root) return;
-    const focus = (event: FocusEvent) => {
-      const target = event.target as HTMLElement;
-      if (!shown || target.closest('[data-live-window-picture]')) return;
-      if (target.matches('textarea,[contenteditable="true"],input') && target.closest('[data-session-chat-surface],[data-region="composer"],.xterm')) live.dispatch({ type: 'composer-focus' });
-    };
     const tool = (event: Event) => {
       if (!shown) return;
       const names = (event as CustomEvent<{ toolNames?: unknown }>).detail?.toolNames;
@@ -68,8 +60,8 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
       live.dispatch({ type: 'show-from-tool', kind });
       if (live.conversation.model.getSnapshot().source?.kind === kind) event.preventDefault();
     };
-    root.addEventListener('focusin', focus); root.addEventListener('session-tool-activation', tool);
-    return () => { root.removeEventListener('focusin', focus); root.removeEventListener('session-tool-activation', tool); };
+    root.addEventListener('session-tool-activation', tool);
+    return () => root.removeEventListener('session-tool-activation', tool);
   }, [surface, shown, live.conversation]);
   // The page's own tab on screen already shows it: a small window over the chat would show the same page twice.
   const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind, key) : null;
@@ -79,7 +71,7 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   useEffect(() => { live.conversation.setSourceTab(shownIn); }, [live.conversation, shownIn]);
   return <div data-live-window-chat={chatTabId} className="contents">
     {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow
-      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}
+      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={live.dispatch} openTab={openTab} />}
   </div>;
 });
 

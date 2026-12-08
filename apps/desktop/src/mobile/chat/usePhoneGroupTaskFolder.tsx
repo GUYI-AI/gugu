@@ -1,7 +1,7 @@
 import { useState, type RefObject } from 'react'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { useReplica, valueOf } from '@/lib/replica'
-import { myMounts, useGroupMounts } from '@/lib/groups/groupMounts'
+import { valueOf } from '@/lib/replica'
+import { useAgentCreationMounts } from '@/lib/groups/groupMounts'
 import { basenameFromAnyPath } from '@shared/path-name'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
 import { agentFolderPlaces, defaultFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
@@ -32,11 +32,11 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const { label: machineLabel } = useMachineLabel()
   const { memory } = useGroupFolderMemory(chatId ?? NEW_SESSION_DRAFT_KEY, !!chatId)
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined
-  const reading = useReplica(myMounts, [])
-  const groupReading = useGroupMounts(chatId)
+  const reading = useAgentCreationMounts(chatId)
+  const mounts = valueOf(reading) ?? []
   const rowOf = (deviceId: string) => rows.find((row) => row.device.device_id === deviceId)
-  const places = agentFolderPlaces({
-    groupMounts: chatId ? valueOf(groupReading) ?? [] : null, remembered, mounts: valueOf(reading) ?? [],
+  const places = chatId ? mounts : agentFolderPlaces(mounts, {
+    remembered,
     owned: (id) => { const row = rowOf(id); return !!row && !isPhoneDevice(row.device) }, first: null,
   })
   const available = (place: FolderPlace) => rowOf(place.deviceId)?.available === true
@@ -48,7 +48,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))
   const machine = !chosen ? undefined : isPhone(chosen) ? chosen.phone : rowOf(chosen.folder.deviceId)
   const cwd = chosen && !isPhone(chosen) ? chosen.folder.path : undefined
-  const known = (chatId ? groupReading.state : reading.state) !== 'unknown' && memory.state !== 'unknown'
+  const known = reading.state !== 'unknown' && memory.state !== 'unknown'
   const label = chosen && placeLabel(chosen, machine, machineLabel)
   return {
     machine,

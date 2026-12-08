@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
-import { userIdFromSupabaseAccessToken } from '@gugu/core';
+import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
-import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
+import { recordFileOrigin, writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
 import {
   AppFileError,
   contentTypeOf,
@@ -970,6 +971,8 @@ export async function openWithTarget(
 /**
  * What the person picks in the host's own file picker (reached only inside their gesture, which
  * the preload checked). Cancelled is an empty list. Sizes are checked before anything is read.
+ * Each file stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file the person sent from the composer, and never fetches them back.
  */
 export async function pickFilesToUpload(owner: WebContents | null): Promise<AppFileUpload[]> {
   const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
@@ -982,6 +985,7 @@ export async function pickFilesToUpload(owner: WebContents | null): Promise<AppF
   return Promise.all(
     sizes.map(async ({ file }) => {
       const bytes = await fs.readFile(file);
+      await recordFileOrigin(resolveGuguHome(process.env), createHash('sha256').update(bytes).digest('hex'), file);
       return {
         name: path.basename(file),
         contentType: contentTypeOf(file),

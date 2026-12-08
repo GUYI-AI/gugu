@@ -92,6 +92,13 @@ export function createAgentConfigProcedures(runtime: AgentConfigRuntime) {
     }): Promise<Result<AgentAuthStatus, AgentConfigAuthError>> {
       return runtime.refreshAuthStatus(input.providerId, input.runContext, input.connectionId);
     },
+    signOut(input: {
+      providerId: string;
+      connectionId?: string;
+      runContext: AgentRunContext;
+    }): Promise<Result<void, AgentConfigAuthError>> {
+      return runtime.signOut(input.providerId, input.runContext, input.connectionId);
+    },
     modelCredential(input: {
       providerId: string;
       modelId: string;
