@@ -82,6 +82,27 @@ function isUserAccessToken(token: string): boolean {
   }
 }
 
+function withBearer(init: RequestInit | undefined, token: string): RequestInit {
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  return { ...init, headers }
+}
+
+// @@@no-expired-token — a request never leaves with a user token already past its expiry: it waits for the
+// coordinator's one renewal (the same single flight a rejected token joins) and goes out with the new token. When no
+// renewal can land now (its retry is backing off), the request fails here without leaving; its own retry clock reads
+// again. Expiry is the published session's `expires_at`, on the local clock (@@@local-clock-expiry), never the token's
+// server-stamped `exp`: a PC whose clock is off would otherwise hold every request.
+async function withUnexpiredBearer(init: RequestInit | undefined, recover: (token: string) => Promise<string | null>,
+  boundary: AbortSignal): Promise<RequestInit | undefined> {
+  const bearer = bearerOf(init?.headers)
+  if (!recoverRejectedAccessToken || !bearer || !publishedTokenExpired(bearer)) return init
+  const renewed = await recover(bearer)
+  if (boundary.aborted) throw new DOMException('Auth session ended during token renewal', 'AbortError')
+  if (!renewed || renewed === bearer) throw Object.assign(new Error('Access token expired and its renewal has not landed'), { name: 'ExpiredAccessTokenError' })
+  return withBearer(init, renewed)
+}
+
 /** The token is the published session's and that session is past its (local-clock) expiry. */
 function publishedTokenExpired(token: string): boolean {
   const session = getRendererSession()
@@ -158,25 +179,7 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
     [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
     throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
   })
-  const withBearer = (token: string): RequestInit => {
-    const headers = new Headers(init?.headers)
-    headers.set('Authorization', `Bearer ${token}`)
-    return { ...init, headers }
-  }
-
-  // @@@no-expired-token — a request never leaves with a user token already past its expiry: it waits for the
-  // coordinator's one renewal (the same single flight a rejected token joins) and goes out with the new token. When no
-  // renewal can land now (its retry is backing off), the request fails here without leaving; its own retry clock reads
-  // again. Expiry is the published session's `expires_at`, on the local clock (@@@local-clock-expiry), never the token's
-  // server-stamped `exp`: a PC whose clock is off would otherwise hold every request.
-  let ready = init
-  const bearer = bearerOf(init?.headers)
-  if (recoverRejectedAccessToken && bearer && !(input instanceof Request) && publishedTokenExpired(bearer)) {
-    const renewed = await recover(bearer)
-    if (boundary.aborted) throw new DOMException('Auth session ended during token renewal', 'AbortError')
-    if (!renewed || renewed === bearer) throw Object.assign(new Error('Access token expired and its renewal has not landed'), { name: 'ExpiredAccessTokenError' })
-    ready = withBearer(renewed)
-  }
+  const ready = input instanceof Request ? init : await withUnexpiredBearer(init, recover, boundary)
   const response = await send(ready, boundary)
 
   const sent = bearerOf(ready?.headers)
@@ -189,7 +192,7 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   if (!next || next === sent) return response
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   const retryBoundary = currentAuthSessionSignal()
-  return send(withBearer(next), retryBoundary)
+  return send(withBearer(init, next), retryBoundary)
 }
 
 // 秒级的网络抖动(Failed to fetch、503/520)仍由 postgrest-js 重试;超时这一种失败只留上层一层重试。
