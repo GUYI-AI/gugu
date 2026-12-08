@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { invoke } = vi.hoisted(() => ({
+const { invoke, catalog } = vi.hoisted(() => ({
+  catalog: vi.fn<(_auth: unknown, _modalities: readonly string[], _signal: AbortSignal) => Promise<Record<string, unknown>>>(),
   invoke: vi.fn<(_auth: unknown, _body: { action: string; session_id: string }, _signal: AbortSignal) => Promise<Record<string, unknown>>>(),
 }))
-vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeAccountToolsTicket: invoke, invokeToolModelCatalog: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeAccountToolsTicket: invoke, invokeToolModelCatalog: catalog }))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ platformModelsEnabled: () => true }))
 
-import { accountToolsTicket, resetAccountToolsTicketForTest } from '../../../../apps/desktop/electron/sessionpage/account-tools-ticket'
+import { accountToolsTicket, listAccountToolModels, resetAccountToolsTicketForTest } from '../../../../apps/desktop/electron/sessionpage/account-tools-ticket'
 
 const owner = { userId: 'owner', accessToken: 'a' } as never
 const other = { userId: 'other', accessToken: 'b' } as never
@@ -69,5 +70,30 @@ describe('account tools ticket', () => {
   test('a malformed answer is refused', async () => {
     invoke.mockImplementation(async (_auth, body) => answer(body, { callable_routes: undefined }))
     await expect(accountToolsTicket(owner, signal())).rejects.toThrow('malformed')
+  })
+
+  test('lists the catalog\'s models for the kinds asked: what each makes, its price, and one default per kind', async () => {
+    catalog.mockResolvedValue({
+      max_price_cny: 1,
+      models: [
+        { id: 'img-member', display_name: 'Member', enabled: true, requires_membership: true, output_modalities: ['image'], pricing: { price_cny: 0.2 } },
+        { id: 'img-a', display_name: 'A', enabled: true, output_modalities: ['image'], pricing: { price_cny: 0.16, price_basis: '1024x1024' } },
+        { id: 'img-b', enabled: true, output_modalities: ['image'], pricing: { price_cny: 0.3 } },
+        { id: 'vid-a', enabled: true, output_modalities: ['video'], pricing: { price_cny: null } },
+        { id: 'off', enabled: false, output_modalities: ['video'] },
+      ],
+    })
+    const provider = { getAuth: async () => owner } as never
+    const listed = await listAccountToolModels(provider, ['image', 'video'])
+    expect(catalog.mock.calls[0]![1]).toEqual(['image', 'video'])
+    expect(listed).toEqual({
+      max_price_cny: 1,
+      models: [
+        { id: 'img-member', name: 'Member', output_modalities: ['image'], price_cny: 0.2, requires_membership: true },
+        { id: 'img-a', name: 'A', output_modalities: ['image'], price_cny: 0.16, price_basis: '1024x1024', default: true },
+        { id: 'img-b', name: 'img-b', output_modalities: ['image'], price_cny: 0.3 },
+        { id: 'vid-a', name: 'vid-a', output_modalities: ['video'], price_cny: null, default: true },
+      ],
+    })
   })
 })

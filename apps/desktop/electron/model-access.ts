@@ -215,8 +215,8 @@ export function invokeAccountToolsTicket(
 }
 
 /** The catalog's models that make `outputModality` (images or videos), with one call's price; text stays the composer's. */
-export function invokeToolModelCatalog(auth: RuntimeAuth, outputModality: 'image' | 'video', signal: AbortSignal): Promise<Record<string, unknown>> {
-  return invokeModelAccessAs(auth, { action: 'catalog', output_modalities: outputModality }, signal)
+export function invokeToolModelCatalog(auth: RuntimeAuth, modalities: readonly string[], signal: AbortSignal): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { action: 'catalog', output_modalities: modalities.join(',') }, signal)
 }
 
 async function invokeModelAccessAs(

@@ -165,7 +165,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
-  setAccountToolModelsResolver((modelType) => listAccountToolModels(headlessAuthProvider, modelType))
+  setAccountToolModelsResolver((modalities) => listAccountToolModels(headlessAuthProvider, modalities))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
 
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {

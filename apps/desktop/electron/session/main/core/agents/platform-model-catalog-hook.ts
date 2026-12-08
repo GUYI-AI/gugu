@@ -63,10 +63,11 @@ export function getPlatformModelCatalogResolver(): PlatformModelCatalogResolver 
 }
 
 /**
- * `session_list_models` with model_type image or video: the account's generation models (gugu-dev#2548), each with one
- * call's price, as the host lists them from model-access's catalog. Account-wide, so harness and shape do not enter.
+ * `session_list_models` for output modalities other than text: the account's Gugu models that make them (gugu-dev#2548),
+ * each with what it makes and one call's price, as the host lists them from model-access's catalog. Account-wide, so
+ * harness and shape do not enter.
  */
-export type AccountToolModelsResolver = (modelType: 'image' | 'video') => Promise<Record<string, unknown>>;
+export type AccountToolModelsResolver = (modalities: readonly string[]) => Promise<{ models: Record<string, unknown>[]; max_price_cny: number | null }>;
 let toolModelsResolver: AccountToolModelsResolver | null = null;
 
 export function setAccountToolModelsResolver(fn: AccountToolModelsResolver | null): void {

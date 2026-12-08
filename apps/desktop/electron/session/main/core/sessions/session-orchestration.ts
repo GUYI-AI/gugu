@@ -32,6 +32,7 @@ import {
   listLocalModels,
 } from '../agents/session-discovery';
 import { getAccountToolModelsResolver } from '../agents/platform-model-catalog-hook';
+import { parseOutputModalities } from '../../../../../shared/mcp/output-modalities';
 import './session-family';
 import './attach-agent-to-session';
 import { sessionPlatformModel } from './platform-model-selection';
@@ -115,28 +116,36 @@ async function listCallerHarnesses(caller: SessionRow) {
 }
 
 /**
- * model_type image or video: the account's generation models. The tool refuses the chat-only arguments with them
- * (gugu-session-tool). Undefined for chat, which each caller lists as before.
+ * session_list_models by output_modalities (OpenRouter's words; default text). text is the chat models a session runs
+ * on, listed per harness and shape as before; every other kind is the account's Gugu models, the same on every harness
+ * and machine (the tool refuses harness, transport, force and device with them). Every row says what it makes.
  */
-function listToolModels(action: Extract<SessionAction, { action: 'list_models' }>) {
-  const modelType = action.model_type;
-  if (modelType === undefined || modelType === 'chat') return undefined;
+async function listModelsByModality(
+  action: Extract<SessionAction, { action: 'list_models' }>,
+  listText: () => Promise<Awaited<ReturnType<typeof listLocalModels>>>,
+) {
+  const wanted = parseOutputModalities(action.output_modalities);
+  const others = wanted.filter((modality) => modality !== 'text');
+  const text = wanted.includes('text') ? await listText() : null;
+  const textRows = text ? { ...text, models: text.models.map((model) => ({ ...model, output_modalities: ['text'] })) } : null;
+  if (!others.length) return textRows;
   const resolver = getAccountToolModelsResolver();
-  if (!resolver) throw new Error(`session_list_models: ${modelType} models are not available on this host`);
-  return resolver(modelType);
+  if (!resolver) throw new Error(`session_list_models: ${others.join(', ')} models are not available on this host`);
+  const account = await resolver(others);
+  return { ...textRows, output_modalities: wanted, models: [...(textRows?.models ?? []), ...account.models], max_price_cny: account.max_price_cny };
 }
 
 function listCallerModels(caller: SessionRow, action: Extract<SessionAction, { action: 'list_models' }>) {
-  const tools = listToolModels(action);
-  if (tools) return tools;
-  const harness = action.harness?.trim() || caller.provider;
-  if (!harness) throw new Error('current session has no harness; pass harness from session_list_harnesses');
-  // transport 的默认与 spawn 的默认是**同一条**(继承 caller):这样「查到什么就能 spawn 什么」
-  // 在省略参数时也成立。咕咕那一组按 provider × transport 算(qoder 的 acp 腿一个都没有、
-  // tui 腿有),两处默认不同就会让 agent 照着一条腿的目录去起另一条腿的会话。
-  return listLocalModels(harness, {
-    force: action.force === true,
-    transport: action.transport ?? transportOf(caller),
+  return listModelsByModality(action, () => {
+    const harness = action.harness?.trim() || caller.provider;
+    if (!harness) throw new Error('current session has no harness; pass harness from session_list_harnesses');
+    // transport 的默认与 spawn 的默认是**同一条**(继承 caller):这样「查到什么就能 spawn 什么」
+    // 在省略参数时也成立。咕咕那一组按 provider × transport 算(qoder 的 acp 腿一个都没有、
+    // tui 腿有),两处默认不同就会让 agent 照着一条腿的目录去起另一条腿的会话。
+    return listLocalModels(harness, {
+      force: action.force === true,
+      transport: action.transport ?? transportOf(caller),
+    });
   });
 }
 
@@ -294,11 +303,11 @@ async function listRemoteHarnesses(caller: RemoteSessionCaller) {
 }
 
 function listRemoteModels(caller: RemoteSessionCaller, action: Extract<SessionAction, { action: 'list_models' }>) {
-  const tools = listToolModels(action);
-  if (tools) return tools;
-  const harness = action.harness?.trim() || caller.harness;
-  if (!harness) throw new Error('the calling session has no harness; pass harness from session_list_harnesses');
-  return listLocalModels(harness, { force: action.force === true, transport: action.transport ?? caller.transport });
+  return listModelsByModality(action, () => {
+    const harness = action.harness?.trim() || caller.harness;
+    if (!harness) throw new Error('the calling session has no harness; pass harness from session_list_harnesses');
+    return listLocalModels(harness, { force: action.force === true, transport: action.transport ?? caller.transport });
+  });
 }
 
 function assertRemoteActionAllowed(action: SessionAction): asserts action is Exclude<

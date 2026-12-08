@@ -15,7 +15,7 @@ export const imageGenerationArgs = z.object({
   image_path: z.string().trim().min(1).optional()
     .describe('To change a picture: its absolute path on this computer (PNG, JPEG or WebP, e.g. one generate_image saved); the prompt says what to change'),
   model: z.string().trim().min(1).max(128).optional()
-    .describe('From session_list_models with model_type image; omit for the default. Name another only when asked.'),
+    .describe('From session_list_models with output_modalities image; omit for the default. Name another only when asked.'),
   options: z.record(z.string(), z.unknown())
     .refine(fields => !Object.keys(fields).some(key => (IMAGE_FIXED_FIELDS as readonly string[]).includes(key)),
       { message: `options cannot set ${IMAGE_FIXED_FIELDS.join(', ')}` })

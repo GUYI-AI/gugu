@@ -84,27 +84,34 @@ function read(result: Record<string, unknown>, base: Pick<AccountToolsTicket, 'i
 }
 
 /**
- * `session_list_models` model_type image or video: the catalog's models that make it, as model-access lists them for
- * this person (catalog order, usable first), each with one call's price and whether their plan reaches it. The default
- * is the first they can call: the same rule generate_image and generate_video apply when no model is named.
+ * `session_list_models` for output modalities other than text: the catalog's models that make them, as model-access
+ * lists them for this person (catalog order, usable first), each with what it makes, one call's price and whether their
+ * plan reaches it. For each kind asked, the first row they can call is its default: the rule generate_image and
+ * generate_video apply when no model is named.
  */
-export async function listAccountToolModels(authProvider: RuntimeAuthProvider | null, modelType: 'image' | 'video'): Promise<Record<string, unknown>> {
+export async function listAccountToolModels(authProvider: RuntimeAuthProvider | null, modalities: readonly string[]): Promise<{
+  models: Record<string, unknown>[]; max_price_cny: number | null
+}> {
   if (!authProvider) throw new Error('this machine is not signed in to 咕咕')
-  const auth = await requireRuntimeAuth(authProvider, `${modelType} model list`)
-  const catalog = await invokeToolModelCatalog(auth, modelType, AbortSignal.timeout(30_000))
+  const auth = await requireRuntimeAuth(authProvider, `${modalities.join(', ')} model list`)
+  const catalog = await invokeToolModelCatalog(auth, modalities, AbortSignal.timeout(30_000))
   if (!Array.isArray(catalog.models)) throw new Error('model catalog response is malformed')
   const rows = (catalog.models as Record<string, unknown>[]).filter(row => row.enabled === true && typeof row.id === 'string')
-  const usable = rows.find(row => row.requires_membership !== true)
+  const makes = (row: Record<string, unknown>) => Array.isArray(row.output_modalities) ? row.output_modalities as string[] : []
+  const defaults = new Set(modalities.flatMap(modality => {
+    const usable = rows.find(row => makes(row).includes(modality) && row.requires_membership !== true)
+    return usable ? [usable] : []
+  }))
   return {
-    model_type: modelType,
     models: rows.map(row => {
       const pricing = row.pricing as { price_cny?: unknown; price_basis?: unknown } | undefined
       return {
         id: row.id, name: typeof row.display_name === 'string' ? row.display_name : row.id,
+        output_modalities: makes(row),
         price_cny: typeof pricing?.price_cny === 'number' ? pricing.price_cny : null,
         ...(pricing?.price_basis ? { price_basis: pricing.price_basis } : {}),
         ...(row.requires_membership === true ? { requires_membership: true } : {}),
-        ...(row === usable ? { default: true } : {}),
+        ...(defaults.has(row) ? { default: true } : {}),
       }
     }),
     max_price_cny: typeof catalog.max_price_cny === 'number' ? catalog.max_price_cny : null,

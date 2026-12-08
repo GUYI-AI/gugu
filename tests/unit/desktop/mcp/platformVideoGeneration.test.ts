@@ -73,7 +73,7 @@ describe('platform video generation', () => {
     grantVideo()
     ports.invoke.mockRejectedValueOnce(Object.assign(new Error('video-dear is estimated at ¥2.7 per call, above the per-call cap of ¥1'), { reason: 'price_cap_exceeded' }))
     await expect(platformVideoGeneration().run({ ...input, model: 'video-dear' }, auth, new AbortController().signal))
-      .rejects.toThrow(/above the per-call cap of ¥1\. This was not charged\. Call session_list_models with model_type video/)
+      .rejects.toThrow(/above the per-call cap of ¥1\. This was not charged\. Call session_list_models with output_modalities video/)
   })
 
   test('stops polling on the session signal without starting a new job', async () => {

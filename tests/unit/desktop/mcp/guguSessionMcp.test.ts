@@ -286,7 +286,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
       { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
       { tool: 'session_list_models', args: {}, dispatched: { action: 'list_models' } },
-      { tool: 'session_list_models', args: { model_type: 'video' }, dispatched: { action: 'list_models', model_type: 'video' } },
+      { tool: 'session_list_models', args: { output_modalities: 'video' }, dispatched: { action: 'list_models', output_modalities: 'video' } },
       { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT }, dispatched: { action: 'spawn', prompt: 'inspect' } },
       { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
       { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },

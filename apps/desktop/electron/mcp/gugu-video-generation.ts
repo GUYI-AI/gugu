@@ -7,7 +7,7 @@ export const videoGenerationArgs = z.object({
   prompt: z.string().trim().min(1).max(4000).describe('Describe the video to generate'),
   durationSeconds: z.number().int().min(1).max(15).optional().describe('Requested duration in seconds, defaults to 5'),
   model: z.string().trim().min(1).max(128).optional()
-    .describe('From session_list_models with model_type video; omit for the default. Name another only when asked.'),
+    .describe('From session_list_models with output_modalities video; omit for the default. Name another only when asked.'),
   options: z.record(z.string(), z.unknown()).optional()
     .describe('Model-specific fields, passed as they are; not resolution or duration.'),
 }).strict()

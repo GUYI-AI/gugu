@@ -9,7 +9,7 @@ import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticke
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
-const CHOOSE = 'Call session_list_models with model_type image to see the models and prices available, then choose one, or leave model out to use the default.'
+const CHOOSE = 'Call session_list_models with output_modalities image to see the models and prices available, then choose one, or leave model out to use the default.'
 
 /** media_models for pictures, as model-access answers it. */
 type ImageListing = { models?: { id: string; price_cny?: number | null }[]; default?: string | null; max_price_cny?: number | null }

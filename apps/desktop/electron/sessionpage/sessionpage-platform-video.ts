@@ -33,7 +33,7 @@ export function platformVideoGeneration(): SessionVideoGeneration {
         const reason = (error as { reason?: unknown } | null)?.reason
         if (typeof reason !== 'string' || !CHOICE_REFUSALS.has(reason)) throw error
         throw platformToolFailure(`The video service refused this model choice: ${(error as Error).message}.`, 'not-charged',
-          'Call session_list_models with model_type video to see the video models and prices available, then choose one, or leave model out to use the default.')
+          'Call session_list_models with output_modalities video to see the video models and prices available, then choose one, or leave model out to use the default.')
       })
       const { jobId } = result
       if (typeof jobId !== 'string') throw new Error('The video service did not return a job ID')
