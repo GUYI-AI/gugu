@@ -6,8 +6,6 @@ import { memberNameHue } from '../../lib/memberNameHue'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from '../memberProfileModels'
 import { Popover } from '../ui/Popover'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { MessageStarButton } from './MessageStarButton'
 import { fmtMsgTime } from './messageRowTime'
 import './messageBubbleChrome.css'
 import { useMessageSenderTarget } from './MessageSenderContext'
@@ -82,17 +80,6 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
       {tag && <Chip appearance="filled" data-message-agent-owner="true">{tag}</Chip>}
     </div>
   )
-}
-
-/** Reserve the same timestamp width before the account's star read and after either menu action. */
-export function messageTimestamp(message: MessageItem, streaming?: boolean) {
-  const text = fmtMsgTime(message.created_at)
-  const star = !streaming && !message.retracted_at && message.seq > 0 ? (
-    <span className="msg-star-slot" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
-      <MessageStarButton message={message} />
-    </span>
-  ) : null
-  return { text, tailText: `"${text}"`, star }
 }
 
 /** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .gg-md-tail-room 留出位子);否则单独占气泡最后一行。 */
