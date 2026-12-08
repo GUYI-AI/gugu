@@ -13,6 +13,7 @@ import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/
 import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { forgetSentFiles, sentFileOf, sentFilePreview } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
 import { knownPictureSize } from '../../../../apps/desktop/src/lib/files/pictureSizes'
+import { createAttachmentFileSelection } from '../../../../apps/desktop/src/lib/files/attachmentFileSelection'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { openOutboxStorage } from '../../../../apps/desktop/src/lib/outbox/storage'
 import { importLegacyWrites } from '../../../../apps/desktop/src/lib/outbox/legacy'
@@ -374,13 +375,15 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
   // A picture's first frame is its final shape: it is measured before its link is answered, as a chat's send is (gugu#4903).
   const heldSize = (itemId: string) => ({ known: knownPictureSize(`file:${itemId}`), copy: sentFilePreview({ kind: 'item', itemId }, itemId)?.size })
 
-  it('a picture is measured before its link is answered, and the folder file it becomes keeps that size', async () => {
+  it('a picture is measured before its link is answered, once from when it was picked, and the folder file it becomes keeps that size', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1600, height: 1000, close() {} })))
     try {
       place.mockResolvedValue({ itemId: 'folder-picture', name: 'photo.png' })
       const sent: SessionInput[] = []
       install({ send: async input => { sent.push(input) } })
-      const held = await holdTurnFile(new File(['png'], 'photo.png', { type: 'image/png' }), { folderChatId: 'agent-dm' })
+      const [picked] = createAttachmentFileSelection(() => {}).choose([new File(['png'], 'photo.png', { type: 'image/png' })], false)
+      expect(createImageBitmap).toHaveBeenCalledOnce() // decoding starts when it is picked
+      const held = await holdTurnFile(picked!.file, { folderChatId: 'agent-dm' })
       const size = { width: 1600, height: 1000 }
       expect(heldSize(held.itemId)).toEqual({ known: size, copy: size })
       await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `![Image 1](${groupFileLink(held.itemId)}) look`, queued: false })
