@@ -33,6 +33,7 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', () => ({
   restartRealtimeSocket: restart.restartRealtimeSocket,
   realtimeTokenExpired: () => restart.expired,
+  gateRealtimeConnect: () => undefined,
 }))
 
 import { _resetConnectionOwnerForTesting, channelState, linkUp, noteChannel, noteReturn, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'

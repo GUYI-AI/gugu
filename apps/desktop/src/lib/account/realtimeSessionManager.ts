@@ -29,11 +29,34 @@ export function onRealtimeAuthPushed(listener: RealtimeAuthPushedListener): () =
   return () => authPushedListeners.delete(listener)
 }
 
+type PhoenixSocket = { connect: (params?: unknown) => void; teardown: (callback?: () => void) => void }
+const phoenixSocket = (): PhoenixSocket => (dataClient.realtime as unknown as { socketAdapter: { socket: PhoenixSocket } }).socketAdapter.socket
+let opening = false
+
 /** Teardown, then connect, with the reconnect backoff starting over. The connection owner's probe; a token push replacing
- * a socket that joined with an expired token. */
+ * a socket that joined with an expired token. Its connect is the owner's own: the gate lets it through. */
 export function restartRealtimeSocket(): void {
   dataClient.realtime.reconnectTimer.reset()
-  dataClient.realtime.reconnectTimer.callback()
+  phoenixSocket().teardown(() => {
+    opening = true
+    try { dataClient.realtime.connect() } finally { opening = false }
+  })
+}
+
+/**
+ * @@@socket-gate — the owner is the only one who opens the socket. Phoenix also connects on its own (the page becoming
+ * visible, `pageshow`, a subscribe on a closed socket), past the owner's clock and past an expired token. Every connect
+ * reaches the socket's own `connect`, so that is gated: the owner's own open (restartRealtimeSocket) goes; any other goes
+ * only when `free()` says nothing holds the socket (connectionSignals: the OS online, the token fresh, the clock not
+ * waiting). A page becoming visible is the owner's return (noteReturn), so nothing is lost.
+ */
+export function gateRealtimeConnect(free: () => boolean, held: () => void): void {
+  const socket = phoenixSocket()
+  const connect = socket.connect.bind(socket)
+  socket.connect = (params?: unknown) => {
+    if (opening || free()) connect(params)
+    else held()
+  }
 }
 
 /**

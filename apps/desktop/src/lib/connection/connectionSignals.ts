@@ -6,7 +6,7 @@
 import { dataClient } from '../supabase'
 import { platform } from '../../platform'
 import { rendererLogger } from '../log'
-import { restartRealtimeSocket, realtimeTokenExpired } from '../account/realtimeSessionManager'
+import { gateRealtimeConnect, restartRealtimeSocket, realtimeTokenExpired } from '../account/realtimeSessionManager'
 import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteSocket, osSaysOnline } from './connectionOwner'
 import { createReadClock } from './readClock'
 
@@ -40,6 +40,9 @@ function probe(why: 'back' | 'focus'): void {
 export function installConnectionSignals(): void {
   if (installed) return
   installed = true
+  // @@@socket-gate: a connect the owner did not ask for goes only when nothing holds the socket.
+  gateRealtimeConnect(() => osSaysOnline() && !realtimeTokenExpired() && !socketClock.waiting('socket'),
+    () => log.info({ online: osSaysOnline(), expired: realtimeTokenExpired() }, 'socket connect held'))
   bindProbe(probe)
   noteOs(navigator.onLine !== false, { initial: true })
   window.addEventListener('online', () => noteOs(true))
