@@ -5,6 +5,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
@@ -13,20 +14,20 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CodeBlock, defaultComponents, defaultRemarkPlugins, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
+import remend from 'remend'
+import type { Element, ElementContent } from 'hast'
 import 'katex/dist/katex.min.css'
 import '@gugu/session-shared/markdown.css'
 import './markdownPicture.css'
 import {
-  markdownRehypePlugins,
-  markdownRemarkPlugins,
   normalizeMarkdownSource,
-  normalizeMarkdownSourceWithLines,
-  type MarkdownDialectOptions,
+  parseMarkdown,
   type MarkdownTrust,
   hookLinkIconFallback,
   rehypeLinkIcons,
 } from '@gugu/session-shared/markdown/dialect'
+import { rehypeFreshWords } from '@gugu/session-shared/markdown/fresh'
+import { markdownToHast } from '@gugu/session-chat-ui/markdown-html'
 import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme'
 import { MermaidDiagram } from '@renderer/lib/ui/mermaid-diagram'
 import { svgFigure, svgPalette } from '@gugu/session-chat-ui/svg'
@@ -34,14 +35,12 @@ import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
-import { markdownCodeHighlighter } from './codeHighlight'
-import { PlatformCodeBlock } from './PlatformCodeBlock'
-import { PlatformCopyButton } from './PlatformCopyButton'
-import { PlatformTable } from './PlatformTable'
+import { CodeBlock } from './CodeBlock'
+import { MarkdownTable } from './MarkdownTable'
+import { hastToReact, type HastComponents } from './hastToReact'
 import { HtmlRenderFrame } from './HtmlRenderFrame'
-import { HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '@gugu/session-chat-ui/html-render'
+import { fenceClosed, HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '@gugu/session-chat-ui/html-render'
 import { MarkdownStreamingContext } from './markdownStreaming'
-import { useMobileShell } from '@/hooks/useMobileShell'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
 import { useAuth } from '../../store/auth'
@@ -56,7 +55,6 @@ const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ defa
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { rehypeSourceLines } from './sourceLines'
 import type { PluggableList } from 'unified'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 
@@ -87,7 +85,8 @@ interface MarkdownProps {
 }
 
 const DensityContext = createContext<MarkdownDensity>('compact')
-const DefaultImage = defaultComponents.img
+/** The block being written ends in a code fence that has not closed yet: a diagram, figure or page waits, showing its source. */
+const IncompleteContext = createContext(false)
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
 
 /** A link's words when they are plain text (no emphasis, code or image inside); null otherwise. */
@@ -96,9 +95,11 @@ function onlyText(children: ReactNode): string | null {
   return Array.isArray(children) && children.length === 1 && typeof children[0] === 'string' ? children[0] : null
 }
 
-function MermaidRenderer({ code, isIncomplete }: CustomRendererProps) {
+type FenceProps = { code: string; incomplete: boolean; meta?: string }
+
+function MermaidRenderer({ code, incomplete }: FenceProps) {
   const density = useContext(DensityContext)
-  if (isIncomplete) {
+  if (incomplete) {
     return (
       <pre>
         <code>{code}</code>
@@ -111,62 +112,110 @@ function MermaidRenderer({ code, isIncomplete }: CustomRendererProps) {
 const SVG_FAILURE = { 'too-large': 'tooLarge', invalid: 'invalid', 'no-viewbox': 'noViewbox' } as const
 
 /** A ```svg fence: the agent's figure as an image (`svgFigure`); one that cannot be drawn stays code, saying why. */
-function SvgRenderer({ code, isIncomplete }: CustomRendererProps) {
+function SvgRenderer({ code, incomplete }: FenceProps) {
   const { t } = useTranslation('messaging')
   // Subscribed so a light/dark flip re-renders: the palette is read from the page as the theme is now.
   useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme, () => 'light' as const)
-  const figure = isIncomplete ? null : svgFigure(code, svgPalette(document.documentElement))
+  const figure = incomplete ? null : svgFigure(code, svgPalette(document.documentElement))
   if (figure?.ok) {
     return <img className="gg-md-svg" src={figure.src} width={figure.width} height={figure.height} alt="" draggable={false} />
   }
   return (
     <div>
       {figure && <div className="gg-md-svg-failed" role="alert">{t(`message.svgFigure.${SVG_FAILURE[figure.reason]}`)}</div>}
-      <CodeBlock code={code} language="svg" isIncomplete={isIncomplete} lineNumbers={false}>
-        <PlatformCopyButton key={code} text={code} kind="code" />
-      </CodeBlock>
+      <CodeBlock code={code} language="svg" incomplete={incomplete} />
     </div>
   )
 }
 
 /** A ```html-render fence: the agent's page in a sandboxed frame (HtmlRenderFrame); while it streams, its source. */
-function HtmlRenderRenderer({ code, isIncomplete, meta }: CustomRendererProps) {
-  if (!isIncomplete && new Blob([code]).size <= HTML_RENDER_MAX_BYTES) return <HtmlRenderFrame code={code} declaredHeight={readHtmlRenderDeclaredHeight(meta)} />
-  return (
-    <CodeBlock code={code} language="html" isIncomplete={isIncomplete} lineNumbers={false}>
-      <PlatformCopyButton key={code} text={code} kind="code" />
-    </CodeBlock>
-  )
+function HtmlRenderRenderer({ code, incomplete, meta }: FenceProps) {
+  if (!incomplete && new Blob([code]).size <= HTML_RENDER_MAX_BYTES) return <HtmlRenderFrame code={code} declaredHeight={readHtmlRenderDeclaredHeight(meta)} />
+  return <CodeBlock code={code} language="html" incomplete={incomplete} />
 }
 
-const PLUGINS: PluginConfig = {
-  code: markdownCodeHighlighter,
-  renderers: [
-    { language: 'mermaid', component: MermaidRenderer },
-    { language: 'svg', component: SvgRenderer },
-    { language: HTML_RENDER_LANGUAGE, component: HtmlRenderRenderer },
-  ],
+const FENCES: Record<string, (props: FenceProps) => ReactNode> = { mermaid: MermaidRenderer, svg: SvgRenderer, [HTML_RENDER_LANGUAGE]: HtmlRenderRenderer }
+
+const textOf = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(textOf).join('') : ''
+
+/** A fenced block (`pre > code`): its language's renderer, or the code block. Raw HTML's `pre` without code stays a `pre`. */
+function Pre({ node, children, ...props }: { node: Element; children?: ReactNode }) {
+  const incomplete = useContext(IncompleteContext)
+  const code = node.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code')
+  if (!code) return <pre {...props}>{children}</pre>
+  const classes = Array.isArray(code.properties.className) ? code.properties.className.map(String) : []
+  const language = classes.find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? ''
+  const Fence = FENCES[language]
+  const meta = typeof code.properties.metastring === 'string' ? code.properties.metastring : undefined
+  if (Fence) return <Fence code={textOf(code)} incomplete={incomplete} meta={meta} />
+  // A file preview's lines of the body: the code is drawn one element per line, which the selection reader counts.
+  const { dataFileSourceStart, dataFileSourceEnd } = code.properties
+  const sourceMarks = dataFileSourceStart === undefined ? undefined
+    : { 'data-file-source-start': dataFileSourceStart, 'data-file-source-end': dataFileSourceEnd, 'data-file-source-code': '' }
+  return <CodeBlock code={textOf(code)} language={language} incomplete={incomplete} sourceMarks={sourceMarks} />
 }
+
+const meaningful = (node: Element) => node.children.filter((child) => child.type !== 'text' || child.value.trim())
+const only = (node: Element, tagName: string): boolean => {
+  const children = meaningful(node)
+  return children.length === 1 && children[0]!.type === 'element' && children[0]!.tagName === tagName
+}
+
+/** A paragraph that is only a picture is the picture: it keeps the block rhythm itself, not inside a `p`. */
+function Paragraph({ node, children, ...props }: { node: Element; children?: ReactNode }) {
+  return only(node, 'img') ? <>{children}</> : <p {...props}>{children}</p>
+}
+
+/** A list item whose one block is a paragraph holds the paragraph's words directly (a loose list's one-paragraph item). */
+function ListItem({ node, children, ...props }: { node: Element; children?: ReactNode }) {
+  if (!only(node, 'p')) return <li {...props}>{children}</li>
+  const paragraph = (Array.isArray(children) ? children : [children]).find((child) => child !== null && typeof child === 'object') as { props: { children?: ReactNode } }
+  return <li {...props}>{paragraph.props.children}</li>
+}
+
+// The surface's own rehype plugins, after the one sanitize pass. Link pills are a chat bubble's: documents and previews
+// keep their links as written. One array per trust, so the shared pipeline keeps one processor for each.
+const CHAT_PLUGINS: PluggableList = [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons]
+const DOCUMENT_PLUGINS: PluggableList = [rehypeGroupFilePills]
+
+/** Footnotes resolve across the whole text: a text that has any is never split into blocks. */
+const FOOTNOTE = /\[\^[\w-]{1,200}\]/
 
 /**
- * The stream animation (markdownStreaming.ts): ArcMD's 180 ms opacity on cubic-bezier(0.33, 0, 0.67, 1), staggered a
- * word at a time like the transcript's (a span per letter breaks kerning); markdown.css stills it under reduced motion.
+ * A reply being written, as blocks (its top-level nodes' source): each is parsed and drawn by itself, so a new word
+ * redraws only the last block. Only while it streams; settled text is one document.
  */
-const STREAM_ANIMATION = { animation: 'fadeIn', duration: 180, easing: 'cubic-bezier(0.33, 0, 0.67, 1)', sep: 'word', stagger: 18 } as const
-
-// Plugin arrays keep their identity per dialect option set, so a re-render never re-creates the processor.
-const pluginCache = new Map<string, { remark: ReturnType<typeof markdownRemarkPlugins>; rehype: ReturnType<typeof markdownRehypePlugins> }>()
-function pluginsFor(options: MarkdownDialectOptions) {
-  const key = `${options.trust}|${options.hardBreaks ? 1 : 0}|${options.frontmatter ? 1 : 0}|${options.messageChat ?? ''}`
-  let entry = pluginCache.get(key)
-  if (!entry) {
-    // Link pills are a chat bubble's: documents and previews keep their links as written.
-    // codeMeta hands a fence's header to its renderer (`meta`): ```html-render height=320.
-    entry = { remark: [...markdownRemarkPlugins(options), defaultRemarkPlugins.codeMeta!], rehype: markdownRehypePlugins(options, options.trust === 'chat' ? [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons] : [rehypeGroupFilePills]) }
-    pluginCache.set(key, entry)
-  }
-  return entry
+function streamBlocks(source: string): string[] {
+  if (FOOTNOTE.test(source)) return [source]
+  const starts = parseMarkdown(source).children.map((node) => node.position?.start.offset).filter((at): at is number => at !== undefined)
+  if (starts.length < 2) return [source]
+  return starts.map((start, index) => source.slice(index === 0 ? 0 : start, starts[index + 1] ?? source.length))
 }
+
+type BlockOptions = { trust: MarkdownTrust; hardBreaks: boolean; frontmatter: boolean; messageChat?: string; sourceLines: boolean }
+
+/**
+ * One block of a body: the shared pipeline (dialect → sanitized hast, to-html's `markdownToHast`) drawn as React elements.
+ * While it streams, words that arrived since its last paint fade in (`rehypeFreshWords`, the transcript's fade); its
+ * first paint fades whole, as a block that appears mid-reply does.
+ */
+const MarkdownBlock = memo(function MarkdownBlock({ content, options, components, streaming, incomplete }: {
+  content: string
+  options: BlockOptions
+  components: HastComponents
+  streaming: boolean
+  incomplete: boolean
+}) {
+  const shown = useRef({ count: 0, at: -Infinity })
+  const painted = useRef(0)
+  const tree = useMemo(() => {
+    const hast = markdownToHast(content, options, options.trust === 'chat' ? CHAT_PLUGINS : DOCUMENT_PLUGINS)
+    if (streaming) rehypeFreshWords({ from: shown.current.count, gapMs: performance.now() - shown.current.at, done: (count) => { painted.current = count } })(hast)
+    return hast
+  }, [content, options, streaming])
+  useLayoutEffect(() => { shown.current = { count: painted.current, at: performance.now() } }, [tree])
+  return <IncompleteContext.Provider value={incomplete}>{hastToReact(tree, components)}</IncompleteContext.Provider>
+})
 
 /**
  * A chat link pill reads as the person reading: a file needs someone signed in, a chat or message a chat list read here.
@@ -204,8 +253,7 @@ export const Markdown = memo(function Markdown({
   sourceLines = false,
   messageChat,
 }: MarkdownProps) {
-  // Streamdown's memo ignores `components` and plugin arrays: callbacks are read through refs, and anything
-  // that changes the element mapping is part of the key below.
+  // Callbacks are read through refs, so a caller's new arrow never rebuilds the element mapping (sameMarkdownProps).
   const openLinkRef = useRef(onOpenLink)
   openLinkRef.current = onOpenLink
   const openWebLink = useOpenWebLink()
@@ -220,16 +268,17 @@ export const Markdown = memo(function Markdown({
   useEffect(() => hookLinkIconFallback(), [])
 
   const streaming = useContext(MarkdownStreamingContext)
-  const plugins = pluginsFor({ trust, hardBreaks, frontmatter, messageChat })
-  const source = useMemo(() => normalizeMarkdownSource(displayAgentReferences(content)), [content])
-  const sourcePlugins = useMemo<PluggableList>(() => sourceLines ? [...plugins.rehype, [rehypeSourceLines, { source, lineOf: normalizeMarkdownSourceWithLines(displayAgentReferences(content)).lineOf }]] : plugins.rehype, [content, plugins, source, sourceLines])
-  const mobile = useMobileShell()
-  const phoneTable = mobile && trust === 'document'
-  const components = useMemo(
+  const options = useMemo<BlockOptions>(() => ({ trust, hardBreaks, frontmatter, messageChat, sourceLines }), [trust, hardBreaks, frontmatter, messageChat, sourceLines])
+  const text = useMemo(() => displayAgentReferences(content), [content])
+  // While it streams: what is written so far with its open marks closed (remend), as blocks; settled: one document.
+  const blocks = useMemo(() => streaming ? streamBlocks(remend(normalizeMarkdownSource(text))) : [text], [streaming, text])
+  const components = useMemo<HastComponents>(
     () => ({
       // Every code block carries its copy button, whoever wrote it: copying is the reader's, the text its own.
-      code: PlatformCodeBlock,
-      ...(phoneTable ? { table: PlatformTable } : {}),
+      pre: Pre,
+      p: Paragraph,
+      li: ListItem,
+      table: (props) => <MarkdownTable {...props} tools={trust === 'document'} />,
       a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) => {
         // Only this render's nonce is a mention; any other `#ggm-*` (forged, stale) renders as plain text.
         if (mentionMarker && href === mentionMarker) return <MemberMention>{children}</MemberMention>
@@ -297,35 +346,28 @@ export const Markdown = memo(function Markdown({
           if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
           if (publicWebUrl(src)) return <Suspense fallback={waiting(webPictureKey(src))}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
         }
-        return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
+        // A remaining source (one being written, or a host's own scheme) is drawn as written; none, nothing.
+        return src ? <img {...rest} src={src} alt={alt} /> : null
       },
-    }),
-    [mentionMarker, hasImageRenderer, phoneTable, messageChat, trust]
+    } as HastComponents),
+    [mentionMarker, hasImageRenderer, messageChat, trust]
   )
 
   if (!content) return null
   return (
     <DensityContext.Provider value={density}>
-      <Streamdown
-        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
-        mode={streaming ? 'streaming' : 'static'}
-        parseIncompleteMarkdown={streaming}
-        isAnimating={streaming}
-        animated={streaming ? STREAM_ANIMATION : false}
-        lineNumbers={false}
-        controls={trust === 'document' ? { code: { copy: false, download: false } } : false}
-        linkSafety={{ enabled: false }}
-        remarkPlugins={plugins.remark}
-        rehypePlugins={sourcePlugins}
-        plugins={PLUGINS}
-        components={components}
-        className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}
-      >
-        {source}
-      </Streamdown>
+      <div className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}>
+        {blocks.map((block, index) => (
+          <MarkdownBlock key={index} content={block} options={options} components={components} streaming={streaming}
+            incomplete={streaming && index === blocks.length - 1 && openFence(block)} />
+        ))}
+      </div>
     </DensityContext.Provider>
   )
 }, sameMarkdownProps)
+
+/** The block being written is a code fence whose closing line has not come yet (the transcript's `fenceClosed`). */
+const openFence = (block: string) => /^[ \t]{0,3}(`{3,}|~{3,})/.test(block) && !fenceClosed(block)
 
 // onOpenLink / renderImage are read through refs above, so a new identity is no reason to render and parse again:
 // callers pass inline arrows (a message bubble does on every render). Whether one is given still counts, since that

@@ -4,10 +4,10 @@
  * another item, and a paragraph in an item gets the block gap only after another paragraph. Any other block before
  * a paragraph (nested list, quote, code, table, rule, heading) keeps its own bottom margin as the gap.
  *
- * Reads the layout of what Streamdown actually renders, in both densities.
+ * Reads the layout of what the real Markdown renders, in both densities.
  */
 import { createRoot, type Root } from 'react-dom/client';
-import { Streamdown } from 'streamdown';
+import { Markdown } from '@/components/markdown/Markdown';
 import { afterEach, expect, it } from 'vitest';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
@@ -17,6 +17,8 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@gugu/session-shared/markdown.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+// Markdown's link handling reads the store through app-state-ref, which app-state binds when it loads.
+import '@renderer/lib/stores/app-state';
 
 const PARAGRAPH_GAP_FIXTURE = [
   'First paragraph.',
@@ -96,18 +98,16 @@ afterEach(() => {
   host = null;
 });
 
-it.each(['gg-md--compact', 'gg-md--comfortable'])('%s spaces items and item paragraphs only after their own kind', async (density) => {
+it.each(['compact', 'comfortable'] as const)('%s spaces items and item paragraphs only after their own kind', async (density) => {
   host = document.createElement('div');
   host.style.cssText = 'width: 520px; font-size: 14px;';
   document.body.appendChild(host);
   root = createRoot(host);
   root.render(
-    <div className={`gg-md ${density}`}>
-      <Streamdown>{PARAGRAPH_GAP_FIXTURE}</Streamdown>
-    </div>,
+    <Markdown trust="chat" density={density} content={PARAGRAPH_GAP_FIXTURE} />,
   );
   await until('the fixture rendered its table and code block', () =>
-    host!.querySelector('li table') !== null && host!.querySelector('li [data-streamdown="code-block"]') !== null,
+    host!.querySelector('li table') !== null && host!.querySelector('li [data-md="code-block"]') !== null,
   );
   const body = host.querySelector<HTMLElement>('.gg-md')!;
   const length = (name: string) => {

@@ -5,9 +5,9 @@
  * #7333 视觉规范:正文行高 1.5(16px 正文即 24),标题按字阶 1.5em / 1.25em / 1em(16 正文下 = 24 / 20 / 16,
  * 行高 32 / 28 / 24,h3 与正文同号靠字重),行内代码与提及 0.875em(16 正文下 = 14),代码块等宽 13。
  *
- * Unlayered on purpose: Streamdown bakes Tailwind utilities (@layer utilities) into its elements, and an
- * unlayered declaration beats every layer regardless of specificity. Every selector is scoped under
- * `.gg-md`, so nothing reaches outside a markdown body.
+ * Unlayered on purpose: a markdown body sits among Tailwind utilities (@layer utilities), and an unlayered
+ * declaration beats every layer regardless of specificity. Every selector is scoped under `.gg-md`, so nothing
+ * reaches outside a markdown body. The React Markdown's own furniture (code block, table frame) is `[data-md]`.
  *
  * Text uses the host's muted colours: older Android WebViews resolve color-mix(currentColor, transparent)
  * to transparent when it supplies color itself. Rules and fills can still mix currentColor safely. */
@@ -24,6 +24,8 @@
   max-width: 100%;
   color: inherit;
   overflow-wrap: break-word;
+  /* A chat bubble keeps a typed message's spaces (pre-wrap); markdown has already read them. */
+  white-space: normal;
 }
 
 .gg-md--compact {
@@ -185,13 +187,16 @@
 .gg-md th { border-bottom-color: var(--md-rule); color: var(--md-muted); font-weight: 500; }
 .gg-md :is(thead, tbody, tr) { border: 0; background: transparent; }
 .gg-md tbody tr:last-child > td { border-bottom: 0; }
-.gg-md [data-streamdown='table-wrapper'] { gap: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.gg-md [data-streamdown='table-wrapper'] > div { border: 0; border-radius: 0; background: transparent; }
+.gg-md [data-md='table-wrapper'] { display: flex; flex-direction: column; gap: 2px; }
+.gg-md [data-md='table-wrapper'] > div:last-child { overflow: auto; }
+.gg-md [data-md='table-wrapper'][data-capped] > div:last-child { max-height: 300px; }
+/* The React table's cells are the compact interface size whatever the body's (14/20); the transcript's inherit the table's. */
+.gg-md [data-md='table'] :is(th, td) { font-size: 0.875rem; line-height: 1.25rem; }
 .gg-md .gg-md-table-scroll { overflow-x: auto; }
 /* 宽表格右边还有内容时,右缘一道渐隐;滑到最右就消失(owner 2026-10-02)。转录(gg-md-table-scroll)与
-   聊天/手机(Streamdown 的表格滚动层)同一条规则。滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
+   聊天/手机(React 表格的滚动层)同一条规则。滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
    不认 animation-timeline 的旧内核(WebView < 115)不画,与此前一样。 */
-.gg-md :is(.gg-md-table-scroll, [data-streamdown='table-wrapper'] > div) {
+.gg-md :is(.gg-md-table-scroll, [data-md='table-wrapper'] > div:last-child) {
   animation: gg-md-table-more linear both;
   animation-timeline: scroll(self inline);
 }
@@ -213,53 +218,46 @@
   white-space: pre;
 }
 .gg-md > pre { padding: var(--md-code-pad); border-radius: 8px; background: var(--md-fill); }
-.gg-md [data-streamdown='code-block'] {
-  gap: 0;
-  padding: 0;
+.gg-md [data-md='code-block'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   overflow: hidden;
-  border: 0;
   border-radius: 8px;
   background: var(--md-fill);
+  /* Blocks scrolled away are not painted; an unmeasured one holds 200px. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
 }
 /* The copy button sits in the header row beside the language, never over the code: a chat bubble is as wide as its
    longest line, so a button floating over the body covered that line's end. The row keeps the button's height (28)
    and, on the right, its width, so even a one-word block leaves the language readable. */
-.gg-md [data-streamdown='code-block-header'] {
-  height: auto;
+.gg-md [data-md='code-block-header'] {
+  display: flex;
+  align-items: center;
   min-height: 32px;
   padding: 0 36px 0 12px;
-  border: 0;
-  background: transparent;
   color: var(--md-faint);
   /* 代码头(语言标签):代码头专用档 12/16(#7333),❌ 当通用标注 12/18 用。 */
   font-size: calc(12px * var(--text-scale, 1));
   line-height: calc(16px * var(--text-scale, 1));
 }
-.gg-md [data-streamdown='code-block-header'] + :not([data-streamdown='code-block-body']) { top: 2px; right: 4px; }
-.gg-md [data-streamdown='code-block-actions'] {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-}
-.gg-md [data-streamdown='code-block-body'] {
+.gg-md [data-md='code-block-header'] > span { margin-left: 0.25rem; font-family: var(--font-family-mono); text-transform: lowercase; }
+.gg-md [data-md='code-block-actions'] { position: absolute; top: 2px; right: 4px; z-index: 10; display: flex; align-items: center; }
+.gg-md [data-md='code-block-body'] {
+  max-height: 400px;
   padding: var(--md-code-pad);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  overflow: auto;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
 }
-.gg-md [data-streamdown='code-block-body'] :is(pre, code) { background: transparent; }
-/* The body is the block's one scroller: Streamdown caps it (`codeBlockMaxHeight`, 400px) and scrolls it both ways.
-   A `pre` that scrolled sideways by itself put its scrollbar at the end of the code, reachable only after scrolling
-   the body to the bottom. */
-.gg-md [data-streamdown='code-block-body'] pre { overflow: visible; }
-/* Streamdown 2.5 gives a code line its `block` class only when line numbers are on. Its lines only: code painted by
-   `paintHighlight` (the transcript's runs, App pages) is one span per token with the line breaks between them. */
-.gg-md [data-streamdown='code-block-body'] pre > code > span { display: block; }
-/* Streamdown's `dark:` token colour never resolves under Gugu's theme attribute: read the dual-theme var. */
-[data-theme='dark'] .gg-md [data-streamdown='code-block-body'] span[style*='--shiki-dark'] {
-  color: var(--shiki-dark);
-}
+/* The body is the block's one scroller (capped at 400px above) and scrolls both ways. A `pre` that scrolled
+   sideways by itself put its scrollbar at the end of the code, reachable only after scrolling the body to the bottom. */
+.gg-md [data-md='code-block-body'] pre { overflow: visible; }
+/* CodeBlock draws a line per element (no newline between them); code painted by `paintHighlight` (the transcript's
+   runs, App pages) is one span per token with the line breaks between them. */
+.gg-md [data-md='code-block-body'] pre > code > span { display: block; }
 
 /* ── math ────────────────────────────────────────────────────────────────── */
 /* KaTeX ships `.katex-display{display:block}` unlayered; (0,2,0) wins it. Auto margins centre the formula and
@@ -452,23 +450,16 @@
 @keyframes gg-md-fresh {
   from { opacity: 0; }
 }
-/* A live reply in a chat bubble (Markdown's stream animation, Streamdown's `animated`): each letter fades in at the delay
-   the plugin stamps on it. Streamdown's own sheet, keyframes renamed under our scope; list markers fade by colour. */
-.gg-md [data-sd-animate] {
-  animation: var(--sd-animation, sd-fadeIn) var(--sd-duration, 180ms) var(--sd-easing, ease) var(--sd-delay, 0ms) both;
+/* A list item that arrives in a live reply (the React Markdown's `rehypeFreshWords`): its marker fades with its first word. */
+.gg-md [data-fresh-marker]::marker {
+  animation: gg-md-fresh-marker var(--gg-md-fresh-duration, 180ms) cubic-bezier(0.33, 0, 0.67, 1) var(--gg-md-fresh-delay, 0ms) both;
 }
-@keyframes sd-fadeIn {
-  from { opacity: 0; }
-}
-.gg-md [data-sd-animate-marker]::marker {
-  animation: sd-markerIn var(--sd-marker-duration, 180ms) var(--sd-marker-easing, ease) var(--sd-marker-delay, 0ms) both;
-}
-@keyframes sd-markerIn {
+@keyframes gg-md-fresh-marker {
   from { color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gg-md :is(.gg-md-fresh, [data-sd-animate]),
-  .gg-md [data-sd-animate-marker]::marker { animation: none; }
+  .gg-md .gg-md-fresh,
+  .gg-md [data-fresh-marker]::marker { animation: none; }
 }
 
 /* ── documents (comfortable only: chat, transcript and cards keep the compact look) ──

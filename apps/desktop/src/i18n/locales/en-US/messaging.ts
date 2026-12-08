@@ -930,6 +930,14 @@ export default {
       "expand": "Expand",
       "title": "Rendered page"
     },
+    "markdownTable": {
+      "copy": "Copy table",
+      "download": "Download table",
+      "fullscreen": "View fullscreen",
+      "markdown": "Markdown",
+      "csv": "CSV",
+      "tsv": "TSV"
+    },
     "svgFigure": {
       "invalid": "This SVG could not be drawn: it is not a well-formed SVG document",
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",

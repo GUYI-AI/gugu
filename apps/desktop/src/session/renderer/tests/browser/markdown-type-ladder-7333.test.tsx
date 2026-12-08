@@ -1,14 +1,14 @@
 /**
- * #7333 IM 与卡片里的 markdown(Streamdown + 共享 `.gg-md--compact`)按 #7333 视觉规范的字阶落到真实计算值。
+ * #7333 IM 与卡片里的 markdown(共享 `.gg-md--compact`)按 #7333 视觉规范的字阶落到真实计算值。
  *
  * IM 气泡把正文定在 --font-prose(16/24),markdown 主体继承它;这里读的是**画出来的**每一种角色:
  * 正文 16/24、标题 24/32 · 20/28 · 16/24、行内代码 14、代码块 13/20(等宽一面)、代码头 12/16(代码头专用)、表格 14/20。
- * 判的是 getComputedStyle,❌ 读 CSS 声明 —— 声明到不了元素(层叠、继承、Streamdown 自带的工具类)时,读声明照样是绿的。
+ * 判的是 getComputedStyle,❌ 读 CSS 声明 —— 声明到不了元素(层叠、继承、别处的工具类)时,读声明照样是绿的。
  *
- * 渲染的是 Streamdown 本身(同 table-fullscreen-window-chrome-6699 的理由:不把 MarkdownRenderer 那串依赖带进来)。
+ * 渲染的是真的 Markdown(聊天气泡那一种:chat 信任、compact)。
  */
 import { createRoot, type Root } from 'react-dom/client';
-import { Streamdown } from 'streamdown';
+import { Markdown } from '@/components/markdown/Markdown';
 import { afterEach, expect, it } from 'vitest';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
@@ -18,6 +18,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@gugu/session-shared/markdown.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import '@renderer/lib/stores/app-state';
 
 const MARKDOWN = [
   '# 一级标题 Heading',
@@ -61,12 +62,10 @@ it('IM markdown at the 16/24 bubble body lands every role on the ladder (#7333)'
   document.body.appendChild(host);
   root = createRoot(host);
   root.render(
-    <div className="gg-md gg-md--compact">
-      <Streamdown>{MARKDOWN}</Streamdown>
-    </div>,
+    <Markdown trust="chat" content={MARKDOWN} />,
   );
   await until('the markdown rendered its table and code block', () =>
-    host!.querySelector('table') !== null && host!.querySelector('[data-streamdown="code-block-header"]') !== null,
+    host!.querySelector('table') !== null && host!.querySelector('[data-md="code-block-header"]') !== null,
   );
 
   expect(read('.gg-md')).toMatchObject({ fontSize: 16, lineHeight: 24 });
@@ -76,9 +75,9 @@ it('IM markdown at the 16/24 bubble body lands every role on the ladder (#7333)'
   expect(read('.gg-md h3')).toMatchObject({ fontSize: 16, lineHeight: 24 });
   expect(read('.gg-md :not(pre) > code')).toMatchObject({ fontSize: 14 });
   expect(read('.gg-md pre')).toMatchObject({ fontSize: CODE_TIER.size, lineHeight: CODE_TIER.leading });
-  expect(read('.gg-md [data-streamdown="code-block-header"]')).toMatchObject({ fontSize: 12, lineHeight: 16 });
+  expect(read('.gg-md [data-md="code-block-header"]')).toMatchObject({ fontSize: 12, lineHeight: 16 });
   expect(read('.gg-md table')).toMatchObject({ fontSize: 14, lineHeight: 20 });
-  // 单元格是字真正画出来的地方:Streamdown 的 th/td 自带 text-sm,转录的净化 HTML 没有,只靠继承表格。
+  // 单元格是字真正画出来的地方:React 表格的 th/td 自己定 14/20(markdown.css [data-md=table]),转录的净化 HTML 没有,只靠继承表格。
   expect(read('.gg-md th')).toMatchObject({ fontSize: 14, lineHeight: 20 });
   expect(read('.gg-md td')).toMatchObject({ fontSize: 14, lineHeight: 20 });
 });
@@ -93,10 +92,10 @@ it.each([
   document.body.appendChild(host);
   root = createRoot(host);
   root.render(
-    <div className="gg-md gg-md--compact">
-      <Streamdown>{'> Quoted result\n\n| Result |\n| --- |\n| Readable |'}</Streamdown>
-      <section data-footnotes>Source note</section>
-    </div>,
+    <>
+      <Markdown trust="chat" content={'> Quoted result\n\n| Result |\n| --- |\n| Readable |'} />
+      <div className="gg-md gg-md--compact"><section data-footnotes>Source note</section></div>
+    </>,
   );
   await until('the quote and table are rendered', () => host!.querySelector('blockquote p') !== null && host!.querySelector('th') !== null);
   for (const selector of ['blockquote p', 'th', '[data-footnotes]']) {

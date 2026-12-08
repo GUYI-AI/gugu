@@ -27,14 +27,14 @@ function bubble(content: string) {
 }
 
 const drawn = (host: HTMLElement, lines: number) => () =>
-  host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span').length === lines;
+  host.querySelectorAll('[data-md="code-block-body"] pre code > span').length === lines;
 
 it('scrolls a tall, wide block sideways from its first line', async () => {
   const wide = 'x'.repeat(320);
   const code = Array.from({ length: 80 }, (_, i) => (i % 10 === 3 ? `${i} ${wide}` : `line ${i}`)).join('\n');
   const host = bubble('```text\n' + code + '\n```');
   await until('the long code block is drawn', drawn(host, 80));
-  const body = host.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')!;
+  const body = host.querySelector<HTMLElement>('[data-md="code-block-body"]')!;
   const pre = body.querySelector('pre')!;
 
   expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
@@ -49,7 +49,7 @@ it('scrolls a tall, wide block sideways from its first line', async () => {
 it('leaves a short block unscrolled', async () => {
   const host = bubble('```bash\nls -la\n```');
   await until('the short code block is drawn', drawn(host, 1));
-  const body = host.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')!;
+  const body = host.querySelector<HTMLElement>('[data-md="code-block-body"]')!;
   expect(body.scrollHeight).toBe(body.clientHeight);
   expect(body.scrollWidth).toBe(body.clientWidth);
 });

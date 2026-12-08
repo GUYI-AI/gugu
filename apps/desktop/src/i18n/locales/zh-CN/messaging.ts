@@ -926,6 +926,14 @@ export default {
       "expand": "展开",
       "title": "渲染的页面"
     },
+    "markdownTable": {
+      "copy": "复制表格",
+      "download": "下载表格",
+      "fullscreen": "全屏查看",
+      "markdown": "Markdown",
+      "csv": "CSV",
+      "tsv": "TSV"
+    },
     "svgFigure": {
       "invalid": "这段 SVG 无法显示：不是格式正确的 SVG 文档",
       "noViewbox": "这段 SVG 无法显示：根元素缺少 viewBox",

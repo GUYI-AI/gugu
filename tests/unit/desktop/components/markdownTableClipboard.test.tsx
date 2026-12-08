@@ -27,39 +27,37 @@ afterEach(() => {
   if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
   else Reflect.deleteProperty(navigator, 'clipboard')
 })
+/** Copy table → its TSV choice: the trigger (it shows `copied`) and the choice to click. */
 async function copyAction(root: ParentNode) {
-  const native = root.querySelector<HTMLButtonElement>('[data-streamdown="table-copy-button"]')
-  if (native) return native
-  // Exercise the previous dependency-owned control too: red must fail on the writer/content, not its selector.
-  const legacy = root.querySelector<HTMLButtonElement>('[title="Copy table"]')
-  expect(legacy, 'the original table-copy control must be present').not.toBeNull()
-  await clickElement(legacy!)
-  const tsv = [...root.querySelectorAll('button')].find(button => button.textContent === 'TSV')
-  expect(tsv, 'the original TSV choice must be present').not.toBeUndefined()
-  return tsv!
+  const trigger = root.querySelector<HTMLButtonElement>('[data-md="table-copy-button"]')
+  expect(trigger, 'the table-copy control must be present').not.toBeNull()
+  await clickElement(trigger!)
+  const tsv = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === 'TSV')
+  expect(tsv, 'the TSV choice must be present').not.toBeUndefined()
+  return { trigger: trigger!, tsv: tsv! }
 }
 async function renderCopy() {
   await harness.render(<Markdown trust="document" content={CONTENT} />)
   return copyAction(harness.container)
 }
-describe('phone document table clipboard', () => {
+describe('document table clipboard', () => {
   it.each(['web', 'capacitor'] as const)('copies complete headers and rows as TSV through the %s phone platform', async kind => {
     vi.stubGlobal('innerWidth', kind === 'web' ? 390 : 1280)
     Object.defineProperty(platform, 'kind', { configurable: true, value: kind })
     const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
-    const button = await renderCopy()
-    await clickElement(button)
+    const { trigger: button, tsv } = await renderCopy()
+    await clickElement(tsv)
     expect(write).toHaveBeenCalledExactlyOnceWith(TSV)
     expect(writeRich).not.toHaveBeenCalled()
     expect(button.dataset.copied).toBe('true')
-    expect(harness.container.querySelector('[title="Download table"]')).not.toBeNull()
-    expect(harness.container.querySelector('[title="View fullscreen"]')).not.toBeNull()
+    expect(harness.container.querySelector('[title="下载表格"]')).not.toBeNull()
+    expect(harness.container.querySelector('[title="全屏查看"]')).not.toBeNull()
   })
   it('waits for the platform before showing copied', async () => {
     const pending = deferred<void>()
     const write = vi.spyOn(platform, 'writeClipboardText').mockReturnValue(pending.promise)
-    const button = await renderCopy()
-    await clickElement(button)
+    const { trigger: button, tsv } = await renderCopy()
+    await clickElement(tsv)
     expect(write).toHaveBeenCalledExactlyOnceWith(TSV)
     expect(button.dataset.copied).not.toBe('true')
     await act(async () => pending.resolve())
@@ -68,8 +66,8 @@ describe('phone document table clipboard', () => {
   it('reports native refusal and leaves success unset without rich-copy fallback', async () => {
     const write = vi.spyOn(platform, 'writeClipboardText').mockRejectedValue(new Error('Native table refused'))
     const notify = vi.spyOn(notices, 'notify').mockImplementation(() => 0)
-    const button = await renderCopy()
-    await clickElement(button)
+    const { trigger: button, tsv } = await renderCopy()
+    await clickElement(tsv)
     expect(write).toHaveBeenCalledExactlyOnceWith(TSV)
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error', description: expect.stringContaining('Native table refused') }))
     expect(button.dataset.copied).not.toBe('true')
@@ -78,10 +76,10 @@ describe('phone document table clipboard', () => {
   it('also copies TSV from the expanded table', async () => {
     const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
     await renderCopy()
-    await clickElement(harness.container.querySelector<HTMLButtonElement>('[title="View fullscreen"]')!)
-    const expanded = document.querySelector('[role="dialog"]')
+    await clickElement(harness.container.querySelector<HTMLButtonElement>('[title="全屏查看"]')!)
+    const expanded = document.querySelector<HTMLElement>('[role="dialog"]')
     expect(expanded?.querySelector('table')?.textContent).toContain('second')
-    await clickElement(expanded!.querySelector<HTMLButtonElement>('[data-streamdown="table-copy-button"]')!)
+    await clickElement((await copyAction(expanded!)).tsv)
     expect(write).toHaveBeenCalledExactlyOnceWith(TSV)
     expect(writeRich).not.toHaveBeenCalled()
   })
@@ -91,9 +89,7 @@ describe('phone document table clipboard', () => {
     const native = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
     writeRich.mockResolvedValue(undefined)
     await harness.render(<Markdown trust="document" content={CONTENT} />)
-    expect(harness.container.querySelector('[data-streamdown="table-copy-button"]')).toBeNull()
-    await clickElement(harness.container.querySelector<HTMLButtonElement>('[title="Copy table"]')!)
-    await clickElement([...harness.container.querySelectorAll('button')].find(button => button.textContent === 'TSV')!)
+    await clickElement((await copyAction(harness.container)).tsv)
     expect(writeRich).toHaveBeenCalledTimes(1)
     const item = writeRich.mock.calls[0][0][0] as { data: Record<string, Blob> }
     expect(Object.keys(item.data)).toEqual(['text/plain', 'text/html'])

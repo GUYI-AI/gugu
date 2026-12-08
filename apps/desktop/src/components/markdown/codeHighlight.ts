@@ -1,10 +1,7 @@
-// Code highlighting for Streamdown through the transcript's shiki highlighter: one highlighter and one theme
-// pair for every markdown surface. Each token carries its light colour plus `--shiki-dark`, so a theme switch
-// is pure CSS (markdown.css) and never re-highlights.
-import type { CodeHighlighterPlugin } from 'streamdown'
+// Code highlighting for the React Markdown through the transcript's shiki highlighter: one highlighter and one theme
+// pair for every markdown surface. Each token carries `--shiki-light` and `--shiki-dark`, so a theme switch is pure CSS
+// (markdown.css, the same rule that colours the transcript's code) and never re-highlights.
 import type { ChatHighlighter, HighlightResult } from '@gugu/session-chat-ui/highlight'
-
-type StreamdownResult = NonNullable<ReturnType<CodeHighlighterPlugin['highlight']>>
 
 let highlighter: ChatHighlighter | null = null
 let loading: Promise<ChatHighlighter> | null = null
@@ -18,22 +15,9 @@ function loadHighlighter(): Promise<ChatHighlighter> {
   return loading
 }
 
-function toStreamdown(result: HighlightResult): StreamdownResult {
-  return {
-    rootStyle: false,
-    tokens: result.lines.map((line) =>
-      line.map((token) => ({
-        content: token.content,
-        color: token.htmlStyle?.['--shiki-light'],
-        htmlStyle: token.htmlStyle?.['--shiki-dark'] ? { '--shiki-dark': token.htmlStyle['--shiki-dark'] } : undefined,
-      }))
-    ),
-  }
-}
-
 const MAX_CACHED = 200
-const cache = new Map<string, StreamdownResult>()
-const waiting = new Map<string, ((result: StreamdownResult) => void)[]>()
+const cache = new Map<string, HighlightResult>()
+const waiting = new Map<string, ((result: HighlightResult) => void)[]>()
 const queue: (() => void)[] = []
 let draining = false
 
@@ -53,7 +37,7 @@ function drain(deadline?: Deadline): void {
   else draining = false
 }
 
-function highlightInIdle(key: string, code: string, language: string, callback: (result: StreamdownResult) => void): void {
+function highlightInIdle(key: string, code: string, language: string, callback: (result: HighlightResult) => void): void {
   const listeners = waiting.get(key)
   if (listeners) {
     listeners.push(callback)
@@ -68,10 +52,9 @@ function highlightInIdle(key: string, code: string, language: string, callback: 
         waiting.delete(key)
         const result = highlighter?.highlight(code, language)
         if (!result) return
-        const converted = toStreamdown(result)
         if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!)
-        cache.set(key, converted)
-        for (const listener of all) listener(converted)
+        cache.set(key, result)
+        for (const listener of all) listener(result)
       })
       if (!draining) {
         draining = true
@@ -81,17 +64,10 @@ function highlightInIdle(key: string, code: string, language: string, callback: 
 }
 
 /** A block highlighted before renders synchronously; any other renders plain and is coloured once tokenized. */
-export const markdownCodeHighlighter: CodeHighlighterPlugin = {
-  name: 'shiki',
-  type: 'code-highlighter',
-  getSupportedLanguages: () => [],
-  getThemes: () => ['github-light', 'github-dark'],
-  supportsLanguage: () => true,
-  highlight({ code, language }, callback) {
-    const key = `${language}\u0000${code}`
-    const cached = cache.get(key)
-    if (cached) return cached
-    if (callback) highlightInIdle(key, code, language, callback)
-    return null
-  },
+export function highlightCode(code: string, language: string, callback: (result: HighlightResult) => void): HighlightResult | null {
+  const key = `${language}\u0000${code}`
+  const cached = cache.get(key)
+  if (cached) return cached
+  highlightInIdle(key, code, language, callback)
+  return null
 }

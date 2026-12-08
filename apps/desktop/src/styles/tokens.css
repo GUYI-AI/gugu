@@ -1,7 +1,7 @@
 /* 咕咕 Design Tokens — dark-first */
-/* #1077 Tailwind v4：@import 取代 @tailwind 三件套;@config 沿用 gugu 既有 JS 配置(自定义色板 + content,
-   其 content 已含 streamdown dist 扫描);@custom-variant 让 Streamdown 的 dark: 变体跟随 gugu 的
-   [data-theme=dark];@theme 把 Streamdown 的 shadcn 语义色映射到 gugu canonical 变量 → 随主题自动切换。 */
+/* #1077 Tailwind v4：@import 取代 @tailwind 三件套;@config 沿用 gugu 既有 JS 配置(自定义色板 + content);
+   @custom-variant 让 dark: 变体跟随 gugu 的 [data-theme=dark];@theme 把 shadcn 语义色映射到 gugu canonical
+   变量 → 随主题自动切换。 */
 /* The task renderer shares Gugu's document after #2804, so its session-ui layers and Gugu's
    Tailwind layers now participate in one global cascade. Declare their combined order before
    either stack emits rules; otherwise session-ui's reset layer is discovered after utilities and
@@ -13,9 +13,6 @@
    位置必须紧跟 tailwindcss —— @import 排在其它语句之后会被 PostCSS 直接判错。 */
 @import '../../../../node_modules/tw-animate-css/dist/tw-animate.css';
 @config '../../../../tailwind.config.cjs';
-/* v4 默认不扫 node_modules,@config 的 content 也不驱动扫描 → 显式 @source 指向 Streamdown dist,
-   否则它输出的工具类(bg-muted / space-y-4 / dark:* 等)不生成 → 消息 markdown 裸样式。 */
-@source '../../node_modules/streamdown/dist';
 /* 从 assistant-ui 官方 registry 拷进来的那批组件也要显式登记:实测(2026-09-05,真机探针带阴阳对照)
    只在这批文件里出现的类(mb-14 / pt-4 / mt-auto / text-base)一个都没生成,而别处也在用的类(flex /
    gap-4)照常 —— 也就是说这个目录压根没进扫描面。症状极具欺骗性:布局"半对",输入框钉不住底、
@@ -36,7 +33,7 @@
  * Tailwind v4 对 @theme 里没有的 color key **静默丢掉整条 utility**，不报错、不警告，
  * 结果就是 `bg-card` 写了等于没写（#2319 实翻过一次）。
  *
- * 原来只桥了 7 个（为 Streamdown 加的），shadcn 标准 19 个里有 12 个是哑的。既然
+ * 原来只桥了 7 个，shadcn 标准 19 个里有 12 个是哑的。既然
  * 咕咕的目标栈是 base-ui + shadcn/ui + tailwind，这里补全，粘过来的 shadcn 组件才能直接用。
  *
  * 两处映射不是字面对应，特此说明：
@@ -44,16 +41,6 @@
  *              gugu 的 --primary 是品牌色 #fff/#000，直接映过去会让每个高亮项变成白块。
  *              所以映到 --hover。要品牌色请用 primary。
  *   input   —— shadcn 里这是输入框**边框**色（border-input），不是背景，映到 --border-color。
- *   sidebar —— shadcn 的 sidebar 家族色，但这里**不是给导航侧栏用的**：Streamdown 2.5.0 拿它当
- *              「代码块 / 表格 / mermaid 的外框垫层」（dist 里 9 处：bg-sidebar ×3、border-sidebar ×2、
- *              bg-sidebar/80 ×2、bg-sidebar/70 ×2）。容器结构是外框 `bg-sidebar p-2` 包着内胆
- *              `bg-background p-4`，所以这个色是气泡与代码正文之间那一圈 8px 的垫子。
- *              选 --muted 而不是同名的 --sidebar：--sidebar（暗 #15171e）比气泡（#1c1e26/#1b2230）**暗**，
- *              垫层会陷进气泡里；--muted（暗 #1f2128）正好比气泡高一档，垫层浮起、内胆 --bg 下沉，
- *              读作「浮起的框 + 凹陷的代码井」。且 Streamdown 的行内代码与表头本来就用 bg-muted，
- *              映到 --muted 让行内代码与围栏代码落在同一表面家族。
- *              ⚠️ 只补 --color-sidebar 一个：shadcn 的 sidebar-foreground/-primary/-accent/-border/-ring
- *              目前无人消费，补了也无从验证；真有人用了会被 streamdownThemeKeys 那条守卫照出来。
  *
  * 必须是 inline：工具类直接写 var(--bg)，在用到它的元素上解析。不 inline 时 bg-background 读的是
  * :root 上算好的 --color-background，局部换主题的子树（浏览器网页区固定浅色）里底色、字色就还是外层主题的。
@@ -78,7 +65,6 @@
   --color-border: var(--border);
   --color-input: var(--border-color);
   --color-ring: var(--primary);
-  --color-sidebar: var(--muted);
   /* @@@live-accent (Refs #6104) — design.md 的唯一 accent(streaming / running / connected /
      currently selected)。会话页那张 @theme 早就登记了这两档,主 app 这张没有 ⇒ 主 app 里只能写
      `text-[var(--live)]` 这种任意值。登记之后两边都是 `text-live` / `bg-live-soft`,
@@ -216,21 +202,10 @@
    ❌ 让层铺满整窗、靠 z 压在标题栏下面:这些层都退订了拖拽(window-no-drag-region),而 Electron 的拖拽区
    按文档顺序做矩形相减 —— 盒子一铺过标题栏行,就把行的拖拽区减掉,模态开着时窗口拖不动。
    `:root` 抬一级权重:.pswp 自带 `top:0; height:100%`,两份 CSS 在产物里谁先谁后不固定(见 imagePreview.css)。 */
-:root :is(.gg-window-layer, .pswp, [data-streamdown='table-fullscreen']) {
+:root :is(.gg-window-layer, .pswp) {
   position: fixed;
   inset: var(--window-titlebar-height) 0 0 0;
   height: auto;
-}
-
-/* @@@streamdown-fullscreen (#6699) — Streamdown 表格「全屏」是唯一不经咕咕浮层原语的全窗口层:它自己
-   `createPortal` 到 body,写死 `fixed inset-0 z-50`,也不退订拖拽。于是 Windows 上它从窗口顶沿铺起、
-   又低于标题栏行(--z-chrome),顶上那排「复制 / 下载 / ×」整个钻到标题栏底下,× 正压在窗口关闭钮下面,
-   只剩 Esc 能退;Linux 上浮动的窗口按钮压着它;mac 上那一排落在会话页顶栏的拖拽带里,点击被拖窗口吞掉。
-   几何归上面 @@@window-layer 那条;这里用它自己的样式钩子补上咕咕其余的约定:进模态那一档、整块退订拖拽
-   (同 ui/Sheet)。不分层 ⇒ 压过它的 z-50(@layer utilities)。 */
-[data-streamdown='table-fullscreen'] {
-  z-index: var(--z-modal);
-  -webkit-app-region: no-drag;
 }
 
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this

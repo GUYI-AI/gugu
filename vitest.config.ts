@@ -469,8 +469,7 @@ export default defineConfig({
             // #6544 确认框几何判据挂真 Dialog + Checkbox(ConfirmActionDialog 的页脚)。
             '@base-ui/react/dialog',
             '@base-ui/react/checkbox',
-            // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:Streamdown 本身 + 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
-            'streamdown',
+            // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
             '@base-ui/react/menubar',
             '@base-ui/react/combobox',
             '@base-ui/react/menu',

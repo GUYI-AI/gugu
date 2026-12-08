@@ -8,7 +8,7 @@ export interface FileTextRange {
 }
 
 function codeRow(node: Text): Element | null {
-  const code = node.parentElement?.closest('[data-streamdown="code-block-body"] code')
+  const code = node.parentElement?.closest('[data-md="code-block-body"] code')
   if (!code) return null
   let row = node.parentElement
   while (row && row.parentElement !== code) row = row.parentElement

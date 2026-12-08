@@ -14,7 +14,7 @@ const TEXT = 'A bubble long enough to wrap onto more lines when its column gets 
 // The shape MessageList + MessageBubble give a row: the real MessageRow (avatar track + body), and in its body the avatar slot
 // beside the message column, which holds the bubble. A laid-out row's body is content-visibility:auto (tokens.css); the avatar
 // track is outside it (@@@avatar-track). groupSize rows per group; the last row of each group is its tail, with the track.
-// codeBlockRow: that row's bubble also holds what streamdown renders for a fenced code block (content-visibility:auto inline),
+// codeBlockRow: that row's bubble also holds what Markdown renders for a fenced code block (content-visibility:auto inline),
 // below a tall paragraph, so the bubble is in view while the code block is not.
 // mine: the avatar slot after the column, as an own message draws it. scale: the list inside an ancestor's transform (a
 // popup scaling in as it opens).
@@ -30,7 +30,7 @@ function Scene({ rows, groupSize = 2, codeBlockRow, mine, scale }: { rows: numbe
           {!mine && avatar(index)}
           <div data-message-bubble-column="" style={{ flex: 1, minWidth: 0 }}><div data-message-bubble-row="">{TEXT}{index === codeBlockRow && <>
             <div style={{ height: 4000 }} />
-            <div data-streamdown="code-block" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}><pre data-code="">{'const x = 1\n'.repeat(8)}</pre></div>
+            <div data-md="code-block" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}><pre data-code="">{'const x = 1\n'.repeat(8)}</pre></div>
           </>}</div></div>
           {mine && avatar(index)}
         </div>

@@ -74,7 +74,7 @@ describe('chat markdown rich rendering', () => {
 
   it('gives a chat code block its copy button, as a document has', async () => {
     await draw('```ts\nconst copied = 1\n```')
-    expect(container.querySelector('[data-streamdown="code-block"] [data-streamdown="code-block-copy-button"]')).not.toBeNull()
+    expect(container.querySelector('[data-md="code-block"] [data-md="code-block-copy-button"]')).not.toBeNull()
   })
 
   it('keeps an ```html fence as code', async () => {
@@ -89,10 +89,10 @@ describe('chat markdown rich rendering', () => {
     expect(container.querySelectorAll('.gg-md-link-icon')).toHaveLength(2)
   })
 
-  it('fades letters in only while the text is streaming', async () => {
+  it('fades words in only while the text is streaming', async () => {
     await draw('hello there', true)
-    expect(container.querySelectorAll('[data-sd-animate]').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('.gg-md-fresh').length).toBeGreaterThan(0)
     await draw('hello there')
-    expect(container.querySelectorAll('[data-sd-animate]')).toHaveLength(0)
+    expect(container.querySelectorAll('.gg-md-fresh')).toHaveLength(0)
   })
 })

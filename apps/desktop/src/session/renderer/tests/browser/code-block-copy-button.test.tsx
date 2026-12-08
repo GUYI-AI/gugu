@@ -31,20 +31,20 @@ const crosses = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right
 
 it('keeps the copy button off every code line of a chat bubble', async () => {
   const host = bubble('Copy this:\n```python\nprint("hello from code-copy")\ntotal = sum(range(10))\n```');
-  await until('the code block and its copy button are drawn', () => host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span').length === 2 && host.querySelector('[data-streamdown="code-block-copy-button"]') !== null);
-  const button = host.querySelector('[data-streamdown="code-block-copy-button"]')!.getBoundingClientRect();
-  for (const line of host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span')) {
+  await until('the code block and its copy button are drawn', () => host.querySelectorAll('[data-md="code-block-body"] pre code > span').length === 2 && host.querySelector('[data-md="code-block-copy-button"]') !== null);
+  const button = host.querySelector('[data-md="code-block-copy-button"]')!.getBoundingClientRect();
+  for (const line of host.querySelectorAll('[data-md="code-block-body"] pre code > span')) {
     expect(crosses(button, line.getBoundingClientRect()), line.textContent ?? '').toBe(false);
   }
 });
 
 it('leaves a one-word block its language beside the button', async () => {
   const host = bubble('```bash\nls\n```');
-  await until('the code block and its copy button are drawn', () => host.querySelector('[data-streamdown="code-block-copy-button"]') !== null);
-  const header = host.querySelector('[data-streamdown="code-block-header"]')!;
+  await until('the code block and its copy button are drawn', () => host.querySelector('[data-md="code-block-copy-button"]') !== null);
+  const header = host.querySelector('[data-md="code-block-header"]')!;
   const label = document.createRange();
   label.selectNodeContents(header);
-  const button = host.querySelector('[data-streamdown="code-block-copy-button"]')!.getBoundingClientRect();
+  const button = host.querySelector('[data-md="code-block-copy-button"]')!.getBoundingClientRect();
   expect(header.textContent).toContain('bash');
   expect(crosses(button, label.getBoundingClientRect())).toBe(false);
 });
