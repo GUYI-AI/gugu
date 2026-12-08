@@ -498,8 +498,8 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 /* 实时同步 / 未应用 is read whole: the name is cut before it, down to 3em (design review 12-05). */
 .doc-actions > .status.sync { flex: none; max-width: none; margin-left: 0; }
 .doc-actions > .status.sync:empty { display: none; }
-/* 未应用 stands as far from Discard as Discard from Apply: the margin tops up the actions pill's 2px gap (@@@doc-pills). */
-body.json-dirty .doc-actions > .status.sync { margin-inline-end: calc(var(--em-spacing-sm) - 2px); }
+/* 未应用 stands as far from Discard as Discard from Apply. */
+body.json-dirty .doc-actions > .status.sync { margin-inline-end: calc(var(--em-spacing-sm) - 4px); }
 .doc-actions .peers { max-width: 64px; padding: 0; }
 .doc-actions .doc-info, body[data-mode='preview'] .doc-actions .doc-info { flex: 0 1 auto; width: auto; max-width: 24em; margin: 0; padding: 0; overflow: hidden; }
 .doc-info > .sources { flex: none; flex-wrap: nowrap; }
@@ -543,25 +543,3 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 /* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
 .doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }
-
-/* @@@doc-pills (FOLDER-66) — the open file's head is two pills over the page, beside the conversation and in the host's
-   full view alike: where the file is (back, path, name) on the left, what to do with it (mode, status, ⋯) on the right.
-   No line under them; the page reads from the top. The giving way above (back's words, the path's 「…」, who and when)
-   happens inside the pills. */
-.doc-head { height: auto; padding: 12px 12px 6px; gap: 8px; border-bottom: 0; }
-.doc-where, .doc-actions {
-  height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 0 5px;
-  border: 1px solid var(--em-border); border-radius: 17px; background: var(--em-background); box-shadow: var(--em-shadow-lift);
-}
-/* Only the place gives way; the actions pill keeps the flex of the head rules above (none in a narrow pane), so Apply and ⋯ stay in. */
-.doc-where { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.doc-where .doc-title { flex: 0 1 auto; padding-inline: 2px 6px; color: var(--em-foreground); font-weight: 600; }
-.doc-actions { margin-inline-start: auto; }
-.doc-actions > .status { margin-left: 0; }
-.modes > button, .more-toggle { width: 26px; height: 26px; line-height: 24px; border-color: transparent; border-radius: 13px; }
-/* What the host draws over the page (`layout.cover`, its full view): the exit in the top-right corner, the conversation's composer
-   along the bottom. The pills and the list's toolbar stop short of that corner; the page and the list end above the composer. */
-.doc-head { padding-inline-end: calc(12px + var(--cover-right, 0px)); }
-.files-toolbar { padding-inline-end: calc(8px + var(--cover-right, 0px)); }
-.doc, .files { padding-bottom: var(--cover-bottom, 0px); box-sizing: border-box; }
-.banner[data-kind='notice'] { bottom: calc(var(--em-spacing-lg) + var(--cover-bottom, 0px)); }

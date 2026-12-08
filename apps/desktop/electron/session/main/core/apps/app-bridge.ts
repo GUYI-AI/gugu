@@ -884,8 +884,7 @@ function sameSurfaceLayout(previous: ExtensionSurfaceMetrics, metrics: Extension
     previous.width === metrics.width &&
     previous.height === metrics.height &&
     previous.x === metrics.x && previous.y === metrics.y &&
-    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]) &&
-    (['top', 'right', 'bottom'] as const).every(key => previous.cover?.[key] === metrics.cover?.[key]);
+    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]);
 }
 
 function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
