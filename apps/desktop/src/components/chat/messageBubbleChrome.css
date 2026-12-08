@@ -114,3 +114,11 @@
   /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
   .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }
+
+/* The corner badge is outside the bubble's flow. IconButton supplies its phone touch target and keyboard focus. */
+[data-message-bubble-row] .gg-message-star {
+  width: 20px;
+  height: 20px;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}
