@@ -1300,13 +1300,7 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
-.mk-rail-scope { height: var(--control-h-md); flex: none; }
-.mk-rail-scope > [data-slot='toggle-group'] { width: 100%; }
-.mk-rail-scope [data-slot='toggle-group-item'] { flex: 1; }
 .mk-rail-list { display: flex; min-height: 0; flex-direction: column; gap: var(--spacing-md); }
-.mk-rail-kinds { flex: none; }
-.mk-rail-kinds > [data-slot='toggle-group'] { width: 100%; }
-.mk-rail-kinds [data-slot='toggle-group-item'] { flex: 1; }
 .mk-rail-group { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
 .mk-rail-title {
   padding-inline: var(--spacing-sm);
@@ -1314,7 +1308,7 @@ button.mk-name:focus-visible:not([data-pointer-focus]) {
   color: var(--text-secondary);
   font-size: var(--font-caption);
 }
-/* One row for both lists: a market's categories and the Installed page's devices. */
+/* One row for every list in the rail: Market/Installed, Experts/Teams, a market's categories, the devices. */
 .mk-rail-row {
   display: flex;
   width: 100%;
