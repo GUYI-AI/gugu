@@ -13,7 +13,6 @@ import { fullscreenCover, tabFullscreen } from './tab-fullscreen';
 import { WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
 import { useChatWorkspaceDivider } from './use-chat-workspace-divider';
 import { TrackCut } from './pane-track-cut';
-import { ChatWorkspaceDropZones } from './chat-workspace-drop-zones';
 import { ChatWorkspaceChrome, type ChatWorkspaceChromeProps } from './chat-workspace-chrome';
 import { FullViewComposerContext } from './full-view-composer';
 
@@ -136,7 +135,6 @@ export const PaneTreeView = observer(function PaneTreeView({ layout, renderPane,
             </FullViewComposerContext.Provider>
           </RetainedTabContent>, hostOf(paneId), paneId);
         })}
-        {draggingChatTool && layout.chatWorkspaceMode === 'full' && <ChatWorkspaceDropZones layout={layout} tabId={String(active.id)} />}
       </div>
     </div>
   </PaneDimensionProvider>;

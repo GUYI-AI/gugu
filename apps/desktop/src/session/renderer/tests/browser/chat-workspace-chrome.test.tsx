@@ -458,47 +458,6 @@ async function mouse(type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', x: n
   });
 }
 
-it('previews and drops the whole tool group on both sides and leaves it full if canceled', async () => {
-  const { inside, mode, workspace, chat, tool } = await mountWorkspace();
-  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
-  await mode('split');
-  await act(() => { workspace.open('tool', { id: 'another' }, { from: null, intent: 'newTab' }); });
-  const before = workspace.chatWorkspacePanes!.tools!.pane.tabOrder.slice();
-
-  for (const [side, targetX, shouldCancel] of [['left', 90, false], ['right', 710, false], ['left', 90, true]] as const) {
-    await userEvent.click(page.getByRole('button', { name: '进入完整视图' }));
-    await until(`full view is ready for the ${side} drag (cancel: ${shouldCancel})`, () => workspace.chatWorkspaceMode === 'full');
-    const byId = side === 'left' ? before[0] : before[1];
-    const chip = inside(`[data-chat-workspace-header] [data-tabid="${byId}"]`)!;
-    const box = chip.getBoundingClientRect();
-    const startX = box.left + 20;
-    const startY = box.top + box.height / 2;
-    await mouse('mouseMoved', startX, startY);
-    await mouse('mousePressed', startX, startY, true);
-    await mouse('mouseMoved', startX, startY + 18, true);
-    await until('the tab keeps a drag position in the toolbar', () => !!inside('[data-tab-dragging]'));
-    await mouse('mouseMoved', targetX, 144, true);
-    await until(`the ${side} group landing is previewed`, () => !!inside(`[data-chat-tool-drop-preview="${side}"]`));
-    expect(workspace.chatWorkspaceMode).toBe('full');
-    if (shouldCancel) {
-      await userEvent.keyboard('{Escape}');
-      await until('cancel clears the active tab drag and group landing preview', () => !inside('[data-tab-dragging]') && !inside('[data-chat-tool-drop-preview]'));
-      await mouse('mouseReleased', targetX, 144);
-      await mode('full');
-      continue;
-    }
-    await mouse('mouseReleased', targetX, 144);
-    await mode('split');
-    const left = (el: HTMLElement | null) => el?.getBoundingClientRect().left ?? 0;
-    await until(`both panes occupy their ${side} drop positions`, () => side === 'left' ? left(tool()) < left(chat()) : left(tool()) > left(chat()));
-    expect(workspace.chatToolSide).toBe(side);
-    expect(workspace.chatWorkspacePanes!.tools!.pane.tabOrder).toEqual(before);
-    expect(workspace.chatWorkspacePanes!.tools!.pane.resolvedActiveTabId).toBe(byId);
-    await until('the tab overlay finishes landing', () => !inside('[data-tab-dragging]') && !inside('.cursor-grabbing'));
-  }
-  expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
-});
-
 it('moves the tool group from the tab menu and still lets two tools pair', async () => {
   const { mode, workspace, inside } = await mountWorkspace();
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
