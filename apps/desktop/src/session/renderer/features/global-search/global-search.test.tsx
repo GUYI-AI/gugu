@@ -29,6 +29,7 @@ import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
+import { noteOs } from '@/lib/connection/connectionOwner'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
 vi.mock('@/lib/guguLinks', () => ({
@@ -74,8 +75,9 @@ let host: HTMLDivElement
 let root: Root
 let closed = 0
 function setNetwork(online: boolean) {
+  // The OS network state reaches the connection owner the way connectionSignals feeds it (no entry runs here).
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
-  window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  noteOs(online)
   onlineManager.setOnline(online)
 }
 // Synthetic identity only: no token, network, real account or profile.
