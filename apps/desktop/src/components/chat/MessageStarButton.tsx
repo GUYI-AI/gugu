@@ -19,7 +19,7 @@ export function MessageStarButton({ message, mine }: Props) {
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger render={<IconButton size="sm" shape="pill" data-testid="message-star" aria-label={t('message.actions.starMenu')}
         className={`gg-message-star absolute -top-1 z-[1] shadow-sm ${mine ? '-left-1' : '-right-1'}`}>
-        <StarFilled aria-hidden className="text-amber-600 dark:text-amber-400" />
+        <StarFilled aria-hidden className="text-[var(--warn-fg)]" />
       </IconButton>} />
       <DropdownMenu.Content>
         <MenuItem icon={<Search size={15} />} data-testid="message-star-find" onClick={() => searchStarredMessage(message)}>{t('message.actions.findInSearch')}</MenuItem>
