@@ -42,7 +42,7 @@ export interface TerminalTabResourceView extends TabResource {
   readonly session: PtySession | null;
   /** 它那一组终端已经读到了(没有这条 = 它已被移除)。 */
   readonly isLoaded: boolean;
-  /** 开不出来时的那一句;开着 / 在开 = null。 */
+  /** 开不出来时的那一句(别的机器上的终端);其余 = null。 */
   readonly failure: string | null;
   retry(): void;
   /** 那头 exit 了:正常退出(人敲了 exit)= 结束,连同记录带走页签;异常退出由宿主重启。 */

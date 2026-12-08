@@ -1,4 +1,7 @@
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { closeLiveWindowConversation } from '../../live-window/use-live-window-conversation';
+import { toast } from '@renderer/lib/hooks/use-toast';
+import { messageForUser } from '@/lib/userFacingError';
 import type { ILifecycle } from '@gugu/session-shared';
 import { makeAutoObservable, observable, reaction, runInAction, when } from 'mobx';
 import { DefaultSessionSeeder } from '@renderer/features/sessions/default-session-seeder';
@@ -506,10 +509,12 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       ? this.paneLayout.open('terminal', { terminalId: id }, { from, intent: 'navigate', inPlace: true })
       : this.paneLayout.openBeside('terminal', { terminalId: id }, askedIn);
     if (!tab) return terminals.deleteTerminal(id);
-    // A shell that would not start stays a tab saying why, with 再试一次 (TerminalManagerStore.failure).
     return created.then(
       () => undefined,
-      (error: unknown) => log.error('Failed to create terminal:', error)
+      (error: unknown) => {
+        log.error('Failed to create terminal:', error);
+        toast({ title: translateSessionMessage('terminal.createFailed'), description: messageForUser(error), tier: 'error' });
+      }
     );
   }
 }

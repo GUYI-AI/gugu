@@ -3,7 +3,9 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { machineReachLabel } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
 import { directToolsUnavailableText, remoteWorkspaceTools } from '@renderer/features/remote-hosts/workspace/remote-workspace-routing';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
+import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { messageForUser } from '@/lib/userFacingError';
 import type { FolderTerminalOffer } from '@shared/extensions/host-actions';
 import { terminalRegistry, type TerminalFolder } from '../stores/terminal-registry';
 
@@ -29,5 +31,13 @@ export function openFolderTerminal(tabId: string, folder: TerminalFolder, name: 
   const terminals = terminalRegistry.folder(folder);
   const { id, created } = terminals.createTerminal({ id: crypto.randomUUID(), projectId: terminals.projectId, sessionId: terminals.sessionId, name });
   source.pane.open('terminal', { terminalId: id, folder }, { from: source.tabId, intent: 'newTab' });
-  created.catch(() => undefined);
+  // A shell that would not start is said as a session's terminal says it (the store drops its tab). A machine whose Gugu
+  // predates group-folder terminals answers the folder as a session it has not mounted: said by name, as its notice does.
+  created.catch((error: unknown) => {
+    const tooOld = folder.deviceId && error instanceof Error && error.message.includes('Session not mounted');
+    const description = tooOld
+      ? translateSessionMessage('remoteHost.notice.serverTooOld', { device: remoteHostsStore.device(folder.deviceId!)?.label ?? folder.deviceId! })
+      : messageForUser(error);
+    toast({ title: translateSessionMessage('terminal.createFailed'), description, tier: 'error' });
+  });
 }

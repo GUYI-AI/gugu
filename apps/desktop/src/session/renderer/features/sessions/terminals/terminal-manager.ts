@@ -5,13 +5,9 @@ import { makeFileLinkHandlers } from '@renderer/features/sessions/stores/open-fi
 import { rpc } from '@renderer/lib/ipc';
 import { PtySession } from '@renderer/lib/pty/pty-session';
 import { Resource } from '@renderer/lib/stores/resource';
-import { messageForUser } from '@/lib/account/userFacingError';
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { machineRegistry } from '@renderer/lib/machine-routing';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
-import { folderTerminalChat, type CreateTerminalParams, type Terminal } from '@shared/core/terminals/terminals';
+import { type CreateTerminalParams, type Terminal } from '@shared/core/terminals/terminals';
 import { nextTerminalName } from './terminal-tabs';
 
 export class TerminalManagerStore implements IDisposable {
@@ -23,8 +19,6 @@ export class TerminalManagerStore implements IDisposable {
   terminals = observable.map<string, TerminalStore>();
   /** Session layer keyed by terminal id — created alongside data, connected lazily. */
   sessions = observable.map<string, PtySession>();
-  /** Terminals whose shell would not start: why (the tab says it, with 再试一次), and what to start again. */
-  private readonly failures = observable.map<string, { text: string; params: CreateTerminalParams }>();
   private readonly _disposeReaction: () => void;
   /** New terminals whose shell has not started yet: the tab is open, the record only exists here. */
   private readonly _starting = new Map<string, { gridMeasured(dims?: { cols: number; rows: number }): void; created: Promise<Terminal | undefined> }>();
@@ -66,7 +60,7 @@ export class TerminalManagerStore implements IDisposable {
           }
 
           // Remove stale entries.
-          const staleIds = Array.from(this.terminals.keys()).filter((id) => !incomingIds.has(id) && !this._starting.has(id) && !this.failures.has(id));
+          const staleIds = Array.from(this.terminals.keys()).filter((id) => !incomingIds.has(id) && !this._starting.has(id));
           for (const id of staleIds) {
             this.sessions.get(id)?.destroy();
             this.sessions.delete(id);
@@ -116,7 +110,7 @@ export class TerminalManagerStore implements IDisposable {
         runInAction(() => {
           this.sessions.get(params.id)?.destroy();
           this.sessions.delete(params.id);
-          if (this.terminals.has(params.id)) this.failures.set(params.id, { text: this.failureText(params, error), params });
+          this.terminals.delete(params.id);
         });
         throw error;
       })
@@ -125,21 +119,10 @@ export class TerminalManagerStore implements IDisposable {
       });
     this._starting.set(params.id, { gridMeasured, created });
     runInAction(() => {
-      this.failures.delete(params.id);
       this.terminals.set(params.id, new TerminalStore(optimistic));
       this.sessions.set(params.id, this.createSession(optimistic));
     });
     return { id: params.id, created };
-  }
-
-  /** Why this terminal's shell would not start (observable); null while it runs or starts. */
-  failure(terminalId: string): string | null {
-    return this.failures.get(terminalId)?.text ?? null;
-  }
-
-  retry(terminalId: string): void {
-    const failed = this.failures.get(terminalId);
-    if (failed) this.createTerminal(failed.params).created.catch(() => undefined);
   }
 
   createDefaultTerminal(shell?: TerminalShellId): { id: string; created: Promise<Terminal | undefined> } {
@@ -161,14 +144,10 @@ export class TerminalManagerStore implements IDisposable {
     const session = this.sessions.get(terminalId);
     if (!store) return;
 
-    const failed = this.failures.get(terminalId);
     runInAction(() => {
       this.terminals.delete(terminalId);
       this.sessions.delete(terminalId);
-      this.failures.delete(terminalId);
     });
-    // Its shell never started: nothing to end.
-    if (failed) return;
 
     try {
       // Closed while its shell is still starting: end it after it has started, or the delete finds nothing and the shell lives on.
@@ -226,18 +205,6 @@ export class TerminalManagerStore implements IDisposable {
       });
       throw err;
     }
-  }
-
-  /**
-   * Why no shell came. A machine whose Gugu predates group-folder terminals answers a folder's scope as it would a session it
-   * has not mounted; it is said by name, as the machine's own notice does (remoteHost.notice.serverTooOld).
-   */
-  private failureText(params: CreateTerminalParams, error: unknown): string {
-    const deviceId = machineRegistry.machineOf(params.projectId);
-    if (deviceId && folderTerminalChat(params.sessionId) && error instanceof Error && error.message.includes('Session not mounted')) {
-      return translateSessionMessage('remoteHost.notice.serverTooOld', { device: remoteHostsStore.device(deviceId)?.label ?? deviceId });
-    }
-    return messageForUser(error);
   }
 
   private createSession(terminal: Terminal): PtySession {
