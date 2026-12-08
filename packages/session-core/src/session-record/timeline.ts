@@ -734,7 +734,7 @@ class RecordTimeline implements SessionTimeline {
     };
   }
 
-  settle(input: { itemId: string; optionId: string | null; by: string }): SettleResult {
+  settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult {
     const existing = this.settlements.get(input.itemId);
     if (existing && existing.state !== 'pending') {
       // compare-and-set：谁先答谁生效，第二个端拿到已有结算而不是覆盖它。
@@ -747,7 +747,8 @@ class RecordTimeline implements SessionTimeline {
       state: 'resolved',
       optionId: input.optionId,
       resolvedBy: input.by,
-      resolvedAt: this.now()
+      resolvedAt: this.now(),
+      ...(input.note ? { note: input.note } : {})
     };
     this.putSettlement(settlement);
     this.publish();
@@ -1585,6 +1586,7 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     title: request.title,
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.tool !== undefined ? { tool: request.tool } : {}),
     ...(request.options.length > 0 ? { options: request.options } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'

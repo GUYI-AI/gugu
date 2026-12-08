@@ -294,6 +294,8 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** The requesting tool's name (`Bash`, `Edit`), for the answered record line. Absent on older hosts. */
+  tool?: string;
   subject?: PermissionSubject | null;
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
@@ -321,7 +323,29 @@ export type Settlement = {
   optionId: string | null;
   resolvedBy: string | null;
   resolvedAt: number | null;
+  /** The words the person sent with a denial (「拒绝并发送」); absent when none. */
+  note?: string;
 };
+
+/**
+ * One answered tool approval, as the timeline draws it where the request appeared (「你允许了 Bash」).
+ * Plain JSON: the timeline writes it into the host log with the turn and reads it back from there.
+ */
+export type ApprovalRecord = {
+  /** = `Settlement.itemId`. */
+  requestId: string;
+  tool: string;
+  /** The command or change, shown when the line is expanded. */
+  detail?: string;
+  outcome: 'allowed' | 'allowed-session' | 'denied' | 'answered' | 'cancelled';
+  /** The chosen option's label, for `answered` (an option that is neither allow nor deny). */
+  answer?: string;
+  /** Opaque answering end (`Settlement.resolvedBy`); absent for cancelled. */
+  answeredBy?: string;
+  note?: string;
+  at: number;
+};
+
 
 export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
 
@@ -521,6 +545,7 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  tool?: string;
   subject?: PermissionSubject | null;
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
@@ -1348,7 +1373,11 @@ export type SettlementResponse =
    * without it is refused: nobody saw what it may do). Who gets its tools is the install's own rule (InstallGrant), never
    * carried with the answer.
    */
-  | { itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string }
+  | {
+      itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string;
+      /** Words sent with a denial (「拒绝并发送」): stored on the Settlement, then sent to the agent as the next message. */
+      note?: string;
+    }
   /** 终端选择器(结算带 `questions` 的提问):每题一个答案,题序与 `Settlement.questions` 一致。 */
   | { itemId: string; kind: 'question'; answers: readonly QuestionAnswer[] }
   | { itemId: string; kind: 'question'; discuss: true }

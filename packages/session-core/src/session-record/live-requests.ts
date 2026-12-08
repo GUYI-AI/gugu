@@ -1,7 +1,7 @@
 import { changedFilePaths } from '../acp/models/file-patch';
 import { projectToolContent } from '../acp/models/tool-payload';
 import { permissionTitle, permissionDescription, type AcpPermissionRequest } from '../acp/models/permissions';
-import { type ToolCallItem } from '../acp/models/turns/tool-calls';
+import { toolCallName, type ToolCallItem } from '../acp/models/turns/tool-calls';
 import type { PendingRequest, SettlementOption } from './contract';
 
 /**
@@ -67,6 +67,7 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     kind: 'permission',
     origin: { source: 'harness-permission' },
     title,
+    ...(request.toolCall ? { tool: toolCallName(request.toolCall) } : {}),
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(detail && detail !== title ? { detail: clip(detail) } : {}),
     options

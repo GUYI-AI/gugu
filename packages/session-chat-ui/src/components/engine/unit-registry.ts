@@ -25,6 +25,7 @@ import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/ses
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def';
 import { messageFromItem, messageUnitDef } from '@session-chat/components/rows/message/message.def';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
+import { approvalRecordUnitDef } from '@session-chat/components/rows/approval-record/approval-record.def';
 import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { agentSendToUnitDef } from '@session-chat/components/rows/agent-send/agent-send.def';
 import { planFromItem, planUnitDef } from '@session-chat/components/rows/plan/plan.def';
@@ -350,6 +351,7 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
+  'approval-record': approvalRecordUnitDef as unknown as RegistryUnitDef,
   'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,
 };
