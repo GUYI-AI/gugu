@@ -183,12 +183,8 @@ const actionableOutcome: TurnOutcomeItem = {
   prompt: 'Translate README.md into English and keep the code fences intact'
 }
 
-/**
- * 宿主把收尾行**两颗**动作都接上的形状 —— 这就是被停止那一轮在生产里的真样子。
- * ⚠️ 只接 `onRestorePrompt` 时「继续」在结构上不渲染（回调即开关），于是这条契约会**平凡地绿**：
- * 它根本没量到那颗按钮。两颗一起接才是这一族里最高最宽的那一行。
- */
-const outcomeActionCommands = { onRestorePrompt: () => {}, onContinueTurn: () => {} }
+/** The host's outcome actions as production wires them: the failed row's 「取回指令」 (a stopped turn has none). */
+const outcomeActionCommands = { onRestorePrompt: () => {} }
 
 // day-separator: measure() is a constant, and the label is the only thing in the
 // row whose width depends on data. A date old enough to be rendered in the
@@ -437,49 +433,24 @@ describe('turn-outcome action containment contract', () => {
     ).toBeGreaterThan(0)
   }
 
-  it('被停止那一行：上游的「继续」「丢弃」都留在量过的高度里', async () => {
-    const { reading, read } = await readControls(actionableOutcome, [
-      'turn-outcome-continue',
-      'turn-outcome-discard'
-    ])
+  it('被停止那一行：只有一行「你已停止」，在量过的高度里，没有按钮（spec agent-dm-rendering §二，#224）', async () => {
+    const { reading, read } = await readControls(actionableOutcome, ['turn-outcome-stopped', 'turn-outcome-action', 'turn-outcome-badge'])
     expect(read.rowCount, 'the turn-outcome row is not in the DOM').toBe(1)
     expectHeightMatch('turn-outcome row (cancelled, inspected)', reading)
-    expectContained(read, reading, 'turn-outcome-continue')
-    expectContained(read, reading, 'turn-outcome-discard')
-    expect(
-      reading.spill,
-      `the cancelled lane spilled ${reading.spill}px past the row width`
-    ).toBeLessThanOrEqual(0.5)
-  })
-
-  it('被停止那一行：上游 lane 那段空白在（按钮才被顶到右边），且不画失败那条线', async () => {
-    const { read } = await readControls(actionableOutcome, [
-      'turn-outcome-spacer',
-      'turn-outcome-rule',
-      'turn-outcome-action'
-    ])
-    expect(read['turn-outcome-spacer:count'], 'the cancelled row drew no ms-auto spacer').toBe(1)
-    // 两条阴性对照：这一支就是上游那条 lane —— 既不画失败作用域的发丝线（把它停了不是失败），
-    // 也不再画本仓自家的「取回指令」（那是 error-state 那一族的控件，塞进来就是顶掉上游的设计）。
-    expect(read['turn-outcome-rule:count'], 'the cancelled row drew the failure-scope rule').toBe(0)
-    expect(
-      read['turn-outcome-action:count'],
-      'the cancelled row still draws the restore action — upstream stopped-run has Continue/Discard there'
-    ).toBe(0)
+    expect(read['turn-outcome-stopped:count'], 'the stopped line is not drawn').toBe(1)
+    expect(read['turn-outcome-action:count'], 'a stopped turn offers no action').toBe(0)
+    expect(read['turn-outcome-badge:count'], 'a stopped turn draws no badge').toBe(0)
   })
 
   it('出错那一行：「取回指令」留在量过的高度里，且那条发丝线还在', async () => {
     const { reading, read } = await readControls(bareOutcomeWithPrompt, [
       'turn-outcome-action',
-      'turn-outcome-rule',
-      'turn-outcome-continue'
+      'turn-outcome-rule'
     ])
     expect(read.rowCount, 'the turn-outcome row is not in the DOM').toBe(1)
     expectHeightMatch('turn-outcome row (error, inspected)', reading)
     expectContained(read, reading, 'turn-outcome-action')
     expect(read['turn-outcome-rule:count'], 'the error row lost its failure-scope rule').toBe(1)
-    // 阴性对照：「继续」只属于被停止那一支 —— 一轮已经失败的调用没有「接着往下」这回事。
-    expect(read['turn-outcome-continue:count'], 'the error row drew a continue action').toBe(0)
   })
 })
 

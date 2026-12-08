@@ -317,13 +317,13 @@ describe('what a person sees of an input, and the host head', () => {
       .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })
 
-  it('the host head is its first row still to go, stopped only under the person\'s stop', () => {
+  it('the host head is its first row still to go, going only when nothing holds it', () => {
     const view = (items: ReturnType<typeof host>[], hold: LifeView['hold']): LifeView => ({ sessionId: 's', version: 1, kind: 'dormant', stage: null,
       hold, failure: null, lastExit: null, nativeSession: null, pending: { count: items.length, items } })
     expect(hostHeadRow(view([host(1, 'm', 'accepted')], null))).toBeUndefined()
-    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', stopped: false })
-    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', stopped: true })
-    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', stopped: false })
+    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', going: true })
+    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', going: false })
+    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', going: false })
   })
 })
 
