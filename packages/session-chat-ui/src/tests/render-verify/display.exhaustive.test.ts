@@ -34,11 +34,12 @@ import type { LifeView } from '../../../../../apps/desktop/src/session/shared/co
 // ── The page's rows (flattenTier with one row per item, as folded-page.test.ts lays a conversation out) ────────────
 const segmenters = new Proxy({}, { get: (_t, kind: string) => ({ kind, segment: (item: unknown) => [unit(kind, item as never, item as never, { key: 'self' })] }) }) as Record<string, ItemSegmenter>;
 // Every fold revealed: a folded row is still on the page (建模定稿.md §三 5: folding is not disappearing).
-const ctx = (active: boolean) => ({ actor: () => null, chatName: () => null, translate, agentConversation: true, active, expanded: () => true, revealAllFolds: true,
-  isTurnProcessExpanded: () => true, pendingToolCallIds: () => new Set(), terminalSnapshot: () => null, plan: () => null, caches: {} }) as unknown as SegmentCtx;
+const ctx = (active: boolean, pending: ReadonlySet<string> = new Set()) => ({ actor: () => null, chatName: () => null, translate, agentConversation: true, active, expanded: () => true, revealAllFolds: true,
+  isTurnProcessExpanded: () => true, pendingToolCallIds: () => pending, terminalSnapshot: () => null, plan: () => null, caches: {} }) as unknown as SegmentCtx;
 
 /** One element on the page as α reads it: its id, its paragraph (agent output) or its message stage (a message). */
-type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number };
+/** `insert`: a message that is not a person's (an approval request drawn on its own, between paragraphs). */
+type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true };
 function alpha(rows: readonly RenderUnit[]): Seen[] {
   const out: Seen[] = [];
   const add = (row: RenderUnit) => {
@@ -52,6 +53,7 @@ function alpha(rows: readonly RenderUnit[]): Seen[] {
     const message = data?.kind === 'message' ? data.conversationPart !== 'head' : data?.kind === 'thinking' || /tool-call$/.test(data?.kind ?? '');
     const size = typeof data?.text === 'string' ? data.text.length : undefined;
     if (message && row.rvParagraph) out.push({ id: String(data.id ?? row.itemId), paragraph: row.rvParagraph.id, open: row.rvParagraph.open, size });
+    else if (message && data.role !== 'user') out.push({ id: String(data.id ?? row.itemId), insert: true, size });
   };
   for (const row of rows) add(row);
   return out;
@@ -67,11 +69,12 @@ const PROMPT: NormalizedEvent = { kind: 'message', role: 'user', messageId: 'u0'
 const MINE = 'and check the flaky one too';
 
 /** A letter of the alphabet: what it does to the world. */
-type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y';
+type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B';
 const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
   G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
-  F: 'my message fails', Y: 'I resend it in place (the host has it again)' };
+  F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
+  X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message' };
 /** Where my message is, as the world knows it; the stage the page must show for it (建模定稿.md §二). */
 type Mine = 'none' | 'sending' | 'host' | 'failed' | 'taken';
 const OWED: Record<Exclude<Mine, 'none'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], failed: ['failed'], taken: ['delivered'] };
@@ -82,7 +85,7 @@ const OWED: Record<Exclude<Mine, 'none'>, readonly string[]> = { sending: ['send
  * receipt), so the hand-over keeps the rows' ids (timeline.ts `handOver`); else the copy is matched by what the agent
  * numbered and the hand-over is `no-receipt`.
  */
-type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean };
+type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean };
 
 class World {
   // The runtime names its turns `<session>:<reference>`, as the timeline names the record's (`@@@turn-identity`).
@@ -99,6 +102,13 @@ class World {
   readonly cache: PendingMessageProjectionCache = new WeakMap();
   words = 0;
   readonly sentAt = Date.parse('2026-12-08T00:00:05Z');
+  /** The approval the agent waits on (P), until I answer it (Q). */
+  asking = false;
+  /** Every record op handed to the source so far: a page opened now reads exactly these (rule 10). */
+  readonly pushed: (RecordEntry | { reset: 'source_replaced' })[] = [];
+  /** How the turn ended: its record boundary at H. */
+  ending: 'turn_end' | 'turn_aborted' | 'turn_failed' = 'turn_end';
+  rewound = false;
   cut = false;
   clock = Date.parse('2026-12-08T00:00:00Z');
 
@@ -108,7 +118,11 @@ class World {
     // The record holds the prompt from the start (its own entry below), not again at H.
     this.live(PROMPT, false);
     const named = this.variant.recordNamesTurn ? this.parser.activeTurn!.id.slice(`${timelineOptions('claude').sessionId}:`.length) : 'rec-turn-0';
-    this.fed.push([{ key: 'rec:u0', at: this.clock, turn: named, event: PROMPT } as RecordEntry]);
+    this.push([{ key: 'rec:u0', at: this.clock, turn: named, event: PROMPT } as RecordEntry]);
+  }
+  private push(ops: (RecordEntry | { reset: 'source_replaced' })[]) {
+    this.pushed.push(...ops);
+    this.fed.push(ops as never);
   }
   private live(event: NormalizedEvent, toRecord = true) {
     this.clock += 1_000;
@@ -142,32 +156,75 @@ class World {
         if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
         return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: MINE, steering: true, _meta: { guguClientMessageId: 'm1' } as never });
       }
+      case 'P': {
+        this.asking = true;
+        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
+        this.timeline.syncPendingRequests([{ itemId: 't2', kind: 'permission', title, options: [] } as never]);
+        return this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'pending', parentToolCallId: null, locations: [] });
+      }
+      case 'Q': {
+        this.asking = false;
+        this.timeline.syncPendingRequests([]);
+        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
+        return this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [], outputText: 'ok' });
+      }
+      case 'X': case 'Z': {
+        this.clock += 1_000;
+        this.ending = letter === 'X' ? 'turn_aborted' : 'turn_failed';
+        this.parser.settleTurn(letter === 'X' ? { kind: 'cancelled' } : { kind: 'error' }, this.clock);
+        this.timeline.syncActiveTurn(null);
+        return;
+      }
+      case 'B': {
+        // A rewind to before my message: the record is read again without it and what followed it.
+        this.rewound = true;
+        const cut = this.pushed.findIndex((op) => 'event' in op && (op.event as { messageId?: string }).messageId === 'm1');
+        const kept = (cut < 0 ? this.pushed : this.pushed.slice(0, cut)).filter((op) => !('reset' in op));
+        this.pushed.length = 0;
+        this.push([{ reset: 'source_replaced' }, ...(kept as RecordEntry[])]);
+        return;
+      }
       case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
       case 'H': {
-        this.fed.push([...this.record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
-          { key: 'rec:end', at: this.clock, boundary: { kind: 'turn_end', stopReason: 'end_turn' } } as RecordEntry]);
+        this.push([...this.record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
+          { key: 'rec:end', at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } } as RecordEntry]);
         return;
       }
     }
   }
-  page(): Seen[] {
-    const turns = this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  /** The host's queue as it holds it now: it outlives the page (a page opened now reads it too). */
+  hostView(): LifeView {
     const items = [
       ...(this.host === 'queued' ? [{ seq: 1, messageId: 'msg:00000001-0000-4000-8000-000000000001', preview: 'question 1', text: envelope(1), kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.clock }] : []),
       // My message once the host has it: being handed to the agent, or failed (resendable in place).
       ...(this.mine === 'host' || this.mine === 'failed' ? [{ seq: 2, messageId: 'm1', preview: MINE, text: MINE, kind: 'ordinary', state: this.mine === 'host' ? 'dispatching' : 'failed',
         failure: this.mine === 'failed' ? 'send failed' : null, resendable: true, discardable: true, sentAt: this.sentAt }] : []),
     ];
-    const view = { sessionId: 'rv', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, processExited: false, nativeSession: null,
+    return { sessionId: 'rv', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, processExited: false, nativeSession: null,
       pending: { count: items.length, items } } as unknown as LifeView;
-    this.previous = projectSessionPendingDeliveries(this.previous, view, turns);
+  }
+  page(): Seen[] {
+    const turns = this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    this.previous = projectSessionPendingDeliveries(this.previous, this.hostView(), turns);
     const running = this.parser.activeTurn?.id ?? null;
     const { settled, active } = splitActiveTurn(turns, running);
     const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, this.previous, this.cache));
     // My message while it is on its way to the host: the sender's own copy (the host's row takes over once it has it).
     const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' } } as PendingPrompt : null;
     const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, settled);
-    return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(true), segmenters) : [])]);
+    const pending = new Set(this.asking ? ['t2'] : []);
+    return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
+  }
+  /** Rule 10: the page a person opens now, on what the record holds (no runtime, no host). */
+  async cold(): Promise<Seen[]> {
+    const fed = handFedSource({ harness: 'claude', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.pushed as never);
+    const opened = await createSessionTimeline(fed.source, timelineOptions('claude'));
+    const turns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    opened.dispose();
+    const { settled, active } = splitActiveTurn(turns, null);
+    const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, projectSessionPendingDeliveries([], this.hostView(), turns), new WeakMap()));
+    const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
+    return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(false), segmenters) : [])]);
   }
 }
 
@@ -219,6 +276,19 @@ function stages(now: Seen[], mine: Mine, receipted: boolean): Finding[] {
   return OWED[mine].includes(shown.stage ?? '') ? [] : [{ rule: 'message stage', detail: `my message is ${mine}: owed ${OWED[mine].join('/')}, drawn ${shown.stage}` }];
 }
 
+/** §三 3: a request for approval is a message (an insert), and so is my answer to it. */
+function approvals(now: Seen[], done: readonly Letter[]): Finding[] {
+  if (!done.includes('P')) return [];
+  const out: Finding[] = [];
+  const request = now.find((s) => s.id.endsWith(':tool:t2'));
+  if (request?.paragraph) out.push({ rule: 'R3 approval request is a message', detail: `${request.id} drawn inside ${request.paragraph}` });
+  if (done.includes('Q') && !now.some((s) => s.id.includes('approval-reply'))) out.push({ rule: 'R3 approval reply is a message', detail: 'my answer is not drawn' });
+  return out;
+}
+
+/** The rules that compare a frame with the one before it: what changes at the hand-over is rule 8's. */
+const CHANGES = /^(R1 |R7 |R2 later|closed paragraph)/;
+
 // ── Enumeration: every interleaving of the lanes, each lane in its own order ────────────────────────────────────────
 function interleavings(lanes: Letter[][]): Letter[][] {
   const out: Letter[][] = [];
@@ -259,6 +329,37 @@ const FAMILIES: Family[] = [{
   tail: ['H'],
   legal: (path) => path.indexOf('M') < path.indexOf('E'),
   variants: BOTH,
+}, {
+  name: 'approval (a permission)',
+  // The agent works, asks for a permission and waits; I answer; it goes on and ends.
+  lanes: [['T', 'K', 'P', 'Q', 'W', 'E']],
+  tail: ['H'],
+  legal: () => true,
+  variants: BOTH,
+}, {
+  name: 'approval (a plan)',
+  lanes: [['T', 'K', 'P', 'Q', 'W', 'E']],
+  tail: ['H'],
+  legal: () => true,
+  variants: BOTH.map((v) => ({ ...v, planApproval: true })),
+}, {
+  name: 'stop while I send',
+  lanes: [['T', 'W', 'w', 'X'], ['S', 'R']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('R') < path.indexOf('X'),
+  variants: BOTH,
+}, {
+  name: 'error while I send',
+  lanes: [['T', 'W', 'w', 'Z'], ['S', 'R']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('R') < path.indexOf('Z'),
+  variants: BOTH,
+}, {
+  name: 'rewind to before my message',
+  lanes: [['T', 'W', 'w', 'E'], ['S', 'R', 'M']],
+  tail: ['H', 'B'],
+  legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH,
 }];
 
 describe('render-verify: display messages × timing, exhaustive', () => {
@@ -282,15 +383,30 @@ describe('render-verify: display messages × timing, exhaustive', () => {
               console.warn(`[debug] ${letter}: ${JSON.stringify(now)}`);
               if (letter === 'H' || letter === 'E') console.warn(`[debug] turns: ${JSON.stringify((world.timeline.getSnapshot({ limit: 500 }).turns as TranscriptTurn[]).map((t) => ({ id: t.id, items: t.items.map((i) => i.id) })))}`);
             }
-            for (const s of now) if (s.stage && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
+            for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
-            for (const f of [...judge(before, now, insertedAt, step), ...stages(now, world.mine, world.receipted)].map((f) => (letter === 'H' ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
+            const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted), ...approvals(now, path.slice(0, step + 1))]
+              // A rewind is the one way what appeared may go (§三 7): what came after the rewound message.
+              .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
+            for (const f of found.map((f) => (letter === 'H' && CHANGES.test(f.rule) ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
               const string = path.slice(0, step + 1).join(' ');
               const seen = byRule.get(f.rule);
               if (!seen || string.length < seen.shortest.length) byRule.set(f.rule, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
               else seen.count += 1;
             }
             before = now;
+          }
+          // 10. A page opened now (refresh, reopen) shows what was seen live in the same order.
+          const opened = await world.cold();
+          const common = before!.filter((b) => opened.some((o) => o.id === b.id)).map((b) => b.id);
+          const coldOrder = opened.filter((o) => common.includes(o.id)).map((o) => o.id);
+          const missing = before!.filter((b) => !opened.some((o) => o.id === b.id)).map((b) => b.id);
+          for (const f of [...(common.join('|') !== coldOrder.join('|') ? [{ rule: 'R10 reopen keeps the order', detail: `live ${common.join(' < ')}; reopened ${coldOrder.join(' < ')}` }] : []),
+            ...(missing.length ? [{ rule: 'R10 reopen shows what was seen', detail: `missing on reopen: ${missing.join(', ')}` }] : [])]) {
+            const string = `${path.join(' ')} O`;
+            const seen = byRule.get(f.rule);
+            if (!seen || string.length < seen.shortest.length) byRule.set(f.rule, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
+            else seen.count += 1;
           }
           world.timeline.dispose();
         }
