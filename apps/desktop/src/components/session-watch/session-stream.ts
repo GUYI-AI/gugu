@@ -1,6 +1,7 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { Settlement } from '@gugu/session-core/session-record/contract'
 import { rendererLogger } from '@/lib/log'
+import { readLinkedPictureSizes } from '@/lib/files/linkedPictureSizes'
 import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -53,6 +54,9 @@ export function rpcErrorCode(err: unknown): string | null {
 
 const failureOf = (err: unknown): Failure => ({ message: messageForUser(err), code: rpcErrorCode(err) })
 
+let fileAccess: Promise<typeof import('@/lib/fileAccess')> | null = null
+const readFileRecord = async (itemId: string) => (await (fileAccess ??= import('@/lib/fileAccess'))).fileMetadata(itemId)
+
 /** One follow of a session's host stream, shared by every page showing it (ref-counted); writes `sessionStreams`. */
 type SessionFollow = {
   params: FollowParams
@@ -84,6 +88,18 @@ function createFollow(first: FollowParams): SessionFollow {
     return held
   }
   const caughtUp: Array<() => void> = []
+  // @@@picture-sizes-on-arrival - What the machine answers or pushes lands once the records of the pictures it links
+  // are in (`readLinkedPictureSizes`, one batch, only for pictures not known here), in the order it came: a page that
+  // waits holds up the ones after it.
+  let landing: Promise<void> = Promise.resolve()
+  let waiting = 0
+  const arrive = (value: unknown, land: () => void): void => {
+    const sizes = readLinkedPictureSizes(value, readFileRecord)
+    if (!sizes && !waiting) return land()
+    waiting++
+    landing = landing.then(() => sizes).then(land).catch((error: unknown) => timelineLog.error({ error }, 'A timeline answer failed to land'))
+      .finally(() => { waiting-- })
+  }
   const olderReads = new Map<string, Promise<TranscriptTurn[]>>()
 
   const follow: SessionFollow = {
@@ -109,11 +125,12 @@ function createFollow(first: FollowParams): SessionFollow {
       const epoch = pinned.cursor?.epoch ?? null
       const asked = `${epoch}\u0000${oldest.id}`
       const { client } = follow.params
-      const reading = olderReads.get(asked) ?? client.fetchOlder(deviceId, sessionId, oldest.id, client.pages.older, client.pages.lean).then((page) => {
-        const held = new Set(state.stream.timeline.turns.map((turn) => turn.id))
-        follow.dispatch({ kind: 'older', oldest: oldest.id, epoch, page })
-        return state.stream.timeline.turns.filter((turn) => !held.has(turn.id))
-      }).finally(() => { olderReads.delete(asked) })
+      const reading = olderReads.get(asked) ?? client.fetchOlder(deviceId, sessionId, oldest.id, client.pages.older, client.pages.lean).then((page) =>
+        new Promise<TranscriptTurn[]>((resolve) => arrive(page, () => {
+          const held = new Set(state.stream.timeline.turns.map((turn) => turn.id))
+          follow.dispatch({ kind: 'older', oldest: oldest.id, epoch, page })
+          resolve(state.stream.timeline.turns.filter((turn) => !held.has(turn.id)))
+        }))).finally(() => { olderReads.delete(asked) })
       olderReads.set(asked, reading)
       return reading
     },
@@ -123,7 +140,7 @@ function createFollow(first: FollowParams): SessionFollow {
         older: (beforeTurnId, limit) => follow.params.client.fetchOlder(deviceId, sessionId, beforeTurnId, limit),
       },
       turns: () => state.stream.timeline.turns,
-      land: (whole) => follow.dispatch({ kind: 'held', whole }),
+      land: (whole) => arrive(whole, () => follow.dispatch({ kind: 'held', whole })),
       failed: (error) => { for (const failed of [...follow.readFailed]) failed(error) },
     }),
     dispose: () => {
@@ -136,7 +153,7 @@ function createFollow(first: FollowParams): SessionFollow {
   }
 
   const answer = <T>(run: number, asked: Promise<T>, landed: (value: T) => FollowEvent, failed: 'loadFailed' | 'afterFailed') => {
-    void asked.then((value) => follow.dispatch(landed(value)), (err: unknown) => follow.dispatch({ kind: failed, run, failure: failureOf(err) }))
+    void asked.then((value) => arrive(value, () => follow.dispatch(landed(value))), (err: unknown) => arrive(null, () => follow.dispatch({ kind: failed, run, failure: failureOf(err) })))
   }
   const carryOut = (effect: Effect): void => {
     const { client } = follow.params
@@ -157,7 +174,7 @@ function createFollow(first: FollowParams): SessionFollow {
         // 先挂监听再发 subscribe:反过来的话,宿主在应答与挂监听之间推的那一批没人收。
         if (!held.listening) {
           held.listening = true
-          held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => follow.dispatch({ kind: 'pushed', run, result })))
+          held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => arrive(result, () => follow.dispatch({ kind: 'pushed', run, result }))))
           const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
           if (stopErrors) held.release.push(stopErrors)
         }

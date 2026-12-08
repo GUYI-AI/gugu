@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { connectDeliveredMessagePresentation, readFolderPictureSize } from '@renderer/lib/chat/delivered-message-presentation';
+import { connectDeliveredMessagePresentation } from '@renderer/lib/chat/delivered-message-presentation';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { readLinkedPictureSizes } from '@/lib/files/linkedPictureSizes';
 import { adoptSentFile, forgetSentFiles, holdSentFile, sentFileCopy } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 
@@ -111,7 +113,7 @@ it("does not take a folder file for the bytes this device sent, by its item alon
   } finally { forgetSentFiles(); }
 });
 
-it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following row in place as metadata arrives (%s)', async source => {
+it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following row in place; a cold picture\'s record is read with its words, for the next draw (%s)', async source => {
   const storedSize = source !== 'cold';
   const host = document.body.appendChild(document.createElement('div'));
   host.style.cssText = 'position:fixed;top:0;left:0;width:640px;height:640px';
@@ -120,7 +122,7 @@ it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following
   let release!: () => void;
   const response = new Promise<void>(resolve => { release = resolve; });
   const metadata = vi.fn(async () => { await response; return { status: 'pending' as const, sha256: null, width: 300, height: 1200 }; });
-  const context = createChatContext({ locale: () => 'en-US', folderFileSize: itemId => readFolderPictureSize(itemId, metadata, error => { throw error; }), layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  const context = createChatContext({ locale: () => 'en-US', folderFileSize: folderPictureSize, layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   const state = createChatState(context);
   const view = createChatView({ context, state, parent: host });
   dispose = () => { view.dispose(); state.dispose(); context.dispose(); host.remove(); };
@@ -133,9 +135,12 @@ it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following
   await expect.poll(frame).toBeDefined();
   const before = frame()!;
   expect(before.slice(0, 2)).toEqual(storedSize ? [70, 280] : [280, 160]);
-  expect(metadata).toHaveBeenCalledTimes(storedSize ? 0 : 1);
+  // Drawing never reads a record: the words' arrival does (`readLinkedPictureSizes`), before they are drawn.
+  expect(metadata).not.toHaveBeenCalled();
+  const read = storedSize ? null : readLinkedPictureSizes(first, metadata);
   release();
   await response;
+  await read;
   await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   expect(frame()).toEqual(before);
   expect(host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
