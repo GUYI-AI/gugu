@@ -2180,10 +2180,7 @@ async function dispatchFilePresentation(
   return undefined;
 }
 
-/**
- * 「在此目录开终端」 (API 79): one of the page's group's folders, as its context lists them (`readChatMembers`: the person's own
- * mounts, each said on this computer or not) — the machine that has it then checks it is that group's folder there.
- */
+// API 79: a folder the page's context lists; the machine that has it then checks it is that group's folder there.
 function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
   const page = thePage(caller);
   const chatId = page.resourceChat;

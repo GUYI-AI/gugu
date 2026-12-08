@@ -18,7 +18,6 @@ import { log } from '@renderer/utils/logger';
 
 interface TerminalTabState {
   terminalId: string;
-  /** 在群的这个文件夹里开的(没有就是这条会话的)。 */
   folder?: TerminalFolder;
   /** 那条连接活不过应用重启(别的机器上的终端):❌ 从快照里复活一格连着空气的终端。 */
   ephemeral?: true;
@@ -29,7 +28,6 @@ interface TerminalTabOpenArgs {
   folder?: TerminalFolder;
 }
 
-/** Where a terminal tab's terminals come from: the group folder it opened in, or its session's. */
 function terminalsOf(state: TerminalTabState, ctx: TabViewContext): WorkspaceTerminals | null {
   if (state.folder) return terminalRegistry.folder(state.folder);
   const sessionCtx = ctx as SessionTabContext;
@@ -40,7 +38,6 @@ export interface TerminalTabResourceView extends TabResource {
   readonly terminalId: string;
   readonly terminal: WorkspaceTerminalRecord | undefined;
   readonly session: PtySession | null;
-  /** 它那一组终端已经读到了(没有这条 = 它已被移除)。 */
   readonly isLoaded: boolean;
   /** 开不出来时的那一句(别的机器上的终端);其余 = null。 */
   readonly failure: string | null;

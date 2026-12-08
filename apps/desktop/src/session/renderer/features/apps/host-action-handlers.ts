@@ -253,7 +253,6 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     if (listed || typeof deviceId !== 'string') return listed;
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
   },
-  /** `files.terminalOffer`: whether a group folder on that machine can open a terminal now. Imported when asked, as above. */
   [APP_FOLDER_TERMINAL_OFFER_METHOD]: async (params: unknown) => {
     const deviceId = (params as { deviceId?: unknown } | null)?.deviceId;
     if (deviceId !== null && typeof deviceId !== 'string') throw new Error('Invalid folder terminal offer request');

@@ -12,7 +12,6 @@ import type { TerminalTabResourceView } from './terminal-tab-provider';
 
 export const TabContent = observer(function TerminalTabContent({ host, ctx }: TabContentProps) {
   const { translate } = useSessionMessages();
-  // In a chat's strip: a terminal opened in one of the group's folders, on this person's screen only.
   const chatId = ctx.place?.kind === 'chat' ? ctx.place.chatId : null;
   const sessionCtx = ctx as SessionTabContext;
   const chrome = chatId ? undefined : workspaceBackend(sessionCtx.projectId).terminal.useChrome?.(sessionCtx);

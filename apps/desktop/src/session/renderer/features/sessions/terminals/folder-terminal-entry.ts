@@ -11,11 +11,6 @@ import type { FolderTerminalOffer } from '@shared/extensions/host-actions';
 import { workspaceReachLabel } from '../workspace-backend/workspace-surface';
 import { terminalRegistry, type TerminalFolder } from '../stores/terminal-registry';
 
-/**
- * Whether the group folder page offers 「在此目录开终端」 for a folder on `deviceId` (null: this computer). Not at all while
- * the terminal switch (设置 → 通用 → 终端) is off, as every terminal entry; for another machine, the same reading a session's
- * workspace there gets (`workspaceReachLabel`, then `remoteWorkspaceTools`) and, when it cannot, the same reason said.
- */
 export async function folderTerminalOffer(deviceId: string | null): Promise<FolderTerminalOffer> {
   if ((await fetchAppSettingValue('terminal')).enabled !== true) return null;
   if (!deviceId) return { ok: true };
@@ -26,15 +21,13 @@ export async function folderTerminalOffer(deviceId: string | null): Promise<Fold
   return { ok: true };
 }
 
-/** The folder page that asked (`tabId`, its slot): the terminal opens beside it, in that chat's strip, named for the folder. */
 export function openFolderTerminal(tabId: string, folder: TerminalFolder, name: string): void {
   const source = chatPageOrigin(tabId);
   if (!source) throw new Error('This chat page is no longer open');
   const terminals = terminalRegistry.folder(folder);
   const { id, created } = terminals.createTerminal({ id: crypto.randomUUID(), projectId: terminals.projectId, sessionId: terminals.sessionId, name });
   source.pane.open('terminal', { terminalId: id, folder }, { from: source.tabId, intent: 'newTab' });
-  // A shell that would not start is said as a session's terminal says it (the store drops its tab). A machine whose Gugu
-  // predates group-folder terminals answers the folder as a session it has not mounted: said by name, as its notice does.
+  // An older Gugu answers a folder scope as a session it has not mounted: say that machine is too old.
   created.catch((error: unknown) => {
     const tooOld = folder.deviceId && error instanceof Error && error.message.includes('Session not mounted');
     const description = tooOld

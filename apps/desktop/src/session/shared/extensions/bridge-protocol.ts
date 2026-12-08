@@ -223,9 +223,7 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // view: its exit in the top-right corner, the conversation's composer along the bottom). An older host sends none.
 // 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
 // on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
-// 79 (folder-terminals): `files.terminalOffer({ workspace })` says whether a group folder (`ctx.chat.folders[].workspace`)
-// can open a terminal now — null: not offered (the terminal switch is off), `{ ok: false, reason }` when its machine cannot —
-// and `files.openTerminal({ workspace })` opens one beside the page, on that machine. An older host has neither.
+// 79 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
 export const EXTENSION_API_VERSION = 79;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
@@ -1122,10 +1120,6 @@ export const BRIDGE_VERBS = {
   /** 「用 VS Code 打开」: the programs of this computer a file can be opened in, and opening it in one. */
   filesOpenInApps: { needs: 'files:read', only: 'page' },
   filesOpenIn: { needs: 'files:read', gesture: true, only: 'page' },
-  /**
-   * 「在此目录开终端」 (API 79): whether one of the page's group's folders can open a terminal now, and opening one beside the
-   * page — on the machine that has the folder, shown only to this person.
-   */
   filesTerminalOffer: { needs: 'files:read', only: 'page' },
   filesOpenTerminal: { needs: 'files:read', gesture: true, only: 'page' },
   /** A `files.download` under way stopped: what it had saved goes. */

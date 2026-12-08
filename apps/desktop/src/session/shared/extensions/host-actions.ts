@@ -58,10 +58,6 @@ export type AppHostAction =
   | { kind: 'setTabBadge'; badge: number | string | null }
   | { kind: 'setTabDirty'; tabId: string; dirty: boolean; webContentsId: number }
   | { kind: 'openBrowserTab'; url: string }
-  /**
-   * `files.openTerminal` (API 79): a terminal in a group's folder, beside the folder page, in its chat's strip. `chatId` the
-   * group the folder is mounted on (the page's own chat), `deviceId` the machine that has it (null: this computer).
-   */
   | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
   | { kind: 'reportError'; message: string }
   /** The page loaded another document (a reload, another of the App's pages): what the old one said about itself goes. */
@@ -125,12 +121,8 @@ export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
 /** #7158 Main asks the window which project its task list has a session under: `{ sessionId }` → the project id, or null. */
 export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
 
-/**
- * `files.terminalOffer` (API 79): main asks the window whether a group folder on `{ deviceId }` (null: this computer) can open a
- * terminal now → `FolderTerminalOffer`.
- */
 export const APP_FOLDER_TERMINAL_OFFER_METHOD = 'extensions.folderTerminalOffer';
-/** null: not offered at all (the terminal switch is off); else whether it opens now, and why not when it cannot. */
+/** null: not offered (the terminal switch is off). */
 export type FolderTerminalOffer = { ok: true } | { ok: false; reason: string } | null;
 
 /**

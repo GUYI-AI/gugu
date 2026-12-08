@@ -26,7 +26,6 @@ export async function createTerminal(params: CreateTerminalParams): Promise<Term
   const scope = await resolveTerminalScope(params.sessionId);
   const shell = await resolveCreateTerminalShell(params, scope.provider.kind);
   if (scope.open) {
-    // A group folder's terminal: no row, the open ones are its record (terminal-scope.ts).
     const terminal: Terminal = { id: terminalId, projectId: params.projectId, sessionId: params.sessionId, name: params.name, shellId: shell };
     await scope.provider.spawnTerminal(terminal, initialSize, { shell });
     scope.open.set(terminalId, terminal);

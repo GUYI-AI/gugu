@@ -6,14 +6,9 @@ import { otherMachines } from '../sessions/session-family';
 import { LocalTerminalProvider } from './impl/local-terminal-provider';
 import type { TerminalProvider } from './terminal-provider';
 
-/**
- * A group folder's terminals on this machine: the provider that runs them in that folder, and the ones open. They have no
- * row (a terminal row belongs to a session), so these are their record: they last while this machine's Gugu runs and a
- * window that comes back — a restarted desktop — finds them still there; closing the tab ends one.
- */
+// No row (terminals.session_id references sessions): the open ones are the record; they outlive a desktop restart.
 const folders = new Map<string, { provider: LocalTerminalProvider; open: Map<string, Terminal> }>();
 
-/** Where a terminal's shell runs: its session's workspace, or one of a group's folders here (folderTerminalScope). */
 export async function resolveTerminalScope(sessionId: string): Promise<{ provider: TerminalProvider; open?: Map<string, Terminal> }> {
   const session = resolveSession('', sessionId);
   if (session) return { provider: session.terminals };
@@ -28,7 +23,6 @@ export async function resolveTerminalScope(sessionId: string): Promise<{ provide
   return folders.get(sessionId)!;
 }
 
-/** The terminals open in a group folder here (empty for a session's id: its rows say). */
 export function folderTerminalsOpen(sessionId: string): Terminal[] {
   return [...(folders.get(sessionId)?.open.values() ?? [])];
 }
