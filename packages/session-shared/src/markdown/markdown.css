@@ -5,9 +5,9 @@
  * #7333 视觉规范:正文行高 1.5(16px 正文即 24),标题按字阶 1.5em / 1.25em / 1em(16 正文下 = 24 / 20 / 16,
  * 行高 32 / 28 / 24,h3 与正文同号靠字重),行内代码与提及 0.875em(16 正文下 = 14),代码块等宽 13。
  *
- * Unlayered on purpose: Streamdown bakes Tailwind utilities (@layer utilities) into its elements, and an
- * unlayered declaration beats every layer regardless of specificity. Every selector is scoped under
- * `.gg-md`, so nothing reaches outside a markdown body.
+ * Unlayered on purpose: an unlayered declaration beats every layer (the host's reset and Tailwind utilities)
+ * regardless of specificity. Every selector is scoped under `.gg-md`, so nothing reaches outside a markdown
+ * body; the one exception is a page opened large, which is drawn over the window (`.gg-md-page-*`).
  *
  * Text uses the host's muted colours: older Android WebViews resolve color-mix(currentColor, transparent)
  * to transparent when it supplies color itself. Rules and fills can still mix currentColor safely. */
@@ -24,6 +24,8 @@
   max-width: 100%;
   color: inherit;
   overflow-wrap: break-word;
+  /* Its markup is HTML with line breaks between blocks: a host that keeps typed newlines (a chat bubble) must not draw them. */
+  white-space: normal;
 }
 
 .gg-md--compact {
@@ -185,13 +187,11 @@
 .gg-md th { border-bottom-color: var(--md-rule); color: var(--md-muted); font-weight: 500; }
 .gg-md :is(thead, tbody, tr) { border: 0; background: transparent; }
 .gg-md tbody tr:last-child > td { border-bottom: 0; }
-.gg-md [data-streamdown='table-wrapper'] { gap: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.gg-md [data-streamdown='table-wrapper'] > div { border: 0; border-radius: 0; background: transparent; }
 .gg-md .gg-md-table-scroll { overflow-x: auto; }
-/* 宽表格右边还有内容时,右缘一道渐隐;滑到最右就消失(owner 2026-10-02)。转录(gg-md-table-scroll)与
-   聊天/手机(Streamdown 的表格滚动层)同一条规则。滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
+/* 宽表格右边还有内容时,右缘一道渐隐;滑到最右就消失(owner 2026-10-02)。各面同一个滚动盒(gg-md-table-scroll)。
+   滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
    不认 animation-timeline 的旧内核(WebView < 115)不画,与此前一样。 */
-.gg-md :is(.gg-md-table-scroll, [data-streamdown='table-wrapper'] > div) {
+.gg-md .gg-md-table-scroll {
   animation: gg-md-table-more linear both;
   animation-timeline: scroll(self inline);
 }
@@ -212,55 +212,9 @@
   line-height: var(--md-code-leading);
   white-space: pre;
 }
+/* The block's face, not the browser's own `code { font-family: monospace }`. */
+.gg-md pre code { font-family: inherit; }
 .gg-md > pre { padding: var(--md-code-pad); border-radius: 8px; background: var(--md-fill); }
-.gg-md [data-streamdown='code-block'] {
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 8px;
-  background: var(--md-fill);
-}
-/* The copy button sits in the header row beside the language, never over the code: a chat bubble is as wide as its
-   longest line, so a button floating over the body covered that line's end. The row keeps the button's height (28)
-   and, on the right, its width, so even a one-word block leaves the language readable. */
-.gg-md [data-streamdown='code-block-header'] {
-  height: auto;
-  min-height: 32px;
-  padding: 0 36px 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--md-faint);
-  /* 代码头(语言标签):代码头专用档 12/16(#7333),❌ 当通用标注 12/18 用。 */
-  font-size: calc(12px * var(--text-scale, 1));
-  line-height: calc(16px * var(--text-scale, 1));
-}
-.gg-md [data-streamdown='code-block-header'] + :not([data-streamdown='code-block-body']) { top: 2px; right: 4px; }
-.gg-md [data-streamdown='code-block-actions'] {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-}
-.gg-md [data-streamdown='code-block-body'] {
-  padding: var(--md-code-pad);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.gg-md [data-streamdown='code-block-body'] :is(pre, code) { background: transparent; }
-/* The body is the block's one scroller: Streamdown caps it (`codeBlockMaxHeight`, 400px) and scrolls it both ways.
-   A `pre` that scrolled sideways by itself put its scrollbar at the end of the code, reachable only after scrolling
-   the body to the bottom. */
-.gg-md [data-streamdown='code-block-body'] pre { overflow: visible; }
-/* Streamdown 2.5 gives a code line its `block` class only when line numbers are on. Its lines only: code painted by
-   `paintHighlight` (the transcript's runs, App pages) is one span per token with the line breaks between them. */
-.gg-md [data-streamdown='code-block-body'] pre > code > span { display: block; }
-/* Streamdown's `dark:` token colour never resolves under Gugu's theme attribute: read the dual-theme var. */
-[data-theme='dark'] .gg-md [data-streamdown='code-block-body'] span[style*='--shiki-dark'] {
-  color: var(--shiki-dark);
-}
-
 /* ── math ────────────────────────────────────────────────────────────────── */
 /* KaTeX ships `.katex-display{display:block}` unlayered; (0,2,0) wins it. Auto margins centre the formula and
    resolve to 0 when it is wider than the body, so its beginning stays in the scroll range instead of being cut.
@@ -313,21 +267,80 @@
   letter-spacing: normal;
 }
 .gg-md .gg-md-plain { white-space: pre-wrap; }
-/* A ```svg figure (session-chat-ui `svgFigure`): its viewBox is its natural size, never wider than the column. */
-.gg-md .gg-md-svg { display: block; max-width: 100%; height: auto; margin: var(--md-gap) 0; }
-.gg-md .gg-md-svg-failed { margin-top: var(--md-gap); font-size: 0.86em; color: var(--text-secondary); }
-/* A ```html-render page (HtmlRenderFrame): the frame is as tall as its page, on the message's own background. The expand
-   button shows while the page is hovered or focused, always on touch. */
-.gg-md .gg-md-html-render { position: relative; margin: var(--md-gap) 0; }
-/* The box keeps the page's height (data-height, px) while its frame is unmounted off screen, so nothing moves. */
-.gg-md .gg-md-html-render[data-height] { min-height: attr(data-height px); }
+/* ── figures: the fences that are drawn (session-chat-ui core/markdown/figures.ts) ──
+   Each is a box holding its source; the source shows only when the figure cannot be drawn. */
+.gg-md .gg-md-figure { position: relative; margin: var(--md-gap) 0; }
+/* At the body's edge a figure has no margin, as any block (the rule above outweighs `.gg-md > :first-child`). */
+.gg-md > .gg-md-figure:first-child { margin-top: 0; }
+.gg-md > .gg-md-figure:last-child { margin-bottom: 0; }
+.gg-md .gg-md-figure > pre { display: none; margin: 0; }
+.gg-md .gg-md-figure[data-failed] > pre { display: block; }
+.gg-md .gg-md-figure-note { font-size: 0.86em; color: var(--md-faint); user-select: none; }
+.gg-md .gg-md-figure[data-failed] > .gg-md-figure-note { display: block; margin-bottom: 4px; color: var(--text-error, var(--md-muted)); }
+/* A ```mermaid diagram: wide ones scroll; one that opens large (a host with a viewer) is a framed button. */
+.gg-md .gg-md-mermaid { box-sizing: border-box; overflow-x: auto; }
+.gg-md .gg-md-mermaid svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.gg-md .gg-md-mermaid[role='button'] { padding: 6px; border: 1px solid var(--md-rule); border-radius: 6px; cursor: zoom-in; }
+/* In the transcript its box is known before it is drawn: 21:9 of the row, the diagram fitted inside. */
+.gg-md.gg-md--transcript .gg-md-mermaid {
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 21 / 9; padding: 0; overflow: hidden; cursor: pointer;
+}
+/* The transcript's artifact surface (ui-visual-spec §6): where the agent's prose stops and a verbatim artifact starts
+   is one closed outline in the chat theme's border, no fill, no shadow. A diagram's frame and a code block wear it. */
+.gg-md.gg-md--transcript :is(.gg-md-mermaid, .gg-md-code) {
+  border: 1px solid var(--chat-border); border-radius: var(--chat-radius-md); background: transparent;
+}
+/* On an own-message bubble of an agent conversation the bubble inverts the page: the outline is the border token's 8%
+   strength of the bubble's own text colour, not the page's border. */
+[data-chat-root][data-agent-conversation='true'] [data-user-card] .gg-md--transcript .gg-md-code {
+  border-color: color-mix(in oklab, currentColor 8%, transparent);
+}
+.gg-md.gg-md--transcript .gg-md-mermaid:hover { border-color: var(--chat-fg-muted); }
+.gg-md.gg-md--transcript .gg-md-mermaid > pre { display: none; }
+/* The two sentences in its frame (waiting to be drawn / cannot be drawn) are chrome text, the chat theme's 14/20 (#7333). */
+.gg-md--transcript .gg-md-mermaid > .gg-md-figure-note {
+  margin: 0; pointer-events: none;
+  font-family: var(--chat-font-sans); font-size: var(--chat-type-chrome-font-size); line-height: 20px;
+  color: var(--chat-fg-passive);
+}
+.gg-md--transcript .gg-md-mermaid[data-failed] > .gg-md-figure-note { color: var(--chat-fg-error); }
+.gg-md--transcript .gg-md-mermaid-canvas { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.gg-md--transcript .gg-md-mermaid-canvas svg { width: 100%; height: 100%; }
+/* A ```svg figure (`svgFigure`): its viewBox is its natural size, never wider than the column. */
+.gg-md .gg-md-svg { display: block; max-width: 100%; height: auto; }
+.gg-md .gg-md-svg-failed { margin-bottom: 4px; font-size: 0.86em; color: var(--text-secondary); }
+/* A ```html-render page: the frame is as tall as its page, on the message's own background; the box keeps that height
+   (its min-height) while the frame is unmounted off screen, so nothing moves. A bubble's page has a width of its own
+   (HTML_RENDER_BUBBLE_WIDTH); the transcript's fills its row. Light, as its page is: the only pairing that keeps the
+   frame's canvas transparent (core/html-render/page.ts). */
+.gg-md:not(.gg-md--transcript) .gg-md-html-render { width: 300px; max-width: 100%; }
+.gg-md-page { display: block; width: 100%; border: 0; background: transparent; color-scheme: light; }
+/* The expand button shows while the page is hovered or focused, always on touch. */
 .gg-md .gg-md-html-render__expand {
   position: absolute; top: 6px; right: 6px;
-  background: var(--bg, Canvas);
+  display: flex; padding: 4px; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--md-muted); background: var(--bg, Canvas);
   opacity: 0; transition: opacity 150ms;
 }
 .gg-md .gg-md-html-render:is(:hover, :focus-within) .gg-md-html-render__expand { opacity: 1; }
 @media (pointer: coarse) { .gg-md .gg-md-html-render__expand { opacity: 1; } }
+/* The expanded page: over the whole window, on the host's modal layer and scrim (tokens.css). */
+.gg-md-page-backdrop {
+  position: fixed; inset: 0; z-index: var(--z-modal, 2000);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-overlay-modal, rgba(0, 0, 0, 0.5));
+}
+.gg-md-page-dialog {
+  position: relative; width: min(92vw, 1100px); max-height: 90vh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
+}
+.gg-md-page-close {
+  position: absolute; top: 6px; right: 6px; z-index: 1;
+  display: flex; padding: 2px; border: 0; border-radius: 4px; background: none; cursor: pointer;
+  color: inherit; opacity: 0.6;
+}
+.gg-md-page-close:hover { opacity: 1; }
 /* A web link led by its site's icon (link-icons.ts); the icon never wraps away from the first letters. One that cannot
    load, or a host with no public name, is the globe, drawn in the link's colour; so is GitHub's mark (Octicons, MIT). */
 .gg-md .gg-md-link-lead { white-space: nowrap; }
@@ -444,6 +457,8 @@
    dual-theme vars. A host page says dark with `data-theme`, an App page with `data-gugu-theme`. */
 .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-light); }
 :is([data-theme='dark'], [data-gugu-theme='dark']) .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-dark); }
+/* The transcript follows its own colour scheme (a bubble may invert the page's). */
+[data-chat-root] .gg-md--transcript pre code span[style*='--shiki-light'] { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 /* Streaming: text appended since the last paint fades in letter by letter, each at the delay its paint stamped
    (ArcMD's answer stream: 180 ms, cubic-bezier(0.33, 0, 0.67, 1)). Opacity only — the run was measured without it. */
 .gg-md .gg-md-fresh {
@@ -452,23 +467,8 @@
 @keyframes gg-md-fresh {
   from { opacity: 0; }
 }
-/* A live reply in a chat bubble (Markdown's stream animation, Streamdown's `animated`): each letter fades in at the delay
-   the plugin stamps on it. Streamdown's own sheet, keyframes renamed under our scope; list markers fade by colour. */
-.gg-md [data-sd-animate] {
-  animation: var(--sd-animation, sd-fadeIn) var(--sd-duration, 180ms) var(--sd-easing, ease) var(--sd-delay, 0ms) both;
-}
-@keyframes sd-fadeIn {
-  from { opacity: 0; }
-}
-.gg-md [data-sd-animate-marker]::marker {
-  animation: sd-markerIn var(--sd-marker-duration, 180ms) var(--sd-marker-easing, ease) var(--sd-marker-delay, 0ms) both;
-}
-@keyframes sd-markerIn {
-  from { color: transparent; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .gg-md :is(.gg-md-fresh, [data-sd-animate]),
-  .gg-md [data-sd-animate-marker]::marker { animation: none; }
+  .gg-md .gg-md-fresh { animation: none; }
 }
 
 /* ── documents (comfortable only: chat, transcript and cards keep the compact look) ──
@@ -491,6 +491,10 @@
 .gg-md--comfortable .gg-md-table-scroll th { border-bottom-color: var(--md-rule-soft); background: var(--md-fill); color: inherit; font-weight: 600; }
 .gg-md .gg-md-code { margin: 0 0 var(--md-gap); overflow: hidden; border-radius: 8px; background: var(--md-fill); }
 .gg-md .gg-md-code > pre { margin: 0; padding: 4px 14px 12px; border: 0; border-radius: 0; background: transparent; }
+/* In a bubble, a card or a document a tall block is capped and scrolls both ways inside its `pre`, so its sideways
+   scrollbar sits at the bottom of the visible box, not at the end of the code. The transcript's rows and an App page's
+   documents show the whole block, as they did. */
+.gg-md:not(.gg-md--transcript):not([data-gugu-markdown]) .gg-md-code > pre { max-height: 400px; overflow: auto; }
 .gg-md .gg-md-code-head {
   display: flex;
   align-items: center;

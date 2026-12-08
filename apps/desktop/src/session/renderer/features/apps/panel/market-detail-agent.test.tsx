@@ -84,7 +84,7 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   // A sentence the person can act on; the tool's own words are in the details, once.
   expect(alert.querySelector('p')?.textContent).toBe(translateSessionMessage('agentsPage.errCommandFailed'));
   expect(alert.querySelector('pre')?.textContent).toBe('WARN retrying download\nERROR ' + cause + '\n\nFailed at stage: download');
-  expect(alert.querySelector('[data-streamdown=code-block-copy-button]')).not.toBeNull();
+  expect(alert.querySelector('[data-copy-button=code]')).not.toBeNull();
   const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('agentsPage.retry'));
   expect(retry).toBeDefined();
   await act(async () => retry!.click());

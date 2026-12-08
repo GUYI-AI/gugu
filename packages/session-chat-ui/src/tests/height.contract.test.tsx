@@ -4,7 +4,6 @@ import { textFilePatch } from '@gugu/session-core/lib';
 import { compactionStepUnitDef, compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def'
 import { contextResetUnitDef } from '@session-chat/components/rows/boundary/context-reset.def'
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def'
-import { codeBlockDef } from '@session-chat/components/rows/markdown/code/code.def'
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def'
 import { mathBlockDef } from '@session-chat/components/rows/markdown/math/math.def'
 import { messageUnitDef } from '@session-chat/components/rows/message/message.def'
@@ -564,12 +563,20 @@ const blocks = [
   },
   {
     label: 'code block tier',
-    block: {
-      kind: 'code',
-      id: 'contract-block#1',
-      lang: 'typescript',
-      code: 'const predicted = def.measure(item, ctx).height;\nexpect(predicted).toBe(dom);'
-    }
+    block: textRun('contract-code', '```typescript\nconst predicted = def.measure(item, ctx).height;\nexpect(predicted).toBe(dom);\n```')
+  },
+  {
+    // A drawn fence is measured by sizing its box, with no diagram drawn and no page loaded.
+    label: 'figure tier (mermaid, 21:9 of the row)',
+    block: textRun('contract-mermaid', '```mermaid\ngraph TD; A-->B\n```')
+  },
+  {
+    label: 'figure tier (svg, its viewBox)',
+    block: textRun('contract-svg', '```svg\n<svg viewBox="0 0 120 40"><rect width="120" height="40"/></svg>\n```')
+  },
+  {
+    label: 'figure tier (page, its declared height)',
+    block: textRun('contract-page', '```html-render height=240\n<div>bars</div>\n```')
   },
   {
     label: 'text run tier (table)',
@@ -620,13 +627,6 @@ describe('block measure to rendered BlockFrame height contract', () => {
         reading = await renderAndMeasureBlock(htmlBlockDef, block, makeContractCtx({ width: WIDTH }), runHeight)
         expect(reading.inspected.runHeight, `${label}: no run rendered`).toBeGreaterThan(0)
         reading = { ...reading, dom: reading.inspected.runHeight }
-        break
-      case 'code':
-        reading = await renderAndMeasureBlock(
-          codeBlockDef,
-          block,
-          makeContractCtx({ width: WIDTH })
-        )
         break
       case 'math':
         reading = await renderAndMeasureBlock(

@@ -16,6 +16,7 @@ import '@gugu/session-shared/markdown.css';
 import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
+import { layFigures } from '@session-chat/core/markdown/figures';
 
 type HtmlMetrics = { height: number; width: number };
 
@@ -63,7 +64,7 @@ function getMeasureHost(): HTMLElement {
   return host;
 }
 
-function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMetrics {
+function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
@@ -71,6 +72,8 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMet
   el.innerHTML = block.html;
   const host = getMeasureHost();
   host.appendChild(el);
+  // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
+  if (block.figure) layFigures(el, () => pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;
@@ -82,16 +85,17 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMet
   return { height, width: Math.min(width, Math.ceil(natural)) };
 }
 
-export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMetrics {
+/** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
+export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
   const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
-  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
+  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {
     metricsCache.delete(key);
     metricsCache.set(key, hit);
     return hit;
   }
-  const metrics = measure(block, width, theme);
+  const metrics = measure(block, width, theme, pageHeight);
   if (metricsCache.size >= MAX_CACHE_ENTRIES) metricsCache.delete(metricsCache.keys().next().value!);
   metricsCache.set(key, metrics);
   return metrics;

@@ -57,7 +57,7 @@ it('leaves every sideways-scrolling box in a transcript reply to the themed scro
 
   const root = harness.container.querySelector<HTMLElement>('[data-chat-root]')!
   const table = root.querySelector<HTMLElement>('.gg-md-table-scroll')!
-  const code = root.querySelector<HTMLElement>('[class*="codeWrapper"]')!
+  const code = root.querySelector<HTMLElement>('.gg-md-code > pre')!
   const sideways = [...root.querySelectorAll<HTMLElement>('*')].filter(el => getComputedStyle(el).overflowX === 'auto' && el.scrollWidth > el.clientWidth)
   expect(sideways, 'the table box and the code box each overflow sideways').toEqual(expect.arrayContaining([table, code]))
   // Headless Chromium hides every scrollbar (0px), so the paint is proven natively; this pins the cause: any

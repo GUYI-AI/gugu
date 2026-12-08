@@ -1,47 +1,21 @@
-import {
-  createContext,
-  lazy,
-  Suspense,
-  memo,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ComponentPropsWithoutRef,
-  type ReactNode,
-} from 'react'
+import { lazy, Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { CodeBlock, defaultComponents, defaultRemarkPlugins, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
+import type { Element as HastElement, ElementContent, Root } from 'hast'
+import type { PluggableList } from 'unified'
 import 'katex/dist/katex.min.css'
 import '@gugu/session-shared/markdown.css'
 import './markdownPicture.css'
-import {
-  markdownRehypePlugins,
-  markdownRemarkPlugins,
-  normalizeMarkdownSource,
-  normalizeMarkdownSourceWithLines,
-  type MarkdownDialectOptions,
-  type MarkdownTrust,
-  hookLinkIconFallback,
-  rehypeLinkIcons,
-} from '@gugu/session-shared/markdown/dialect'
-import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme'
-import { MermaidDiagram } from '@renderer/lib/ui/mermaid-diagram'
-import { svgFigure, svgPalette } from '@gugu/session-chat-ui/svg'
+import { type MarkdownTrust, hookLinkIconFallback, rehypeLinkIcons } from '@gugu/session-shared/markdown/dialect'
+import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
+import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
+import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
+import { openDiagramViewer } from '@/lib/imageViewer'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
-import { markdownCodeHighlighter } from './codeHighlight'
-import { PlatformCodeBlock } from './PlatformCodeBlock'
-import { PlatformCopyButton } from './PlatformCopyButton'
-import { PlatformTable } from './PlatformTable'
-import { HtmlRenderFrame } from './HtmlRenderFrame'
-import { HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '@gugu/session-chat-ui/html-render'
-import { MarkdownStreamingContext } from './markdownStreaming'
-import { useMobileShell } from '@/hooks/useMobileShell'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
 import { useAuth } from '../../store/auth'
@@ -56,9 +30,8 @@ const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ defa
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { rehypeSourceLines } from './sourceLines'
-import type { PluggableList } from 'unified'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 
 export type MarkdownDensity = 'compact' | 'comfortable'
 
@@ -86,86 +59,94 @@ interface MarkdownProps {
   messageChat?: string
 }
 
-const DensityContext = createContext<MarkdownDensity>('compact')
-const DefaultImage = defaultComponents.img
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
-
-/** A link's words when they are plain text (no emphasis, code or image inside); null otherwise. */
-function onlyText(children: ReactNode): string | null {
-  if (typeof children === 'string') return children
-  return Array.isArray(children) && children.length === 1 && typeof children[0] === 'string' ? children[0] : null
-}
-
-function MermaidRenderer({ code, isIncomplete }: CustomRendererProps) {
-  const density = useContext(DensityContext)
-  if (isIncomplete) {
-    return (
-      <pre>
-        <code>{code}</code>
-      </pre>
-    )
-  }
-  return <MermaidDiagram chart={code} compact={density === 'compact'} />
-}
 
 const SVG_FAILURE = { 'too-large': 'tooLarge', invalid: 'invalid', 'no-viewbox': 'noViewbox' } as const
 
-/** A ```svg fence: the agent's figure as an image (`svgFigure`); one that cannot be drawn stays code, saying why. */
-function SvgRenderer({ code, isIncomplete }: CustomRendererProps) {
-  const { t } = useTranslation('messaging')
-  // Subscribed so a light/dark flip re-renders: the palette is read from the page as the theme is now.
-  useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme, () => 'light' as const)
-  const figure = isIncomplete ? null : svgFigure(code, svgPalette(document.documentElement))
-  if (figure?.ok) {
-    return <img className="gg-md-svg" src={figure.src} width={figure.width} height={figure.height} alt="" draggable={false} />
+// The surface's own marks on the sanitized tree. Link pills are a chat bubble's: documents and previews keep their links
+// as written.
+const CHAT_MARKS: PluggableList = [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons]
+const DOCUMENT_MARKS: PluggableList = [rehypeGroupFilePills]
+
+/**
+ * Only this render's nonce is a mention (`span[data-mention]`, the bold name it always was, an agent's the same as a
+ * person's, #68); any other `#ggm-*` (forged, stale) is the plain words it wraps.
+ */
+function rehypeMemberMentions(marker: string | undefined) {
+  return () => (tree: Root) => {
+    const visit = (parent: Root | HastElement) => {
+      parent.children = (parent.children as ElementContent[]).flatMap((child): ElementContent[] => {
+        if (child.type !== 'element') return [child]
+        visit(child)
+        const href = child.tagName === 'a' && typeof child.properties.href === 'string' ? child.properties.href : undefined
+        if (!isMentionMarkerUrl(href)) return [child]
+        return marker && href === marker ? [{ type: 'element', tagName: 'span', properties: { dataMention: 'true' }, children: child.children }] : child.children
+      })
+    }
+    visit(tree)
   }
-  return (
-    <div>
-      {figure && <div className="gg-md-svg-failed" role="alert">{t(`message.svgFigure.${SVG_FAILURE[figure.reason]}`)}</div>}
-      <CodeBlock code={code} language="svg" isIncomplete={isIncomplete} lineNumbers={false}>
-        <PlatformCopyButton key={code} text={code} kind="code" />
-      </CodeBlock>
-    </div>
-  )
-}
-
-/** A ```html-render fence: the agent's page in a sandboxed frame (HtmlRenderFrame); while it streams, its source. */
-function HtmlRenderRenderer({ code, isIncomplete, meta }: CustomRendererProps) {
-  if (!isIncomplete && new Blob([code]).size <= HTML_RENDER_MAX_BYTES) return <HtmlRenderFrame code={code} declaredHeight={readHtmlRenderDeclaredHeight(meta)} />
-  return (
-    <CodeBlock code={code} language="html" isIncomplete={isIncomplete} lineNumbers={false}>
-      <PlatformCopyButton key={code} text={code} kind="code" />
-    </CodeBlock>
-  )
-}
-
-const PLUGINS: PluginConfig = {
-  code: markdownCodeHighlighter,
-  renderers: [
-    { language: 'mermaid', component: MermaidRenderer },
-    { language: 'svg', component: SvgRenderer },
-    { language: HTML_RENDER_LANGUAGE, component: HtmlRenderRenderer },
-  ],
 }
 
 /**
- * The stream animation (markdownStreaming.ts): ArcMD's 180 ms opacity on cubic-bezier(0.33, 0, 0.67, 1), staggered a
- * word at a time like the transcript's (a span per letter breaks kerning); markdown.css stills it under reduced motion.
+ * A place in the painted HTML that a React component draws, because it reads the app's state: a link pill, a group
+ * file's name, a picture. The element the pipeline wrote there is swapped for an empty host, which says what it stood
+ * for (`dataset`).
  */
-const STREAM_ANIMATION = { animation: 'fadeIn', duration: 180, easing: 'cubic-bezier(0.33, 0, 0.67, 1)', sep: 'word', stagger: 18 } as const
+type Slot = { host: HTMLElement; kind: string; href: string; text: string }
 
-// Plugin arrays keep their identity per dialect option set, so a re-render never re-creates the processor.
-const pluginCache = new Map<string, { remark: ReturnType<typeof markdownRemarkPlugins>; rehype: ReturnType<typeof markdownRehypePlugins> }>()
-function pluginsFor(options: MarkdownDialectOptions) {
-  const key = `${options.trust}|${options.hardBreaks ? 1 : 0}|${options.frontmatter ? 1 : 0}|${options.messageChat ?? ''}`
-  let entry = pluginCache.get(key)
-  if (!entry) {
-    // Link pills are a chat bubble's: documents and previews keep their links as written.
-    // codeMeta hands a fence's header to its renderer (`meta`): ```html-render height=320.
-    entry = { remark: [...markdownRemarkPlugins(options), defaultRemarkPlugins.codeMeta!], rehype: markdownRehypePlugins(options, options.trust === 'chat' ? [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons] : [rehypeGroupFilePills]) }
-    pluginCache.set(key, entry)
+function host(from: Element, data: { kind: string; href: string; text: string }): void {
+  const made = document.createElement('span')
+  Object.assign(made.dataset, { ggSlot: data.kind, href: data.href, text: data.text })
+  from.replaceWith(made)
+}
+
+/** Idempotent: what is already a host stays one, so a second pass over the same HTML finds the same slots. */
+function takeSlots(root: HTMLElement, { chat, pictures }: { chat: boolean; pictures: boolean }): Slot[] {
+  for (const link of root.querySelectorAll<HTMLAnchorElement>(`a.${FILE_PILL_CLASS}, a.${LINK_PILL_CLASS}`)) {
+    host(link, { kind: link.classList.contains(FILE_PILL_CLASS) ? 'file-pill' : 'link-pill', href: link.getAttribute('href') ?? '', text: link.textContent })
   }
-  return entry
+  // A group file's link written in plain words (no element inside) reads as the file list reads that file (GroupFileName).
+  for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="gugu-file:"]:not(.gg-md-image)')) {
+    if (!link.firstElementChild && parseGroupFileLink(link.getAttribute('href') ?? '')) host(link, { kind: 'file-name', href: link.getAttribute('href') ?? '', text: link.textContent })
+  }
+  for (const chip of root.querySelectorAll<HTMLAnchorElement>('a.gg-md-image[data-gg-image]')) {
+    const src = chip.getAttribute('href') ?? ''
+    if (pictures || (chat && (parseGroupFileLink(src) || publicWebUrl(src)))) host(chip, { kind: 'picture', href: src, text: chip.textContent === src ? '' : chip.textContent })
+  }
+  return [...root.querySelectorAll<HTMLElement>('[data-gg-slot]')].map((made) => ({ host: made, kind: made.dataset.ggSlot!, href: made.dataset.href!, text: made.dataset.text! }))
+}
+
+type Caches = ReturnType<typeof import('@gugu/session-chat-ui/caches').createSharedCaches>
+let caches: Caches | null = null
+let loading: Promise<Caches> | null = null
+/**
+ * Code is coloured and figures are drawn from the transcript's caches (highlights, drawn diagrams, the heights pages
+ * reported); they stay out of the first chunk until a block needs them. Returns the undo of what it drew.
+ */
+function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
+  if (!root.querySelector('pre > code[class*="language-"]')) return () => undefined
+  let undo = (): void => undefined
+  let gone = false
+  const run = (shared: Caches) => {
+    if (gone) return
+    highlightCodeBlocks(root, shared)
+    undo = drawFigures(root, {
+      labels,
+      peekMermaid: shared.peekMermaid,
+      renderMermaid: shared.renderMermaid,
+      pageHeight: shared.htmlRenderHeight,
+      setPageHeight: shared.setHtmlRenderHeight,
+      openLink: (url) => void (followLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
+      viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
+    })
+  }
+  if (caches) run(caches)
+  else {
+    // Until the caches are here (the first block of the session) every box is already the size it opens at.
+    layFigures(root, () => undefined, labels.svgFailed)
+    void (loading ??= import('@gugu/session-chat-ui/caches').then((module) => (caches = module.createSharedCaches()))).then(run)
+  }
+  return () => { gone = true; undo() }
 }
 
 /**
@@ -180,14 +161,12 @@ function LinkPillGate({ plain, ...props }: { plain: ReactNode } & Omit<Component
   return <Suspense fallback={plain}><LinkPill {...props} accountId={user.id} /></Suspense>
 }
 
-/** An `@` mention backed by the message's recipients stays the bold name it always was, an agent's the same as a person's (#68). */
-function MemberMention({ children }: { children: ReactNode }) {
-  return <span data-mention="true">{children}</span>
-}
-
 /**
- * The one markdown renderer of the React surfaces (chat, previews, documents, PR comments, extension notes).
- * Grammar, sanitizing and typography come from `@gugu/session-shared` — the transcript renders the same dialect.
+ * The one markdown renderer of the React surfaces (chat, previews, documents, PR comments, extension notes): the shared
+ * pipeline's sanitized HTML (`documentToHtml`, what an App page and the transcript paint), put in the page as it is.
+ * Code is coloured and figures drawn in place by the code every surface shares (`finish`), links and copy buttons are
+ * answered at the root, and the few pieces that read the app's state (link pills, pictures) are components drawn in the
+ * places the HTML left for them (`takeSlots`).
  */
 export const Markdown = memo(function Markdown({
   content,
@@ -204,132 +183,101 @@ export const Markdown = memo(function Markdown({
   sourceLines = false,
   messageChat,
 }: MarkdownProps) {
-  // Streamdown's memo ignores `components` and plugin arrays: callbacks are read through refs, and anything
-  // that changes the element mapping is part of the key below.
-  const openLinkRef = useRef(onOpenLink)
-  openLinkRef.current = onOpenLink
+  const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
-  const openWebLinkRef = useRef(openWebLink)
-  openWebLinkRef.current = openWebLink
-  const messageRef = useRef(message)
-  messageRef.current = message
-  const renderImageRef = useRef(renderImage)
-  renderImageRef.current = renderImage
-  const hasImageRenderer = !!renderImage
+  const root = useRef<HTMLDivElement>(null)
+  const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
   useEffect(() => hookLinkIconFallback(), [])
 
-  const streaming = useContext(MarkdownStreamingContext)
-  const plugins = pluginsFor({ trust, hardBreaks, frontmatter, messageChat })
-  const source = useMemo(() => normalizeMarkdownSource(displayAgentReferences(content)), [content])
-  const sourcePlugins = useMemo<PluggableList>(() => sourceLines ? [...plugins.rehype, [rehypeSourceLines, { source, lineOf: normalizeMarkdownSourceWithLines(displayAgentReferences(content)).lineOf }]] : plugins.rehype, [content, plugins, source, sourceLines])
-  const mobile = useMobileShell()
-  const phoneTable = mobile && trust === 'document'
-  const components = useMemo(
-    () => ({
-      // Every code block carries its copy button, whoever wrote it: copying is the reader's, the text its own.
-      code: PlatformCodeBlock,
-      ...(phoneTable ? { table: PlatformTable } : {}),
-      a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) => {
-        // Only this render's nonce is a mention; any other `#ggm-*` (forged, stale) renders as plain text.
-        if (mentionMarker && href === mentionMarker) return <MemberMention>{children}</MemberMention>
-        if (isMentionMarkerUrl(href)) return <>{children}</>
-        // Footnote references and heading anchors scroll inside this document; they never navigate the app.
-        if (href?.startsWith('#')) {
-          return (
-            <a
-              {...rest}
-              href={href}
-              onClick={(event) => {
-                event.preventDefault()
-                revealMarkdownAnchor(event.currentTarget.closest('.gg-md'), href.slice(1))
-              }}
-            >
-              {children}
-            </a>
-          )
-        }
-        const onClick = (event: WebLinkClick & { preventDefault(): void }) => {
-          // A link the host did not claim goes to the system browser only if it is a web, mail or phone link.
-          const link = href && (event.metaKey || event.ctrlKey) ? besideLink(href) : href
-          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
-        }
-        const groupFile = href ? parseGroupFileLink(href) : null
-        const classes = typeof rest.className === 'string' ? rest.className.split(/\s+/) : []
-        const { className: _className, ...attributes } = rest
-        // App 引用 pill: `@` + a group file's link (rehypeGroupFilePills) is the transcript's file pill; its click is the
-        // link's, so it opens where that link opens — at the place it points at.
-        if (href && groupFile && classes.includes(FILE_PILL_CLASS)) {
-          const label = onlyText(children) ?? ''
-          return <MentionPill href={href} file={label} mention title={label} onClick={onClick} rest={attributes}>{label || children}</MentionPill>
-        }
-        // A group file's link written as its name reads as the file list reads it (摩擦单 F39).
-        const fileName = groupFile ? onlyText(children) : null
-        const plain = (
-          <a
-            {...rest}
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onClick}
-          >
-            {fileName !== null ? <GroupFileName name={fileName} /> : children}
-          </a>
-        )
-        // A chat link to a file, chat or message is drawn in place as the file pill, read as the person reading (linkPills.ts).
-        if (href && classes.includes(LINK_PILL_CLASS)) {
-          return <LinkPillGate href={href} onClick={onClick} plain={plain} rest={attributes} messageChat={messageChat}>{children}</LinkPillGate>
-        }
-        return plain
-      },
-      img: ({ src, alt, node, ...rest }: ComponentPropsWithoutRef<'img'> & { node?: { properties?: { dataLinkIcon?: unknown } } }) => {
-        // A link's site icon (link-icons.ts) is a bare image in the link's words, never a picture with controls.
-        if (node?.properties?.dataLinkIcon !== undefined) return <img {...rest} src={src} alt="" />
-        if (hasImageRenderer) return renderImageRef.current?.({ src: typeof src === 'string' ? src : undefined, alt: alt ?? '' })
-        // A picture in someone's words: a group's file or a web address (the dialect keeps only these images in `chat`).
-        if (trust === 'chat' && typeof src === 'string') {
-          const groupFile = parseGroupFileLink(src)
-          // While its code loads, the box the picture will have (pictureBox): the same answer, so nothing moves.
-          const waiting = (key: string) => {
-            const box = pictureBox(key)
-            return <span className="gg-md-picture-slot"><span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} /></span>
-          }
-          if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
-          if (publicWebUrl(src)) return <Suspense fallback={waiting(webPictureKey(src))}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
-        }
-        return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
-      },
-    }),
-    [mentionMarker, hasImageRenderer, phoneTable, messageChat, trust]
-  )
+  // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
+  const html = useMemo(
+    () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS)]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker])
+  const pictures = !!renderImage
+  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
+  useLayoutEffect(() => {
+    const painted = root.current
+    if (!painted) return
+    const copy = t('actions.copy')
+    for (const button of painted.querySelectorAll('[data-gg-copy]')) { button.setAttribute('aria-label', copy); button.setAttribute('title', copy) }
+    // A link nobody claims is left to the browser (`linkClick`): it opens outside, never in this window.
+    for (const link of painted.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
+    setSlots(takeSlots(painted, { chat: trust === 'chat', pictures }))
+    // The transcript's own words for a diagram and a page: one figure, one name.
+    return finish(painted, {
+      diagram: translateSessionMessage('transcript.mermaidDiagram'),
+      diagramFailed: translateSessionMessage('transcript.mermaidError'),
+      viewDiagram: translateSessionMessage('transcript.viewMermaid'),
+      page: translateSessionMessage('transcript.htmlRenderTitle'),
+      expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
+      closePage: translateSessionMessage('transcript.htmlRenderClose'),
+      svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
+    })
+  }, [html, trust, pictures, t])
+
+  /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
+  const follow = (href: string, event: WebLinkClick): boolean => {
+    const link = event.metaKey || event.ctrlKey ? besideLink(href) : href
+    return !!link && ((message ? followLink(link, { message }) : followLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
+  }
+  const linkClick = (href: string) => (event: MouseEvent) => {
+    // A link nobody claimed goes to the system browser only if it is a web, mail or phone link.
+    if (follow(href, event) || !EXTERNAL_LINK.test(href)) event.preventDefault()
+  }
+  const onClick = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element
+    // A slot's component and a figure answer their own clicks.
+    if (target.closest('[data-gg-slot], [data-gg-figure]')) return
+    const copy = target.closest('[data-gg-copy]')
+    if (copy) {
+      // The code as written: the line break that ends its last line is the fence's, not the code's.
+      void copyTextWithFeedback((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')).then(() => {
+        copy.setAttribute('data-copied', '')
+        setTimeout(() => copy.removeAttribute('data-copied'), 2000)
+      }, () => undefined)
+      return
+    }
+    const link = target.closest<HTMLAnchorElement>('a[href]')
+    if (!link) return
+    const href = link.getAttribute('href') ?? ''
+    // Footnote references and heading anchors scroll inside this document; they never navigate the app.
+    if (href.startsWith('#')) {
+      event.preventDefault()
+      revealMarkdownAnchor(event.currentTarget, href.slice(1))
+    } else linkClick(href)(event)
+  }
+
+  const draw = ({ kind, href, text }: Slot): ReactNode => {
+    if (kind === 'file-pill') return <MentionPill href={href} file={text} mention title={text} onClick={linkClick(href)}>{text}</MentionPill>
+    // A group file's link written as its name reads as the file list reads it (摩擦单 F39).
+    const plain = <a href={href} target="_blank" rel="noopener noreferrer" onClick={linkClick(href)}>{parseGroupFileLink(href) ? <GroupFileName name={text} /> : text}</a>
+    if (kind === 'file-name') return plain
+    if (kind === 'link-pill') {
+      return <LinkPillGate href={href} onClick={linkClick(href)} plain={plain} messageChat={messageChat}>{text}</LinkPillGate>
+    }
+    if (renderImage) return renderImage({ src: href || undefined, alt: text })
+    // While its code loads, the box the picture will have (pictureBox): the same answer, so nothing moves.
+    const waiting = (key: string) => {
+      const box = pictureBox(key)
+      return <span className="gg-md-picture-slot"><span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} /></span>
+    }
+    const groupFile = parseGroupFileLink(href)
+    if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={text} message={message} /></Suspense>
+    return <Suspense fallback={waiting(webPictureKey(href))}><WebPicture url={href} alt={text} /></Suspense>
+  }
 
   if (!content) return null
-  return (
-    <DensityContext.Provider value={density}>
-      <Streamdown
-        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
-        mode={streaming ? 'streaming' : 'static'}
-        parseIncompleteMarkdown={streaming}
-        isAnimating={streaming}
-        animated={streaming ? STREAM_ANIMATION : false}
-        lineNumbers={false}
-        controls={trust === 'document' ? { code: { copy: false, download: false } } : false}
-        linkSafety={{ enabled: false }}
-        remarkPlugins={plugins.remark}
-        rehypePlugins={sourcePlugins}
-        plugins={PLUGINS}
-        components={components}
-        className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}
-      >
-        {source}
-      </Streamdown>
-    </DensityContext.Provider>
-  )
+  return <>
+    <div ref={root} className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}
+      onClick={onClick} dangerouslySetInnerHTML={html} />
+    {slots.map((slot, index) => createPortal(draw(slot), slot.host, String(index)))}
+  </>
 }, sameMarkdownProps)
 
-// onOpenLink / renderImage are read through refs above, so a new identity is no reason to render and parse again:
-// callers pass inline arrows (a message bubble does on every render). Whether one is given still counts, since that
-// changes the element mapping.
+// A new identity of onOpenLink / renderImage is no reason to render again: callers pass inline arrows (a message bubble
+// does on every render), and they are only called on a click or when a picture is drawn. Whether one is given still counts.
 function sameMarkdownProps(prev: MarkdownProps, next: MarkdownProps): boolean {
   for (const key of new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof MarkdownProps>) {
     if (key === 'onOpenLink' || key === 'renderImage' ? !prev[key] !== !next[key] : prev[key] !== next[key]) return false

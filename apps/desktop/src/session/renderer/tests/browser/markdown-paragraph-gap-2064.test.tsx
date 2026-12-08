@@ -4,10 +4,10 @@
  * another item, and a paragraph in an item gets the block gap only after another paragraph. Any other block before
  * a paragraph (nested list, quote, code, table, rule, heading) keeps its own bottom margin as the gap.
  *
- * Reads the layout of what Streamdown actually renders, in both densities.
+ * Reads the layout of what the product's `Markdown` actually renders, in both densities.
  */
 import { createRoot, type Root } from 'react-dom/client';
-import { Streamdown } from 'streamdown';
+import { Markdown } from '@/components/markdown/Markdown';
 import { afterEach, expect, it } from 'vitest';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
@@ -17,6 +17,8 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@gugu/session-shared/markdown.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads.
+import '@renderer/lib/stores/app-state';
 
 const PARAGRAPH_GAP_FIXTURE = [
   'First paragraph.',
@@ -96,18 +98,14 @@ afterEach(() => {
   host = null;
 });
 
-it.each(['gg-md--compact', 'gg-md--comfortable'])('%s spaces items and item paragraphs only after their own kind', async (density) => {
+it.each(['compact', 'comfortable'] as const)('gg-md--%s spaces items and item paragraphs only after their own kind', async (density) => {
   host = document.createElement('div');
   host.style.cssText = 'width: 520px; font-size: 14px;';
   document.body.appendChild(host);
   root = createRoot(host);
-  root.render(
-    <div className={`gg-md ${density}`}>
-      <Streamdown>{PARAGRAPH_GAP_FIXTURE}</Streamdown>
-    </div>,
-  );
+  root.render(<Markdown trust="document" density={density} content={PARAGRAPH_GAP_FIXTURE} />);
   await until('the fixture rendered its table and code block', () =>
-    host!.querySelector('li table') !== null && host!.querySelector('li [data-streamdown="code-block"]') !== null,
+    host!.querySelector('li table') !== null && host!.querySelector('li .gg-md-code, li pre') !== null,
   );
   const body = host.querySelector<HTMLElement>('.gg-md')!;
   const length = (name: string) => {
@@ -125,7 +123,7 @@ it.each(['gg-md--compact', 'gg-md--comfortable'])('%s spaces items and item para
   const items = [...body.querySelectorAll('li')];
   const paragraphs = [...body.querySelectorAll<HTMLElement>('li > p')];
   // Every structure the fixture promises is there, so the reads below are not vacuous.
-  for (const before of ['UL', 'BLOCKQUOTE', 'DIV', 'HR', 'H3', 'P']) {
+  for (const before of ['UL', 'BLOCKQUOTE', 'PRE', 'DIV', 'HR', 'H3', 'P']) {
     expect(paragraphs.some(p => p.previousElementSibling?.tagName === before), before).toBe(true);
   }
   const label = (el: Element) => el.textContent!.slice(0, 32);
@@ -134,7 +132,12 @@ it.each(['gg-md--compact', 'gg-md--comfortable'])('%s spaces items and item para
   // The drawn gap above each item paragraph: the block gap after a paragraph, otherwise the block before keeps its own
   // bottom margin. Read from layout, since the margins collapse.
   const drawn = (p: Element) => Math.round((p.getBoundingClientRect().top - p.previousElementSibling!.getBoundingClientRect().bottom) * 10) / 10;
-  const expected = (p: Element) => Math.round(Number.parseFloat(p.previousElementSibling!.tagName === 'P' ? gap : getComputedStyle(p.previousElementSibling!).marginBottom) * 10) / 10;
+  // (A nested code block's `pre` is set in the smaller code type, so its own em margin is a little under the gap:
+  // the two margins collapse to the larger, and the paragraph's own is never more than the block gap.)
+  const expected = (p: Element) => Math.round(Math.max(
+    Number.parseFloat(p.previousElementSibling!.tagName === 'P' ? gap : getComputedStyle(p.previousElementSibling!).marginBottom),
+    Math.min(Number.parseFloat(getComputedStyle(p).marginTop), Number.parseFloat(gap)),
+  ) * 10) / 10;
   const following = paragraphs.filter(p => p.previousElementSibling);
   expect(following.map(p => [label(p), drawn(p)])).toEqual(following.map(p => [label(p), expected(p)]));
 });

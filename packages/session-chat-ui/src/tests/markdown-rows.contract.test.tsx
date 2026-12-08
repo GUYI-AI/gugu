@@ -1,6 +1,7 @@
 /** @jsxImportSource solid-js */
 /**
- * Contracts for the markdown block kinds: `code` / `html` / `math` / `mermaid`.
+ * Contracts for the markdown block kinds, `html` / `math`, and for what an `html` block can be: a text run,
+ * a run holding a code block, or one drawn fence (here the diagram).
  *
  * One file per batch, following `card-rows.contract.test.tsx` and
  * `message-rows.contract.test.tsx` — the shared `height.contract.test.tsx` and
@@ -31,12 +32,13 @@
  * ── Why nothing here loses its container ───────────────────────────────────
  *
  * Agent output reads as one column; a container stays exactly where it carries
- * meaning. `code` and `mermaid` each draw ONE bordered, unfilled surface that
- * marks where the agent's prose stops and a verbatim artifact starts; `html`
+ * meaning. A code block and a diagram each draw ONE bordered, unfilled surface that
+ * marks where the agent's prose stops and a verbatim artifact starts (read at a third
+ * aperture, `artifact`: the run's direct children, where that surface is); text
  * and `math` draw no container at all — a quote's rail, a rule and a table's
  * grid are the content itself. So the inventory is two-sided and both sides
  * can fail: an added card on a text run or a formula goes red, and a stripped
- * surface on code/mermaid goes red too.
+ * surface on a code block or a diagram goes red too.
  *
  * `math` is on the undecorated side deliberately. A displayed formula is not an
  * embedded artifact quoted out of some other language the way a code block or a
@@ -52,17 +54,9 @@
  */
 
 import { pblock } from '@session-chat/components/engine/block-frame.css'
-import { codeBlockDef } from '@session-chat/components/rows/markdown/code/code.def'
-import { codeLine } from '@session-chat/components/rows/markdown/code/code.css'
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def'
 import { mathBlockDef } from '@session-chat/components/rows/markdown/math/math.def'
 import { mathContent } from '@session-chat/components/rows/markdown/math/math.css'
-import { mermaidBlockDef } from '@session-chat/components/rows/markdown/mermaid/mermaid.def'
-import {
-  mermaidError,
-  mermaidPlaceholder,
-  mermaidWrapper
-} from '@session-chat/components/rows/markdown/mermaid/mermaid.css'
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config'
 import { paintHighlight } from '@session-chat/core/highlight/highlighter'
 import type { CommandProvider } from '@session-chat/core/markdown/command-provider'
@@ -210,7 +204,13 @@ const inventory =
       ].filter(rendered)
     )
 
-    return reportInventory(frame, subtree, root)
+    // Where a code block's or a diagram's surface is: the run and its direct children.
+    const run = frame.querySelector<HTMLElement>(':scope > .gg-md')
+    const artifact = decorationOf(
+      [frame, ...(run ? [run, ...Array.from(run.children).filter((child): child is HTMLElement => child instanceof HTMLElement)] : [])].filter(rendered)
+    )
+
+    return { ...reportInventory(frame, subtree, root), artifactBordered: artifact.bordered, artifactEdges: artifact.edges, artifactFilled: artifact.filled, artifactMaxRadius: artifact.maxRadius, artifactProjections: artifact.projections }
   }
 
 function reportInventory(
@@ -375,24 +375,18 @@ const htmlTableOverflowing = run(
 
 const CODE_SOURCE = `const a = 1;\nconst b = "${WIDE_CELL}";\nconst c = 2;`
 
-const codePlain: Fixture = {
-  label: 'code unhighlighted',
-  def: codeBlockDef,
-  block: { kind: 'code', id: 'md#5', code: CODE_SOURCE }
-}
+const codePlain = run('code unhighlighted', 'md-code-plain', `\`\`\`\n${CODE_SOURCE}\n\`\`\``)
 
 const codeHighlighted: Fixture = {
-  label: 'code highlighted',
-  def: codeBlockDef,
-  block: { kind: 'code', id: 'md#6', lang: 'typescript', code: CODE_SOURCE },
-  // Warm the highlight cache so Render takes its synchronous fast-path; the
-  // idle path would otherwise leave every reading in the unhighlighted state.
-  prime: (ctx) => ctx.caches.highlightWhenReady(CODE_SOURCE, 'typescript')
+  ...run('code highlighted', 'md-code-ts', `\`\`\`typescript\n${CODE_SOURCE}\n\`\`\``),
+  // Warm the highlight cache so the paint colours the block at once (`highlightCodeBlocks` peeks first); the
+  // deferred path would otherwise leave every reading in the unhighlighted state.
+  prime: (ctx) => ctx.caches.highlightWhenReady(`${CODE_SOURCE}\n`, 'typescript')
 }
 
 /**
- * Mermaid renders one of three things inside its wrapper: a placeholder while
- * the diagram is pending, an `<svg>` once it resolves, or an error label when
+ * A diagram's box (`.gg-md-mermaid`, figures.ts) shows one of three things: a note while
+ * the diagram is pending, an `<svg>` once it resolves, or the error note when
  * the source will not render. One fixture per state: the drawn one is primed
  * into the cache so the block takes the synchronous peek path; the pending one
  * is not primed, so it may still be the placeholder or may already be drawn
@@ -403,24 +397,14 @@ const codeHighlighted: Fixture = {
  */
 const MERMAID_ONE_LINE = 'graph TD; A-->B;'
 
-const mermaidPending: Fixture = {
-  label: 'mermaid unresolved',
-  def: mermaidBlockDef,
-  block: { kind: 'mermaid', id: 'md#7', source: MERMAID_ONE_LINE }
-}
+const mermaidPending = run('mermaid unresolved', 'md-mermaid-pending', `\`\`\`mermaid\n${MERMAID_ONE_LINE}\n\`\`\``)
 
 const mermaidDrawn: Fixture = {
-  label: 'mermaid drawn',
-  def: mermaidBlockDef,
-  block: { kind: 'mermaid', id: 'md#9', source: MERMAID_ONE_LINE },
+  ...run('mermaid drawn', 'md-mermaid-drawn', `\`\`\`mermaid\n${MERMAID_ONE_LINE}\n\`\`\``),
   prime: (ctx) => ctx.caches.renderMermaid(MERMAID_ONE_LINE)
 }
 
-const mermaidBroken: Fixture = {
-  label: 'mermaid unrenderable source',
-  def: mermaidBlockDef,
-  block: { kind: 'mermaid', id: 'md#8', source: '!!! not a diagram !!!' }
-}
+const mermaidBroken = run('mermaid unrenderable source', 'md-mermaid-broken', '```mermaid\n!!! not a diagram !!!\n```')
 
 const mathFits: Fixture = {
   label: 'math fitting',
@@ -485,7 +469,7 @@ const undecorated = [
 ]
 
 /**
- * Draw exactly one bordered, unfilled surface at the block root: the boundary
+ * Draw exactly one bordered, unfilled surface as the run's own child (the `artifact` aperture): the boundary
  * between the agent's prose and an embedded verbatim artifact. Stripping it
  * goes red too — this list is the other half of the two-sided inventory.
  */
@@ -524,7 +508,7 @@ describe('markdown block decoration inventory', () => {
             const reading = await read(fixture, width, inventory(theme))
             expectHeightMatch(`${fixture.label} [${theme} ${width}]`, reading)
 
-            const { rootBordered, rootEdges, rootFilled, rootMaxRadius, rootProjections } =
+            const { artifactBordered: rootBordered, artifactEdges: rootEdges, artifactFilled: rootFilled, artifactMaxRadius: rootMaxRadius, artifactProjections: rootProjections } =
               reading.inspected
 
             // Both directions matter: 0 means the boundary between prose and a
@@ -582,14 +566,15 @@ describe('markdown block decoration inventory', () => {
           // the same if the wrapper rendered nothing at all.
           for (const fixture of [mermaidPending, mermaidDrawn, mermaidBroken]) {
             const reading = await read(fixture, width, (host) => {
-              const wrapper = host.querySelector<HTMLElement>(`.${mermaidWrapper}`)
+              const wrapper = host.querySelector<HTMLElement>('.gg-md-mermaid')
               return {
                 wrapperFound: wrapper ? 1 : 0,
                 contentStates:
-                  host.querySelectorAll(`.${mermaidPlaceholder}`).length +
-                  host.querySelectorAll(`.${mermaidError}`).length +
+                  host.querySelectorAll('.gg-md-mermaid > .gg-md-figure-note').length +
                   host.querySelectorAll('svg').length,
-                drawn: host.querySelectorAll(`.${mermaidWrapper} svg`).length,
+                failed: host.querySelectorAll('.gg-md-mermaid[data-failed]').length,
+                sourceShown: Array.from(host.querySelectorAll<HTMLElement>('.gg-md-mermaid > pre')).filter(rendered).length,
+                drawn: host.querySelectorAll('.gg-md-mermaid svg').length,
                 svgOutside: (() => {
                   const svg = wrapper?.querySelector('svg')
                   if (!wrapper || !svg) return -1
@@ -604,6 +589,9 @@ describe('markdown block decoration inventory', () => {
               reading.inspected.contentStates,
               `${fixture.label}: rendered ${reading.inspected.contentStates} content states, expected exactly one`
             ).toBe(1)
+            // The frame never shows its source: an unrenderable one says so in the frame, at the frame's size.
+            expect(reading.inspected.sourceShown, `${fixture.label}: the diagram's source is painted in its frame`).toBe(0)
+            if (fixture === mermaidDrawn) expect(reading.inspected.failed, `${fixture.label}: a drawn diagram is marked failed`).toBe(0)
             if (fixture === mermaidDrawn) {
               expect(reading.inspected.drawn, `${fixture.label}: the primed diagram is not an svg`).toBe(1)
               // A `graph TD` is taller than the 21:9 frame at the narrow width: it must be scaled into it, not spill out.
@@ -660,10 +648,8 @@ describe('markdown block decoration inventory', () => {
  * block does exactly that, and is the reason the zeros above are readings
  * rather than an untested assumption.
  *
- * `code` and `mermaid` do not depend on it: each fills its frame with an inset
- * surface that clips on its own. A text run has no such surface, so for the
- * most common block kind in the transcript this is the only thing standing
- * between a transient desync and text painted over the next block.
+ * Every block depends on it: a run, a code block in it and a diagram's 21:9 box are all laid out in flow, so for
+ * each this is the only thing standing between a transient desync and content painted over the next block.
  */
 describe('markdown block containment', () => {
   const canOverflowDownward = [
@@ -676,7 +662,11 @@ describe('markdown block containment', () => {
     { fixture: htmlTableOverflowing, width: NARROW },
     { fixture: codePlain, width: WIDE },
     { fixture: codeHighlighted, width: WIDE },
-    // Math is NOT structurally immune the way mermaid is, even though it too
+    // A diagram's box keeps its 21:9 of the row whatever the frame is given, so it too is clipped, not displaced.
+    { fixture: mermaidPending, width: NARROW },
+    { fixture: mermaidDrawn, width: NARROW },
+    { fixture: mermaidBroken, width: NARROW },
+    // Math is NOT structurally immune, even though it
     // fills its frame with an inset surface. Measured, not reasoned: the inset
     // box shrinks with a skewed frame while the typeset spans inside keep their
     // own size, so they end up below it and have to be clipped rather than
@@ -737,7 +727,7 @@ describe('markdown block containment', () => {
 
   it('a wide table fades at its right edge while more columns are to the right, and not at the end or when it fits', async () => {
     // owner 2026-10-02: the clipped columns read as cut off — nothing says the box scrolls. The fade is a
-    // scroll-driven animation in markdown.css (one rule for this transcript's scroll box and Streamdown's);
+    // scroll-driven animation in markdown.css (one rule for every surface's scroll box);
     // a scroll timeline only resolves on the next frame, so this mounts its own box instead of the sync inspector.
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     const faded = (el: HTMLElement) => {
@@ -771,20 +761,6 @@ describe('markdown block containment', () => {
       fits.root.remove()
     }
   })
-
-  for (const fixture of [mermaidPending, mermaidDrawn, mermaidBroken]) {
-    it(`${fixture.label} has nothing that can leave the frame`, async () => {
-      // Not a containment pass — a structural one. These fill their frame with
-      // an inset surface, so a surplus has nowhere to go. Recorded as its own
-      // assertion so that adding a non-inset child forces this to be re-read
-      // instead of quietly joining the zeros above.
-      const reading = await read(fixture, NARROW, escapes(16))
-      expect(
-        reading.inspected.belowCandidates,
-        `${fixture.label}: a child now sits below the frame — containment must be measured, not assumed`
-      ).toBe(0)
-    })
-  }
 
   it('paint containment is what clips a text run — remove it and the same fixture escapes', async () => {
     // The control for every zero above. Without it "0 escaped" is equally
@@ -946,11 +922,10 @@ describe('mixed-script inline roles at the 16/24 body (#7333)', () => {
     expect(reading.inspected.weight).toBe(600)
   })
 
-  /** The code block is the mono face's own tier: 13/20, read off the painted lines (#7333). */
+  /** The code block is the mono face's own tier: 13/20, read off the painted code (#7333). */
   it('a code block resolves to the 13/20 mono tier and reserves what it renders', async () => {
     const reading = await read(codePlain, WIDE, (host) => {
-      // A transcript code block paints one absolutely placed div per line (codeLine); read the first painted line.
-      const code = host.querySelector<HTMLElement>(`.${codeLine}`)
+      const code = host.querySelector<HTMLElement>('.gg-md-code > pre > code')
       const style = code ? getComputedStyle(code) : null
       return {
         found: code ? 1 : 0,
@@ -1007,9 +982,9 @@ describe('table column alignment', () => {
 })
 
 /**
- * Code inside a list or quote is coloured in place by `paintHighlight` (App pages colour all their code that way): one
- * span per token, the line breaks between them. A rule meant for Streamdown's line spans (`pre > code > span` as
- * blocks) used to catch these too, and every token stood on a line of its own.
+ * Code is coloured in place by `paintHighlight` on every surface: one span per token, the line breaks between them.
+ * A rule that made `pre > code > span` blocks (for a renderer that drew a span per line) once caught these too, and
+ * every token stood on a line of its own.
  */
 describe('code coloured by paintHighlight', () => {
   it('keeps its tokens inline: two source lines paint as two lines', () => {

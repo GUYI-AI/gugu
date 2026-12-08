@@ -1,6 +1,5 @@
 import { createChatContext, createChatState } from '@gugu/session-chat-ui';
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
-import { codeLine, codeWrapper } from '@session-chat/components/rows/markdown/code/code.css';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -35,10 +34,10 @@ async function mount(theme: 'light' | 'dark', role: 'user' | 'assistant', surfac
   ] }]);
   const root = createRoot(surfaceHost);
   cleanups.push(() => { root.unmount(); state.dispose(); context.dispose(); host.remove(); });
-  // Use Code's synchronous cache-hit path for these palette assertions.
+  // Use the highlighter's synchronous cache-hit path for these palette assertions.
   expect(await context.sharedCaches.highlightWhenReady(SQL, 'sql')).not.toBeNull();
   root.render(<AgentConversationView context={context} state={state} />);
-  await until('code tokens rendered in the actual message bubble', () => host.querySelectorAll(`.${codeWrapper} span[style*="--shiki-light"]`).length > 5);
+  await until('code tokens rendered in the actual message bubble', () => host.querySelectorAll('.gg-md-code span[style*="--shiki-light"]').length > 5);
   await until('nested code grammar loaded', () => !!host.querySelector('.gg-md pre code span[style*="--shiki-light"]'));
   return host;
 }
@@ -70,9 +69,11 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
     const scheme = role === 'user' ? theme === 'light' ? 'dark' : 'light' : theme;
     const background = getComputedStyle(card).backgroundColor;
     expect(background).not.toBe('rgba(0, 0, 0, 0)');
-    const fences = [...card.querySelectorAll<HTMLElement>(`.${codeWrapper}`)];
-    expect(fences).toHaveLength(2);
+    const fences = [...card.querySelectorAll<HTMLElement>('.gg-md-code')];
+    // Two blocks of the body and the one nested in the list: dressed alike.
+    expect(fences).toHaveLength(3);
     for (const fence of fences) {
+      // The transcript's artifact surface: one closed outline tinted from the bubble's own text, no fill.
       const style = getComputedStyle(fence);
       const border = rgba(style.borderTopColor);
       expect(border[3]).toBeCloseTo(255 * 0.08, 0);
@@ -81,13 +82,13 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
       }
       expect(style.borderTopWidth).toBe('1px');
       expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      const code = fence.querySelector<HTMLElement>('pre code')!;
+      expect(getComputedStyle(code).color).toBe(getComputedStyle(card).color);
+      expect(contrast(getComputedStyle(code).color, background)).toBeGreaterThanOrEqual(4.5);
     }
-    const lines = [...card.querySelectorAll<HTMLElement>(`.${codeLine}`)];
-    expect(lines.length).toBe(8);
-    for (const line of lines) {
-      expect(getComputedStyle(line).color).toBe(getComputedStyle(card).color);
-      expect(contrast(getComputedStyle(line).color, background)).toBeGreaterThanOrEqual(4.5);
-    }
+    // The fence without a language has no tokens: its lines are the bubble's text colour.
+    expect(fences[1]!.querySelector('pre code span')).toBeNull();
+    expect(fences[1]!.querySelector('pre code')!.textContent!.trimEnd().split('\n')).toHaveLength(4);
     const tokens = [...card.querySelectorAll<HTMLElement>('span[style*="--shiki-light"]')];
     expect(tokens.some(token => token.textContent?.includes('begin'))).toBe(true);
     expect(tokens.some(token => token.textContent?.includes('Read-only'))).toBe(true);
