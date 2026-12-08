@@ -63,6 +63,22 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
+  it('samples the voice call mode per new turn and clears prior guidance after hangup', async () => {
+    const { cell, agent } = makeCell();
+    const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
+    try {
+      cell.setVoiceCallActive(true);
+      expect((await cell.prompt({ text: 'status' })).success).toBe(true);
+      expect(requestText()).toContain('Current interaction mode: voice call');
+      cell.setVoiceCallActive(false);
+      expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
+      expect(requestText()).toContain('Current interaction mode: text chat');
+      expect((await cell.prompt({ text: 'later' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      expect(cell.history().committed.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])).toEqual(['status', 'follow-up', 'later']);
+    } finally { cell.dispose(); }
+  });
+
   it('publishes an explicit provider retry without changing work or cancellation, and clears it at its cycle end', () => {
     const { cell } = makeCell();
     try {

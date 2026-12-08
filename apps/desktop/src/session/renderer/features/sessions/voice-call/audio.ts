@@ -1,0 +1,67 @@
+export function wavBase64(frames: Float32Array[], sampleRate: number): string {
+  const source = new Float32Array(frames.reduce((n, frame) => n + frame.length, 0))
+  let offset = 0
+  for (const frame of frames) {
+    source.set(frame, offset)
+    offset += frame.length
+  }
+  const ratio = sampleRate / 16_000
+  const length = Math.min(240_000, Math.floor(source.length / ratio))
+  const bytes = new Uint8Array(44 + length * 2)
+  const view = new DataView(bytes.buffer)
+  for (const [at, text] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']] as const) {
+    bytes.set(new TextEncoder().encode(text), at)
+  }
+  for (const [at, value] of [[4, bytes.length - 8], [16, 16], [24, 16_000], [28, 32_000], [40, length * 2]]) view.setUint32(at!, value!, true)
+  for (const [at, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(at!, value!, true)
+  for (let i = 0; i < length; i++) {
+    const start = Math.floor(i * ratio)
+    const end = Math.min(source.length, Math.max(start + 1, Math.floor((i + 1) * ratio)))
+    let sum = 0
+    for (let j = start; j < end; j++) sum += source[j]!
+    view.setInt16(44 + 2 * i, Math.max(-32768, Math.min(32767, sum / (end - start) * 32768)), true)
+  }
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(binary)
+}
+
+export class UtteranceDetector {
+  private frames: Float32Array[] = []
+  private lead: Float32Array[] = []
+  private voiced = 0
+  private silent = 0
+  private duration = 0
+
+  constructor(private readonly sampleRate: number, private readonly onSpeech: () => void,
+    private readonly onUtterance: (frames: Float32Array[]) => void) {}
+
+  reset(): void {
+    this.frames = []
+    this.lead = []
+    this.voiced = this.silent = this.duration = 0
+  }
+
+  push(frame: Float32Array): void {
+    const ms = frame.length / this.sampleRate * 1000
+    const loud = Math.sqrt(frame.reduce((sum, value) => sum + value * value, 0) / frame.length) >= 0.016
+    if (!this.frames.length) {
+      this.lead.push(frame)
+      while (this.lead.length > Math.ceil(250 / ms)) this.lead.shift()
+      this.voiced = loud ? this.voiced + ms : 0
+      if (this.voiced < 100) return
+      this.frames = this.lead
+      this.lead = []
+      this.duration = this.frames.length * ms
+      this.onSpeech()
+      return
+    }
+    this.frames.push(frame)
+    this.duration += ms
+    this.silent = loud ? 0 : this.silent + ms
+    if (this.duration < 14_950 && this.silent < 600) return
+    const frames = this.frames
+    this.reset()
+    this.onUtterance(frames)
+  }
+}

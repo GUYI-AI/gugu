@@ -1,3 +1,4 @@
+import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
@@ -712,7 +713,9 @@ const {
   appActionsFor,
 })
 
+const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(() => state.mainWindow?.webContents, accountId)
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
+  voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
 })
 

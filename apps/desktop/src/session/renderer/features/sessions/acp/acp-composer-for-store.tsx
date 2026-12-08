@@ -1,3 +1,5 @@
+import { useThisDeviceId } from '@/store/thisDevice';
+import { VoiceCallControl } from '../voice-call/voice-call-control';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
@@ -164,6 +166,8 @@ export const ComposerForStore = observer(function ComposerForStore({
 }) {
   const { locale, translate } = useSessionMessages();
   const life = sessionLifeView(store.runtimeSessionId);
+  const thisDeviceId = useThisDeviceId();
+  const callMachine = machineRegistry.machineOf(store.runtimeSessionId);
   // 这个任务给自己排的定时:有就在输入框上沿挂一条托盘放那颗芯片,输入框往上压住它的下沿(与芯片读同一份缓存)。
   const scheduleMachine = machineRegistry.machineOf(store.projectId);
   const schedules = useSessionSchedules(scheduleMachine, store.sessionId);
@@ -1105,6 +1109,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       {promptEditor.preview}
       <ChatComposer
+        beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && isFocusedPane && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}

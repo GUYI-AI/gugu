@@ -90,6 +90,16 @@
   /* Line-state changes must not interpolate touch-target dimensions or insets. */
   transition-property: background-color, color, opacity, box-shadow;
 }
+[data-slot='composer'][data-phone-capsule][data-phone-voice-call] { --phone-composer-voice-gutter: 44px; }
+[data-slot='composer'][data-phone-capsule] [data-voice-call-entry] {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-self: end;
+  align-self: end;
+  margin-right: 46px;
+  margin-bottom: 6px;
+  z-index: 1;
+}
 [data-slot='composer'][data-phone-capsule] [data-phone-editor-toggle] {
   align-self: start;
   margin-top: 4px;

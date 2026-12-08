@@ -1,0 +1,162 @@
+import { machineRpc } from '@/lib/sessionpageRpc'
+import { messageForUser } from '@/lib/userFacingError'
+import { readSessionLife, startSessionLife } from '../stores/session-life-views'
+import { prepareCallSession, type CallSessionFailure } from './prepare-call-session'
+import { App } from '@capacitor/app'
+import { createPortal } from 'react-dom'
+import { SoundWave } from '@/lib/icons'
+import { Hint } from '@/components/ui/Tooltip'
+import type { VoiceCallPreferences } from '../../../../../../shared/agent-voice-call'
+import { VoiceCallToolbar } from './voice-call-toolbar'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { reaction } from 'mobx'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Button } from '@/components/ui/Button'
+import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+import type { AcpChatStore } from '../acp/acp-chat-store'
+import { sendThroughCustody } from '../acp/queue-native-input'
+import { AgentVoiceCall } from './voice-call'
+import { desktopVoiceCallTransport, deviceVoiceCallTransport, type VoiceCallTransport } from './voice-call-transport'
+import { platform } from '@/platform'
+
+type CallError = 'mic' | 'connect' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
+
+export function VoiceCallControl({ store, eligible, anchor }: { store: AcpChatStore; eligible: boolean; anchor: HTMLElement }) {
+  return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} sessionId={store.runtimeSessionId}
+    deviceId={null} panel={anchor.closest<HTMLElement>('[data-session-chat-surface]')} store={store}
+    send={(transcript, id) => sendThroughCustody(store, transcript, [], [], id)} />
+}
+
+export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef, send, store, turns }: {
+  sessionId: string
+  eligible: boolean
+  deviceId: string | null
+  panel?: HTMLElement | null
+  panelRef?: RefObject<HTMLElement | null>
+  send: (text: string, id: string) => Promise<unknown>
+  store?: AcpChatStore
+  turns?: readonly TranscriptTurn[]
+}) {
+  const { translate } = useSessionMessages()
+  const call = useRef<AgentVoiceCall | null>(null)
+  const sendRef = useRef(send)
+  sendRef.current = send
+  const transport = useMemo(() => {
+    if (platform.kind === 'capacitor' && deviceId) return deviceVoiceCallTransport(deviceId)
+    if (platform.kind === 'electron' && !deviceId) return desktopVoiceCallTransport
+    return null
+  }, [deviceId])
+  const [available, setAvailable] = useState<VoiceCallTransport | null>(null)
+  const [appActive, setAppActive] = useState(true)
+  const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
+  const [muted, setMuted] = useState(false)
+  const [level, setLevel] = useState(0)
+  const [preferences, setPreferences] = useState<VoiceCallPreferences>({ speaker: 'default', rate: 0 })
+  const [error, setError] = useState<{ kind: CallError; detail?: string } | null>(null)
+
+  useEffect(() => {
+    if (platform.kind !== 'capacitor') return
+    const onVisibility = () => { if (document.hidden) call.current?.close() }
+    document.addEventListener('visibilitychange', onVisibility)
+    // iOS briefly becomes inactive for the microphone permission dialog; only cut the call on backgrounding.
+    let watching = true
+    const pause = App.addListener('pause', () => {
+      if (!watching) return
+      call.current?.close()
+      setAppActive(false)
+    })
+    const resume = App.addListener('resume', () => { if (watching) setAppActive(true) })
+    for (const subscription of [pause, resume]) void subscription.catch(() => {})
+    return () => {
+      watching = false
+      document.removeEventListener('visibilitychange', onVisibility)
+      for (const subscription of [pause, resume]) void subscription.then(handle => handle.remove()).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!eligible || !transport || !appActive || !navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) return
+    let live = true
+    const probe = new AbortController()
+    void transport.request<boolean>({ type: 'available' }, probe.signal).then(value => { if (live && value) setAvailable(transport) }, () => {})
+    const stop = store && reaction(() => store.transcriptRevision, () => {
+      const state = store.chatState.transcript.state
+      call.current?.observe(state.committedTurns.at(-1), true)
+      call.current?.observe(state.activeTurnSnapshot ?? undefined, false)
+    })
+    return () => {
+      live = false
+      probe.abort()
+      setAvailable(null)
+      stop?.()
+      call.current?.close()
+    }
+  }, [eligible, sessionId, store, transport, appActive])
+
+  useEffect(() => {
+    if (!turns) return
+    for (const turn of turns) call.current?.observe(turn, Boolean(turn.outcome || turn.endedAt))
+  }, [turns])
+
+  const placeMobileEntry = useCallback((button: HTMLButtonElement | null) => {
+    if (!deviceId) return
+    const composer = button?.closest('[data-phone-capsule]')
+    if (!composer) return
+    composer.setAttribute('data-phone-voice-call', '')
+    return () => { composer.removeAttribute('data-phone-voice-call') }
+  }, [deviceId])
+
+  if (!eligible || !transport || available !== transport || !appActive) return null
+
+  const start = () => {
+    if (call.current) return
+    setError(null)
+    setMuted(false)
+    setLevel(0)
+    setPhase('connecting')
+    try {
+      const instance = new AgentVoiceCall({
+        sessionId,
+        transport,
+        prepare: signal => {
+          if (deviceId) {
+            const sessions = machineRpc(deviceId).sessions
+            return prepareCallSession(() => sessions.lifeView(sessionId), () => sessions.lifeStart(sessionId), signal)
+          }
+          return prepareCallSession(() => readSessionLife(sessionId), () => startSessionLife(sessionId), signal)
+        },
+        send: (transcript, id) => sendRef.current(transcript, id),
+        error: (kind, detail) => setError({ kind, detail: detail ? messageForUser(new Error(detail)) : undefined }),
+        activity: setLevel,
+        closed: () => { call.current = null; setPhase('idle') },
+      })
+      instance.setPreferences(preferences)
+      call.current = instance
+      void instance.start().then(() => { if (call.current === instance) setPhase('active') })
+    } catch {
+      setError({ kind: 'mic' })
+      setPhase('idle')
+    }
+  }
+
+  const label = translate('voice.call.start')
+  const portalTarget = panel ?? panelRef?.current
+  return <>
+    <Hint label={label} side="top"><Button type="button" size="icon" variant="ghost"
+      ref={placeMobileEntry} aria-label={label} aria-pressed={phase !== 'idle'} onClick={start}
+      className={platform.kind === 'capacitor' ? '!size-11 !min-h-0 rounded-full' : '!size-[30px] !min-h-0 rounded-full'} data-voice-call-entry>
+      <SoundWave size={19} />
+    </Button></Hint>
+    {portalTarget && (phase !== 'idle' || error) && createPortal(
+      <div className={`pointer-events-none absolute inset-x-2 ${deviceId ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-1.5`}>
+        {phase !== 'idle' && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
+          connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences}
+          onMute={() => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) }}
+          onEnd={() => call.current?.close()}
+          onPreferences={value => { setPreferences(value); call.current?.setPreferences(value) }}
+          onPreview={value => call.current?.preview(translate('voice.call.previewText'), value) ?? false}
+        /></div>}
+        {error && <span className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs" role="alert">{translate(`voice.call.${error.kind}`)} {error.detail}</span>}
+      </div>, portalTarget)}
+  </>
+}

@@ -1,0 +1,197 @@
+import { readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
+import { app, ipcMain, type WebContents } from 'electron'
+import { z } from 'zod'
+import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
+import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
+  voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
+import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
+import { getAcpRuntimeClient } from '../session/main/core/acp/runtime-process/host'
+
+const id = z.uuid()
+const requestSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('available') }),
+  z.object({ type: z.literal('state'), sessionId: z.string().min(1).max(200), id, active: z.boolean() }),
+  z.object({ type: z.literal('transcribe'), id, wavBase64: z.string().max(voiceCallMaxWavChars) }),
+  z.object({ type: z.literal('synthesize'), id, text: z.string().trim().min(1).max(500), preferences: z.object({
+    speaker: z.enum(['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian']), rate: z.number().int().min(-25).max(50),
+  }).optional() }),
+  z.object({ type: z.literal('cancel'), id }),
+])
+
+function localSpeechSettings(): Record<string, string | undefined> | null {
+  const path = process.env.GUGU_DEV_VOICE_CALL_CONFIG
+  if (process.platform !== 'darwin' || app.isPackaged || !path) return null
+  try { return parseEnv(readFileSync(path, 'utf8')) }
+  catch { return null }
+}
+
+function credentials(settings: Record<string, string | undefined> | null, operation: 'asr' | 'tts'): Record<string, string> | null {
+  const key = settings?.SPEECH_API_KEY?.trim()
+  if (key) return { 'X-Api-Key': key }
+  const appId = settings?.SPEECH_APP_ID?.trim()
+  const token = settings?.SPEECH_ACCESS_TOKEN?.trim()
+  return appId && token
+    ? { [operation === 'asr' ? 'X-Api-App-Key' : 'X-Api-App-Id']: appId, 'X-Api-Access-Key': token }
+    : null
+}
+
+type SpeechRequest = Extract<z.infer<typeof requestSchema>, { type: 'transcribe' | 'synthesize' }>
+
+const uploadSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('upload'), id, offset: z.number().int().min(0).max(voiceCallMaxWavChars),
+    chunk: z.string().min(4).max(voiceCallChunkSize).regex(/^[A-Za-z0-9+/]+={0,2}$/) }),
+  z.object({ type: z.literal('recognize'), id, length: z.number().int().min(1).max(voiceCallMaxWavChars) }),
+])
+
+export function registerAgentVoiceCall(getWindow: () => WebContents | undefined, accountId: () => string | null | undefined): DeviceRpcHandlers {
+  const settings = localSpeechSettings()
+  const available = credentials(settings, 'asr') !== null
+  const pending = new Map<string, { owner: string; controller: AbortController }>()
+  let registration = Promise.resolve()
+  let call: { id: string; sessionId: string; owner: string; expires: number } | undefined
+
+  function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean) {
+    const result = registration.then(async () => {
+      if (!available || !authorized()) return false
+      const sameCall = call?.id === request.id && call.owner === owner && call.sessionId === request.sessionId
+      if (!request.active && !sameCall) return true
+      if (request.active && call && !sameCall && call.expires > Date.now()) return false
+      const client = await getAcpRuntimeClient()
+      if (!authorized()) return false
+      const delivered = await client.announceSession({ sessionId: request.sessionId, voiceCallActive: request.active })
+      call = request.active && delivered.delivered ? { id: request.id, sessionId: request.sessionId, owner, expires: Date.now() + 15_000 } : undefined
+      return delivered.delivered
+    })
+    registration = result.then(() => {}, () => {})
+    return result
+  }
+
+  function cancel(operationId: string, owner: string): void {
+    const operation = pending.get(operationId)
+    if (operation?.owner === owner) operation.controller.abort()
+  }
+
+  async function speech(request: SpeechRequest, owner: string, lifetime: AbortSignal, emit: (pcm: Buffer, sampleRate: number) => void | Promise<void>) {
+    const headers = credentials(settings, request.type === 'transcribe' ? 'asr' : 'tts')
+    if (!headers) throw new Error('Voice call unavailable')
+    if (pending.has(request.id) || pending.size >= 3) throw new Error('Voice service busy')
+    const controller = new AbortController()
+    pending.set(request.id, { owner, controller })
+    const signal = AbortSignal.any([controller.signal, lifetime, AbortSignal.timeout(15_000)])
+    try {
+      if (request.type === 'transcribe') {
+        const pcm = recordingPcm(request.wavBase64, 480_044, 15_000)
+        const text = await recognize(pcm, {
+          url: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream', headers,
+          resourceId: settings?.SPEECH_ASR_RESOURCE_ID || 'volc.seedasr.sauc.duration',
+          maxFrameBytes: 512_000, maxTextLength: 2_000,
+        }, signal)
+        return { text }
+      }
+      const sampleRate = 24_000
+      await synthesizePcm(request.text, {
+        url: 'https://openspeech.bytedance.com/api/v3/tts/unidirectional/sse', headers,
+        resourceId: settings?.SPEECH_TTS_RESOURCE_ID || 'seed-tts-2.0',
+        speaker: request.preferences && request.preferences.speaker !== 'default'
+          ? voiceCallSpeakers[request.preferences.speaker]
+          : settings?.SPEECH_TTS_SPEAKER || voiceCallSpeakers.xiaohe,
+        speechRate: request.preferences?.rate ?? 0, sampleRate,
+        maxFrameBytes: 512_000, maxAudioBytes: voiceCallMaxPcmBytes,
+      }, signal, audio => { signal.throwIfAborted(); return emit(audio, sampleRate) })
+    } catch {
+      throw new Error(signal.aborted ? 'Voice request canceled or timed out' : 'Doubao voice request failed')
+    } finally {
+      pending.delete(request.id)
+    }
+  }
+
+  ipcMain.handle(voiceCallChannel, async (event, payload: unknown) => {
+    const sender = event.sender
+    if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
+    const request = requestSchema.parse(payload)
+    const owner = `window:${sender.id}`
+    if (request.type === 'available') return available
+    if (request.type === 'state') return setState(request, owner, () => sender === getWindow() && !sender.isDestroyed())
+    if (request.type === 'cancel') return cancel(request.id, owner)
+    const lifetime = new AbortController()
+    const abort = () => lifetime.abort()
+    const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
+      if (mainFrame && !sameDocument) abort()
+    }
+    sender.once('destroyed', abort)
+    sender.once('render-process-gone', abort)
+    sender.on('did-start-navigation', onNavigate)
+    try {
+      return await speech(request, owner, lifetime.signal, (pcm, sampleRate) => {
+        if (!sender.isDestroyed() && !lifetime.signal.aborted) sender.send(voiceCallAudioChannel, { id: request.id, pcm: Uint8Array.from(pcm), sampleRate })
+      })
+    } finally {
+      sender.removeListener('destroyed', abort)
+      sender.removeListener('render-process-gone', abort)
+      sender.removeListener('did-start-navigation', onNavigate)
+    }
+  })
+
+  if (!available) return {}
+  let upload: { owner: string; id: string; wav: string; expires: number } | undefined
+  return {
+    [voiceCallDeviceRpc]: async (payload, { request: envelope, asker, publishEvent }) => {
+      const authorized = () => accountId() === envelope.user_id
+      if (!asker || !authorized()) return { error: { code: 'forbidden', message: 'Voice call unavailable' } }
+      const owner = `${envelope.user_id}:${asker.id}`
+      const request = requestSchema.safeParse(payload)
+      const data = request.success ? request.data : uploadSchema.parse(payload)
+      if (data.type === 'available') return { result: true }
+      if (data.type === 'state') {
+        if (!data.active && upload?.owner === owner) upload = undefined
+        const lifetime = new AbortController()
+        const detach = asker.onDetached(() => lifetime.abort())
+        try {
+          const result = await setState(data, owner, () => authorized() && !lifetime.signal.aborted)
+          if (result && data.active && lifetime.signal.aborted) {
+            void setState({ ...data, active: false }, owner, authorized).catch(() => {})
+          }
+          return { result }
+        } finally { detach() }
+      }
+      if (data.type === 'cancel') {
+        if (upload?.owner === owner && upload.id === data.id) upload = undefined
+        cancel(data.id, owner)
+        return {}
+      }
+      if (call?.owner !== owner || call.expires <= Date.now() || data.type === 'transcribe') {
+        return { error: { code: 'inactive', message: 'Voice call inactive' } }
+      }
+      if (data.type === 'upload') {
+        if (data.offset === 0) upload = { owner, id: data.id, wav: '', expires: Date.now() + 15_000 }
+        if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() ||
+          upload.wav.length !== data.offset || data.offset + data.chunk.length > voiceCallMaxWavChars) throw new Error('Invalid audio upload')
+        upload.wav += data.chunk
+        return {}
+      }
+      const lifetime = new AbortController()
+      const detach = asker.onDetached(() => lifetime.abort())
+      try {
+        if (data.type === 'recognize') {
+          if (upload?.owner !== owner || upload.id !== data.id || upload.expires <= Date.now() || upload.wav.length !== data.length) {
+            throw new Error('Incomplete audio upload')
+          }
+          const wavBase64 = upload.wav
+          upload = undefined
+          return { result: await speech({ type: 'transcribe', id: data.id, wavBase64 }, owner, lifetime.signal, () => {}) }
+        }
+        let sequence = 0
+        await speech(data, owner, lifetime.signal, async (pcm, sampleRate) => {
+          for (let offset = 0; offset < pcm.length; offset += voiceCallPcmFrameBytes) {
+            lifetime.signal.throwIfAborted()
+            if (!authorized()) throw new Error('Voice call unavailable')
+            await publishEvent({ type: voiceCallDeviceFrame, id: data.id, sequence: sequence++, sampleRate,
+              pcm: pcm.subarray(offset, offset + voiceCallPcmFrameBytes).toString('base64') })
+          }
+        })
+        return { result: sequence }
+      } finally { detach() }
+    },
+  }
+}

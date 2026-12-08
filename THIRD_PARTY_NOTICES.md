@@ -606,3 +606,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## DSH Voice-call
+
+- Copyright (c) 2026 lw
+- License: MIT — full text in `apps/desktop/electron/agent-voice-call/DSH-VOICE-CALL-LICENSE.txt`
+- Used in: the adapted Doubao ASR and TTS transport in `apps/desktop/electron/agent-voice-call/doubao-protocol.ts`.

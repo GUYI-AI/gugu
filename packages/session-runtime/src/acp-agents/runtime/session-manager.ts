@@ -1749,10 +1749,12 @@ export class SessionManager implements InboundRouter {
     sessionId: string;
     notice?: StartupNotice;
     turnContext?: { key: string; text: string };
+    voiceCallActive?: boolean;
     credentialRefusal?: string | null;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
+    if (input.voiceCallActive !== undefined) record.cell.setVoiceCallActive(input.voiceCallActive);
     if (input.turnContext) record.cell.setTurnContext(input.turnContext.key, input.turnContext.text);
     if (input.credentialRefusal !== undefined) record.cell.noteCredentialRefusal(input.credentialRefusal);
     if (input.notice) {

@@ -191,6 +191,7 @@ export type AcpAnnounceSessionInput = {
   notice?: { code: SessionNoticeCode; detail: string; effectiveValue?: string };
   /** #6387 扩展的「附带」,见 SessionManager.announce。 */
   turnContext?: { key: string; text: string };
+  voiceCallActive?: boolean;
   /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: string | null;
 };
