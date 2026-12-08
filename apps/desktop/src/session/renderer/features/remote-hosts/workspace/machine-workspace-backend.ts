@@ -311,26 +311,19 @@ export function ensureMachineWorkspaceBackend(): void {
   // The task condition and workspace panels share the observed cause for this device.
   setWorkspaceReachResolver((projectId) => {
     const deviceId = machineOfProject(projectId);
-    return deviceId ? machineReachLabel(deviceId) : null;
+    if (!deviceId) return null;
+    const device = remoteHostsStore.device(deviceId);
+    const state = remoteHostsStore.connectionState(deviceId);
+    const versionNotice = machineNoticeLabel(device?.notices, deviceLabel(deviceId), translateSessionMessage, {
+      connection: state, protocolOnly: true, serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
+    });
+    if (versionNotice) return versionNotice;
+    if (state === 'connected' || state === 'connecting') return null;
+    if (!device || !state) return translateSessionMessage('remoteWorkspace.machineGone');
+    // Its row says online but its line through Gugu does not answer (an SSH link says why itself).
+    if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) });
+    // Every other state is the sentence of the header's own reading (offline, updating, signed out, asleep…),
+    // ❌ a second reading of `isOnline` that calls a machine switching versions "offline".
+    return hostStatusLabel(state, deviceLabel(deviceId), device.lastSeenAt, Date.now(), translateSessionMessage, device.signInExpiredAt);
   });
-}
-
-/**
- * Why work on `deviceId` cannot be reached now, in the header's own reading of that machine (offline, updating, signed
- * out, too old…); null while it answers. The task condition, the workspace panels and a group folder's terminal say this.
- */
-export function machineReachLabel(deviceId: string): string | null {
-  const device = remoteHostsStore.device(deviceId);
-  const state = remoteHostsStore.connectionState(deviceId);
-  const versionNotice = machineNoticeLabel(device?.notices, deviceLabel(deviceId), translateSessionMessage, {
-    connection: state, protocolOnly: true, serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
-  });
-  if (versionNotice) return versionNotice;
-  if (state === 'connected' || state === 'connecting') return null;
-  if (!device || !state) return translateSessionMessage('remoteWorkspace.machineGone');
-  // Its row says online but its line through Gugu does not answer (an SSH link says why itself).
-  if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) });
-  // Every other state is the sentence of the header's own reading (offline, updating, signed out, asleep…),
-  // ❌ a second reading of `isOnline` that calls a machine switching versions "offline".
-  return hostStatusLabel(state, deviceLabel(deviceId), device.lastSeenAt, Date.now(), translateSessionMessage, device.signInExpiredAt);
 }
