@@ -39,7 +39,7 @@ const ctx = (active: boolean, pending: ReadonlySet<string> = new Set()) => ({ ac
 
 /** One element on the page as α reads it: its id, its paragraph (agent output) or its message stage (a message). */
 /** `insert`: a message that is not a person's (an approval request drawn on its own, between paragraphs). */
-type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true };
+type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true; attachments?: number };
 function alpha(rows: readonly RenderUnit[]): Seen[] {
   const out: Seen[] = [];
   const add = (row: RenderUnit) => {
@@ -47,7 +47,7 @@ function alpha(rows: readonly RenderUnit[]): Seen[] {
     if (row.children?.length) return;
     const data = row.data as { kind?: string; role?: string; text?: string; id?: string; conversationPart?: string } & Record<string, unknown>;
     const said = data && data.role === 'user' ? saidMarker(data as never) : null;
-    if (said) { if (!out.some((s) => s.id === said.id)) out.push({ id: said.id, stage: said.stage }); return; }
+    if (said) { if (!out.some((s) => s.id === said.id)) out.push({ id: said.id, stage: said.stage, attachments: (data.attachments as unknown[] | undefined)?.length ?? 0 }); return; }
     // An agent message (建模定稿.md §一 ①): its words, a thinking, a tool call. The rows a paragraph draws around them
     // (its head, the process line, the reply's head) are the paragraph's chrome, not elements of their own.
     const message = data?.kind === 'message' ? data.conversationPart !== 'head' : data?.kind === 'thinking' || /tool-call$/.test(data?.kind ?? '');
@@ -91,7 +91,9 @@ const OWED: Record<Exclude<Mine, 'none'>, readonly string[]> = { sending: ['send
  * receipt), so the hand-over keeps the rows' ids (timeline.ts `handOver`); else the copy is matched by what the agent
  * numbered and the hand-over is `no-receipt`.
  */
-type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean };
+/** `picture`: my message carries a picture (建模定稿.md §一: its attachments are the same message as its words). */
+type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean; picture?: boolean };
+const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 class World {
   // The runtime names its turns `<session>:<reference>`, as the timeline names the record's (`@@@turn-identity`).
@@ -160,7 +162,13 @@ class World {
         this.mine = 'taken';
         this.cut = true;
         if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
-        return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: MINE, steering: true, _meta: { guguClientMessageId: 'm1' } as never });
+        // The runtime has the picture; the record's copy does not (readers drop a user message's image blocks:
+        // session-record/sources/shared.ts), which is what the hand-over then draws.
+        const event: NormalizedEvent = { kind: 'message', role: 'user', messageId: 'm1', text: MINE, steering: true, _meta: { guguClientMessageId: 'm1' } as never,
+          ...(this.variant.picture ? { attachments: PICTURE } : {}) };
+        this.live(event, false);
+        this.record.push({ ...event, attachments: undefined } as NormalizedEvent);
+        return;
       }
       case 'N': return this.live({ ...SEND, status: 'in_progress' });
       case 'D': return this.live({ ...SEND, status: 'completed', outputText: 'sent (id=msg:aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa)' });
@@ -218,7 +226,8 @@ class World {
     const { settled, active } = splitActiveTurn(turns, running);
     const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, this.previous, this.cache));
     // My message while it is on its way to the host: the sender's own copy (the host's row takes over once it has it).
-    const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' } } as PendingPrompt : null;
+    const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' },
+      ...(this.variant.picture ? { attachments: PICTURE } : {}) } as PendingPrompt : null;
     const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, settled);
     const pending = new Set(this.asking ? ['t2'] : []);
     return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
@@ -264,6 +273,11 @@ function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string, numbe
       if (!was || !was.paragraph || was.open) continue;
       if (s.open) out.push({ rule: 'closed paragraph reopens', detail: `${s.paragraph} open again` });
       else if (was.size !== s.size) out.push({ rule: 'closed paragraph changes', detail: `${s.id} grew ${was.size}→${s.size} after ${s.paragraph} closed` });
+    }
+    // A message's attachments are part of it (§一): once drawn, they stay.
+    for (const s of now) {
+      const was = before.find((b) => b.id === s.id);
+      if (was?.attachments && (s.attachments ?? 0) < was.attachments) out.push({ rule: 'R7 attachments stay with their message', detail: `${s.id} had ${was.attachments}, now ${s.attachments ?? 0}` });
     }
     // 7. Nothing that appeared disappears (no rewind in this family).
     for (const s of before) if (!now.some((n) => n.id === s.id)) out.push({ rule: 'R7 nothing disappears', detail: `${s.id} gone` });
@@ -352,6 +366,12 @@ const FAMILIES: Family[] = [{
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E'),
   variants: BOTH,
+}, {
+  name: 'my message with a picture',
+  lanes: [['T', 'W', 'E'], ['S', 'R', 'M']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH.map((v) => ({ ...v, picture: true })),
 }, {
   name: 'approval (a permission)',
   // The agent works, asks for a permission and waits; I answer; it goes on and ends.
