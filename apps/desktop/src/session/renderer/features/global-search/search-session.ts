@@ -21,6 +21,8 @@ export interface SearchSession {
   facet: SearchFacet
   /** The highlighted result (null: the first one); the opened one, kept while the panel is reopened as it was left. */
   selectedId: string | null
+  /** Read the scoped star results through this sequence, even if the selected row is beyond the first page. */
+  throughSeq?: number
 }
 
 const EMPTY: SearchSession = { text: '', chips: [], facet: 'all', selectedId: null }
@@ -28,7 +30,7 @@ let session = EMPTY
 const listeners = new Set<() => void>()
 
 export function updateSearchSession(change: Partial<SearchSession>): void {
-  session = { ...session, ...change }
+  session = { ...session, ...((change.text !== undefined || change.chips) && { throughSeq: undefined }), ...change }
   for (const listener of listeners) listener()
 }
 
@@ -41,8 +43,8 @@ export function useSearchSession(): SearchSession {
 }
 
 /** Start a fresh search with this text and scope, without opening anything. */
-export function resetSearchSession(options: { text?: string; chips?: SearchChip[] } = {}): void {
-  updateSearchSession({ ...EMPTY, text: options.text ?? '', chips: options.chips ?? [] })
+export function resetSearchSession(options: Partial<Pick<SearchSession, 'text' | 'chips' | 'selectedId' | 'throughSeq'>> = {}): void {
+  updateSearchSession({ ...EMPTY, ...options })
 }
 
 /**
@@ -51,7 +53,7 @@ export function resetSearchSession(options: { text?: string; chips?: SearchChip[
  * scoped with an in: chip the user can remove. The panel's host answers app.searchPanel: the task workspace's modal,
  * or the sheet on the phone shell and wherever there is no workspace.
  */
-export function openGlobalSearch(options: { text?: string; chips?: SearchChip[] } = {}): void {
+export function openGlobalSearch(options: Partial<Pick<SearchSession, 'text' | 'chips' | 'selectedId' | 'throughSeq'>> = {}): void {
   resetSearchSession(options)
   if (!commandRegistry.dispatch('app.searchPanel')) throw new Error('No global search panel is mounted')
 }
@@ -95,4 +97,10 @@ export function forgetSearches(scope: string): void {
 /** Search one conversation (optionally one sender's messages in it): the global panel, scoped by removable chips. */
 export function searchInChat(chatId: string, from?: { userId: string; name: string }): void {
   openGlobalSearch({ chips: from ? [{ kind: 'in', chatId }, { kind: 'from', ...from }] : [{ kind: 'in', chatId }] })
+}
+
+/** Open the conversation's finder at the bubble the reader chose, with its other stars in time order. */
+export function searchStarredMessage(message: { chat_id: string; id: string; seq: number }): void {
+  openGlobalSearch({ chips: [{ kind: 'in', chatId: message.chat_id }, { kind: 'type', type: 'starred' }],
+    selectedId: `m:${message.id}`, throughSeq: message.seq })
 }

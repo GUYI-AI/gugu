@@ -881,6 +881,8 @@ export default {
       "more": "More",
       "openTopic": "Open a topic",
       "star": "Star",
+      "starMenu": "Starred message actions",
+      "findInSearch": "Find in search",
       "starFailed": "Could not change the star",
       "unstar": "Unstar",
       "react": "React",

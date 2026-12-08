@@ -1,6 +1,6 @@
 import { IdentityPlaceholder } from '@/components/IdentityPlaceholder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { GrowingList } from '@gugu/session-ui/react/growing-list'
+import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { AtSign, Clock, FileText, History, Image, Link, Star, Users, X } from '@/lib/icons'
@@ -68,9 +68,9 @@ const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
 
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
-  const { text, chips, facet, selectedId } = useSearchSession()
+  const { text, chips, facet, selectedId, throughSeq } = useSearchSession()
   const summaries = useChatSummaries()
-  const view = useGlobalSearch(text, chips, facet, sessions)
+  const view = useGlobalSearch(text, chips, facet, sessions, throughSeq)
   const [composition, setComposition] = useState<string | null>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const facets: readonly SearchFacet[] = sessions ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
@@ -120,6 +120,13 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const inputRef = useRef<HTMLInputElement>(null)
   const [dateNote, setDateNote] = useState<string | null>(null)
 
+  const lineWindow = useRef<GrowingListWindow | null>(null)
+  const selectedLine = lines.findIndex(line => line.kind === 'hit' && line.hit.id === selected)
+  useEffect(() => {
+    if (list && selectedLine >= 0 && !list.querySelector('[role=option][aria-selected=true]')) {
+      lineWindow.current?.scrollToIndex(selectedLine, { align: 'center' })
+    }
+  }, [list, selected, selectedLine])
   useRevealSelected(list, selected)
 
   const open = (hit: SearchHit, beside = false) => {
@@ -326,7 +333,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         {searchStatus()}
         {searchLanding()}
         {searchResults()}
-        <GrowingList scroller={list} count={picking ? 0 : lines.length}
+        <GrowingList scroller={list} windowRef={window => { lineWindow.current = window }} count={picking ? 0 : lines.length}
           getKey={(index) => { const line = lines[index]!; return line.kind === 'hit' ? line.hit.id : `scope:${line.group.key}` }}
           estimateSize={(index) => { const line = lines[index]!; return line.kind === 'hit' ? HIT_ROW_ESTIMATE : SECTION_LABEL_PX }}
           renderLine={(index) => {

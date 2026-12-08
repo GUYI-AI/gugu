@@ -17,8 +17,9 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { takeSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { takeFlashWords } from '@/lib/sourceMessageReveal'
 import type { SessionTurnHit } from '@shared/core/search'
+import { commandRegistry } from '@renderer/lib/commands/registry'
 import { GlobalSearch } from './global-search'
-import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
+import { searchStarredMessage, resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
@@ -285,6 +286,28 @@ describe('global search panel', () => {
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('小林')
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
+  })
+
+  it('opens the conversation finder at an older star, paging by sequence and displaying by message time', async () => {
+    const list = Array.from({ length: 104 }, (_, i) => ({ ...rows[0]!, id: `0b1e7c1a-0000-4000-8000-${String(104 - i).padStart(12, '0')}`, seq: 104 - i,
+      created_at: new Date(Date.UTC(2026, 10, 1, 0, 0, 104 - i)).toISOString() }))
+    remote.messages.mockImplementation(async (_rpc, args) => ({
+      data: list.filter(row => !args.p_before_seq || row.seq < args.p_before_seq).slice(0, args.p_limit), error: null,
+    }))
+    await render('')
+    const open = vi.spyOn(commandRegistry, 'dispatch').mockReturnValue(true)
+    try {
+      await act(async () => searchStarredMessage(list[101]!))
+      await settle()
+      expect(open).toHaveBeenCalledWith('app.searchPanel')
+      expect(latestSession).toMatchObject({ text: '', selectedId: `m:${list[101]!.id}`, chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] })
+      expect(remote.messages.mock.calls.map(([, args]) => [args.p_chat_id, args.p_starred, args.p_with_topics, args.p_before_seq])).toEqual([
+        [GROUP, true, false, undefined], [GROUP, true, false, 5],
+      ])
+      expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toContain('100+')
+      await act(async () => host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+      expect(remote.opened.at(-1)).toBe(conversationLink(GROUP, list[101]!.id))
+    } finally { open.mockRestore() }
   })
 
   it('a filter with no words that finds nothing says so: no stars yet, or nothing matching; ❌ "type words"', async () => {

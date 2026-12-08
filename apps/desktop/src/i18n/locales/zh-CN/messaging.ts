@@ -877,6 +877,8 @@ export default {
       "more": "更多",
       "openTopic": "开话题",
       "star": "收藏",
+      "starMenu": "收藏消息操作",
+      "findInSearch": "在搜索中查找",
       "starFailed": "收藏没改成",
       "unstar": "取消收藏",
       "react": "表情回应",
