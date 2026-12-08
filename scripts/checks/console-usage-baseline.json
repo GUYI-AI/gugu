@@ -137,7 +137,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/lib/account/realtimeChannel.ts",
-    "count": 8
+    "count": 4
   },
   {
     "rule": "console-member",
