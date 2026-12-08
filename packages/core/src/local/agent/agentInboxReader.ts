@@ -1391,7 +1391,7 @@ async function discloseBatchFailure(
       await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason, quotaResetAt, detail,
         addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
       })
-      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure disclosed to the source chat')
+      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat (posted, or already answered in this window)')
     } catch (error) {
       said = false
       log.error(
