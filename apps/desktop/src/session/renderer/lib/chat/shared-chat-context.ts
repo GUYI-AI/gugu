@@ -1,6 +1,7 @@
 import { readFolderPictureSize } from './delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
-import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
+import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
+import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
 import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';

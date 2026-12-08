@@ -13,6 +13,7 @@
   "exports": {
     "./package.json": "./package.json",
     ".": "./src/index.tsx",
+    "./headless": "./src/headless.ts",
     "./turn-fold": "./src/state/turn-fold.ts",
     "./tool-run": "./src/state/tool-run.ts",
     "./background-rosters": "./src/lib/background-rosters.ts",
