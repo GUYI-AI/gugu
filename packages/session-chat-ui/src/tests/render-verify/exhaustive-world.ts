@@ -39,7 +39,7 @@ const ctx = (active: boolean, pending: ReadonlySet<string> = new Set()) => ({ ac
 
 /** One element on the page as α reads it: its id, its paragraph (agent output) or its message stage (a message). */
 /** `insert`: a message that is not a person's (an approval request drawn on its own, between paragraphs). */
-export type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true; attachments?: number };
+export type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true; attachments?: number; twice?: true };
 export function alpha(rows: readonly RenderUnit[]): Seen[] {
   const out: Seen[] = [];
   const add = (row: RenderUnit) => {
@@ -47,7 +47,12 @@ export function alpha(rows: readonly RenderUnit[]): Seen[] {
     if (row.children?.length) return;
     const data = row.data as { kind?: string; role?: string; text?: string; id?: string; conversationPart?: string } & Record<string, unknown>;
     const said = data && data.role === 'user' ? saidMarker(data as never) : null;
-    if (said) { if (!out.some((s) => s.id === said.id)) out.push({ id: said.id, stage: said.stage, attachments: (data.attachments as unknown[] | undefined)?.length ?? 0 }); return; }
+    if (said) {
+      const known = out.find((s) => s.id === said.id);
+      if (known) known.twice = true;
+      else out.push({ id: said.id, stage: said.stage, attachments: (data.attachments as unknown[] | undefined)?.length ?? 0 });
+      return;
+    }
     // An agent message (建模定稿.md §一 ①): its words, a thinking, a tool call. The rows a paragraph draws around them
     // (its head, the process line, the reply's head) are the paragraph's chrome, not elements of their own.
     const message = data?.kind === 'message' ? data.conversationPart !== 'head' : data?.kind === 'thinking' || /tool-call$/.test(data?.kind ?? '');
@@ -99,7 +104,10 @@ const OWED: Record<Exclude<Mine, 'none' | 'queued'>, readonly string[]> = { send
  * `queued`: my message opens the next turn (it waited in the queue above the composer, U, and was sent once the agent
  * stopped); else it is inserted mid-reply where the harness takes it (`inserted`, steering).
  */
-export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean; picture?: boolean; queued?: boolean };
+export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean; planApproval?: boolean; picture?: boolean; queued?: boolean;
+  /** The record writes the answer before the messages that came in during it (Claude: the answer line, then the
+   * dequeued user line; 12-08 juma3 ST2), not in the order the page saw them. */
+  recordAnswerFirst?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -220,7 +228,10 @@ export class World {
       }
       case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
       case 'H': {
-        this.push([...this.record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
+        const record = this.variant.recordAnswerFirst
+          ? [...this.record.filter((e) => !(e.kind === 'message' && (e as { steering?: boolean }).steering)), ...this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering)]
+          : this.record;
+        this.push([...record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
           { key: 'rec:end', at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } } as RecordEntry]);
         return;
       }
@@ -278,6 +289,8 @@ export class World {
 export type Finding = { rule: string; detail: string };
 export function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string, number>, step: number): Finding[] {
   const out: Finding[] = [];
+  // §一: an element is one thing on the page, drawn once.
+  for (const s of now) if (s.twice) out.push({ rule: 'R1 one element, drawn once', detail: `${s.id} drawn twice` });
   const paragraphs = [...new Set(now.flatMap((s) => (s.paragraph ? [s.paragraph] : [])))];
   const open = paragraphs.filter((p) => now.some((s) => s.paragraph === p && s.open));
   // 4. At most one open paragraph, and it is the last thing on the page.
@@ -373,13 +386,13 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'K', 'W', 'w', 'E'], ['G', 'A']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E'),
-  variants: BOTH,
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
 }, {
   name: 'two deliveries during output (12 events)',
   lanes: [['T', 'K', 'W', 'w', 'w', 'E'], ['G', 'A'], ['g', 'a']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E') && path.indexOf('a') < path.indexOf('E'),
-  variants: BOTH,
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
 }, {
   name: 'my message, with a receipt',
   // I send while the agent works: sending, then the host has it (waiting), then the agent takes it in (delivered).
@@ -396,10 +409,13 @@ export const FAMILIES: Family[] = [{
   variants: BOTH,
 }, {
   name: 'my message fails and is resent',
-  lanes: [['T', 'W', 'E'], ['S', 'R', 'F', 'Y', 'M']],
-  tail: ['H'],
-  legal: (path) => path.indexOf('M') < path.indexOf('E'),
-  variants: BOTH,
+  // Only after the turn (12-08 juma3 dc28fb3f): a message the host holds fails when the engine will not start after the
+  // turn, or with the turn when its process is lost; while it runs the one failure is a refused publication (another
+  // mechanism, not this letter). Resent, it opens the next turn.
+  lanes: [['T', 'W', 'E'], ['S', 'R']],
+  tail: ['F', 'Y', 'M', 'H'],
+  legal: (path) => path.indexOf('R') < path.indexOf('E'),
+  variants: BOTH.map((v) => ({ ...v, queued: true })),
 }, {
   name: 'group reply backfilled',
   // The agent answers a group delivery by sending to the group, then says something here; another delivery arrives.
@@ -439,7 +455,7 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'w', 'X'], ['S', 'R']],
   tail: ['H'],
   legal: (path) => path.indexOf('R') < path.indexOf('X'),
-  variants: BOTH,
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, recordAnswerFirst: true }))],
 }, {
   name: 'error while I send',
   lanes: [['T', 'W', 'w', 'Z'], ['S', 'R']],

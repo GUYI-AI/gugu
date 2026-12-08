@@ -63,7 +63,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
       mkdirSync('.report', { recursive: true });
       writeFileSync(`.report/exhaustive-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify(report, null, 2));
       console.warn(`[render-verify exhaustive] ${family.name}: ${report.strings} strings, ${steps} steps, ${report.msPerStep} ms/step`);
-      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest} (record ${v.variant.recordKeepsCutAnswer ? 'keeps' : 'drops'} the cut answer, ${v.variant.recordNamesTurn ? 'names' : 'does not name'} the turn): ${v.detail}`);
+      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest} (record ${v.variant.recordKeepsCutAnswer ? 'keeps' : 'drops'} the cut answer, ${v.variant.recordNamesTurn ? 'names' : 'does not name'} the turn${v.variant.recordAnswerFirst ? ', writes the answer before what came in during it' : ''}): ${v.detail}`);
       expect(steps).toBeGreaterThan(0);
     });
   }

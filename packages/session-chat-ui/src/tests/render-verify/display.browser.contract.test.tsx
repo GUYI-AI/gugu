@@ -1,0 +1,134 @@
+/**
+ * Render-verify, display messages × timing, browser layer: representative event strings of every exhaustive family
+ * (exhaustive-world.ts) fed step by step into the real session page (driver.ts `runScenario`), judged on every painted
+ * frame from the DOM's rv markers:
+ *   look   — my message is drawn as its stage says (建模定稿.md §二): sending a ring, waiting three dots, delivered
+ *            nothing, failed the failure line.
+ *   R5     — a message of a closed paragraph keeps its box (content coordinates) and its size; what moved it is reported
+ *            with it, so a fold (the one exception) can be told from a move.
+ *   row    — my message's list row keeps its height when its stage changes (#3890).
+ * The state layer judges order, inserts and hand-over over every interleaving; this one measures what only pixels show.
+ * Output: .report/display-browser.json. Report-only until the unified fix.
+ */
+import { expect, it } from 'vitest';
+import { commands } from 'vitest/browser';
+import { batch } from 'solid-js';
+import { applyTranscriptSnapshot, planHistorySync } from '../../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
+import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
+import type { TranscriptTurn } from '@session-chat/model';
+import { runScenario, type Scenario, type Step } from './driver';
+import { FAMILIES, interleavings, World, type Letter, type Variant } from './exhaustive-world';
+
+/** Strings per family: spread over its interleavings (the first, the last and evenly between). */
+const PER_FAMILY = Number(import.meta.env.VITE_RV_PER_FAMILY ?? 4);
+const LOOK: Record<string, string> = { sending: 'ring', waiting: 'dots', delivered: 'none', failed: 'failure line' };
+
+type Box = { top: number; height: number };
+type Drawn = { id: string; paragraph?: string; open?: boolean; stage?: string; look?: string; box: Box; row?: number };
+type Finding = { scenario: string; string: string; step: number; rule: string; detail: string };
+const trace: unknown[] = [];
+
+/** α from the DOM: my messages (rv said markers) and the agent's messages of each paragraph (rows marked with it). */
+function drawn(host: HTMLElement): Drawn[] {
+  const scroller = [...host.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+    .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+  const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : 0;
+  const box = (el: HTMLElement): Box => { const r = el.getBoundingClientRect(); return { top: r.top + offset, height: r.height }; };
+  const out: Drawn[] = [];
+  for (const node of host.querySelectorAll<HTMLElement>('[data-rv-kind="said"]')) {
+    if (node.parentElement?.closest(`[data-rv-id="${CSS.escape(node.dataset.rvId ?? '')}"]`)) continue;
+    const look = node.querySelector('.gg-ring-march') ? 'ring' : node.querySelector('.gg-receive-dot') ? 'dots' : node.querySelector('[role="alert"][data-send-state]') ? 'failure line' : 'none';
+    out.push({ id: node.dataset.rvId!, stage: node.dataset.rvStage, look, box: box(node), row: node.closest<HTMLElement>('[data-index]')?.getBoundingClientRect().height });
+  }
+  for (const row of host.querySelectorAll<HTMLElement>('[data-rv-paragraph][data-item-id]')) {
+    out.push({ id: row.dataset.itemId!, paragraph: row.dataset.rvParagraph, open: row.dataset.rvParagraphState === 'open', box: box(row) });
+  }
+  return out;
+}
+
+function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: Variant, world: World, findings: Finding[]): { scenario: Scenario; watch: Parameters<typeof runScenario>[2] } {
+  let written: readonly TranscriptTurn[] = [];
+  const feed: Step['apply'] = ({ state }) => {
+    const { turns, running, pending, sending } = world.snapshot();
+    const { settled, active } = splitActiveTurn(turns, running);
+    batch(() => {
+      applyTranscriptSnapshot(state.transcript, planHistorySync(written, settled), active);
+      written = settled;
+      state.session.setPendingPrompt(sending);
+      state.session.setPendingMessages(pending);
+    });
+  };
+  const id = `${family.name} :: ${path.join(' ')} :: ${variant.recordKeepsCutAnswer ? 'keeps' : 'drops'}/${variant.recordNamesTurn ? 'named' : 'unnamed'}`;
+  const steps: Step[] = [{ note: 'start', apply: feed, frames: 6 },
+    ...path.map((letter): Step => ({ note: letter, apply: (m) => { world.apply(letter); feed(m); }, frames: 8 }))];
+  let before: Drawn[] = [];
+  /** What was drawn when this step began: a fold animates over frames, so its cause is found against the step's start. */
+  let atStepStart: Drawn[] = [];
+  let stepAt = -1;
+  const seen = new Set<string>();
+  const report = (rule: string, detail: string) => {
+    const key = `${rule}\u0000${detail}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    findings.push({ scenario: id, string: path.slice(0, Math.max(0, stepAt)).join(' '), step: stepAt, rule, detail });
+  };
+  const watch: Parameters<typeof runScenario>[2] = (host, step) => {
+    if (!step) return;
+    const first = steps.indexOf(step) !== stepAt;
+    stepAt = steps.indexOf(step);
+    const now = drawn(host);
+    if (first) atStepStart = before;
+    if (import.meta.env.VITE_RV_TRACE && first) trace.push({ scenario: id, step: stepAt, letter: step.note, drawn: now.map((d) => `${d.id}${d.stage ? `:${d.stage}/${d.look}` : ''}${d.paragraph ? `@${d.open ? 'open' : 'closed'}` : ''}`),
+      rows: [...host.querySelectorAll<HTMLElement>('[data-row-kind]')].map((r) => `${r.dataset.rowKind}${r.dataset.rvParagraph ? '¶' : ''}`).join(' ') });
+    for (const d of now) {
+      // look: the stage is drawn as the spec draws it.
+      if (d.stage && d.look !== LOOK[d.stage]) report('look', `${d.id} is ${d.stage}: owed ${LOOK[d.stage]}, drawn ${d.look}`);
+      const was = before.find((b) => b.id === d.id);
+      if (!was) continue;
+      // #3890: my message's row keeps its height when its stage changes (unless the failure line comes or goes).
+      if (d.stage && was.stage && d.stage !== was.stage && d.row !== undefined && was.row !== undefined && Math.abs(d.row - was.row) > 1
+        && d.stage !== 'failed' && was.stage !== 'failed') report('row height on a stage change', `${d.id} ${was.stage}→${d.stage}: row ${Math.round(was.row)}→${Math.round(d.row)}`);
+      // R5: a closed paragraph's messages keep their box. What changed above it says whether a fold moved it.
+      if (was.paragraph && !was.open && !d.open && (Math.abs(d.box.top - was.box.top) > 1 || Math.abs(d.box.height - was.box.height) > 1)) {
+        const above = now.filter((o) => o.box.top < d.box.top).flatMap((o) => {
+          const p = before.find((b) => b.id === o.id);
+          return !p ? [`${o.id} appeared`] : Math.abs(p.box.height - o.box.height) > 1 ? [`${o.id} ${Math.round(p.box.height)}→${Math.round(o.box.height)}`] : [];
+        });
+        // Rows above it that went during this step (a fold closed them, or they are no longer drawn).
+        const gone = atStepStart.filter((p) => p.box.top < was.box.top && !now.some((o) => o.id === p.id));
+        for (const p of gone) above.push(`${p.id} gone (${Math.round(p.box.height)}px)`);
+        // The three folds the spec allows (§三 5) are judged as such; a trace that folds because an insert closed its
+        // paragraph is not one of them (the spec names a run finishing), so it is reported under its own name.
+        const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
+        report(ownTraceFolded ? 'R5 the trace folds when an insert closes its paragraph' : 'R5 closed paragraph keeps its place', `${d.id}: top ${Math.round(was.box.top)}→${Math.round(d.box.top)}, height ${Math.round(was.box.height)}→${Math.round(d.box.height)}; above it: ${above.join(', ') || 'nothing changed'}`);
+      }
+    }
+    before = now;
+  };
+  return { scenario: { id, sources: [family.name], tail: 4, height: 1200, steps }, watch };
+}
+
+it('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
+  const findings: Finding[] = [];
+  let scenarios = 0;
+  for (const family of FAMILIES) {
+    const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
+    const picks = [...new Set(Array.from({ length: Math.min(PER_FAMILY, paths.length) }, (_, i) => Math.round((i * (paths.length - 1)) / Math.max(1, PER_FAMILY - 1))))];
+    for (const index of picks) {
+      // The first variant (the record keeps a cut answer and names the turn): the browser measures pixels, not hand-overs.
+      const variant = family.variants[0]!;
+      const world = new World(variant);
+      await world.start();
+      const { scenario, watch } = scenarioOf(family, paths[index]!, variant, world, findings);
+      await runScenario(scenario, '.report/shots-display', watch);
+      world.timeline.dispose();
+      scenarios += 1;
+    }
+  }
+  const byRule = new Map<string, Finding[]>();
+  for (const f of findings) byRule.set(f.rule, [...(byRule.get(f.rule) ?? []), f]);
+  await commands.writeFile('.report/display-browser.json', JSON.stringify({ at: new Date().toISOString(), scenarios, findings, trace }, null, 2));
+  console.warn(`[render-verify display browser] ${scenarios} scenarios, ${findings.length} findings (.report/display-browser.json)`);
+  for (const [rule, list] of byRule) console.warn(`  ${rule}: ${list.length}× — e.g. ${list[0]!.scenario} @ step ${list[0]!.step}: ${list[0]!.detail}`);
+  expect(scenarios).toBeGreaterThan(0);
+});
