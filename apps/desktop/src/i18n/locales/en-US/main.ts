@@ -2,34 +2,13 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import memories, rules, and work habits from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, rules, work habits, and model configurations",
-    "available": "Import the {{name}} configuration from this machine"
+    "description": "Import your memories, rules, work habits, and model configurations"
   },
   "usagePopover": {
-    "title": "Usage",
-    "refresh": "Refresh usage",
-    "remaining": "{{amount}}% remaining",
-    "reset": "Resets {{date}}",
-    "updated": "Updated {{time}}",
-    "windowMissing": "No usable window reported",
-    "fiveHours": "5-hour limit",
-    "weekly": "Weekly limit",
     "readFailed": "Could not read usage. Try again.",
-    "expired": "Sign-in expired",
     "signedOut": "Not signed in",
-    "refreshFailed": "Refresh failed. Showing the last reading.",
-    "guguSubscription": "Gugu subscription",
     "credits": "Remaining credits",
-    "fullUsage": "View full usage",
-    "reason": {
-      "vendor-console": "Check usage in the provider console.",
-      "not-reported": "The provider does not report usage.",
-      "not-signed-in": "Not signed in",
-      "custom-endpoint": "Usage is recorded by the connected service.",
-      "other-login": "The provider requires a different sign-in.",
-      "not-read-yet": "Not read yet. Refresh to check.",
-      "error": "Could not read usage. Try again."
-    }
+    "fullUsage": "View full usage"
   },
   "referrals": {
     "accountCount": "{{count}} invited",
@@ -63,13 +42,10 @@ export default {
         "paused": "Payment paused",
         "queued": "Awaiting payment"
     },
-    "accountNote": "Personal code, successful invitations and source confirmation",
     "loading": "Loading…",
     "unavailable": "Could not load invitation information. Try again.",
     "retry": "Retry",
     "refresh": "Refresh count",
-    "successCount": "Successful invitations: {{count}}",
-    "earned": "Credits received: {{amount}}",
     "codeDisabled": "This code is disabled and cannot be shared.",
     "copied": "Copied",
     "copyFailed": "Copy failed. Please retry.",
@@ -174,7 +150,6 @@ export default {
     "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "an outside source" }
   },
   "agentHome": {
-  "sourceUnavailable": "The terminal configuration on this machine cannot be read.",
   "nativeHistorySummary": "Previous Gugu sessions: {{removed}} moved, {{pending}} pending, {{retained}} retained; {{unowned}} belong to other profiles",
   "historySummary_one": "Imported {{count}} recent session; {{skipped}} remain in the original location",
   "historySummary_other": "Imported {{count}} recent sessions; {{skipped}} remain in the original location",
@@ -229,10 +204,6 @@ export default {
     "unreadable": "Could not read this file"
   },
   "local": "Terminal configuration",
-  "updated": ", later changed in the terminal",
-  "row": "Imported {{date}}",
-  "upgradeKept": "Gugu kept your existing {{name}} configuration.",
-  "upgradeRelogin": "Sign in to {{name}} again in Settings → Models → Coding Plan.",
   "reimport": "Re-import",
   "reimportTitle": "Re-import local configuration",
   "loginNotSynced": "Sign-ins are not synced here.",
@@ -254,8 +225,6 @@ export default {
     "shrink": "Shrink",
     "landscape": "Landscape",
     "portrait": "Portrait",
-    "dock": "Dock to edge",
-    "restore": "Show picture, drag to either edge",
     "close": "Hide picture",
     "sources": "Picture source",
     "web": "Browser",
@@ -265,23 +234,15 @@ export default {
     "contactCaption": "Scan to add me as a contact",
     "contactFooter": "Connect your AI collaboration network with Gugu",
     "noNumber": "A contact card is unavailable until a Gugu number is assigned.",
-    "proposal": "Proposal pending review",
     "invite": "Invite friends",
-    "summary": "Share an invitation code with friends. Codes are optional; anyone can register.",
     "code": "My invitation code",
-    "disconnected": "Not connected yet",
-    "backendNote": "This version is for interface review. Code, link and statistics services are not connected; copying and sharing are unavailable.",
     "copyCode": "Copy code",
     "copyLink": "Copy invitation link",
-    "socialNote": "An invitation does not add contacts or join groups automatically. Each action requires its own confirmation.",
     "sharePurpose": "Sharing purpose",
     "myCard": "My contact card",
     "inviteToGugu": "Invite friends to Gugu",
-    "view": "View",
     "optionalCode": "Invitation code (optional)",
-    "placeholder": "Enter a code if you have one",
-    "clear": "Clear",
-    "draftNote": "Saved only as a local preview draft. No referral is submitted or confirmed; you can continue without a code."
+    "placeholder": "Enter a code if you have one"
 },
   "imageAnnotate": {
     "title": "Edit image",
@@ -328,7 +289,6 @@ export default {
   },
   "firstRun": {
     "unreadableTitle": "Could not read your setup progress",
-    "unreadableBody": "A network or account permission problem occurred. Until the progress can be read, setup will not ask you to start over or skip ahead.",
     "retry": "Retry",
     "profileTitle": "Your profile",
     "profileSub": "Gugu and your agents use this information to address you. You can change it in Settings → Account.",
@@ -368,7 +328,6 @@ export default {
     "backgroundInstall": "Agent installation",
     "harnessVerifyFailed": "Could not detect the agent after installation. Try again.",
     "harnessReadFailed": "Could not read agent status. Try again.",
-    "harnessCancelFailed": "Could not cancel the installation. Try again.",
     "terminalTitle": "Terminal",
     "terminalSub": "Used to driving Claude Code or Codex from the command line? Turn this on to keep using them in a terminal.",
     "terminalToggle": "Enable terminal",
@@ -426,7 +385,6 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "Machines & folders",
     "backgroundWatch_one": "Gugu is monitoring 1 machine",
     "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
     "projects": {
@@ -436,7 +394,6 @@ export default {
       "noMachines": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. Its folders will appear here."
     },
     "machines": {
-      "subtitle": "View agents running on your other machines",
       "loading": "Loading machines…",
       "empty": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. The machine will appear here.",
       "loadFailed": "Could not load the machine list",
@@ -493,32 +450,10 @@ export default {
       "readingStart": "Reading from the device…",
       "reading": "Reading from the device: {{read}} of {{total}}."
     },
-    "toolImages": {
-      "failed": "Could not load · tap to retry",
-      "tooLarge": "Too large · view on desktop"
-    },
     "timeline": {
-      "outputTrimmed_one": "… {{count}} char omitted from this preview",
-      "outputTrimmed_other": "… {{count}} chars omitted from this preview",
-      "loading": "Loading the timeline…",
       "waitingRecord": "Agent started. Waiting for the first output…",
-      "empty": "This agent has no content yet.",
-      "loadFailed": "Could not open the timeline",
-      "reload": "Load again",
+      "reload": "Load again"
 
-      "outcome": {
-        "done": "Finished",
-        "cancelled": "Cancelled",
-        "error": "Failed"
-      },
-      "compacting": "Compacting context…",
-      "compacted": "Context compacted: the agent retains only a summary of the content above",
-      "compactFailed": "Context compaction failed",
-      "contextReset": "The engine switched to a new session and does not include the content above",
-      "modelUnavailable": "The selected model is unavailable on this engine; the default model is used instead",
-      "modelSubstituted": "The engine did not use the selected model and used another model instead",
-      "thought": "Thought for a while",
-      "toolOutput": "Output"
     },
     "settlement": {
       "permission": "Needs your approval",
@@ -607,15 +542,7 @@ export default {
     },
     "composer": {
         "sendFailed": "Message not sent",
-        "dismiss": "Dismiss",
-      "placeholder": "Reply…",
-      "send": "Send",
-      "textOnly": "This phone view sends text only; attachments are not supported yet",
-      "attachTooLarge": "Larger than {{limit}}; cannot be sent",
-      "attachServerTooOld": "Gugu on the device is out of date. Update it and try again",
-      "attachFailed": "Could not send to the device",
-      "stop": "Stop",
-      "stopping": "Stopping…"
+        "dismiss": "Dismiss"
     },
     "notify": {
       "status": "{{name}}: {{status}}"
@@ -624,14 +551,9 @@ export default {
       "pick": "Select {{name}}",
       "back": "Back",
       "unknownValue": "Unknown",
-      "open": "Options",
       "close": "Close",
       "title": "Agent options",
-      "loading": "Loading…",
-      "failed": "Could not change this agent's options",
-      "none": "Nothing can be changed on this agent right now.",
       "mode": "Permission mode",
-      "model": "Model",
       "effort": "Reasoning effort"
     }
   },
@@ -683,7 +605,6 @@ export default {
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
     "sessionUnverified": "Your sign-in could not be verified. Try again, or sign out and sign in again.",
     "sessionStorageFailed": "Your local sign-in state could not be updated. Please try again.",
-    "logoutFailed": "Could not sign out. Try again.",
     "notSignedIn": "You are not signed in.",
     "otpInvalid": "This code is invalid or has expired. Request a new code.",
     "otpCheckDigits": "That code is incorrect. Check the 6 digits in the email and try again.",
@@ -697,7 +618,6 @@ export default {
     "resend": "Resend code",
     "resendCountdown": "Resend code ({{seconds}}s)",
     "retry": "Retry",
-    "sendFailed": "Could not send the code. Try again.",
     "verifyFailed": "Could not verify the code. Try again."
   },
   "brand": {
@@ -718,20 +638,6 @@ export default {
       "title": "This screen encountered an error"
     },
     "title": "An error occurred"
-  },
-  "moments": {
-    "errors": {
-      "commentAuthorMissing": "The comment author's profile is missing",
-      "commentConfirmationFailed": "{{error}}; could not confirm the comment submission: {{detail}}",
-      "commentConflict": "The saved comment does not match this submission",
-      "commentIdRequired": "The comment submission identifier is missing",
-      "commentRequired": "Comment content is required",
-      "commentWriteFailed": "Could not save the comment",
-      "postRequired": "Post content is required"
-    }
-  },
-  "push": {
-    "tokenRequired": "Push token is required"
   },
   "phoneMarket": {
     "updateOn": "Updates on {{devices}}",
@@ -857,15 +763,12 @@ export default {
     "guguNumberCopied": "Gugu ID copied",
     "guguNumberUnassigned": "Gugu ID not assigned",
     "my": "Me",
-    "newAgent": "Create agent",
-    "newTask": "New agent",
     "apps": {
       "intro": "Apps installed on this phone from chat cards or the market. Apps built into Gugu are not listed.",
       "empty": "No Apps installed yet.",
       "from": "Version {{version}}, from {{name}}",
       "fromMarket": "Version {{version}}, from the Gugu market",
-      "updateTo": "Update to {{version}}",
-      "open": "Open"
+      "updateTo": "Update to {{version}}"
     },
     "group": {
       "account": "Me",
@@ -926,35 +829,35 @@ export default {
       "selectedScopes": "{{count}} categories selected",
       "scopeCategories": "All {{count}} categories",
       "categoryResults": "Import results",
-      "configurationImported": "Imported {{count}} configuration items",
       "configurationOnly": "Connector configuration imported; sign-in must be checked separately",
-
-      "machineList": "Devices",
       "appTab": "Import from other apps",
       "deviceTab": "Import from other computers",
       "sessions": "Sessions",
-      "sessionCount": "Sessions ({{count}})",
-      "noDevices": "No other computers found on this account.",
       "remoteDescription": "Import from other computers on your account. Sessions stay on their original computer.",
-      "onlineStatus": "Online",
-      "offlineStatus": "Offline",
       "deviceUnavailable": "This device is offline. Its import sources are unavailable.",
+      "groupPick": {
+        "title": "Where should the {{count}} {{source}} agents go?",
+        "body": "In a group you can see them together and hand them work.",
+        "new": "New group (recommended)",
+        "newName": "{{source}} imports",
+        "existing": "Add to an existing group…",
+        "existingTitle": "Pick a group",
+        "alone": "Keep each in the sidebar",
+        "failed": "Couldn't create the group. Try again."
+      },
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
       "syncDescription": "Automatically import new content. Review updates to existing content before importing.",
       "syncPrerequisite": "Import data from an app to enable sync",
       "syncScope": "Sync scope",
-      "allScopes": "All 1 categories: sessions",
       "customize": "Customize",
       "chooseScope": "Choose what to sync",
       "scopeAll": "All",
       "save": "Save",
       "syncSaveFailed": "Could not save sync settings. Try again.",
       "synced": "Automatically synced {{count}} items",
-      "partialRead": "Could not read sessions from some computers.",
       "thisComputer": "This computer",
-      "devices": "Source devices",
       "refresh": "Refresh import sources",
       "refreshFirst": "Refresh the import sources first.",
       "action": "Import",
@@ -963,7 +866,6 @@ export default {
       "cancel": "Cancel",
       "reading": "Checking import sources…",
       "readFailed": "Could not read this source. Refresh to try again.",
-      "offline": "{{device}} is offline. Sessions will show when it is back.",
       "queued": "Queued",
       "cancelling": "Cancelling",
       "cancelled": "Cancelled",
@@ -978,7 +880,6 @@ export default {
       "history": "Import history"
     },
     "permissions": {
-      "intro": "Gugu requests these permissions only when a feature needs them. This page shows the current system settings and refreshes when you return from system settings.",
       "notifications": "Notifications",
       "notificationsPurpose": "Tells you when an agent finishes or is waiting for you, and when chat messages arrive",
       "batteryOptimization": "Background running",
@@ -990,7 +891,6 @@ export default {
       "fileAccess": "Files and folders",
       "fileAccessPurpose": "Opens folders on your computer",
       "on": "On",
-      "off": "Off",
       "offPrompt": "Off. Tap to turn on.",
       "offBlocked": "Off. Turn it on in system settings.",
       "unknown": "Check system settings",
@@ -1034,11 +934,7 @@ export default {
         "about": "About Gugu"
       }
     },
-    "panelToggles": {
-      "noList": "No sidebar on this page"
-    },
     "loading": "Restoring your session",
-    "account": "Account",
     "accountMenu": "Account menu",
     "back": "Back",
     "chats": "Chats",
@@ -1046,13 +942,8 @@ export default {
     "messagesMobile": "Messages",
     "partnersMobile": "Partners",
     "errors": {
-      "createFieldsMissing": "A message, name, or device required to create the Agent is missing",
-      "createInProgress": "An Agent is already being created. Reopen the creation page to view its progress.",
-      "localAgentOnly": "The chat page can only create local Agents",
-      "retryDeviceChanged": "You cannot switch devices while retrying this Agent creation",
       "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },
-    "features": "Features",
     "feedback": "Send feedback",
     "imagePreview": {
       "thumbnails": "Thumbnails",
@@ -1072,13 +963,9 @@ export default {
       "openFailed": "Could not open the image",
       "previous": "Previous image"
     },
-    "logout": "Sign out",
-    "mainNavigation": "Main navigation",
-    "messages": "Messages",
     "my": "Me",
     "newAgent": "Create agent",
     "newTask": "New agent",
-    "usage": "Usage",
     "sessionExpired": {
       "description": "Retrying automatically. Messages cannot be sent and agents cannot be created until the connection is restored.",
       "title": "Cannot connect to the server"
@@ -1096,11 +983,8 @@ export default {
       "loading": "Loading Agents page",
       "reload": "Reload"
     },
-    "tasks": "Agents",
-    "sessionView": "Agent",
     "apps": "Marketplace",
     "appDockFailed": "The left rail could not be changed",
-    "moreApps": "More Apps",
     "appOpen": "Open",
     "appOpenInWindow": "Open in New Window",
     "appSettings": "App settings",
@@ -1115,13 +999,11 @@ export default {
       "unreachable": "Could not open system settings. Go to Settings → Apps → 咕咕 → Permissions and turn on Camera."
     },
     "toast": {
-      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Agents to retry.",
       "openChatFailed": "Could not open the chat. Check your connection and try again.",
       "qrUnrecognized": "This QR code is not recognized.",
       "scanCameraPermissionDenied": "Camera permission denied",
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
-      "shareNoGuguNumber": "{{name}} does not have a Gugu ID yet, so a card cannot be created.",
       "shareUnavailable": "This agent does not have an identity that can be shared yet.",
       "taskCreated": "Agent created",
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
@@ -1156,8 +1038,5 @@ export default {
   "partners": {
     "friends": "Friends ({{count}})",
     "groupAgents": "Agents met in groups ({{count}})",
-  },
-  "widget": {
-    "empty": "No content"
   }
 } as const;

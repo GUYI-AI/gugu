@@ -79,8 +79,11 @@ it('uses the existing native task importer locally and preserves remote transcri
   calls.sessions.mockResolvedValue({ items: [{ id: 'native', status: 'imported', projectId: 'p', sessionId: 's' }] });
   expect(await provider.scan(null)).toEqual({ count: 1, pending: false });
   const result = await provider.capture!().importAll(null, progress(), new AbortController().signal);
-  expect(calls.sessions).toHaveBeenCalledWith([{ id: 'native', revision: 'r1' }]);
+  expect(calls.sessions).toHaveBeenCalledWith([{ id: 'native', revision: 'r1' }], undefined);
   expect(result.imported).toEqual([{ title: 'Resume me', projectId: 'p', sessionId: 's' }]);
+  // The group the person picked before importing goes with the rows.
+  await provider.capture!().importAll(null, progress(), new AbortController().signal, { chatId: 'chat-imports', asTask: false });
+  expect(calls.sessions).toHaveBeenLastCalledWith([{ id: 'native', revision: 'r1' }], { chatId: 'chat-imports', asTask: false });
   await provider.scan('remote'); await provider.importAll('remote', progress(), new AbortController().signal);
   expect(previous.scan).toHaveBeenCalledWith('remote'); expect(previous.importAll).toHaveBeenCalledOnce();
 });

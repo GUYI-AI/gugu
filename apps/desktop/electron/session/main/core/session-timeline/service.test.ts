@@ -1561,7 +1561,9 @@ describe('session timeline service', () => {
       const root = await mkdtemp(join(tmpdir(), 'gugu-codex-snapshot-first-'));
       const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
       // The stores the desktop knows of: `known`. A record reported elsewhere is read where it was reported.
-      const known = join(root, 'known');
+      // A store is a `sessions` directory, as the desktop passes it: the source watches its date directories, and a
+      // root above `sessions` would leave the rollout's directory unwatched and the push up to the timing of one event.
+      const known = join(root, 'known', 'sessions');
       service.setSessionTimelineFactory(async ({ locator, onError }) =>
         createSessionTimeline(createSessionRecordSource({ ...locator!, roots: [known] }), { sessionId: 'conv-1', onError }));
       const file = (store: string) => join(root, store, 'sessions', '2026', '06', '18', `rollout-2026-06-18T07-03-21-${THREAD}.jsonl`);

@@ -63,7 +63,6 @@ export type McpServerRegistration = {
  * - `unmeasured`:咕咕没量过这家的形态 —— 自述块不写这一行,模型只拿到通用规则。
  *   ⚠️ 这是一句说出口的欠账,❌ 不是默认值;量到了就改成上面几种之一并写 evidence。
  * - `per-surface`:同一家两条腿的形态**不一样**时按腿分别声明(与 `units.*` 的 `per-surface` 同一个意思)。
- *   Antigravity 是例子:聊天面板腿跑 `agy_acp_server`、终端腿跑 `agy`,两个程序,MCP 工具进模型的方式不同。
  *   缺席的那条腿按 `unmeasured` 读 —— ❌ 不从另一条腿借答案。
  *
  * 「延迟装载」不是这里的第三种形态:会话包对咕咕那台 server 声明了 `alwaysLoad`,把它送到

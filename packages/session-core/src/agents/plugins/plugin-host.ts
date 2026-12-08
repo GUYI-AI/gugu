@@ -17,7 +17,7 @@ import {
   type AgentRunContext,
   type AgentRunContextError,
 } from '../agent-run-context';
-import { buildDescriptorsFromProvider } from '../../host-dependencies/descriptor-from-provider';
+import { buildDescriptorFromProvider } from '../../host-dependencies/descriptor-from-provider';
 import {
   HostDependencyManager,
   makeHarnessRuntimeIdentity,
@@ -35,9 +35,7 @@ import type { AcpSpawnContext, AcpSpawnResult, IAcpBehavior } from './capabiliti
 import type {
   AgentAuthContext,
   AgentAuthDescriptor,
-  AgentAuthMethod,
   AgentAuthStatus,
-  IAgentProgramAuthBehavior,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
 } from './capabilities/auth';
@@ -63,15 +61,6 @@ export type ResolvedAuthProvider = {
   name: string;
   auth: AgentAuthDescriptor;
   behavior?: IAgentAuthBehavior;
-};
-
-/**
- * 某一个**程序**的登录面(#6335):方法 + 行为。`program` 缺席 = 主程序(顶层 `methods` / `checkStatus`);
- * 给了就是那个伴随程序自己声明的那一份(`auth.programs[program]` / `behavior.auth.programs[program]`)。
- */
-type ResolvedProgramAuth = {
-  methods: AgentAuthMethod[];
-  behavior: IAgentProgramAuthBehavior | undefined;
 };
 
 export type ResolvedTuiProvider = {
@@ -179,8 +168,6 @@ type AgentHostAcpSpawnOptions = {
   /** Host-selected CLI (#5681, #5702). Worker-side discovery cannot see the chosen copy,
    * and falling back used to let the terminal and Chat UI run different binaries. */
   runContext: AgentRunContext;
-  sessionProgram?: string | null;
-  authProgram?: string | null;
   platform?: AcpPlatformInjection;
   capabilitySpawnEnv?: Readonly<Record<string, string>>;
   capabilitySpawnArgs?: readonly string[];
@@ -188,11 +175,11 @@ type AgentHostAcpSpawnOptions = {
   signal?: AbortSignal;
 };
 
-function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, program: string | null, cli: string): AcpSpawnContext {
+function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, cli: string): AcpSpawnContext {
   const { runContext, capabilitySpawnEnv, capabilitySpawnArgs } = ctx;
-  const { programs, connectionArgs, acpAdapterEntry } = runContext;
+  const { connectionArgs, acpAdapterEntry } = runContext;
   return {
-    cwd: ctx.cwd, sessionProgram: program, authProgram: ctx.authProgram, programs,
+    cwd: ctx.cwd,
     env: composeAgentSpawnEnv(runContext), cli, platform: ctx.platform,
     // buildSpawn reads materialization inputs. The caller still applies their env last.
     ...(capabilitySpawnEnv ? { capabilityEnv: capabilitySpawnEnv } : {}),
@@ -208,11 +195,10 @@ export class AgentPluginHost {
 
   private readonly scope: Scope;
   private readonly registry: PluginRegistry<CLIAgentPluginProvider>;
-  private readonly descriptors: ReturnType<typeof buildDescriptorsFromProvider>;
+  private readonly descriptors: ReturnType<typeof buildDescriptorFromProvider>[];
   private readonly checkAuthStatusOnce: (input: {
     providerId: string;
     runContext: AgentRunContext;
-    program: string | undefined;
   }) => Promise<Result<AgentAuthStatus, AgentHostError>>;
   private readonly modelCredentialOnce: (input: {
     providerId: string;
@@ -225,8 +211,7 @@ export class AgentPluginHost {
   constructor(private readonly deps: AgentHostDeps) {
     this.scope = deps.scope.child('agent-host');
     this.registry = deps.registry;
-    // 伴随程序各占一行(#6335):worker 那本账也要认得「终端腿那个程序装没装」。
-    this.descriptors = deps.registry.getAll().flatMap(buildDescriptorsFromProvider);
+    this.descriptors = deps.registry.getAll().map(buildDescriptorFromProvider);
     this.dependencies = new HostDependencyManager(deps.exec, {
       platform: deps.platform,
       dependencies: this.descriptors,
@@ -241,13 +226,11 @@ export class AgentPluginHost {
     this.scope.use(deps.exec);
     // 在途去重按「这一家 × 这一份运行上下文」(#5683 / #5702):换了拷贝、改了设置里的 env
     // 之后的那次读数,❌ 不许并进换之前那次。
-    // 程序也进键(#6335):同一家两个程序的读数是两件事,❌ 并进同一趟。
     this.checkAuthStatusOnce = deduplicateRequests(
-      (input: { providerId: string; runContext: AgentRunContext; program: string | undefined }) =>
-        this.checkAuthStatusUncached(input.providerId, input.runContext, input.program),
+      (input: { providerId: string; runContext: AgentRunContext }) =>
+        this.checkAuthStatusUncached(input.providerId, input.runContext),
       {
-        key: (input) =>
-          `${input.providerId}\u0000${input.program ?? ''}\u0000${agentRunContextKey(input.runContext)}`,
+        key: (input) => `${input.providerId}\u0000${agentRunContextKey(input.runContext)}`,
       }
     );
     this.modelCredentialOnce = deduplicateRequests(
@@ -338,41 +321,6 @@ export class AgentPluginHost {
     };
   }
 
-  /**
-   * 某个程序的登录面(#6335)。`program` 缺席 = 主程序。
-   *
-   * 伴随程序那一路三样都要对上,缺一样都是插件写错了 ⇒ `invalid-state`,❌ 不回落主程序:
-   * 回落就是拿聊天面板那个程序的凭据去答「终端那个程序登没登」—— 两者不共享登录。
-   *  · 它是这一家声明过的伴随程序(`hostDependency.companions[].id`);
-   *  · `auth.programs[program]` 声明了它的登录方法;
-   *  · `behavior.auth.programs[program]` 给了判据。
-   */
-  resolveProgramAuth(
-    providerId: string,
-    program?: string
-  ): Result<ResolvedProgramAuth | null, AgentHostError> {
-    const provider = this.resolveAuthProvider(providerId);
-    if (!provider) return err({ type: 'unknown-provider', providerId });
-    if (program === undefined) {
-      return ok(
-        provider.auth.kind === 'supported'
-          ? { methods: provider.auth.methods, behavior: provider.behavior }
-          : null
-      );
-    }
-    const plugin = this.registry.get(providerId)!;
-    const companion = plugin.capabilities.hostDependency.companions?.find((entry) => entry.id === program);
-    const declared = provider.auth.kind === 'supported' ? provider.auth.programs?.[program] : undefined;
-    const behavior = provider.behavior?.programs?.[program];
-    if (!companion || !declared || !behavior) {
-      return err({
-        type: 'invalid-state',
-        message: `Provider '${providerId}' has no sign-in declared for program '${program}'`,
-      });
-    }
-    return ok({ methods: declared.methods, behavior });
-  }
-
   resolveTuiProvider(providerId: string): ResolvedTuiProvider | null {
     const plugin = this.registry.get(providerId);
     const prompt = plugin?.behavior.prompt;
@@ -398,13 +346,8 @@ export class AgentPluginHost {
   checkAuthStatus(
     providerId: string,
     runContext: AgentRunContext,
-    /**
-     * 问的是哪个程序(#6335)—— 缺席 = 主程序。给了伴随程序时,`runContext` 必须是**那个程序**的
-     * (主进程按它服务的腿解析,见 desktop `withHostResolvedCli`)。
-     */
-    program?: string
   ): Promise<Result<AgentAuthStatus, AgentHostError>> {
-    return this.checkAuthStatusOnce({ providerId, runContext, program });
+    return this.checkAuthStatusOnce({ providerId, runContext });
   }
 
   /**
@@ -545,12 +488,10 @@ export class AgentPluginHost {
     providerId: string,
     methodId: string,
     runContext: AgentRunContext,
-    /** 登哪个程序(#6335),缺席 = 主程序。`runContext` 须是那个程序的(同 `checkAuthStatus`)。 */
-    program?: string,
     options: { headless?: boolean; manualBrowser?: boolean } = {}
   ): Promise<Result<AgentHostLoginCommand, AgentHostError>> {
-    const programAuth = this.resolveProgramAuth(providerId, program);
-    if (!programAuth.success) return programAuth;
+    const provider = this.resolveAuthProvider(providerId);
+    if (!provider) return err({ type: 'unknown-provider', providerId });
 
     const cli = this.hostCli(providerId, runContext);
     if (!cli.success) return err(cli.error);
@@ -560,8 +501,8 @@ export class AgentPluginHost {
     // Login changes the CLI's own authority; conversations keep the managed history root.
     Object.assign(env, runContext.loginConfigRootEnv);
 
-    if (!programAuth.data && methodId === 'cli-login') return ok({ command: cli.data, args: [], env });
-    const method = programAuth.data?.methods.find(candidate => candidate.id === methodId);
+    if (provider.auth.kind !== 'supported' && methodId === 'cli-login') return ok({ command: cli.data, args: [], env });
+    const method = (provider.auth.kind === 'supported' ? provider.auth.methods : []).find(candidate => candidate.id === methodId);
     if (!method) {
       return err({
         type: 'invalid-state',
@@ -580,7 +521,7 @@ export class AgentPluginHost {
     if (!args) {
       return err({ type: 'invalid-state', message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in` });
     }
-    const behavior = programAuth.data?.behavior;
+    const behavior = provider.behavior;
     const build = options.headless ? behavior?.buildHeadlessLoginCommand : behavior?.buildLoginCommand;
     const override = build?.call(behavior, { cli: cli.data, env }, methodId);
     return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env: options.manualBrowser ? suppressBrowserLaunch(env) : env });
@@ -707,14 +648,7 @@ export class AgentPluginHost {
   ): Promise<Result<AgentHostAcpSpawn, AgentHostError>> {
     const provider = this.resolveAcp(providerId);
     if (!provider) return err({ type: 'capability-unsupported', providerId, capability: 'acp' });
-    const program = ctx.sessionProgram ?? null;
-    const selectedPath = program ? ctx.runContext.programs?.[program] : undefined;
-    const launchContext: typeof ctx.runContext = program ? {
-      ...ctx.runContext,
-      cli: selectedPath ? { kind: 'resolved', path: selectedPath }
-        : { kind: 'unresolved', message: `Required native-store program '${program}' is not installed` },
-    } : ctx.runContext;
-    const hostCli = this.hostCli(providerId, launchContext);
+    const hostCli = this.hostCli(providerId, ctx.runContext);
     if (!hostCli.success) return err(hostCli.error);
     const plugin = this.registry.get(providerId);
     if (!plugin) return err({ type: 'unknown-provider', providerId });
@@ -736,7 +670,7 @@ export class AgentPluginHost {
       if (error instanceof SessionRuntimeCompatibilityError) return err(error);
       throw error;
     }
-    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, program, cli));
+    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, cli));
     return ok({
       ...spawn,
       ...(ctx.runContext.cliVersion ? { cliVersion: ctx.runContext.cliVersion } : {}),
@@ -818,17 +752,12 @@ export class AgentPluginHost {
   private async checkAuthStatusUncached(
     providerId: string,
     runContext: AgentRunContext,
-    program: string | undefined
   ): Promise<Result<AgentAuthStatus, AgentHostError>> {
-    // 主程序跑在一把 API Key 连接上(#2507):登录态就是它 —— 与 Claude / Codex 的 API 连接同一种读数。
-    // 伴随程序(#6335)不吃这把 key,照它自己的答。
-    if (program === undefined && runContext.vendorKeyAccount) {
-      if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
-      return ok({ kind: 'authenticated', credentialKind: 'api-key' });
-    }
-    const programAuth = this.resolveProgramAuth(providerId, program);
-    if (!programAuth.success) return programAuth;
-    const behavior = programAuth.data?.behavior;
+    const provider = this.resolveAuthProvider(providerId);
+    if (!provider) return err({ type: 'unknown-provider', providerId });
+    // 跑在一把 API Key 连接上(#2507):登录态就是它 —— 与 Claude / Codex 的 API 连接同一种读数。
+    if (runContext.vendorKeyAccount) return ok({ kind: 'authenticated', credentialKind: 'api-key' });
+    const behavior = provider.auth.kind === 'supported' ? provider.behavior : undefined;
     if (!behavior) return ok({ kind: 'unknown' });
 
     const ctx = await this.credentialContext(providerId, runContext);

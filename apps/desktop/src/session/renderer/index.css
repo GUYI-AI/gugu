@@ -1048,6 +1048,12 @@
     font-family: var(--font-display);
   }
 
+  /* 完整视图里浮在页底的对话输入框(@@@full-view-float):那一摞在这里占自己的高,浮层的高就是它盖住的那条。 */
+  [data-chat-composer-float] [data-chat-bottom-dock],
+  [data-chat-composer-float] > [data-chat-composer-placement] {
+    position: relative !important;
+  }
+
   /* 聊天页头的高度独立于普通工作区和两工具并排。 */
   [data-chat-workspace-header] {
     --tab-strip-height: 44px;

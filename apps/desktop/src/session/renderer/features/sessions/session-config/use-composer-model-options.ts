@@ -49,7 +49,7 @@ export function useComposerModelOptions(
   const error = custom.state === 'unknown' ? null : custom.error;
   const agent = agentList?.find((entry) => entry.id === providerId);
   // Read only (`probe: false`): the tag follows the sign-in the agent list already reports, ❌ a probe per menu.
-  const { auth } = useAgentAuthStatus(providerId, undefined, { machine, probe: false });
+  const { auth } = useAgentAuthStatus(providerId, { machine, probe: false });
   const credentialKind = auth?.status.kind === 'authenticated' ? auth.status.credentialKind : undefined;
   // The tier (「ChatGPT Plus」) comes from the plan reading the Subscriptions page keeps (cached, 30 s fresh): read only
   // for a harness sold as a plan sign-in (ChatGPT / Claude) while it is signed in.

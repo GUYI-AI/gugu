@@ -33,6 +33,15 @@ async function publishNative(args: Record<string, unknown>) {
   if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
   return answer
 }
+type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string }
+/** The main process answers a server's refusal as data (an IPC error keeps only its message): thrown here as it was there. */
+function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
+  if (answer && typeof answer === 'object' && 'refused' in answer) {
+    const { route, status, code, message, details } = answer.refused
+    throw new AttachmentsError(route, status, code, message, details)
+  }
+  return answer as T
+}
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
   const native = globalThis.window?.electronAPI
@@ -43,8 +52,8 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   let declared: DeclaredAttachment
   try {
     declared = native
-      ? await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
-        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment
+      ? refusedOrAnswer(await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment | { refused: NativeRefusal })
       : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }
@@ -70,6 +79,26 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
   const message = await publishKept({ name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, args)
   // This device's file storage setting changed to upload after planning: the same cloud provider must authorize any upload afresh.
   return message ?? commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
+}
+
+/**
+ * Several files this device keeps, published with their messages as one send (gugu#4903): the chat receives them
+ * together. Answers their messages in order; null when this device now uploads what it sends.
+ */
+export async function publishKeptSend(files: readonly { file: File; message: Omit<CommitArgs, 'staging_key'> }[]): Promise<Record<string, unknown>[] | null> {
+  if (files.some(({ message }) => message.is_whisper) || !window.electronAPI) throw new Error('Project file audience changed')
+  const onDisk = await Promise.all(files.map(async ({ file, message }) => {
+    // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
+    const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
+    return { file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message }
+  }))
+  const rows = await publishNative({ chatId: files[0]!.message.chat_id, files: onDisk }) as { id: string; message?: Record<string, unknown> }[] | null
+  if (!rows) return null
+  return files.map(({ message: args }, index) => {
+    const row = rows[index], message = row?.message
+    if (!row || !message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id) throw new Error('Project attachment was not committed')
+    return message
+  })
 }
 
 /** A file this device keeps, named by where it is on disk: what a queued send keeps across a restart (never its bytes). */

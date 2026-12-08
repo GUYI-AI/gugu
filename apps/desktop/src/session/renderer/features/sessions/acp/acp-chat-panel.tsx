@@ -24,7 +24,7 @@ import { autorun } from 'mobx';
 import { observer, useObserver } from 'mobx-react-lite';
 import { collectBackgroundCommands, collectSubagents } from '@renderer/features/sessions/view/background-task-rosters';
 import { dismissSubagent } from '@renderer/features/sessions/view/subagent-dismissals';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
@@ -32,6 +32,8 @@ import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
+import { FullViewComposerContext, FullViewReplyPill } from '@renderer/features/tabs/full-view-composer';
+import { placeIn } from '@renderer/lib/layout/place-in';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
   makeFileLinkHandlers,
@@ -67,7 +69,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
 import { openDiagramViewer } from '@/lib/imageViewer';
-import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
+import { resolveSignInMethod } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
 import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
@@ -152,6 +154,17 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
+  // The workspace's full view floats this conversation's own composer over the page (@@@full-view-float): the transcript's
+  // composer layer (the slot the composer is portaled into) moves into the box and back, the same nodes, so its draft and focus
+  // stay. A transcript gone meanwhile took its home with it: the layer goes too.
+  const fullView = useContext(FullViewComposerContext);
+  const away = tabKind === 'side-chat' ? null : fullView?.box ?? null;
+  useLayoutEffect(() => {
+    const layer = composerSlot?.parentElement, home = layer?.parentElement;
+    if (!away || !layer || !home) return undefined;
+    placeIn(layer, away);
+    return () => (home.isConnected ? placeIn(layer, home) : layer.remove());
+  }, [away, composerSlot]);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
   const [viewer, setViewer] = useState<
     { src?: string; alt?: string; text?: string; truncated?: boolean } | null
@@ -255,8 +268,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     ? (sessionStore.data.interruptedBy ?? null) : null;
   const agent = agents?.find((candidate) => candidate.id === providerId) ?? null;
   // 与 composer、抽屉的「账号」行共用同一份判据(#6100)—— ❌ 不在这里再抄一个 find。
-  // 聊天面板跑的是 `acp` 那条腿的程序(#6335):两条腿是两个程序的家,这里登的是聊天面板那个。
-  const cliAuthMethod = resolveSignInTarget(agent, 'acp')?.method ?? null;
+  const cliAuthMethod = resolveSignInMethod(agent?.capabilities);
 
   // #4900 登录门不是「加载失败」,它只是「还没登录」——一个可推迟的动作。
   // 现在它与其余故障走同一条路:消息列表末尾的一行(spec `session-always-openable`),
@@ -282,7 +294,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    */
   const lastTurnSignIn = useLastTurnSignIn(store?.chatState.transcript);
   // #6264 会话在别的机器上:登录读数与重新登录都在那台机器上(与资源库「账号」一行同一条路)。
-  const { auth: harnessAuth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
+  const { auth: harnessAuth } = useAgentAuthStatus(providerId, { probe: false, machine });
   const signInExpired = !!lastTurnSignIn && isAuthExpired(harnessAuth);
   // 同一个信号(这一轮因凭据不能用而失败),而这家在这台电脑上压根没登录过(MiMo 没 key 时):说「还没登录」。
   const signInMissing = !!lastTurnSignIn && !signInExpired && harnessAuth?.status?.kind === 'unauthenticated';
@@ -884,6 +896,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
+      {/* A reply came while the conversation was hidden behind the full view: the line over the floating composer. */}
+      {away && fullView && sessionStore && !sessionStore.seen && <FullViewReplyPill box={away} onClick={fullView.exit} />}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

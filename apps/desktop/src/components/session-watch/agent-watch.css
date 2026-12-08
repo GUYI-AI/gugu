@@ -377,7 +377,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gg-aw .gg-aw-item-sep { opacity: 0.5; flex: none; margin: 0 0.35em; }
 /* Metadata parts use the container gap, including at the start of a wrapped line. */
 /* 这个任务给自己排了定时(schedule-meta.tsx):时钟 + 下一个几点回来;只剩没送到的写一句中性的「未送达」。 */
 .gg-aw .gg-aw-item-meta > .gg-aw-item-schedule { display: inline-flex; align-items: center; gap: 0.25em; color: var(--fg); }

@@ -527,7 +527,7 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
-  it('keeps sender-owned input waiting in the same row without claiming the agent is working', async () => {
+  it('keeps sender-owned input waiting in the same row: still sending (#4915), so new input queues behind it, but nothing runs to stop', async () => {
     const { store } = storeFor();
     store.bootstrap();
     await parked(store);
@@ -536,7 +536,7 @@ describe('sender custody uses the ordinary transcript row', () => {
       queued: false, failure: { code: 'send-failed', message: 'connection refused' } }] });
     inputsChanged();
     expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'failed-input', delivery: { state: 'waiting', retryable: false, error: 'connection refused' } });
-    expect(store.affordances.isWorking).toBe(false);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: false });
     store.dispose();
   });
 

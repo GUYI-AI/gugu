@@ -12,17 +12,17 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/main.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/messaging.ts",
-    "count": 8
+    "count": 7
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/settings.ts",
-    "count": 8
+    "count": 4
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -32,17 +32,17 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/main.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/messaging.ts",
-    "count": 8
+    "count": 7
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/settings.ts",
-    "count": 8
+    "count": 4
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -57,12 +57,12 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages-session-workflows.ts",
-    "count": 36
+    "count": 34
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages.ts",
-    "count": 10
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",

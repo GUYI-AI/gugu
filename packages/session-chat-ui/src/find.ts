@@ -16,7 +16,7 @@ import type { FoldGate, RenderUnit } from '@session-chat/core/units';
 import type { ChatDiff, ChatExecute, ChatFileOpToolCall, ChatItem, ChatMessage } from '@session-chat/model';
 import type { ChatSubagentToolCall, ChatThinking, ChatToolCall, TurnOutcomeItem } from '@session-chat/model';
 import type { ChatState } from '@session-chat/state/chat-state';
-import { flattenTier, trailingDayKey, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
+import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
 
 export type ChatFindStatus = { currentIndex: number; total: number };
@@ -165,8 +165,7 @@ export function createChatFind(deps: {
     const { committedTurns, activeTurnSnapshot: live } = state.transcript.state;
     const ctx = (active: boolean) => ({ ...segmentCtxFor(deps.context, state, caches, active), revealAllFolds: true });
     const head = flattenTier(committedTurns, ctx(false), SEGMENTERS, UNIT_REGISTRY);
-    const dayKey = trailingDayKey(committedTurns, undefined, ctx(false).latestTurnId);
-    const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, dayKey) : [];
+    const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, announcedDayKey(head)) : [];
     return { units: [...head, ...tail], caches };
   };
 
