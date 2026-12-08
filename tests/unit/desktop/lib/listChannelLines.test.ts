@@ -1,7 +1,7 @@
 // @vitest-environment node
 // @@@list-channels — list lines kept current by the chat channels: what each payload means, and what the projection
 // does with it (applied in place with no request, or one list_rows for that conversation).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { displayIdentity } from '../../../support/testHarness'
 import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
@@ -9,6 +9,7 @@ import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
 type Response = { data: unknown; error: { message: string } | null }
 const calls: Array<{ key: string; ids?: readonly string[] }> = []
 const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
+const failing = new Set<string>() // list_rows for any of these ids fails (a backend read error)
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
   if (key === 'rpc:list_conversation_memberships') key = 'active_members'
   const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
@@ -18,6 +19,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
       if (prop === 'then') {
         return (onFulfilled: (value: Response) => unknown) => {
           calls.push(call)
+          if (key === 'rpc:list_rows' && call.ids?.some(id => failing.has(id))) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(onFulfilled)
           const rows = rowsByKey.get(key) ?? []
           const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
@@ -40,6 +42,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
 const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
+const { _resetConnectionOwnerForTesting, noteChannel } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -62,6 +65,7 @@ const listRow = (id: string, latest: number, head: number | null, fields: Record
 })
 beforeEach(() => {
   calls.length = 0
+  failing.clear()
   rowsByKey.clear()
   rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group'), chatRow('t-1', 'topic', 'g-1'), chatRow('d-1', 'dm')])
@@ -400,5 +404,47 @@ describe('what a channel event announces', () => {
       .toMatchObject({ calls: false })
     expect(readMessageArrival('user', 'sent', { chat_id: 'd-1', seq: 3, message_id: 'm-3', agent_sender: { name: 'a' }, preview }, ME)).toBeNull()
     expect(() => readMessageArrival('user', 'call', { ...call, preview: {} }, ME)).toThrow('requires')
+  })
+})
+
+// @@@list-read-clock: a failed list read waits on its key's clock (SPEC §2.3); pushes do not read it again, other keys
+// are read as usual, and a channel of the list standing again reads it at once.
+describe('the list read clock', () => {
+  beforeEach(() => { _resetConnectionOwnerForTesting(); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const attach = (projection: ReturnType<typeof createChatProjection>) => projection.attach({
+    subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
+    topics: { subscribe: (topic: string, event: string) => `${topic}#${event}`, unsubscribe: () => undefined },
+  } as never)
+
+  it('a failed key is left out of the next waves until its clock runs; another key is read meanwhile', async () => {
+    const projection = await started()
+    const detach = attach(projection)
+    failing.add('d-1')
+    await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())).rejects.toThrow('read failed')
+    failing.clear()
+    calls.length = 0
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1', 'g-1'] }], '5', signal())
+    expect(lineReads()).toEqual([['g-1']]) // the push named d-1: it stays on its clock
+    calls.length = 0
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(lineReads()).toEqual([['d-1']]) // the clock read it
+    detach()
+  })
+
+  it('a channel of the list standing again reads a waiting key at once, and clears its clock', async () => {
+    const projection = await started()
+    const detach = attach(projection)
+    failing.add('d-1')
+    await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())).rejects.toThrow('read failed')
+    failing.clear()
+    calls.length = 0
+    noteChannel('user:u-me', 'stood')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(lineReads()).toEqual([['d-1']])
+    calls.length = 0
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(lineReads()).toEqual([]) // no clock left
+    detach()
   })
 })

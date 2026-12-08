@@ -390,7 +390,7 @@ describe('projection lifecycle and scheduler', () => {
     expect((await projection.hydrate('8', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
   })
 
-  it('releases a failed entity wave so the next observation can complete it', async () => {
+  it('releases a failed entity wave onto its read clock: the next observation does not read it again (SPEC §2.3)', async () => {
     const projection = createChatProjection(VIEWER)
     await projection.hydrate('5', signal())
     const reread = () => projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '6', signal())
@@ -398,7 +398,8 @@ describe('projection lifecycle and scheduler', () => {
     await expect(reread()).rejects.toThrow('Line server unavailable')
     expect(projection.ledger().at(-1)).toMatchObject({ ok: false, error: 'Line server unavailable' })
     errorsByKey.delete('rpc:list_rows')
-    expect(await reread()).not.toBeNull()
-    expect(projection.ledger().at(-1)).toMatchObject({ ok: true, revisions: ['6', '6'] })
+    // The key waits on its clock (listChannelLines.test.ts: the clock and a channel standing read it).
+    expect(await reread()).toBeNull()
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: true, requests: 0 })
   })
 })

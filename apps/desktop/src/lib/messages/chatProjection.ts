@@ -78,6 +78,9 @@ import { announceMessageArrivals } from '../messageArrivals'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { announceMessageGone } from '../messageGone'
 import { attachMyCopies } from '../conversationChannel'
+import { createReadClock } from '../connection/readClock'
+import { onChannel } from '../connection/connectionOwner'
+import { userChannel } from '../chatChannelNames'
 
 const log = rendererLogger('chat/projection')
 /** A stored value adopted at warm start: known, freshness unknown — older than any revision, so an operation naming it reads it. */
@@ -304,6 +307,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
   let snapshotAt: string | null = null
+  // @@@list-read-clock — the list's reads have the one retry clock (SPEC §2.3): a key whose read failed waits on its clock
+  // (1/2/5/10/30 s; nothing while the link is down) and is left out of every wave until the clock runs it, so a push that
+  // names it does not read it again; one bad key holds back no other key. The whole-list read (the snapshot's key set) has
+  // a clock of its own. Clocks clear only when a channel feeding the list stands again (`user:<me>`, a group head).
+  let retrigger: () => void = () => {}
+  const listClock = createReadClock<EntityKey>(() => retrigger())
+  const snapshotClock = createReadClock<'snapshot'>(() => retrigger())
 
   /**
    * @@@durable-snapshot — the stored list IS a snapshot at the committed cursor: every operation up to it was either
@@ -441,7 +451,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 引用说明那一发也记进 requests/reference 和 waves;没有引用的会话不多发、不多一波。
    *
    * 失败:把这一波在途的键退回脏位(`releaseWave`)、写一行失败账本、原样抛出。
-   * ❌ 不吞、❌ 不重试 —— 重读由下一次 wake 的 `planWave` 自己做到(spec I1/I4 的失败支)。
+   * ❌ 不吞。没中止的失败把这一波的键挂到各自的读钟上(@@@list-read-clock):重读由钟发起,❌ 不由下一次 wake 或推送发起。
    */
   const runWaves = async (
     cursor: string,
@@ -454,7 +464,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     let waves = 0
     const dirtyAtEntry = planner.dirty.size
     let guard = 0
+    // Keys on their clock sit this batch out and go back to the dirty set after it (@@@list-read-clock).
+    const held = new Map<EntityKey, string>()
+    for (const [key, stamp] of planner.dirty) if (listClock.waiting(key)) held.set(key, stamp)
+    if (held.size > 0) {
+      const dirty = new Map(planner.dirty)
+      for (const key of held.keys()) dirty.delete(key)
+      planner = { dirty, inflight: planner.inflight }
+    }
+    const restoreHeld = () => {
+      if (held.size === 0) return
+      const dirty = new Map(planner.dirty)
+      for (const [key, stamp] of held) if (!dirty.has(key)) dirty.set(key, stamp)
+      planner = { dirty, inflight: planner.inflight }
+    }
     const failWith = (err: unknown): never => {
+      restoreHeld()
       // 判据是 signal 自己的状态,❌ 不是错误文字里有没有 'abort':后者会把服务端某天改了措辞
       // 的真失败误判成取消。
       const aborted = signal.aborted
@@ -502,12 +527,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         signal.throwIfAborted()
       } catch (err) {
         planner = releaseWave(planner, claimed)
+        if (!signal.aborted) for (const key of claimed) listClock.failed(key)
         return failWith(err)
       }
       const { cells, settled } = projectionWaveCells(results, carried, cursor)
       merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
+      for (const key of claimed) listClock.answered(key)
       planner = settleCarriedReads(planner, carried, cursor)
 
       const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
@@ -516,6 +543,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const key of missing) dirty.set(key, cursor)
       planner = { dirty, inflight: planner.inflight }
     }
+    restoreHeld()
     record({
       trigger: context.trigger,
       revisions: [context.from, cursor],
@@ -565,11 +593,18 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
     open = null // 开跑即关批
     // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
-    const isSnapshot = wantsSnapshot && snapshotAt === null
+    // The key-set read on its clock: this batch reads only what it already knows (@@@list-read-clock).
+    const isSnapshot = wantsSnapshot && snapshotAt === null && !snapshotClock.waiting('snapshot')
     const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
     let keysetRequests = 0
     if (isSnapshot) {
-      await observeSnapshotKeys(batch.head, batchSignal)
+      try {
+        await observeSnapshotKeys(batch.head, batchSignal)
+      } catch (error) {
+        if (!batchSignal.aborted) snapshotClock.failed('snapshot')
+        throw error
+      }
+      snapshotClock.answered('snapshot')
       keysetRequests = 1
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
@@ -887,6 +922,19 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
       }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
+      // @@@list-read-clock: a failed read is read again by its clock, through the same entry a channel event takes.
+      retrigger = () => {
+        owner.applyChannel([], cursor(), signal()).then(published).catch((error: unknown) => {
+          if (signal().aborted) return
+          log.error({ error: String(error) }, 'list read retry failed')
+        })
+      }
+      const userTopic = userChannel(viewerId)
+      const stopClocks = onChannel((topic, state) => {
+        if (state !== 'stood' || (topic !== userTopic && !topic.endsWith(':head'))) return
+        listClock.back()
+        snapshotClock.back()
+      })
       followRows = next => channels.groups(groups(next))
       followRows(rows)
       // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
@@ -898,9 +946,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         owner.reset()
         await published(await owner.hydrate(cursor(), signal()))
       })
-      return () => { followRows = null; stop(); channels.stop(); copies() }
+      return () => { followRows = null; retrigger = () => {}; stopClocks(); stop(); channels.stop(); copies() }
     },
     reset() {
+      listClock.stop()
+      snapshotClock.stop()
       forgetArchivedGroups()
       heads.clear()
       topicListsBehind.clear()
