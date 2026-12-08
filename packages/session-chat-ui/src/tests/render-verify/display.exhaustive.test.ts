@@ -52,8 +52,11 @@ function alpha(rows: readonly RenderUnit[]): Seen[] {
     // (its head, the process line, the reply's head) are the paragraph's chrome, not elements of their own.
     const message = data?.kind === 'message' ? data.conversationPart !== 'head' : data?.kind === 'thinking' || /tool-call$/.test(data?.kind ?? '');
     const size = typeof data?.text === 'string' ? data.text.length : undefined;
-    if (message && row.rvParagraph) out.push({ id: String(data.id ?? row.itemId), paragraph: row.rvParagraph.id, open: row.rvParagraph.open, size });
-    else if (message && data.role !== 'user') out.push({ id: String(data.id ?? row.itemId), insert: true, size });
+    // An A2A message is one element from the call that sends it to the copy of what it sent (`<call>:sent:<id>`).
+    const own = String(data.id ?? row.itemId).replace(/:sent:[^:]+$/, '');
+    if (message && out.some((s) => s.id === own)) return;
+    if (message && row.rvParagraph) out.push({ id: own, paragraph: row.rvParagraph.id, open: row.rvParagraph.open, size });
+    else if (message && data.role !== 'user') out.push({ id: own, insert: true, size });
   };
   for (const row of rows) add(row);
   return out;
@@ -69,12 +72,15 @@ const PROMPT: NormalizedEvent = { kind: 'message', role: 'user', messageId: 'u0'
 const MINE = 'and check the flaky one too';
 
 /** A letter of the alphabet: what it does to the world. */
-type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B';
+type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y' | 'P' | 'Q' | 'X' | 'Z' | 'B' | 'N' | 'D';
 const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
   G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
   F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
-  X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message' };
+  X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message',
+  N: 'the agent sends a message to the group (an A2A message)', D: 'the send is done (the server gave its id)' };
+const SEND = { kind: 'tool_call' as const, toolCallId: 's1', title: 'mcp__gugu__message_send', toolName: 'mcp__gugu__message_send', toolKind: 'other', parentToolCallId: null, locations: [],
+  rawInput: JSON.stringify({ chat_id: 'g-1', to_user_ids: [HUMAN], text: 'Merged: yes, the CI is red on #4661' }) };
 /** Where my message is, as the world knows it; the stage the page must show for it (建模定稿.md §二). */
 type Mine = 'none' | 'sending' | 'host' | 'failed' | 'taken';
 const OWED: Record<Exclude<Mine, 'none'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], failed: ['failed'], taken: ['delivered'] };
@@ -156,6 +162,8 @@ class World {
         if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
         return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: MINE, steering: true, _meta: { guguClientMessageId: 'm1' } as never });
       }
+      case 'N': return this.live({ ...SEND, status: 'in_progress' });
+      case 'D': return this.live({ ...SEND, status: 'completed', outputText: 'sent (id=msg:aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa)' });
       case 'P': {
         this.asking = true;
         const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
@@ -276,6 +284,14 @@ function stages(now: Seen[], mine: Mine, receipted: boolean): Finding[] {
   return OWED[mine].includes(shown.stage ?? '') ? [] : [{ rule: 'message stage', detail: `my message is ${mine}: owed ${OWED[mine].join('/')}, drawn ${shown.stage}` }];
 }
 
+/** An A2A message (§一): on the page from the moment it is sent, as a message between paragraphs, ❌ inside the one it closes. */
+function sends(now: Seen[], done: readonly Letter[]): Finding[] {
+  if (!done.includes('N')) return [];
+  const sent = now.find((s) => s.id.endsWith(':tool:s1'));
+  if (!sent) return [{ rule: 'A2A message on the page once sent', detail: done.includes('D') ? 'the sent message is not drawn' : 'nothing drawn while the send is under way' }];
+  return sent.paragraph ? [{ rule: 'A2A message is an insert', detail: `${sent.id} drawn inside ${sent.paragraph}` }] : [];
+}
+
 /** §三 3: a request for approval is a message (an insert), and so is my answer to it. */
 function approvals(now: Seen[], done: readonly Letter[]): Finding[] {
   if (!done.includes('P')) return [];
@@ -328,6 +344,13 @@ const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'E'], ['S', 'R', 'F', 'Y', 'M']],
   tail: ['H'],
   legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH,
+}, {
+  name: 'group reply backfilled',
+  // The agent answers a group delivery by sending to the group, then says something here; another delivery arrives.
+  lanes: [['T', 'N', 'D', 'W', 'E'], ['G', 'A']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('A') < path.indexOf('E'),
   variants: BOTH,
 }, {
   name: 'approval (a permission)',
@@ -385,7 +408,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
             }
             for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
-            const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted), ...approvals(now, path.slice(0, step + 1))]
+            const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted), ...approvals(now, path.slice(0, step + 1)), ...sends(now, path.slice(0, step + 1))]
               // A rewind is the one way what appeared may go (§三 7): what came after the rewound message.
               .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
             for (const f of found.map((f) => (letter === 'H' && CHANGES.test(f.rule) ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
