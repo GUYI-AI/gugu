@@ -180,13 +180,15 @@ it.each([194, 560])('keeps a single long queued prompt and both actions within t
   await userEvent.hover(row);
   const bounds = row.closest('[role="list"]')!.getBoundingClientRect();
   const send = page.getByRole('button', { name: '现在插入第 1 条排队消息', exact: true });
-  const menu = row.querySelector<HTMLButtonElement>('button[aria-haspopup]')!;
-  for (const button of [send.element(), menu]) {
+  const menu = page.getByRole('button', { name: '第 1 条排队消息的操作' });
+  for (const button of [send.element(), menu.element()]) {
     const box = button.getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(bounds.left);
     expect(box.right).toBeLessThanOrEqual(bounds.right);
-    expect(button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBe(true);
   }
+  await menu.click();
+  await expect.element(page.getByRole('menuitem', { name: '删除排队提示' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
   await send.click();
   expect(h.onSendNow).toHaveBeenCalledExactlyOnceWith('q1');
 });
