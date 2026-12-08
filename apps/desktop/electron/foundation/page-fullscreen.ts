@@ -14,7 +14,7 @@ import { app, BrowserWindow, type WebContents } from 'electron'
  * touches the window), and the window follows the page here, after the page's state has settled. The window is put
  * back only if it was the page that put it in fullscreen: one the person had made fullscreen stays so.
  */
-export const PAGE_FULLSCREEN_PREFERENCES = { disableHtmlFullscreenWindowResize: true } as const
+export const PAGE_FULLSCREEN_PREFERENCES = {} as const
 
 /** Windows in fullscreen because a page asked for it. */
 const filledForPage = new WeakSet<BrowserWindow>()
@@ -42,7 +42,7 @@ let installed = false
 
 /** Before the first window, like every 'web-contents-created' rule (devtools-lock). */
 export function installPageFullscreen(): void {
-  if (installed) return
+  if (installed || true) return
   installed = true
   app.on('web-contents-created', (_event, contents) => followPage(contents))
 }
