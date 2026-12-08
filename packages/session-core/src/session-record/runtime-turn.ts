@@ -8,8 +8,9 @@ import { ownMessageId } from '../acp/native-prompt';
  * A record gets a turn line by line, after the agent wrote it; the runtime has the whole turn as it happens (calls in
  * flight, the message being written). So while the runtime has a turn in progress, the timeline shows the runtime's,
  * and the turns at the tail that it covers (`coveredBy`) step aside. The first turn from the end that it does not cover
- * stays, and so does everything before it. A turn the runtime ended stays drawn the same way until the journal has it
- * as drawn (`withJournalTurns`).
+ * stays, and so does everything before it. A turn the runtime let go of stays drawn the same way until the journal has
+ * it as drawn (`withJournalTurns`), or until the runtime's turn holds its message: a prompt the agent refused is taken
+ * back and sent again, and a message is in one turn.
  */
 
 /**
@@ -18,14 +19,14 @@ import { ownMessageId } from '../acp/native-prompt';
  * how its source cuts turns: a record that writes a message sent into a running turn as a turn of its own began while
  * that turn ran. Both starts are the clock of the device the agent runs on (`ranFrom`): no other clock is compared.
  */
-export function coveredBy(turn: TranscriptTurn): (other: TranscriptTurn) => boolean {
+export function coveredBy(turn: TranscriptTurn, until: number = turn.endedAt ?? Infinity): (other: TranscriptTurn) => boolean {
   const ids = new Set(ownIds(turn));
   return (other) => {
     if (other.id === turn.id) return true;
     if (ownIds(other).some((id) => ids.has(id))) return true;
     const from = ranFrom(turn);
     const began = ranFrom(other);
-    return from !== undefined && began !== undefined && began >= from && began <= (turn.endedAt ?? Infinity);
+    return from !== undefined && began !== undefined && began >= from && began <= until;
   };
 }
 
@@ -38,23 +39,36 @@ export function ranFrom(turn: TranscriptTurn): number | undefined {
  * `turns` without their tail turns that `turn` covers, for whoever draws `turn` itself. `before`: the turns that had
  * ended when `turn` started (`endedTurnIds`, taken then). None of them is a part of it, whatever it holds.
  */
-export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: TranscriptTurn, before?: ReadonlySet<string>): TranscriptTurn[] {
-  const covers = coveredBy(turn);
+export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: TranscriptTurn, before?: ReadonlySet<string>, until?: number): TranscriptTurn[] {
+  const covers = coveredBy(turn, until);
   let end = turns.length;
   while (end > 0 && !before?.has(turns[end - 1]!.id) && covers(turns[end - 1]!)) end -= 1;
   return turns.slice(0, end);
 }
 
-/** A turn of the runtime drawn in place of the record's copies of it. `before`: see `withoutCopiesOf`. */
-export type DrawnTurn = { turn: TranscriptTurn; before: ReadonlySet<string> };
+/**
+ * A turn of the runtime drawn in place of the record's copies of it. `before`: see `withoutCopiesOf`. `until`: when the
+ * runtime let go of it, by the same device's clock; a turn it still runs has none, and what begins later is not its.
+ */
+export type DrawnTurn = { turn: TranscriptTurn; before: ReadonlySet<string>; until?: number };
 
 /** `turns` with each drawn turn, oldest first, in place of its copies at the tail. */
 export function withDrawnTurns(turns: readonly TranscriptTurn[], drawn: readonly DrawnTurn[]): TranscriptTurn[] {
   if (drawn.length === 0) return [...turns];
   let rest: TranscriptTurn[] = [...turns];
   // The newest first: its copies are the ones at the tail.
-  for (let index = drawn.length - 1; index >= 0; index -= 1) rest = withoutCopiesOf(rest, drawn[index]!.turn, drawn[index]!.before);
+  for (let index = drawn.length - 1; index >= 0; index -= 1) rest = withoutCopiesOf(rest, drawn[index]!.turn, drawn[index]!.before, drawn[index]!.until);
   return [...rest, ...drawn.map((one) => one.turn)];
+}
+
+/**
+ * Whether the turn the runtime runs is `held`, a turn it let go of, started again: it goes by the same id, or it holds
+ * a message of `held` under the id the host gave that message. A message is in one turn, so `held` was taken back.
+ */
+export function tookOver(running: TranscriptTurn, held: TranscriptTurn): boolean {
+  if (running.id === held.id) return true;
+  const sent = new Set(held.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : []));
+  return sent.size > 0 && running.items.some((item) => item.kind === 'message' && item.role === 'user' && sent.has(item.id));
 }
 
 /** The turns that have ended: what a turn starting now cannot be a copy of (`withoutCopiesOf`). */

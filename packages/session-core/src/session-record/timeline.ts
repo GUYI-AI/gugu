@@ -1,4 +1,4 @@
-import { endedTurnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
+import { endedTurnIds, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
 import { drawnWith, echoOf, insertTurn, type HeldInsert } from './inserts';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
@@ -278,8 +278,10 @@ class RecordTimeline implements SessionTimeline {
   private runtimeState: Omit<TimelineRuntime, 'activeTurnId'> | null = null;
   private runtimeDirty = false;
   /**
-   * The runtime's turns that ended and are not in the journal yet, oldest first: each is shown until the journal has
-   * it as drawn (`journaled`), so a turn never leaves the timeline between its runtime letting go and its line being read.
+   * The turns the runtime let go of that are not in the journal yet, oldest first: each is shown until the journal has
+   * it as drawn (`journaled`), so a turn never leaves the timeline between its runtime letting go and its line being
+   * read. One the runtime took back instead of ending (a prompt its agent refused) is never written: it goes when the
+   * runtime's turn holds its message (`tookOver`).
    */
   private heldTurns: DrawnTurn[] = [];
   /** A drawn runtime turn as shown against one reading of the record (`withRecordedPictures`). */
@@ -821,7 +823,7 @@ class RecordTimeline implements SessionTimeline {
     const prior = this.runtimeTurn;
     if (prior === turn) return;
     const moved = turn?.id !== prior?.id;
-    if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime });
+    if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, until: this.now() });
     if (turn && moved) {
       this.endedBeforeRuntime = endedTurnIds(this.recordedTurns());
     }
@@ -1170,7 +1172,7 @@ class RecordTimeline implements SessionTimeline {
   private currentTurns(): TranscriptTurn[] {
     const recorded = this.recordedTurns();
     const runtime = this.runtimeTurn;
-    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => held.turn.id !== runtime?.id && !this.journaled(held.turn));
+    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => !(runtime && tookOver(runtime, held.turn)) && !this.journaled(held.turn));
     const live = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])];
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
     // after the turns that had ended by then, before the turn that runs now.

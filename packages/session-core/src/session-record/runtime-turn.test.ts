@@ -36,6 +36,10 @@ describe('which turns a turn covers', () => {
     // A turn its prompt opened starts by its sender's clock, here 7 s ahead of the device: the device's own clock tells.
     const sentAhead = { ...at(turn('S:turn:5', 'continue'), 27_000, 30_000), openedAt: 20_000 } as TranscriptTurn;
     expect(coveredBy(sentAhead)(at(turn('rec-5', 'continue'), 20_300))).toBe(true);
+    // One its runtime let go of without an end ran until then, by the same clock: what begins later is not its.
+    const letGo = at(turn('S:turn:6', 'continue', { ended: false }), 20_000);
+    expect(coveredBy(letGo, 21_000)(at(turn('rec-6', 'a message sent into it'), 20_500))).toBe(true);
+    expect(coveredBy(letGo, 21_000)(at(turn('rec-7', 'later'), 90_000))).toBe(false);
     // A turn with no start is told by ids alone.
     expect(coveredBy(ran)(turn('rec-4', 'no start'))).toBe(false);
   });
@@ -138,7 +142,14 @@ describe('a timeline shows the runtime turn in progress', () => {
         expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
         const kept = timeline.getAfter(next);
         expect(kept.ok && kept.batch.removedTurnIds).toEqual([]);
-
+        // The agent refused that prompt and the runtime took the turn back; sent again, the message opens another
+        // turn. A message is in one turn: the one taken back goes, and nothing recorded later is taken for its.
+        const again = turn('S:turn:10', 'a prompt the record has not seen yet', { ended: false });
+        const sent = turn('S:turn:9', '', { ended: false }).items[0]!.id;
+        timeline.syncActiveTurn({ ...again, items: [{ ...again.items[0]!, id: sent }] });
+        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:10']);
+        const gone = timeline.getAfter(next);
+        expect(gone.ok && gone.batch.removedTurnIds).toEqual(['S:turn:9']);
       } finally { timeline.dispose(); }
     } finally { await rm(root, { recursive: true, force: true }); }
   });
