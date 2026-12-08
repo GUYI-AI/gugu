@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page } from 'playwright/test'
 
 // The renderer's Supabase session key. Writing it into the app document's localStorage and reloading
 // is how every harness path logs an owner in without driving the OTP form.
