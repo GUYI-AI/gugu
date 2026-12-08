@@ -1771,7 +1771,7 @@ function renderFolderChoice() {
     const title = Object.assign(document.createElement('span'), { className: 'file-title' })
     title.append(Object.assign(document.createElement('span'), { className: 'file-name', textContent: folder.path.split(/[\\/]/).filter(Boolean).pop() ?? folder.path }))
     const meta = Object.assign(document.createElement('span'), { className: 'file-meta' })
-    if (!folder.thisMachine) meta.append(Object.assign(document.createElement('span'), { className: 'folder-machine', textContent: `${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`}` }))
+    if (!folder.thisMachine) meta.append(Object.assign(document.createElement('span'), { className: 'folder-machine', textContent: `${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`}` }), ' ')
     // A long path gives way at its start: its end is what tells two folders apart.
     const where = Object.assign(document.createElement('span'), { className: 'folder-path' })
     where.append(Object.assign(document.createElement('bdi'), { textContent: folder.path }))
@@ -1779,7 +1779,10 @@ function renderFolderChoice() {
     open.append(title, meta)
     li.append(open)
     const terminal = terminalButton(folder.workspace, 'folder-terminal')
-    if (terminal) li.append(terminal)
+    if (terminal) {
+      li.append(terminal)
+      li.classList.add('with-terminal')
+    }
     if (folder.thisMachine) li.addEventListener('contextmenu', (event) => {
       const items = folderOpenIn(folder.workspace)
       if (!items.length) return
