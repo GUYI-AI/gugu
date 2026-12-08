@@ -115,7 +115,7 @@ type SessionTextReceipt = { accepted: 'started' | 'queued' };
 
 async function queueAcpSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
@@ -123,7 +123,7 @@ async function queueAcpSessionText(
   sessionLife().enqueue({
     sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
     delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
-      ...(annotations?.length ? { annotations } : {}) },
+      ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) },
     ...(personalPublication ? { personalPublication } : {}),
   });
   return { accepted: 'queued' };

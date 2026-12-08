@@ -21,7 +21,7 @@ import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { readAcceptedMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
-import { priorInputAdmission, sessionSendInput } from './input-admission';
+import { priorInputAdmission, sameInput, sessionSendInput } from './input-admission';
 import previousSend from '../../../../../../../tests/fixtures/session-input-with-files.json';
 import { startNativeConversationPublicationHost } from '../sessions/native-publication-host';
 import { nativeInputPublication, pendingNativePublications } from '../sessions/native-publication-journal';
@@ -85,6 +85,14 @@ describe('task input custody from the real write receipts', () => {
     // The original host compared the file itself even when a stale copy of its prompt text accompanied a different ID.
     expect(priorInputAdmission(sessionSendInput({ ...original, files: [{ ...files[0], itemId: 'different-file' }] }))).toBe('uncertain');
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages WHERE id=?').get(clientRequestId)).toEqual({ n: 1 });
+  });
+
+  it('keeps the sizes sent for the linked pictures, drops a size that is not one, and matches a replay without them', () => {
+    const pictureSizes = { a: { width: 1600, height: 1000 }, b: { width: 0, height: 10 } } as Record<string, { width: number; height: number }>;
+    const input = sessionSendInput({ conversationId: 's', text: 'look', pictureSizes });
+    expect(input.pictureSizes).toEqual({ a: { width: 1600, height: 1000 } });
+    expect(sessionSendInput({ conversationId: 's', text: 'look', pictureSizes: { b: pictureSizes.b! } })).not.toHaveProperty('pictureSizes');
+    expect(sameInput(input, sessionSendInput({ conversationId: 's', text: 'look' }))).toBe(true);
   });
 
   it.each(['acp', 'pty'] as const)('recognizes the original %s input after a lost ACK', async (runtime) => {
