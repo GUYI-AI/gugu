@@ -76,8 +76,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (!current()) return false;
       epoch = ++paintEpoch;
       ready = false;
-      // Serial painting prevents an older decode from replacing a newer picture.
-      shown(null);
+      // Serial painting prevents an older decode from replacing a newer picture. The picture on screen stays the shown
+      // one until this one replaces it: a watched source sends the next picture as soon as one is shown.
       await options.paint(packet.frame, current);
       if (!current()) return false;
       painted = packet.frame.sequence;
