@@ -1,0 +1,18 @@
+.gg-team-map-note, .gg-team-map-row small, .gg-team-map-events small, .gg-team-map-events time,
+.gg-team-map-pager > span { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.gg-team-map-tree ul, .gg-team-map-events { list-style: none; margin: 0; padding: 0; }
+.gg-team-map-root { margin: 0 0 var(--spacing-sm); font-size: var(--font-body); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.gg-team-map-tree .gg-team-map-branches, .gg-team-map-tree .gg-team-map-children { margin-inline-start: 8px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border-color); }
+button.gg-team-map-row { width: 100%; height: auto; min-height: 40px; gap: var(--spacing-sm); white-space: normal; text-align: start; }
+.gg-team-map-identity, .gg-team-map-events li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gg-team-map-identity strong, .gg-team-map-events strong { color: var(--fg); font-size: var(--font-body); font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+.gg-team-map-children { margin-block: 0 8px; }
+.gg-team-map-children > p { padding: var(--spacing-sm); }
+.gg-team-map-activity { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
+.gg-team-map-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); }
+.gg-team-map-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: var(--font-caption); }
+.gg-team-map-group select { width: 100%; min-width: 0; text-overflow: ellipsis; padding: 8px; border-radius: var(--radius-control); border: 1px solid var(--border-color); background: var(--input-bg); color: var(--fg); font: inherit; }
+.gg-team-map-events li, .gg-team-map-filter, .gg-team-map-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); }
+.gg-team-map-events li { padding-block: var(--spacing-sm); border-bottom: 1px solid var(--border-color); }
+.gg-team-map-events time { text-align: end; font-variant-numeric: tabular-nums; }
+.gg-team-map-filter { flex-wrap: wrap; font-size: var(--font-caption); }

@@ -23,6 +23,7 @@ import { CapDialog, type CapTarget } from './TeamCredits'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
 import { TeamInviteDialog } from './TeamMemberCommands'
 import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from './types'
+import { TeamMapEntry } from './TeamMapEntry'
 import './team.css'
 
 type ListState = 'active' | 'invited' | 'disabled'
@@ -95,7 +96,8 @@ export function TeamPage() {
     {/* The member card scrolls independently and reads the next page near its end. */}
     <SettingsGroup className="gg-team-members" onScrollCapture={event => {
       const card = event.target as HTMLElement
-      if (card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
+      // Scroll events from dialogs opened by toolbar actions also bubble through this React tree.
+      if (event.currentTarget.contains(card) && card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
     }}
       title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk(); if (value !== 'active') void teamMembersPage.refresh(context.team_id, value) }} ariaLabel={t('memberList')}
         items={tabs.map(value => ({ value, label: `${t(value)} ${count(value)}` }))} />
@@ -106,9 +108,10 @@ export function TeamPage() {
         <span>{t('selectedCount', { count: selectedRows.length })}</span>
         <Button size="sm" disabled={!selectedRows.length} onClick={() => setEditing(targets(selectedRows))}>{t('setCap')}</Button>
         <Button size="sm" variant="ghost" onClick={leaveBulk}>{t('cancel')}</Button>
-      </> : admin && <>
-        <Button size="sm" variant="ghost" onClick={() => setInvite(true)}>{t('addMember')}</Button>
-        {state === 'active' && <DropdownMenu.Root>
+      </> : <>
+        <TeamMapEntry key={JSON.stringify([context.member_identity_id, context.team_id, context.membership_revision, context.role])} context={context} />
+        {admin && <Button size="sm" variant="ghost" onClick={() => setInvite(true)}>{t('addMember')}</Button>}
+        {admin && state === 'active' && <DropdownMenu.Root>
           <DropdownMenu.Trigger render={<IconButton size="sm" aria-label={t('memberActions')}><MoreHorizontal /></IconButton>} />
           <DropdownMenu.Content><MenuItem onClick={() => setBulk(true)}>{t('bulkCap')}</MenuItem></DropdownMenu.Content>
         </DropdownMenu.Root>}

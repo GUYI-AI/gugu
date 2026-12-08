@@ -21,6 +21,10 @@ export interface ChatMessageComposerProps {
   onQuoteConsumed?: () => void
   mentionToInsert?: { id: string; name: string } | null
   onMentionInserted?: () => void
+  /** A credential-backed chat explicitly opts into the signed-in person's private library. */
+  personalStickerShelf?: boolean
+  /** Fences outstanding picker reads when the active thread changes inside one chat. */
+  threadRootId?: string | null
   chatId?: string | null
   isGroupChat?: boolean
   groupMembers?: GroupRosterCandidate[]

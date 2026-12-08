@@ -1,7 +1,51 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "title": "表情与贴纸",
+    "emoji": "表情",
+    "stickers": "贴纸",
+    "personal": "我的贴纸",
+    "search": "搜索表情或贴纸",
+    "empty": "没有匹配结果",
+    "add": "将「{{name}}」加入草稿",
+    "credit": "图源：{{credit}}",
+    "failed": "无法打开这张贴纸，请重试。",
+    "close": "关闭",
+    "loading": "载入中…"
+  },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
+  "stickerShelf": {
+    "title": "我的表情",
+    "scope": "图库随当前账号跨设备同步，仅自己可见。点选表情可添加至草稿，发送后才会分享。",
+    "formats": "支持 PNG、JPEG、WebP、GIF，最大 4 MiB。动图保存为首帧。",
+    "import": "导入图片",
+    "manage": "管理",
+    "done": "完成",
+    "loading": "正在加载表情…",
+    "refresh": "刷新",
+    "lastSynced": "当前显示上次同步的图库。",
+    "retry": "重试",
+    "empty": "还没有收藏。可以先导入一个常用的梗图。",
+    "confirm": "从图库中移除“{{name}}”？",
+    "remove": "移除",
+    "cancel": "取消",
+    "stage": "添加 {{name}} 到草稿",
+    "removeItem": "移除 {{name}}",
+    "errors": {
+      "size": "图片为空或过大（原图上限 4 MiB）。",
+      "format": "无法读取图片，请选择 PNG、JPEG、WebP 或 GIF。",
+      "pixels": "请选择边长不超过 4096 像素、总像素不超过 419 万的图片。",
+      "full": "图库已满，请先移除一个表情。",
+      "missing": "此表情已不在图库中，请重新打开面板。",
+      "account": "当前账号无权访问个人图库，请检查登录状态。",
+      "savedRefresh": "表情已保存，但图库刷新失败。请重试刷新，不必重新导入。",
+      "removedRefresh": "表情已移除，但图库刷新失败。请重试刷新。",
+      "saveUnknown": "保存结果未确认，请先刷新图库，确认后再导入。",
+      "deleteUnknown": "移除结果未确认，请先刷新图库再操作。",
+      "sync": "图库同步失败，请检查网络后重试。"
+    }
+  },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
     "identity": {

@@ -25,10 +25,10 @@ export function TeamReadingState({ reading }: { reading: Reading<unknown> }) {
   </div>
 }
 
-export function TeamDialog({ title, children, actions, onClose, initialFocus }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null> }) {
+export function TeamDialog({ title, children, actions, onClose, initialFocus, finalFocus }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; finalFocus?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation('team')
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
-    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup className="gg-team-dialog" initialFocus={initialFocus}>
+    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup className="gg-team-dialog" initialFocus={initialFocus} finalFocus={finalFocus}>
       <UiPortalContainerProvider zIndex="var(--z-settings-modal)">
       <div className="gg-team-dialog-heading"><Dialog.Title>{title}</Dialog.Title>
         <IconButton aria-label={t('close')} onClick={onClose}><X size={18} /></IconButton>

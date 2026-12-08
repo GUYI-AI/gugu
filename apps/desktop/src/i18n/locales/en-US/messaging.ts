@@ -1,7 +1,51 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "title": "Emoji & stickers",
+    "emoji": "Emoji",
+    "stickers": "Stickers",
+    "personal": "My stickers",
+    "search": "Search emoji or stickers",
+    "empty": "No matches",
+    "add": "Add {{name}} to draft",
+    "credit": "Art: {{credit}}",
+    "failed": "Couldn’t open this sticker. Try again.",
+    "close": "Close",
+    "loading": "Loading…"
+  },
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
+  "stickerShelf": {
+    "title": "My stickers",
+    "scope": "Private to your account and synced across your devices. Pick a sticker to attach it to your draft.",
+    "formats": "PNG, JPEG, WebP or GIF, up to 4 MiB. Animated images use their first frame.",
+    "import": "Import image",
+    "manage": "Manage",
+    "done": "Done",
+    "loading": "Loading stickers…",
+    "refresh": "Refresh",
+    "lastSynced": "Showing the last synced shelf.",
+    "retry": "Try again",
+    "empty": "No stickers yet. Import a meme you use often.",
+    "confirm": "Remove “{{name}}” from this shelf?",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "stage": "Attach {{name}}",
+    "removeItem": "Remove {{name}}",
+    "errors": {
+      "size": "This image is empty or too large (4 MiB input limit).",
+      "format": "This image could not be decoded. Choose a PNG, JPEG, WebP or GIF.",
+      "pixels": "Use an image no larger than 4,096 px per side and 4 megapixels total.",
+      "full": "Your shelf is full. Remove a sticker before importing another.",
+      "missing": "This sticker is no longer on the shelf. Close and reopen the picker.",
+      "account": "This account cannot access the sticker shelf. Check your sign-in.",
+      "savedRefresh": "Saved, but the latest list could not be loaded. Refresh the shelf; do not re-import.",
+      "removedRefresh": "Removed, but the latest list could not be loaded. Refresh the shelf.",
+      "saveUnknown": "Save not confirmed. Refresh your shelf before importing again.",
+      "deleteUnknown": "Removal not confirmed. Refresh your shelf before trying again.",
+      "sync": "Could not sync your sticker shelf. Check the connection and try again."
+    }
+  },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
     "identity": {

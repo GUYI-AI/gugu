@@ -1,3 +1,4 @@
+import { defaultStickerFile } from '@gugu/core/shared/ui/defaultStickerPack'
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
@@ -3019,6 +3020,27 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
+  test('message_send preserves emoji graphemes and shares a sticker as the agent, not its owner', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const emoji = '👩🏽‍💻❤️'
+    try {
+      const post = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, ...args } })
+      expect(text(await post({ text: emoji }))).toMatch(/^sent/)
+      expect(h.calls.inserts[0][1]).toMatchObject({ chat_id, sender_user_id: 'agent-1', content: emoji })
+      // A PNG already available to the agent uses the same file path as any attachment.
+      const png = await defaultStickerFile('on-it')
+      const sent = JSON.parse(text(await post({ file_path: fixtureFile(png.name, Buffer.from(await png.arrayBuffer())) })))
+      expect(sent).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}` })
+      expect(h.placeBodies[0]).toMatchObject({ chat_id, file_name: png.name, as_user_id: 'agent-1', content_type: png.type })
+      // Sharing that now-readable folder item needs no second upload or link to a private sticker shelf.
+      expect(JSON.parse(text(await post({ text: emoji, file: sent.file })))).toMatchObject({ status: 'sent' })
+      expect(h.shareBodies[1]).toMatchObject({ chat_id, sender_user_id: 'agent-1', item_id: W_NEW, caption: emoji })
+      expect(h.calls.uploads).toHaveLength(1)
+    } finally { await client.close() }
+  })
+
   test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
