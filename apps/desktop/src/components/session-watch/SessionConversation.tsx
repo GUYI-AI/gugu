@@ -631,7 +631,7 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
  * them yet), then this phone's messages sent while the agent worked that the host does not hold yet (the last two locked). */
 function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'], localInputs: readonly SessionInput[],
   life: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined) {
-  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
+  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(life, row, tail) && !queued.some(prompt => prompt.id === row.messageId))
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true })),
     ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true }))]
 }
@@ -730,8 +730,8 @@ function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: stri
 
 /** The host's rows without the ones waiting in the queue above the composer (drawn there). */
 function withoutWaiting(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): LifeView | null {
-  if (!view || !view.pending.items.some(item => waitingInQueue(item, tail))) return view
-  const items = view.pending.items.filter(item => !waitingInQueue(item, tail))
+  if (!view || !view.pending.items.some(item => waitingInQueue(view, item, tail))) return view
+  const items = view.pending.items.filter(item => !waitingInQueue(view, item, tail))
   return { ...view, pending: { ...view.pending, count: items.length, items } }
 }
 

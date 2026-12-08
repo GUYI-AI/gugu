@@ -27,8 +27,8 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
  * once the turn before it has ended; a phone page (`tail`: its last turn) may still draw that turn running, and the message
  * stays in its queue until the page has the end, or it would land under the running turn and be pushed down a row when
  * the turn's end arrives (#2367). An inserted message belongs in the running turn and never waits for its end. */
-export function waitingInQueue(row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
-  if (row.waits !== true) return false
+export function waitingInQueue(view: LifeView | null | undefined, row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
+  if (view?.awaitsPerson || row.waits !== true) return false
   if (row.state === 'queued') return true
   return row.state === 'dispatching' && !row.inserted && !!tail && !tail.outcome
     && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
@@ -45,7 +45,7 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)))
-  const rows = view.pending.items.filter(row => !waitingInQueue(row))
+  const rows = view.pending.items.filter(row => !waitingInQueue(view, row))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
   const tail = turns.at(-1)
   return [...ids].flatMap(id => {

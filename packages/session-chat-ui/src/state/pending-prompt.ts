@@ -145,11 +145,11 @@ function takenDelivery(input: PendingPrompt): boolean {
 }
 
 /**
- * Settled either way, it waits for nothing: drawn where it already stands (`drawnInPlace`), else at its send time
+ * A receipt or a hold for a person has no running turn: drawn where it already stands (`drawnInPlace`), else at its send time
  * (`atSendTime`), ❌ never in the waiting tail.
  */
-function settledDelivery(input: PendingPrompt): boolean {
-  return endedDelivery(input) || takenDelivery(input);
+function drawAtSendTime(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'awaiting-choice' || endedDelivery(input) || takenDelivery(input);
 }
 
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
@@ -185,7 +185,7 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !settledDelivery(input) && !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !drawAtSendTime(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
@@ -270,7 +270,7 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   // A taken delivery keeps the place it is drawn at in the running turn, so its echo takes over there.
   const drawnInPlace = (input: PendingPrompt) => takenDelivery(input) && !!active
     && (input.position === undefined || !!positionInTurn(input.position, active));
-  const settled = remaining.filter(input => settledDelivery(input) && !drawnInPlace(input));
+  const settled = remaining.filter(input => drawAtSendTime(input) && !drawnInPlace(input));
   if (!(bindings.size + inserted.size + settled.length)) return { committed, active, waiting };
   return {
     committed: atSendTime(committed.map(decorate), settled),
