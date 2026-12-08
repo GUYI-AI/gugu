@@ -26,6 +26,13 @@ function byLabel(a: { name: string; id: string }, b: { name: string; id: string 
   return a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 }
 
+/** A projected list row and the viewer's roster edge are both required for this group. */
+function visibleGroupRoster(chat: GroupRow, viewerId: string): readonly string[] | null {
+  if (chat.kind !== 'group' || chat.status !== 'active' || chat.hidden || !chat.my_role) return null
+  const ids = chat.member_user_ids
+  return viewerId && ids?.includes(viewerId) ? ids : null
+}
+
 export function projectTeamAgentDirectory(
   viewerId: string, members: readonly TeamDirectoryMember[], chats: readonly GroupRow[],
   identities: Readonly<Record<string, Identity | undefined>>,
@@ -38,10 +45,9 @@ export function projectTeamAgentDirectory(
   const agents = new Map<string, TeamMapAgent>()
   const groups = new Map<string, { id: string; name: string }>()
   for (const chat of chats) {
-    if (chat.kind !== 'group' || chat.status !== 'active' || chat.hidden || !chat.my_role || groups.has(chat.id)) continue
-    const ids = chat.member_user_ids
-    // The accounted-for list row AND the current viewer's roster edge must both exist.
-    if (!viewerId || !ids?.includes(viewerId)) continue
+    if (groups.has(chat.id)) continue
+    const ids = visibleGroupRoster(chat, viewerId)
+    if (!ids) continue
     for (const id of new Set(ids)) {
       const identity = identities[id]
       if (identity?.id !== id || identity.type !== 'agent' || identity.removed_at || identity.session_archived_at || !identity.owner_user_id) continue
