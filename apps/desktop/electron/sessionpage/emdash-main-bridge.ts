@@ -226,7 +226,6 @@ export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser
 export { startSessionPtyAttachServer } from '@main/core/pty/attach/start-attach-server'
 export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
-export { groupMountsChanged } from '@main/core/apps/app-bridge'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.

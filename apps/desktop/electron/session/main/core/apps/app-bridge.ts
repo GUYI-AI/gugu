@@ -978,7 +978,7 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's mounts moved (group_folder_add / _remove): a group's or private chat's pages read its folders again and are told. */
+/** The account's mounts moved (the window heard `device_changed`, kind mounts, whoever mounted): a group's or private chat's pages read its folders again and are told. */
 export function groupMountsChanged(): void {
   for (const chatId of chatsWithPages()) {
     const drawn = chatsDrawnIn.get(chatId);

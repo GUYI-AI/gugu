@@ -14,6 +14,7 @@ import {
 import {
   chatMembersChanged,
   chatsWithPages,
+  groupMountsChanged,
   bindAppSurface,
   captureWidgetSurface,
   retargetAppSurface,
@@ -384,6 +385,12 @@ export const appsController = createRPCController({
   },
 
   /** A device of the account went on or off: the folders on screen read their files again, so each says where it is kept now. */
+  /** The account's folder mounts moved (`device_changed`, kind mounts): the group pages read their folders again. */
+  groupMountsChanged: async () => {
+    groupMountsChanged();
+    return { success: true as const };
+  },
+
   devicesOnlineChanged: async () => {
     void notifyWatchedChatsChanged();
     return { success: true };
@@ -394,6 +401,7 @@ export const appsController = createRPCController({
    * page reads its chats' files and members again.
    */
   accountRevisionsSkipped: async () => {
+    groupMountsChanged();
     await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) => chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
     return { success: true as const };
   },
