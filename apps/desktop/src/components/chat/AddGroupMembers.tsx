@@ -88,9 +88,8 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
         agentNote={agentNote}
         actions={inviteLink ? <GroupInviteActions inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
-        footer={error || notice || requestsError ? (
-          <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>
-        ) : null}
+        error={error || (notice ? null : requestsError)}
+        notice={notice}
         onConfirm={add}
         onClose={onClose}
       />
