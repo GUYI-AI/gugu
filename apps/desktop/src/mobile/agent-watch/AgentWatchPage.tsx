@@ -1,12 +1,14 @@
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { messageForUser } from '@/lib/userFacingError';
 import { groupJoinDenialKey } from '@/lib/groupAgentJoin';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useToast } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
 import { rendererLogger } from '@/lib/log'
+import { loadedView } from '@/lib/loadedView'
+import { cancelIdle, scheduleIdle } from '@session-chat/components/engine/dom-utils'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { AppShowSessionDetail } from '@/session/shared/extensions/app-runtime-protocol'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -24,8 +26,10 @@ import { PhoneAgentActions } from '../local-agent/PhoneAgentActions'
 import '@/i18n/registerMobileWorkspaceCatalog'
 
 const log = rendererLogger('mobile/agent-watch')
-// The composer thread (assistant-ui) loads when a new session is started, not with the projects tab.
-const CreateSessionPage = lazy(() => import('./CreateSessionPage').then((m) => ({ default: m.CreateSessionPage })))
+// The composer thread (assistant-ui) is split off; the phone shell loads it while idle, so the new-agent page renders in the
+// same frame as the tap that opens it (@@@sync-once-loaded), with no blank page in between.
+const createSessionPage = loadedView(async () => (await import('./CreateSessionPage')).CreateSessionPage)
+const CreateSessionPage = createSessionPage.View
 
 /** 「项目」标签页自己管理返回栈，根页上可以打开时间线或新建任务。 */
 // 「我的」须用这页替换 detail 壳，避免与 PaneHeader 叠成两个返回键，其中一个会直接退回「我的」。
@@ -78,7 +82,7 @@ export function AgentWatchPage({
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const { toast } = useToast()
   const { routes, route, navigate, setRoute, goBack } =
-    useAgentWatchNavigation({ active, onExit, onRouteChange, openRequest })
+    useAgentWatchNavigation({ active, onExit, onRouteChange, openRequest, createRequest, createFromCurrentRoute })
   // 项目页的滚动位置:进时间线再回来页面是重新挂的,滚回离开时的地方。
   const projectsScroll = useRef(0)
 
@@ -98,22 +102,17 @@ export function AgentWatchPage({
   }, [route, device, navigate])
 
   useBackLayer(goBack, active)
+  // This page stays mounted under the phone's list pages: load the new-agent page while idle, so the pencil opens it at once.
+  useEffect(() => {
+    const idle = scheduleIdle(() => void createSessionPage.ensure())
+    return () => cancelIdle(idle)
+  }, [])
 
   // #6730 The adjacent swipe preview must show the Projects root. A hidden timeline should no longer keep its session subscription.
   // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。
   useEffect(() => {
     if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
   }, [active, route.name, navigate])
-
-  // 只认「变了」:重挂时带着旧计数不能自己跳进去。
-  const seenCreateRequest = useRef(createRequest)
-  useEffect(() => {
-    if (createRequest === seenCreateRequest.current) return
-    seenCreateRequest.current = createRequest
-    // Keep visited pages as the return path. Reopening creation replaces its draft page.
-    const parent = createFromCurrentRoute ? routes.filter((entry) => entry.name !== 'create') : []
-    navigate([...parent, { name: 'create' }], 'push')
-  }, [createRequest, navigate, createFromCurrentRoute, routes])
 
   const onCreated: ComponentProps<typeof CreateSessionPage>['onCreated'] = (host, session, firstPrompt, result) => {
     const group = isPhoneDevice(host) ? result?.birthGroup : undefined
@@ -185,15 +184,21 @@ function agentWatchRequestedRoute(openRequest: AppShowSessionDetail): AgentWatch
 }
 
 function useAgentWatchNavigation({
-  active, onExit, onRouteChange, openRequest,
-}: Pick<AgentWatchPageProps, 'active' | 'onExit' | 'onRouteChange' | 'openRequest'>) {
+  active, onExit, onRouteChange, openRequest, createRequest, createFromCurrentRoute,
+}: Pick<AgentWatchPageProps, 'active' | 'onExit' | 'onRouteChange' | 'openRequest' | 'createRequest' | 'createFromCurrentRoute'>) {
   // 只记录实际走过的页。外部直达会话时,项目列表没有被访问,不能成为它的父页。
-  const [navigation, setNavigation] = useState(() => ({ routes: [{ name: 'projects' }] as AgentWatchRoute[], request: openRequest }))
-  const { routes, request: seenOpenRequest } = navigation
+  // 建 agent 的请求只认「变了」:重挂时带着旧计数不能自己跳进去。
+  const [navigation, setNavigation] = useState(() => ({ routes: [{ name: 'projects' }] as AgentWatchRoute[], request: openRequest, create: createRequest }))
+  const { routes, request: seenOpenRequest, create: seenCreateRequest } = navigation
   // Consume an external destination before committing the newly visible layer. A passive
   // navigation would first expose Projects and capture it as the old view-transition page.
+  // A create request is such a destination too: the shell opens the layer with it in one navigation.
   if (openRequest && openRequest !== seenOpenRequest) {
-    setNavigation({ request: openRequest, routes: [agentWatchRequestedRoute(openRequest)] })
+    setNavigation({ ...navigation, request: openRequest, routes: [agentWatchRequestedRoute(openRequest)] })
+  } else if (createRequest !== seenCreateRequest) {
+    // Keep visited pages as the return path. Reopening creation replaces its draft page.
+    const parent = createFromCurrentRoute ? routes.filter((entry) => entry.name !== 'create') : []
+    setNavigation({ ...navigation, create: createRequest, routes: [...parent, { name: 'create' }] })
   }
   const route = routes[routes.length - 1]!
   const presentedRequest = useRef(seenOpenRequest)
