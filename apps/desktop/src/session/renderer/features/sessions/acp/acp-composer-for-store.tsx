@@ -391,7 +391,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSendQueuedPromptNow = useCallback(
     (id: string) => {
       requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.isWorking && !sendNowSteers,
+        cancelsTurn: store.affordances.canCancel && !sendNowSteers,
         send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
       });
     },
@@ -401,7 +401,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleCancelAndSendQueuedPrompt = useCallback(
     (id: string) => {
       requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.isWorking,
+        cancelsTurn: store.affordances.canCancel,
         send: () => store.sendQueuedPromptNow(id, { steers: false }),
       });
     },
@@ -741,9 +741,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
   // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
   const applyReload = useCallback(async (target: RestartTarget) => {
-    // "A reply is running" is what the stop button reads (`affordances.isWorking`), less a stop already under way; the
+    // "A reply is running" is what the stop button reads (`affordances.canCancel`), less a stop already under way; the
     // reload interrupts that turn and continues it unless it had finished by then.
-    const reply = !store.isTransient && store.affordances.isWorking
+    const reply = !store.isTransient && store.affordances.canCancel
       && store.session?.sessionState.current().lifecycle !== 'cancelling' ? store.runningTurn : null;
     if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
@@ -1122,7 +1122,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
         onSubmitWhileWorking={handleSubmitWhileWorking}
-        onStop={a.isWorking ? handleStop : undefined}
+        onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
