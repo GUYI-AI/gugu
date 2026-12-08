@@ -107,6 +107,7 @@ import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -424,7 +425,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                 unsupportedFrom: error.unsupportedFrom,
                 installedVersion: error.installedVersion,
               }),
-              detail: error.unsupportedHint ?? error.message,
+              detail: error.unsupportedHintKey
+                ? translate(declaredMessageKey(error.unsupportedHintKey, 'Version-gate hint')!)
+                : error.message,
               actions: [retry],
             };
           }
@@ -520,7 +523,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
-          if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
+          // failure row says (its label); the generic line moves to the detail.
+          const explanation = 'explanation' in error && error.explanation
+            ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
+            : null;
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {

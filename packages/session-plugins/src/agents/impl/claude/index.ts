@@ -382,7 +382,7 @@ export const provider = registerPluginBehavior(plugin, {
       if (!/Invalid value for config option model/i.test(cause.message ?? '')
         || models.kind !== 'selectable' || !models.userAllowlist) return undefined;
       const { file, pointer } = models.userAllowlist;
-      return `你的 ~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')} 排除了该模型。`;
+      return { key: 'chat.modelExcludedByUserAllowlist', params: { setting: `~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')}` } };
     },
     /**
      * ❌ 不用 ACP 的 `session/fork`:0.75.1 起它是**存储级**动作(0.81.1 的 `unstable_forkSession` 仍是 SDK forkSession + importSessionToStore) —— 只在 project 目录里分出

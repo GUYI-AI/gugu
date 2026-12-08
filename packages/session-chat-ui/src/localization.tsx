@@ -308,6 +308,7 @@ const fallbackMessages = {
   'transcript.compactionRetry': 'Try again',
   'transcript.compactedWhileIdle': 'Compacted while idle, before the prompt cache expired. The agent keeps a summary of everything above',
   'transcript.contextReset': 'The engine started a new session. It does not have the earlier messages',
+  'chat.modelExcludedByUserAllowlist': 'Your {setting} excludes this model.',
   'transcript.sessionNotice.modelUnavailable':
     'The model this task was created with is unavailable here. Running {running} instead',
   'transcript.sessionNotice.modelSubstituted': 'The engine is running {running}, not the model picked',
