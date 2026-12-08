@@ -107,7 +107,6 @@ const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
 const shapeOf = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
 describe('render-verify: the session store between the host and the page', () => {
-  console.warn(provenance().line);
   for (const family of FAMILIES) {
     it(family.name, { timeout: 900_000 }, async () => {
       const all = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
@@ -134,9 +133,7 @@ describe('render-verify: the session store between the host and the page', () =>
         }
       }
       mkdirSync('.report', { recursive: true });
-      writeFileSync(`.report/store-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify({ family: family.name, runs, sampled: every > 1 ? `every ${every}th of ${all.length} strings` : null, ms: Math.round(performance.now() - started), byRule: Object.fromEntries(byRule) }, null, 2));
-      console.warn(`[render-verify store] ${family.name}: ${runs} strings, ${Math.round(performance.now() - started)} ms`);
-      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest}: ${v.detail}`);
+      writeFileSync(`.report/store-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify({ provenance: provenance().line, family: family.name, runs, sampled: every > 1 ? `every ${every}th of ${all.length} strings` : null, ms: Math.round(performance.now() - started), byRule: Object.fromEntries(byRule) }, null, 2));
       expect(runs).toBeGreaterThan(0);
     });
   }
