@@ -785,7 +785,7 @@ describe('session orchestration', () => {
   // ❌ 不看页面开在哪条会话旁边。对照组(父提交 1a60bdbf45):extension-agents 自己那份继承,从页面所在的那条会话起。
   describe('an App starts a session (spawnSessionForApp)', () => {
     // An App's ACP session is bound to its identity before its row exists (bindIdentityThenCreate).
-    beforeEach(() => setEmdashIdentityProvisioner(async () => ({ guguAgentUserId: 'app-agent', chatId: 'dm' })));
+    beforeEach(() => setEmdashIdentityProvisioner(async () => ({ guguAgentUserId: 'app-agent', chatId: 'dm', admission: Promise.resolve() })));
     afterEach(() => setEmdashIdentityProvisioner(null));
     const envelope = (messageId: string, text: string) => `<app-envelope msg="${messageId}">${text}</app-envelope>`;
     /** Settings' default agent, and the new-session memory (`newSessionMemory`) — what the box reads; its shape stands in for the terminal setting. */
@@ -1003,7 +1003,7 @@ describe('session orchestration', () => {
     it('no title: named by the one rule for a new task (the engine default), before its identity is bound', async () => {
       project2Root();
       const asked: Array<string | undefined> = [];
-      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'app-agent', chatId: 'dm' }; });
+      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'app-agent', chatId: 'dm', admission: Promise.resolve() }; });
       const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
       expect(asked).toEqual([expect.stringMatching(/^codex \d+$/)]);
       expect(fixture.sqlite.prepare('SELECT json_extract(config, \'$.agentDisplayName\') AS name FROM sessions WHERE id = ?').get(row.id)).toEqual({ name: asked[0] });

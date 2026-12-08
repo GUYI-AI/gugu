@@ -191,19 +191,33 @@ export function finalizeCreateSession(
   return { session };
 }
 
+function commitPrepared(prepared: PreparedCreateSession): CreateSessionSuccess {
+  let convRow!: SessionRow;
+  db.transaction((tx) => {
+    convRow = commitCreateSession(prepared, tx);
+  });
+  return finalizeCreateSession(prepared, convRow);
+}
+
+/** A creation that writes its row only: nothing to overlap with the chat's answer, so it waits before writing. */
 export async function createSession(
   params: CreateSessionParams
 ): Promise<Result<CreateSessionSuccess, CreateSessionError>> {
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) return prepared;
-  // This creation starts no engine: there is nothing to overlap with the chat's answer, so it waits before writing.
   const admitted = await creationAdmitted(prepared.data);
   if (!admitted.success) return admitted;
+  return ok(commitPrepared(prepared.data));
+}
 
-  let convRow!: SessionRow;
-  db.transaction((tx) => {
-    convRow = commitCreateSession(prepared.data, tx);
-  });
-
-  return ok(finalizeCreateSession(prepared.data, convRow));
+/**
+ * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
+ * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation).
+ */
+export async function createSessionStartingNow(
+  params: CreateSessionParams
+): Promise<Result<{ created: CreateSessionSuccess; admitted: Promise<Result<void, CreateSessionError>> }, CreateSessionError>> {
+  const prepared = await prepareCreateSession(params);
+  if (!prepared.success) return prepared;
+  return ok({ created: commitPrepared(prepared.data), admitted: creationAdmitted(prepared.data) });
 }
