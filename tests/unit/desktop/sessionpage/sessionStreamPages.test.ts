@@ -22,9 +22,10 @@ function machine(pages: TimelineStreamClient['pages']) {
     pages, keeps: false,
     fetchSnapshot: vi.fn(async (_device: string, _session: string, limit?: number, lean?: LeanPage) =>
       ({ cursor: { epoch: 'e', seq: 4 }, turns: page(ids.slice(-(limit ?? 2)), lean), settlements: [], hasOlder: true })),
-    fetchOlder: vi.fn(async (_device: string, _session: string, before: string, limit?: number, lean?: LeanPage) => {
+    // Reads back to `until` when it is named, as a host that knows the word does.
+    fetchOlder: vi.fn(async (_device: string, _session: string, before: string, limit?: number, lean?: LeanPage, until?: string) => {
       const at = ids.indexOf(before)
-      const from = Math.max(0, at - (limit ?? 1))
+      const from = until === undefined ? Math.max(0, at - (limit ?? 1)) : ids.indexOf(until)
       return { epoch: 'e', turns: page(ids.slice(from, at), lean), hasOlder: from > 0 }
     }),
     fetchAfter: vi.fn(async (): Promise<TimelineAfterResult> => { throw new Error('not asked here') }),
@@ -51,7 +52,16 @@ it('asks for every page in the form and size its line names', async () => {
   expect(client.fetchSnapshot).toHaveBeenCalledWith('dev', 's-form', 1, 'folded')
   expect(client.subscribeSession).toHaveBeenCalledWith('dev', 's-form', expect.any(String), { epoch: 'e', seq: 4 }, 'folded')
   await reader.older()
-  expect(client.fetchOlder).toHaveBeenCalledWith('dev', 's-form', 't4', 2, 'folded')
+  expect(client.fetchOlder).toHaveBeenCalledWith('dev', 's-form', 't4', 2, 'folded', undefined)
+  reader.detach()
+})
+
+it('tells the host the turn a far read is going to, and holds whatever the host answers with', async () => {
+  const { client, reader, turns } = await opened('s-until', { lean: 'folded' })
+  const added = await reader.older('t1')
+  expect(client.fetchOlder).toHaveBeenCalledExactlyOnceWith('dev', 's-until', 't3', undefined, 'folded', 't1')
+  expect(added.map((one) => one.id)).toEqual(['t1', 't2'])
+  expect(turns().map((one) => one.id)).toEqual(['t1', 't2', 't3', 't4'])
   reader.detach()
 })
 

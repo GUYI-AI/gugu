@@ -62,7 +62,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages.ts",
-    "count": 10
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",

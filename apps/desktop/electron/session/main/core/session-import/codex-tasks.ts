@@ -17,6 +17,7 @@ import { log } from '@main/lib/logger';
 import { importError, importErrorMessage, parseImportError } from '@shared/core/session-import/import-error-code';
 import type { CodexTaskScan, CodexTaskImportResult, CodexTaskSourceRow, ImportCodexTaskParams } from '@shared/core/session-import/codex-tasks';
 import { bindLocalSession } from './import-local-session';
+import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { readCodexTasks, verifyCodexTaskFiles } from './codex-task-process';
 
 const closing = new AbortController();
@@ -45,12 +46,12 @@ function writeJournal({ id, revision, relativePath: path }: CodexTaskSourceRow, 
   return ledger.setOrThrow(id, { revision, path, state, ...binding });
 }
 
-async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal): Promise<CodexTaskImportResult['items'][number]> {
+async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal, birthGroup: BirthGroup | undefined): Promise<CodexTaskImportResult['items'][number]> {
   signal.throwIfAborted();
   const meta = { providerSessionId: row.id, title: row.title, cwd: row.cwd };
   const filePath = join(configRoot, row.relativePath);
   try {
-    const binding = await bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView: 'general' }, meta);
+    const binding = await bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView: 'general', ...(birthGroup && { birthGroup }) }, meta);
     await writeJournal(row, 'bound', { sessionId: binding.sessionId });
     return { id: row.id, status: binding.alreadyImported ? 'existing' : 'imported', projectId: binding.projectId, sessionId: binding.sessionId };
   } catch (error) {
@@ -62,7 +63,7 @@ async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot:
   }
 }
 /** Only source IDs/revisions cross RPC; paths/cwd/native IDs are reread by the host. */
-export async function importCodexTasks(params: readonly ImportCodexTaskParams[]): Promise<CodexTaskImportResult> {
+export async function importCodexTasks(params: readonly ImportCodexTaskParams[], birthGroup?: BirthGroup): Promise<CodexTaskImportResult> {
   if (running) throw importError('codex-import-busy');
   if (!Array.isArray(params) || params.some((item: ImportCodexTaskParams | null | undefined) => !item || typeof item.id !== 'string' || typeof item.revision !== 'string')) throw importError('codex-import-selection-required');
   running = new AbortController();
@@ -115,7 +116,7 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[])
     await prepareManagedCodexHistory(home, signal, undefined, selected.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
     for (const row of selected) await writeJournal(row, 'prepared');
     preparation = { phase: 'binding', startedAt: Date.now() };
-    for (const row of selected) result.items.push(await bindTask(row, home.configRoot, sourceRoot, signal));
+    for (const row of selected) result.items.push(await bindTask(row, home.configRoot, sourceRoot, signal, birthGroup));
     return result;
   } catch (error) {
     signal.throwIfAborted();

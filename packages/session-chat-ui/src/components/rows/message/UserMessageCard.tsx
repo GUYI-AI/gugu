@@ -514,6 +514,3 @@ function AttachmentChip(props: AttachmentChipProps) {
     </button>
   );
 }
-
-export { userInnerWidth };
-export type { MessageVars };

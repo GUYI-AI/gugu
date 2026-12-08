@@ -108,8 +108,9 @@ export type HarnessCatalogState = (
    * 探到了。`selected` 是 harness 自己当前选中的那个。
    *
    * `efforts` 来自同一份 `configOptions` 里 `category="thought_level"` 那一项（claude 的
-   * `effort`、codex 的 `reasoning_effort`）。⚠️ 协议把它给成**会话级**而不是每模型一份，所以
-   * 这里也只有一份 —— ❌ 不要伪装成 per-model：那会编出一个协议没说过的事实。
+   * `effort`、codex 的 `reasoning_effort`）。⚠️ 它是探针会话**当前模型**(`selected`)的档位:harness 换模型
+   * 会按新模型重报(agy 1.5.25:Carbon 整项不报),所以只对 `selected` 成立 —— ❌ 当成每个模型都有的那一份。
+   * 别的模型的档位读它自己的目录(`targetModelCatalog`)。
    *
    * 带上它是因为不带就是退化：插件静态表里每个模型都写了 `effortIds`，composer 据此决定要不要
    * 显示强度控件。换源时把它丢掉，等于顺手把强度选择从界面上抹了。

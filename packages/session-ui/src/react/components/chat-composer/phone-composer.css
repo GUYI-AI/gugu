@@ -30,7 +30,11 @@
   min-width: 0;
   min-height: 56px;
   max-height: 128px;
-  padding: 16px calc(var(--phone-composer-end-gutter) + var(--phone-composer-voice-gutter)) 16px var(--phone-composer-start-gutter);
+  /* The capsule scrolls its own text. Its top and bottom inset is a border in the capsule's colour, not padding:
+     a scroll box scrolls its padding with the text, so long text ran flush to the capsule's rounded top edge. */
+  padding: 0 calc(var(--phone-composer-end-gutter) + var(--phone-composer-voice-gutter)) 0 var(--phone-composer-start-gutter);
+  border: 0 solid var(--muted);
+  border-block-width: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -140,7 +144,8 @@
   align-self: stretch;
   min-height: 0;
   max-height: none;
-  padding: 56px 24px 60px 48px;
+  padding: 0 24px 0 48px;
+  border-block-width: 56px 60px;
   border-radius: 20px 20px 0 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-phone-editor-toggle] { margin-top: 8px; }

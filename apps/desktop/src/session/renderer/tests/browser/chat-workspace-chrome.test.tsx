@@ -84,7 +84,10 @@ async function mountWorkspace(rename?: (name: string) => void, card?: boolean) {
   await act(() => draw());
   const inside = (selector: string) => view.container.querySelector<HTMLElement>(selector);
   const width = (element: HTMLElement | null | undefined) => element?.getBoundingClientRect().width ?? 0;
-  const mode = (value: string) => until(`shows the ${value} chat header`, () => !!inside(`[data-chat-workspace-header="${value}"]`));
+  // The full view has no header: the page fills the card and the way out floats in its corner (@@@full-view-float).
+  const mode = (value: string) => value === 'full'
+    ? until('shows the full view', () => !!inside('[data-chat-full-view-corner]') && !inside('[data-chat-workspace-header]'))
+    : until(`shows the ${value} chat header`, () => !!inside(`[data-chat-workspace-header="${value}"]`));
   const chat = () => inside('[data-chat-workspace-test-body="conversation"]');
   const tool = () => inside('[data-chat-workspace-test-body="tool"]');
   const neighbour = () => inside('[data-chat-workspace-test-neighbour]')!;
@@ -371,7 +374,7 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('full view and narrow: one strip led by the conversation\'s own tab, one page at a time, both pages alive', async () => {
+it('full view and narrow: the full view is the page alone, narrow is one strip led by the conversation\'s own tab, both pages alive', async () => {
   const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
@@ -379,26 +382,24 @@ it('full view and narrow: one strip led by the conversation\'s own tab, one page
   await act(() => workspace.setChatToolLayout('full'));
   await mode('full');
   await until('full: the tool takes the page', () => tool()?.closest('[inert]') === null);
-  expect(inside('[data-chat-workspace-chat-header]'), 'full: no capsule row over the strip').toBeNull();
+  // The full view is the page alone (@@@full-view-float): no capsule row, no strip; the way out floats in its corner.
+  expect(inside('[data-chat-workspace-chat-header]'), 'full: no capsule row').toBeNull();
+  expect(inside('[data-chat-tool-strip]'), 'full: no strip').toBeNull();
+  await until('full: the tool fills the block', () => width(tool()), value => value === 800);
+  await act(() => workspace.setChatToolLayout('split'));
+  await mode('split');
+  // Too narrow for both pages: one at a time again, the conversation the first tab of the one strip, however narrow.
   const firstTab = () => inside('[data-chat-workspace-header] [data-tabid]');
   // The conversation's tab itself (its chip), ❌ any button with its name: with a card, the card's trigger wraps the chip.
   const conversationTab = () => inside('[data-chat-workspace-conversation-tab] [data-tab-label]')!;
-  expect(firstTab()?.hasAttribute('data-chat-workspace-conversation-tab'), 'full: the conversation\'s tab leads the strip').toBe(true);
-  // Its tab shows the conversation in the same single page, ❌ a page's own 「返回对话」.
-  await userEvent.click(conversationTab());
-  await until('the conversation occupies the single page', () => width(chat()), value => value === 800);
-  expect(workspace.chatWorkspaceMode).toBe('full');
-  expect(chat()).toBe(originalChat);
-  await userEvent.click(page.getByText('工具页签', { exact: true }));
-  await until('the tool is back', () => tool()?.closest('[inert]') === null);
-  await act(() => workspace.setChatToolLayout('split'));
-  // Too narrow for both pages: one at a time again, the conversation the first tab of the one strip, however narrow.
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
   await until('narrow: the conversation leads the one strip', () => firstTab()?.hasAttribute('data-chat-workspace-conversation-tab') ?? false);
   expect(workspace.narrow).toBe(true);
   await userEvent.click(conversationTab());
   await until('narrow: the same conversation returns', () => chat()?.closest('[inert]') === null);
   expect(chat()).toBe(originalChat);
+  await userEvent.click(page.getByText('工具页签', { exact: true }));
+  await until('narrow: the same tool returns', () => tool()?.closest('[inert]') === null);
   expect(tool()).toBe(originalTool);
 });
 
@@ -457,47 +458,6 @@ async function mouse(type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', x: n
     });
   });
 }
-
-it('previews and drops the whole tool group on both sides and leaves it full if canceled', async () => {
-  const { inside, mode, workspace, chat, tool } = await mountWorkspace();
-  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
-  await mode('split');
-  await act(() => { workspace.open('tool', { id: 'another' }, { from: null, intent: 'newTab' }); });
-  const before = workspace.chatWorkspacePanes!.tools!.pane.tabOrder.slice();
-
-  for (const [side, targetX, shouldCancel] of [['left', 90, false], ['right', 710, false], ['left', 90, true]] as const) {
-    await userEvent.click(page.getByRole('button', { name: '进入完整视图' }));
-    await until(`full view is ready for the ${side} drag (cancel: ${shouldCancel})`, () => workspace.chatWorkspaceMode === 'full');
-    const byId = side === 'left' ? before[0] : before[1];
-    const chip = inside(`[data-chat-workspace-header] [data-tabid="${byId}"]`)!;
-    const box = chip.getBoundingClientRect();
-    const startX = box.left + 20;
-    const startY = box.top + box.height / 2;
-    await mouse('mouseMoved', startX, startY);
-    await mouse('mousePressed', startX, startY, true);
-    await mouse('mouseMoved', startX, startY + 18, true);
-    await until('the tab keeps a drag position in the toolbar', () => !!inside('[data-tab-dragging]'));
-    await mouse('mouseMoved', targetX, 144, true);
-    await until(`the ${side} group landing is previewed`, () => !!inside(`[data-chat-tool-drop-preview="${side}"]`));
-    expect(workspace.chatWorkspaceMode).toBe('full');
-    if (shouldCancel) {
-      await userEvent.keyboard('{Escape}');
-      await until('cancel clears the active tab drag and group landing preview', () => !inside('[data-tab-dragging]') && !inside('[data-chat-tool-drop-preview]'));
-      await mouse('mouseReleased', targetX, 144);
-      await mode('full');
-      continue;
-    }
-    await mouse('mouseReleased', targetX, 144);
-    await mode('split');
-    const left = (el: HTMLElement | null) => el?.getBoundingClientRect().left ?? 0;
-    await until(`both panes occupy their ${side} drop positions`, () => side === 'left' ? left(tool()) < left(chat()) : left(tool()) > left(chat()));
-    expect(workspace.chatToolSide).toBe(side);
-    expect(workspace.chatWorkspacePanes!.tools!.pane.tabOrder).toEqual(before);
-    expect(workspace.chatWorkspacePanes!.tools!.pane.resolvedActiveTabId).toBe(byId);
-    await until('the tab overlay finishes landing', () => !inside('[data-tab-dragging]') && !inside('.cursor-grabbing'));
-  }
-  expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
-});
 
 it('moves the tool group from the tab menu and still lets two tools pair', async () => {
   const { mode, workspace, inside } = await mountWorkspace();
@@ -600,14 +560,30 @@ it('restores the conversation width after dragging it into a tab and closing eve
   await mode('full');
   await until('the conversation has collapsed into its tab', () => width(chat()), (size) => size === 0);
 
+  // The full view has no strip to close them from (@@@full-view-float): each tool closes itself, as a page that ends does.
   for (let remaining = 2; remaining >= 0; remaining -= 1) {
-    await userEvent.click(page.getByRole('button', { name: /^(?:关闭工具页签标签|Close 工具页签 tab)$/ }).first());
+    const tools = workspace.chatWorkspacePanes!.tools!.pane;
+    await act(() => tools.closeTab(tools.tabOrder[0]!));
     await until('the closed tool leaves the strip', () => workspace.stripTabIds.length, (count) => count === remaining + 1);
   }
   await mode('empty');
   await untilStable('the remaining conversation settles', () => width(chat()));
   expect(chat(), 'the conversation is retained through the role change').toBe(conversation);
   expect(width(chat()), 'the sole conversation fills its block').toBe(800);
+});
+
+it('a narrow split keeps its one panel toggle at the end of the shared strip, and a wide split has exactly one too', async () => {
+  const { inside, workspace, mode } = await mountWorkspace(undefined, true);
+  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
+  await mode('split');
+  const toggles = () => [...document.querySelectorAll('[data-chat-workspace-header] button[aria-pressed], [data-chat-tool-strip] button[aria-pressed], [data-chat-capsule-actions] button[aria-pressed]')]
+    .filter((button, index, all) => all.indexOf(button) === index);
+  await until('wide: one toggle', () => toggles().length, count => count === 1);
+  await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
+  await until('narrow: the one strip', () => workspace.narrow, narrow => narrow);
+  await until('narrow: still one toggle', () => toggles().length, count => count === 1);
+  await userEvent.click(toggles()[0] as HTMLElement);
+  await mode('hidden');
 });
 
 it('puts the view toggle on the header in the frame the tools are hidden, while they are still going off', async () => {

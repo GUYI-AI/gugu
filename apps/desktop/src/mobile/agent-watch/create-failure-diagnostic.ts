@@ -6,7 +6,7 @@ const diagnosticCodes = new Set([
   'harness_install_failed', 'harness_runtime_missing', 'harness_not_found',
   'agent_signed_out', 'model_rejected', 'permission_mode_rejected',
   'session_view_rejected', 'project_not_found', 'project_open_failed',
-  'project_not_open', 'device_offline', 'timeout', 'unreachable',
+  'project_not_open', 'folder_not_in_project', 'device_offline', 'timeout', 'unreachable',
   'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ENOSPC', 'EIO',
 ])
 

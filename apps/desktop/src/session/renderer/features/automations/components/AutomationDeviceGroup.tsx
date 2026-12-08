@@ -18,6 +18,7 @@ import { useAutomationsHost } from '../automations-host';
 import { useAutomations } from '../use-automations';
 import { AutomationDetailView } from './AutomationDetailView';
 import { AutomationsList } from './AutomationsList';
+import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice';
 
 export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
   label,
@@ -27,7 +28,7 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
   emptyState,
 }: {
   label: string;
-  kind?: 'computer' | 'server' | 'cloudComputer';
+  kind?: MachineChoice['kind'];
   collapsible: boolean;
   search: string;
   emptyState?: ReactNode;

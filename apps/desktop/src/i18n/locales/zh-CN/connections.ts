@@ -1,6 +1,4 @@
 export default {
-  "device": "设备",
-  "allDevices": "全部设备",
   "platform": "平台",
   "accounts": "账号",
   "disconnect": "断开连接",

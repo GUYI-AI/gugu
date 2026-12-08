@@ -8,6 +8,7 @@ import { openHostLayer } from './host-layer'
 import { serveWindowLayers, windowLayerOptions, windowLayerResponse } from './window-layers'
 import { attachTabHistorySwipe } from './tab-history-swipe'
 import { createLogger } from './lib/logger'
+import { reportShellCspViolations } from './shell-csp-report'
 
 /**
  * A link that leaves the app from any of these windows (a new window asked for, or a page change) goes to the system
@@ -181,6 +182,8 @@ export function attachAuxWindows(main: BrowserWindow, backgroundColor: () => str
   })
   main.webContents.on('did-create-window', (child, { frameName }) => {
     if (!frameName || !isAuxWindowRequest('about:blank', frameName)) return
+    // The child inherits the shell's policy, and frames drawn into it (an html-render in a popped-out session) log here.
+    reportShellCspViolations(child.webContents)
     children.add(child)
     child.on('closed', () => children.delete(child))
     const own = ownWindows.find((entry) => entry.name === frameName)

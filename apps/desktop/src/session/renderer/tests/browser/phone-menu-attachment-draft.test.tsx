@@ -153,9 +153,9 @@ it('opens the draft photo in the shared image viewer out of its chip, with the p
   }
 })
 
-// A camera photo is compressed and gets a quality choice. On a phone that choice sits under the tile: a button inside the
-// picture takes the finger's tap (Android WebView snaps a tap to a nearby native button), so the preview never opened.
-it('a compressed photo keeps its quality choice under the tile, and the tile itself opens the viewer', async () => {
+// A photo goes compressed by default. "Original" is a choice of the picking step (the attach panel), not a button on the
+// tile: the tile carries only its remove ×, and tapping it opens the viewer.
+it('the attach panel\'s Original switches draft photos to their originals, and the tile itself opens the viewer', async () => {
   const view = vi.fn<(request: ImageViewerRequest) => void>()
   const unregister = registerImageViewerHost(view)
   try {
@@ -173,20 +173,53 @@ it('a compressed photo keeps its quality choice under the tile, and the tile its
       picker.files = transfer.files
       picker.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    const quality = () => harness!.container.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-cell"] > button')
-    await vi.waitFor(() => expect(quality()?.textContent).toBe('发送原图'), { timeout: 10000 })
+    await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
     const chip = tiles()[0] as HTMLElement
     expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 camera.jpg'])
-    expect(chip.contains(quality())).toBe(false)
-    await expect.element(page.elementLocator(quality()!)).toBeVisible()
-    await act(async () => quality()!.click())
-    await vi.waitFor(() => expect(quality()!.textContent).toBe('压缩发送'))
+    expect(harness!.container.querySelector('[data-slot="composer-attachments"]')!.textContent).not.toContain('原图')
+    await act(async () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!.click())
+    const original = () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-original"]')!
+    expect(original().getAttribute('aria-pressed')).toBe('false')
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.png'))
+    expect(original().getAttribute('aria-pressed')).toBe('true')
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.jpg'))
     expect(view).not.toHaveBeenCalled()
-    await act(async () => chip.click())
+    await act(async () => (tiles()[0] as HTMLElement).click())
     expect(view).toHaveBeenCalledOnce()
+    // The choice ends with the draft's photos: once they are gone, the next pick starts compressed again.
+    await act(async () => original().click())
+    await vi.waitFor(() => expect(original().getAttribute('aria-pressed')).toBe('true'))
+    await removeFirst()
+    await vi.waitFor(() => expect(tiles()).toHaveLength(0))
+    expect(original().getAttribute('aria-pressed')).toBe('false')
   } finally {
     unregister()
   }
+})
+
+// Sent to people, a pasted screenshot keeps its pixels: only photos go compressed (sendsCompressed).
+it('a screenshot pasted into a chat joins the draft as it is', async () => {
+  await mount(<ChatMessageComposer chatId="attachment-pasted-image" isGroupChat onSend={vi.fn(async () => {})} />)
+  const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+  const context = canvas.getContext('2d')!
+  const noise = context.createImageData(2400, 1800)
+  let seed = 2463534242
+  for (let i = 0; i < noise.data.length; i += 1) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; noise.data[i] = i % 4 === 3 ? 255 : seed & 255 }
+  context.putImageData(noise, 0, 0)
+  const shot = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'screenshot.png', { type: 'image/png' })
+  const transfer = new DataTransfer()
+  transfer.items.add(shot)
+  await act(async () => { editor().dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })) })
+  await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('screenshot.png'))
+  // A photo picked after it is compressed; by the time its JPEG is in, the paste would have been too.
+  const photos = new DataTransfer()
+  photos.items.add(new File([shot], 'camera.png', { type: 'image/png' }))
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  await act(async () => { picker.files = photos.files; picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  await vi.waitFor(() => expect(tiles()[1]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
+  expect(tiles()[0]!.getAttribute('title')).toContain('screenshot.png')
 })
 
 it('an edited draft image takes the original\'s place, and its marker notes join the draft text', async () => {

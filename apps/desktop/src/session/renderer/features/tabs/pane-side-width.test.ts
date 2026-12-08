@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { runInAction } from 'mobx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTabProvider, createTabRegistry } from './core/tab-provider-registry';
-import { chatToolDropId } from './chat-tool-geometry';
 import { PaneLayoutStore } from './pane-layout-store';
 
 // The pair's cut belongs to the page on the side (@@@side-width): each page brings its own width there. Owner 11-10:
@@ -306,10 +305,10 @@ describe('a chat\'s tool pages come at their own width', () => {
       open('info'); const start = open('start'); drag(900);
       close(start);
     },
-    'its tool group dropped on the other edge': ({ layout, open, drag }) => {
+    'its tool group moved to the other side': ({ layout, open, drag }) => {
       const members = open('info'); open('start'); drag(900);
       layout.setChatToolLayout('full');
-      layout.handleDragEnd(members, chatToolDropId('left', layout.chatWorkspacePanes!.chat.paneId));
+      layout.moveChatToolGroup(members, 'left');
     },
     'a restart': (w) => {
       const start = w.open('start'); w.drag(900); w.open('info');

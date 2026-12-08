@@ -57,17 +57,21 @@ export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
 }
 
-/** The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`, which is said as connecting to the model service. */
+/**
+ * The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`,
+ * which is said as connecting to the model service. The words only move forward through a start: the engine is checked
+ * until the channel's own step says it is starting (the host's `process` stage and a channel that reported no step yet
+ * have not started it), then the session opens.
+ */
 export function startWordOf(at: StageName, step?: AcpStartStage | null): StartWord | null {
   switch (at) {
     case 'identity': case 'workspace': case 'capabilities': return 'prepare';
     case 'platform': return null;
-    case 'cli': return 'engine-check';
-    case 'process': return 'engine';
+    case 'cli': case 'process': return 'engine-check';
     case 'channel': switch (step) {
-      case 'preparing-adapter': case 'checking-executable': return 'engine-check';
+      case 'starting-engine': return 'engine';
       case 'opening-session': return 'session';
-      default: return 'engine';
+      default: return 'engine-check';
     }
   }
 }
@@ -92,7 +96,7 @@ export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processE
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers
  * first (archived, starting, failed), otherwise the activity the status writer recorded.
  */
-export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
+export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
   switch (life.kind) {
     case 'archived': return 'archived';
     case 'starting': return 'starting';
@@ -100,7 +104,11 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.
-    case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
+    // Working before it ever had an engine session (`resumes` is false until it has one) is a session born with its first
+    // turn that has not started: it is starting, as its live line says. ❌ Working, then back to starting (gd#2493).
+    case 'dormant':
+      if (life.processExited === true && activity !== 'error') return 'offline';
+      return activity === 'working' && !life.resumes ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
 }

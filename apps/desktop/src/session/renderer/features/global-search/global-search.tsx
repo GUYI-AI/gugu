@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
-import { AtSign, Clock, FileText, History, Image, Link, Users, X } from '@/lib/icons'
+import { AtSign, Clock, FileText, History, Image, Link, Star, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
@@ -62,6 +62,10 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
 }
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
+/** No words: the filters alone ran on the server and found nothing. */
+const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
+  scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
+
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
@@ -140,7 +144,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       run: () => { updateSearchSession({ text: 'from:', selectedId: null }); inputRef.current?.focus() } },
     { key: 'date', icon: <Clock size={16} />, label: translate('globalSearch.quick.date'), scoped: true,
       run: (target) => target.parentElement?.querySelector<HTMLInputElement>('input[type=date]')?.showPicker() },
-    ...([['media', Image], ['file', FileText], ['link', Link], ['mention', AtSign]] as const)
+    ...([['media', Image], ['file', FileText], ['link', Link], ['mention', AtSign], ['starred', Star]] as const)
       .map(([key, Icon]) => ({ key, icon: <Icon size={16} />, label: translate(`globalSearch.kind.${key}`), run: () => addKind(key) })),
   ]
   const recentScope = inChat ?? EVERYWHERE
@@ -249,7 +253,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       )}
       {hasResultsQuery && !view.loading && view.hits !== null && resultIds.length === 0 && (
         <div className="flex flex-col items-center gap-2 px-3 py-10 text-center text-sm text-foreground/45">
-          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query }) : translate('globalSearch.typeWords')}</span>
+          <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query }) : translate(filtersFoundNothing(view.scopes))}</span>
           {view.query && (facet !== 'all' || chips.length > 0) && (
             <button type="button" className="text-[length:var(--font-body)] text-foreground/70 underline-offset-4 hover:underline"
               onClick={() => updateSearchSession({ facet: 'all', chips: [], selectedId: null })}>{translate('globalSearch.widen')}</button>
@@ -259,7 +263,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       {showNames && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
     </>
   }
-  const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') ? view.elsewhere : null)()
+  // No line when the other conversations have nothing (❌ "0 more").
+  const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') && view.elsewhere?.count ? view.elsewhere : null)()
   return (
     <div className={PANEL_CLASS} data-testid="global-search">
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>

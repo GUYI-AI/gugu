@@ -132,14 +132,25 @@ it('lists the native connection for a coding plan and removes it when the payer 
 
 it('opens a requested sign-in with the selected connection exactly once', async () => {
   host.addAccount = true;
+  host.listed = [{ ...native, current: false }, { ...expired, current: true }];
+  host.createConnection.mockResolvedValue({ success: true, data: { ...expired, id: 'sign-in-attempt' } });
   const signInRequested = {};
   const onOpenChange = vi.fn();
   await render({ signInRequested, onOpenChange });
   await render({ signInRequested, onOpenChange });
-  expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    providerId: agent.id, connectionId: 'native', steps: [{ methodId: 'vendor-login' }],
-  }));
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, undefined);
+  await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    providerId: agent.id, connectionId: 'sign-in-attempt', step: { methodId: 'vendor-login' },
+  })));
+  expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id });
+});
+
+it('turns a requested sign-in on the CLI login into adding an account: the host signs in only Gugu accounts', async () => {
+  host.addAccount = true;
+  const signInRequested = {};
+  await render({ signInRequested });
+  await render({ signInRequested });
+  expect(host.signIn).not.toHaveBeenCalled();
+  expect(node.querySelector('h2')?.textContent).toBe('subscriptions.connections.addTitle');
 });
 
 it('keeps an expired saved account unselectable and available for re-login', async () => {

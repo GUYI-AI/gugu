@@ -147,8 +147,8 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   recoverQueuedDelivery: mocks.lifeRecover,
   // A terminal session's start is Life's; the provider start stands in for the engine it spawns.
   startAndAwait: (sessionId: string) => mocks.ptyStartSession(sessionId),
-  // The projection an ACP session's status is composed from: at rest unless a case says otherwise.
-  status: (sessionId: string) => ({ kind: mocks.lifeKinds[sessionId] ?? 'dormant', stage: null }),
+  // The projection a session's status is composed from: up and at rest unless a case says otherwise.
+  status: (sessionId: string) => ({ kind: mocks.lifeKinds[sessionId] ?? 'ready', stage: null }),
 }) }));
 /** The creation turns session-life was handed for this session (admitCreationTurns' observable effect). */
 const admittedTurns = (sessionId: string) => mocks.lifeEnqueue.mock.calls.map(([input]) => input).filter((input) => input.sessionId === sessionId);

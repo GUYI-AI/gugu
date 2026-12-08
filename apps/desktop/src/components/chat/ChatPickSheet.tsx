@@ -70,6 +70,9 @@ interface ChatPickSheetProps {
   onMoreTopics?: (id: string) => void
   /** Stacking order, as Sheet's: only a sheet mounted outside the surface it serves names its layer. */
   zIndex?: number | string
+  /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
+  open?: boolean
+  onClosed?: () => void
 }
 
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
@@ -121,13 +124,16 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   }
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
   const action = (
-    <Button variant="primary" size={mobile ? 'sm' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}>
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}
+      className={mobile ? 'flex-1' : undefined}>
       {props.actionLabel}
     </Button>
   )
   const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
+      open={props.open}
+      onClosed={props.onClosed}
       onClose={props.onClose}
       desktopWidth="min(480px, 100%)"
       desktopHeight="min(640px, calc(100dvh - 32px))"
@@ -141,7 +147,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
           {mobile ? close : null}
           <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
           {props.headerAction}
-          {mobile ? (single ? null : action) : close}
+          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
         </div>
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
@@ -166,12 +172,14 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         </div>
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
-        {!mobile && !single ? (
+        {single ? null : mobile ? (
+          <div className="flex shrink-0 border-t border-[var(--border-subtle)] !px-3 !py-2">{action}</div>
+        ) : (
           <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
             <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>
             {action}
           </div>
-        ) : null}
+        )}
       </div>
     </Sheet>
   )

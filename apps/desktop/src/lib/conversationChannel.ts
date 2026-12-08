@@ -29,6 +29,8 @@ type ConversationEvent = NumberedEvent
   | { kind: 'room'; room: RoomKind; v: number }
 
 const CHAT_EVENTS = ['message', 'hidden', 'read', 'room'] as const
+/** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
+export const SEND_HOLD_MS = 300
 const log = rendererLogger('chat/conversation-channel')
 
 export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
@@ -132,12 +134,45 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     await drain()
   }
 
+  // A send's rows are written in one transaction but carried as one event each: landed one by one, a reader would draw
+  // the first file alone and then redraw the album as the rest came. Its first members wait for the rest, which come
+  // right behind them; a send written in parts, or a change to one of its rows, waits at most this long.
+  let sendHeldSince: number | null = null
+  let sendTimer: ReturnType<typeof setTimeout> | null = null
+  const sendHold = (run: readonly NumberedEvent[]): number => {
+    if (run.length === 0 || (sendHeldSince !== null && Date.now() - sendHeldSince >= SEND_HOLD_MS)) return 0
+    const last = run[run.length - 1]!
+    const group = last.kind === 'message' ? last.message.message?.send_group_id : null
+    const size = last.kind === 'message' ? last.message.message?.send_group_size ?? 0 : 0
+    if (!group || size < 2) return 0
+    const ofSend = (event: NumberedEvent) => event.kind === 'message' && event.message.message?.send_group_id === group
+    if (run.filter(ofSend).length >= size) return 0
+    let tail = 0
+    while (tail < run.length && ofSend(run[run.length - 1 - tail]!)) tail++
+    return tail
+  }
+  /** Cuts the run's trailing members of an incomplete send off; true while they wait. */
+  const holdSendTail = (run: NumberedEvent[]): boolean => {
+    const waiting = sendHold(run)
+    if (waiting === 0) {
+      sendHeldSince = null
+      if (sendTimer !== null) clearTimeout(sendTimer)
+      sendTimer = null
+      return false
+    }
+    sendHeldSince ??= Date.now()
+    sendTimer ??= setTimeout(() => { sendTimer = null; if (!stopped) void serial(drain) }, SEND_HOLD_MS)
+    run.splice(run.length - waiting)
+    return true
+  }
+
   /** Land the run of events one past `held`; a gap is read with events_since, past its limit the conversation reopens. */
   const drain = async () => {
     let filled = false
     while (!stopped && held !== null && pending.size > 0) {
       const run: NumberedEvent[] = []
       for (let next = held + 1; pending.has(next); next++) run.push(pending.get(next)!)
+      const holding = holdSendTail(run)
       if (run.length > 0) {
         const from = held
         const to = run[run.length - 1]!.ev
@@ -145,8 +180,10 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
         await ports.land({ from, to, events: run })
         held = to
         filled = false
+        if (holding) return
         continue
       }
+      if (holding) return
       for (const ev of [...pending.keys()]) if (ev <= held) pending.delete(ev)
       if (pending.size === 0) break
       if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
@@ -211,6 +248,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   return {
     stop: () => {
       stopped = true
+      if (sendTimer !== null) clearTimeout(sendTimer)
       stopWake()
       settleOpened()
       if (attached.get(key) === entry) attached.delete(key)

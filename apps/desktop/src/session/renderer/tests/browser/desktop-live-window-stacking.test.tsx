@@ -14,13 +14,13 @@ vi.mock('@renderer/lib/machine-routing', async (importOriginal) => ({ ...await i
 vi.mock('../../features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: 'agent' }) } }));
 vi.mock('../../features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { connectionState: () => 'connected' } }));
 vi.mock('../../features/live-window/desktop-context', () => ({ bindDesktopLiveWindowActivity: () => {} }));
-vi.mock('../../features/live-window/desktop-transport', () => ({ desktopLiveWindowTransport: () => ({}) }));
+vi.mock('../../features/live-window/desktop-transport', () => ({ desktopLiveWindowTransport: () => ({}), desktopSourceTab: () => ({ kind: 'browser', args: {} }) }));
 vi.mock('../../features/live-window/use-live-window-conversation', () => ({
   liveWindowConversationKey: () => 'chat',
   useLiveWindowConversation: () => {
     const snapshot = useSyncExternalStore(state.model.subscribe, state.model.getSnapshot);
     return { ...snapshot, sources: snapshot.sources.map(source => ({ ...source, picture: <div>Live picture</div> })),
-      conversation: state.model, dispatch: state.model.dispatch.bind(state.model) };
+      conversation: Object.assign(state.model, { setSourceTab: () => {} }), dispatch: state.model.dispatch.bind(state.model) };
   },
 }));
 const chatPane = vi.hoisted(() => ({ paneId: 'pane', pane: {
@@ -29,11 +29,13 @@ const chatPane = vi.hoisted(() => ({ paneId: 'pane', pane: {
   resolvedTabs: [{ tabId: 'chat', kind: 'acp-chat', isActive: true }],
 } }));
 vi.mock('../../features/tabs/pane-context', () => ({ usePaneContext: () => chatPane }));
-vi.mock('../../features/tabs/pane-layout-context', () => ({ usePaneLayoutContext: () => ({ groups: [chatPane], windowPanes: new Map(), open() {} }) }));
+const besidePane = vi.hoisted(() => ({ paneId: 'beside', pane: { resolvedTabs: [] as { tabId: string; kind: string; isActive: boolean }[] } }));
+vi.mock('../../features/tabs/pane-layout-context', () => ({ usePaneLayoutContext: () => ({ groups: [chatPane, besidePane],
+  windowPanes: new Map(), isPaneShown: () => true, open() {} }) }));
 
 let root: Root | undefined, host: HTMLDivElement | undefined;
 let dispose = () => {};
-afterEach(() => { act(() => root?.unmount()); dispose(); host?.remove(); root = undefined; host = undefined; });
+afterEach(() => { besidePane.pane.resolvedTabs = []; act(() => root?.unmount()); dispose(); host?.remove(); root = undefined; host = undefined; });
 
 it.each(['floating', 'enlarged'] as const)('paints the %s desktop window above a real long user message', async mode => {
   await page.viewport(1280, 960);
@@ -97,4 +99,28 @@ it.each(['browser', 'computer'] as const)('enlarges the %s preview without chang
   expect(enlarged.bottom).toBeLessThan(box('[data-region="composer"]').top);
   await page.getByRole('textbox', { name: 'Test composer' }).click();
   await vi.waitFor(() => expect(host!.querySelector('[data-live-window="floating"]')).not.toBeNull());
+});
+
+it('hides the small window while the page\'s own tab is on screen beside the chat, and shows it again when that tab is not', async () => {
+  state.model = new LiveWindowModel('desktop');
+  const context = { conversationId: 'task', deviceId: 'local', sessionId: 'task', agentId: 'agent', privateAgentChat: true, shown: true };
+  state.model.activate(context);
+  state.model.observe(context, [{ ...context, id: 'screen', kind: 'browser', title: 'Browser', status: 'operating', size: { width: 1280, height: 900 } }]);
+  host = document.body.appendChild(document.createElement('div'));
+  host.className = 'gugu-skin emlight'; host.style.cssText = 'position:relative;width:1000px;height:800px';
+  const render = async () => {
+    act(() => root?.unmount());
+    root = createRoot(host!);
+    await act(async () => root!.render(<DesktopLiveWindowConversation kind="acp-chat"><div /></DesktopLiveWindowConversation>));
+  };
+  besidePane.pane.resolvedTabs = [{ tabId: 'page', kind: 'browser', isActive: true }];
+  await render();
+  expect(host.querySelector('[data-live-window]')).toBeNull();
+  besidePane.pane.resolvedTabs = [{ tabId: 'page', kind: 'browser', isActive: false }, { tabId: 'notes', kind: 'file', isActive: true }];
+  await render();
+  await vi.waitFor(() => expect(host!.querySelector('[data-live-window]')).not.toBeNull());
+  besidePane.pane.resolvedTabs = [{ tabId: 'page', kind: 'browser', isActive: true }];
+  await render();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(host.querySelector('[data-live-window]')).toBeNull();
 });

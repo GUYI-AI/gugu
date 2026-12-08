@@ -7,7 +7,7 @@ export const IMAGE_EDIT_ROUTE = '/v1/images/edits'
 
 const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
 /** The fields this tool sets on every request itself: the price is estimated for them, so options cannot change them. */
-export const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
+const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
 
 export const imageGenerationArgs = z.object({
   prompt: z.string().trim().min(1).max(4000).describe('Describe the picture: subject, style, composition, colours'),
@@ -27,7 +27,7 @@ export type GeneratedImage = { bytes: Uint8Array; contentType: 'image/png' | 'im
 /** The picture with the model that made it and the price estimate it was admitted at (CNY; null when unknown). */
 export type ImageResult = GeneratedImage & { model: string; price_cny: number | null }
 
-export type ImageRequest = {
+type ImageRequest = {
   prompt: string
   size: (typeof IMAGE_SIZES)[number]
   model?: string

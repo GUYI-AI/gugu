@@ -125,7 +125,7 @@ describe('CI e2e/integration spec coverage', () => {
     const fixture = path.join(root, 'tests/e2e/ci/local/.automatic-discovery')
     mkdirSync(fixture, { recursive: true })
     const spec = path.join(fixture, 'next.spec.ts')
-    writeFileSync(spec, "import { test } from '@playwright/test'\ntest('next automatic case', () => {})\n")
+    writeFileSync(spec, "import { test } from 'playwright/test'\ntest('next automatic case', () => {})\n")
     const relativeSpec = path.relative(root, spec).replaceAll(path.sep, '/')
     const workflow = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
     const commands = collectAutomaticRunnerCommands({
@@ -217,8 +217,8 @@ describe('CI e2e/integration spec coverage', () => {
     const root = fixtureRoot()
     const covered = 'tests/integration/covered.test.ts'
     const hidden = 'tests/integration/renamed-scenario.ts'
-    writeFileSync(path.join(root, covered), "import { test } from '@playwright/test'\ntest('covered', () => {})\n")
-    writeFileSync(path.join(root, hidden), "import { test as scenario } from '@playwright/test'\nscenario('hidden', () => {})\n")
+    writeFileSync(path.join(root, covered), "import { test } from 'playwright/test'\ntest('covered', () => {})\n")
+    writeFileSync(path.join(root, hidden), "import { test as scenario } from 'playwright/test'\nscenario('hidden', () => {})\n")
 
     const result = auditCoverage({
       root,
@@ -241,7 +241,7 @@ describe('CI e2e/integration spec coverage', () => {
     mkdirSync(path.join(root, 'tests/integration/electron'), { recursive: true })
     const driver = 'tests/integration/agent/onboarding.test.ts'
     const wrapper = 'tests/integration/electron/onboarding-wrapper.ts'
-    writeFileSync(path.join(root, driver), "import { test } from '@playwright/test'\ntest('driver', () => {})\n")
+    writeFileSync(path.join(root, driver), "import { test } from 'playwright/test'\ntest('driver', () => {})\n")
     writeFileSync(path.join(root, wrapper), "import '../agent/onboarding.test'\n")
 
     const result = auditCoverage({
@@ -257,7 +257,7 @@ describe('CI e2e/integration spec coverage', () => {
   it('rejects stale exemption paths', () => {
     const root = fixtureRoot()
     const live = 'tests/integration/live.test.ts'
-    writeFileSync(path.join(root, live), "import { test } from '@playwright/test'\ntest('live', () => {})\n")
+    writeFileSync(path.join(root, live), "import { test } from 'playwright/test'\ntest('live', () => {})\n")
 
     const result = auditCoverage({
       root,
@@ -274,8 +274,8 @@ describe('CI e2e/integration spec coverage', () => {
     const root = fixtureRoot()
     const justified = 'tests/integration/justified.test.ts'
     const unjustified = 'tests/integration/unjustified.test.ts'
-    writeFileSync(path.join(root, justified), "import { test } from '@playwright/test'\ntest('justified', () => {})\n")
-    writeFileSync(path.join(root, unjustified), "import { test } from '@playwright/test'\ntest('unjustified', () => {})\n")
+    writeFileSync(path.join(root, justified), "import { test } from 'playwright/test'\ntest('justified', () => {})\n")
+    writeFileSync(path.join(root, unjustified), "import { test } from 'playwright/test'\ntest('unjustified', () => {})\n")
     const manifest = exemption([justified])
     manifest.exemptions[unjustified] = 'missing-reason'
 
@@ -306,7 +306,7 @@ describe('CI e2e/integration spec coverage', () => {
       'tests/integration/z2.test.ts',
     ]
     for (const spec of baseSpecs) {
-      writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('base', () => {})\n")
+      writeFileSync(path.join(root, spec), "import { test } from 'playwright/test'\ntest('base', () => {})\n")
     }
     writeJson(manifestPath, {
       version: 3,
@@ -326,7 +326,7 @@ describe('CI e2e/integration spec coverage', () => {
 
     function commitAddition(branch: string, spec: string, reasonId: string) {
       execFileSync('git', ['checkout', '--quiet', '-B', branch, base], { cwd: root })
-      writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('addition', () => {})\n")
+      writeFileSync(path.join(root, spec), "import { test } from 'playwright/test'\ntest('addition', () => {})\n")
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
       manifest.exemptions[spec] = reasonId
       manifest.exemptions = Object.fromEntries(Object.entries(manifest.exemptions).sort(([left], [right]) => (
@@ -365,7 +365,7 @@ describe('CI e2e/integration spec coverage', () => {
   it('refuses to exempt an e2e spec: e2e only holds specs the full CI run executes (#6270)', () => {
     const root = fixtureRoot()
     const spec = 'tests/e2e/new-feature.spec.ts'
-    writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('new', () => {})\n")
+    writeFileSync(path.join(root, spec), "import { test } from 'playwright/test'\ntest('new', () => {})\n")
 
     const exempted = auditCoverage({ root, manifest: exemption([spec]), trackedPaths: [spec] })
     expect(exempted.errors).toContain(`exemption ${spec}: ${NO_NEW_E2E}`)
@@ -387,7 +387,7 @@ describe('CI e2e/integration spec coverage', () => {
       const root = fixtureRoot()
       mkdirSync(path.join(root, 'tests/e2e/ci/local'), { recursive: true })
       mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
-      writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('next', () => {})\n")
+      writeFileSync(path.join(root, spec), "import { test } from 'playwright/test'\ntest('next', () => {})\n")
       writeFileSync(path.join(root, 'package.json'), readFileSync('package.json', 'utf8'))
       const workflow = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
       mutate(workflow)
@@ -435,7 +435,7 @@ describe('CI e2e/integration spec coverage', () => {
 
   it('distinguishes test declarations from helper-only test API calls', () => {
     expect(declaresTestCase(
-      "import { test } from '@playwright/test'\ntest.step('helper', async () => {})\n",
+      "import { test } from 'playwright/test'\ntest.step('helper', async () => {})\n",
       'tests/e2e/helper.ts',
     )).toBe(false)
     expect(declaresTestCase(
@@ -452,8 +452,8 @@ describe('CI e2e/integration spec coverage', () => {
     mkdirSync(fixture, { recursive: true })
     const agentSpec = path.relative(root, path.join(agentDir, 'ignored.spec.ts')).replaceAll(path.sep, '/')
     mkdirSync(agentDir, { recursive: true })
-    writeFileSync(path.join(root, webSpec), "import { test } from '@playwright/test'\ntest('covered', () => {})\n")
-    writeFileSync(path.join(root, agentSpec), "import { test } from '@playwright/test'\ntest('ignored', () => {})\n")
+    writeFileSync(path.join(root, webSpec), "import { test } from 'playwright/test'\ntest('covered', () => {})\n")
+    writeFileSync(path.join(root, agentSpec), "import { test } from 'playwright/test'\ntest('ignored', () => {})\n")
 
     const run = `pnpm exec playwright test --project=ci-local ${webSpec} ${agentSpec}`
     const command = {

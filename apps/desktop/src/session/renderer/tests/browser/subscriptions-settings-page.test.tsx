@@ -46,8 +46,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
       ...(control.antigravity ? [{ id: 'antigravity', name: 'Antigravity', reading: 'installed', status: 'available', capabilities: {
-        subscription: true, subscriptionProgram: 'antigravity-cli', auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
-          programs: { 'antigravity-cli': { methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] } } },
+        subscription: true, auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] },
       } }] : []),
     ].map(agent => ({
       installOptions: [],
@@ -125,11 +124,13 @@ const control = vi.hoisted(() => ({
   detectedPlan: false,
   antigravity: false,
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
+  /** The CLI's own login is a subscription sign-in (a ChatGPT / Claude account, as `codex login` writes it). */
+  nativeSubscription: false,
   /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
   bareLogin: false,
   signInFixture: false,
   nextAttempt: 0,
-  starts: [] as { providerId: string; connectionId: string; methodId: string; program?: string; headless?: boolean; manualBrowser?: boolean }[],
+  starts: [] as { providerId: string; connectionId: string; methodId: string; headless?: boolean; manualBrowser?: boolean }[],
   endedAttempts: [] as string[],
   drafts: new Map<string, { providerId: string; connection: HarnessConnection; authenticated: boolean }>(),
   authListeners: new Map<string, (state: AuthStatusModelState) => void>(),
@@ -194,7 +195,6 @@ vi.mock('@/lib/billing', async importOriginal => ({
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useAgentAuthStatus: (providerId: string) => ({ auth: { status: signedOut(connectionsOf(providerId).find(connection => connection.current)?.id) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
-  useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
 
@@ -214,7 +214,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
         return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
       }
-      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' || (connectionId === 'native' && control.nativeSubscription) ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
     },
     cancelLogin: async ({ connectionId }: { connectionId: string }) => {
       control.endedAttempts.push(connectionId);
@@ -328,6 +328,7 @@ beforeEach(() => {
   control.forcedUsage = [];
   control.origin = undefined;
   control.nativePayer = undefined;
+  control.nativeSubscription = false;
   control.detectedPlan = false;
   control.antigravity = false;
   control.selected = '';
@@ -531,10 +532,12 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
     const section = () => host.querySelector('[data-testid="settings-coding-plans"]');
     await until('the account section renders', () => !!section());
-    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
     expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
     // A ChatGPT account row leads with OpenAI's mark, the same one as the sign-in row.
     await until('the ChatGPT account row renders', () => !!section()!.querySelector('[data-coding-provider="chatgpt-subscription"]'));
+    // The fixture's Codex CLI is signed in with a ChatGPT subscription, so once its connections have loaded the button
+    // adds another account (#4973); before that it reads 「登录账号」.
+    await expect.element(page.getByTestId('coding-plan-add')).toHaveTextContent('添加其他账号');
     const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"]')!;
     expect(heading.querySelector('.gg-account-mark [data-provider-id="openai"]')).not.toBeNull();
     await page.screenshot({ element: heading, path: `../../../../../../../test-results/login-three-chatgpt-heading-${theme}.png` });
@@ -652,7 +655,6 @@ it('cancels and retries in place without listing an unfinished Antigravity conne
   await userEvent.click(page.getByTestId('coding-plan-add'));
   await signInWith('antigravity');
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
-  expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
   await userEvent.click(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' }));
   await expect.element(page.getByTestId('agent-sign-in-code-input')).toBeVisible();
   // Step two is titled for the account being signed in to.
@@ -688,7 +690,7 @@ it('shows both saved Codex subscriptions while the native CLI plan is still load
   }
 });
 
-it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
+it('manages Antigravity accounts with sign-in, switching and removal', async () => {
   control.antigravity = true;
   control.signedOut = true;
   control.expired = true;
@@ -703,7 +705,7 @@ it('manages Antigravity accounts with their own sign-in program, switching and r
   expect(host.querySelectorAll('[data-coding-provider="antigravity-subscription"]')).toHaveLength(2);
   expect(host.querySelector('[data-coding-provider="antigravity"]')).toBeNull();
   await userEvent.click(page.getByTestId('model-sign-in-google-a'));
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'antigravity', connectionId: 'google-a', steps: [{ program: 'antigravity-cli', methodId: 'google' }] });
+  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'antigravity', connectionId: 'google-a', step: { methodId: 'google' } });
   modalStore.closeModal();
   await userEvent.click(page.getByTestId('model-switch-google-b'));
   await until('Google B becomes current', () => !!host.querySelector('[data-subscription-model="antigravity:google-b"] [data-testid="model-current-google-b"]'));
@@ -975,31 +977,36 @@ it('Models shows no switch or current label for a provider with one subscription
 });
 
 
-it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and login entry with expired=$expired', async ({ provider, expired }) => {
+it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and leads to adding an account with expired=$expired', async ({ provider, expired }) => {
   control.codex = true;
   control.signedOut = expired;
   control.expired = expired;
+  control.nativeSubscription = true;
   control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true }];
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
   const row = () => host.querySelector(`[data-subscription-model="${provider}:native"]`);
   await until('the native row displays its actual state', () => row()?.textContent?.includes(expired ? 'Sign-in expired' : 'from terminal') === true);
-  // Both providers have a native connection: scope the click to this provider, never pick the first match.
-  // Expired, re-login is the row's one button; signed in, it waits in the row's •••, and a terminal login has no Remove.
-  if (!expired) {
-    expect(row()!.querySelector('[data-testid="model-sign-in-native"]')).toBeNull();
-    await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
-    await until('the row menu is open', () => !!document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]'));
-  }
-  const signIn = (expired ? row()! : document.querySelector('[role="menu"]')!).querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
-  expect(signIn?.textContent).toBe('Sign in again');
+  // Signed in through the CLI, the group's sign-in adds another account; signed out, it is still the first sign-in.
+  await until('the add button reads the CLI login', () => host.querySelector('[data-testid="coding-plan-add"]')?.textContent === (expired ? 'Sign in' : 'Add another account'));
+  // The CLI's own login is signed in from its terminal (the host refuses it): no re-login, and a terminal login has no Remove.
+  await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
+  await until('the row menu is open', () => !!document.querySelector('[role="menu"]'));
+  expect(document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]')).toBeNull();
   expect(document.querySelector('[data-testid="model-remove-native"]')).toBeNull();
-  await userEvent.click(signIn!);
-  await until('the same native connection signs in', () => modalStore.activeModalId === 'agentSignInModal');
-  expect(control.created).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  const signIn = row()!.querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
+  if (!expired) {
+    expect(signIn).toBeNull();
+  } else {
+    // Expired: the row's one button adds an account (the same sign-in the group's button starts).
+    expect(signIn?.textContent).toBe('Sign in');
+    await userEvent.click(signIn!);
+    await until('the add-account form opens', () => !!document.querySelector('[role="dialog"]'));
+    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
+  }
   expect(control.removed).toEqual([]);
   expect(control.selected).toBe('');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'native' });
   expect(thrown).toEqual([]);
 });
 
@@ -1091,5 +1098,19 @@ it.each(['api-key', 'custom-endpoint'] as const)('omits native %s connections fr
 it('shows the detected subscription of another installed harness in Coding Plan', async () => {
   control.detectedPlan = true;
   root.render(<ModelsFixture />);
+  await until('Copilot plan is shown', () => host.querySelector('[data-coding-provider="copilot"]')?.textContent?.includes('Copilot Pro') === true);
+});
+
+it('reads the detected plans of other harnesses only after the account rows have their reading', async () => {
+  control.detectedPlan = true;
+  let release!: () => void;
+  control.hold = new Promise<void>(resolve => { release = resolve });
+  root.render(<ModelsFixture />);
+  await until('the Coding Plan group is drawn', () => !!host.querySelector('[data-testid="settings-coding-plans"]'));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  // Sign-in probes run one at a time: a hidden row asking first would hold the account rows' placeholders.
+  expect(host.querySelector('[data-coding-provider="copilot"]')).toBeNull();
+  release();
+  control.hold = null;
   await until('Copilot plan is shown', () => host.querySelector('[data-coding-provider="copilot"]')?.textContent?.includes('Copilot Pro') === true);
 });

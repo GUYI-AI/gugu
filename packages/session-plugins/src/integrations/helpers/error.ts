@@ -1,23 +1,6 @@
+import { EgressError } from '@gugu/core/shared/egress';
 import type { IntegrationError } from '../types';
 import { hasKnownNetworkErrorCode } from './hosted-instance';
-
-type HttpErrorLike = Error & {
-  code?: unknown;
-  status?: number;
-  statusCode?: number;
-  cause?: {
-    response?: {
-      status?: number;
-      statusCode?: number;
-    };
-  };
-  response?: {
-    status?: number;
-    statusCode?: number;
-    body?: unknown;
-    text?: string;
-  };
-};
 
 export function toIntegrationError(
   error: unknown,
@@ -61,7 +44,7 @@ export function toIntegrationError(
     };
   }
 
-  if (hasKnownNetworkErrorCode(error)) {
+  if (error instanceof EgressError || hasKnownNetworkErrorCode(error)) {
     return {
       type: 'host_unreachable',
       message: `Unable to reach ${provider}. Check your URL and network connection.`,
@@ -75,25 +58,8 @@ export function toIntegrationError(
   return { type: 'generic', message: fallback };
 }
 
+/** `status` as `IntegrationHttpError` and Octokit's `RequestError` carry it. */
 function getHttpStatus(error: unknown): number | undefined {
-  if (!isHttpErrorLike(error)) return undefined;
-
-  return (
-    normalizeStatus(error.status) ??
-    normalizeStatus(error.statusCode) ??
-    normalizeStatus(error.response?.status) ??
-    normalizeStatus(error.response?.statusCode) ??
-    normalizeStatus(error.cause?.response?.status) ??
-    normalizeStatus(error.cause?.response?.statusCode)
-  );
-}
-
-function isHttpErrorLike(error: unknown): error is HttpErrorLike {
-  return error instanceof Error;
-}
-
-function normalizeStatus(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599
-    ? value
-    : undefined;
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
 }

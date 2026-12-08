@@ -60,7 +60,7 @@ export type OutboxOperation =
 export interface OutboxRecord {
   /** Missing on older durable text records. */
   operation?: OutboxOperation
-  preview?: Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'annotations' | 'local_timeline'>
+  preview?: Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'local_send_index' | 'annotations' | 'local_timeline'>
   clientMessageId: string
   chatId: string
   senderUserId: string

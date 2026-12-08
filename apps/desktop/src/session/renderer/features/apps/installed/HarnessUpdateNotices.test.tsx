@@ -44,13 +44,13 @@ function installation(over: Record<string, unknown>) {
   return { id: 'i', version: '1.0.0', latestVersion: '1.1.0', updateAvailable: true, isActive: true, status: 'available', manageable: true,
     provenance: { kind: 'mise', ours: true }, ...over }
 }
-function row(id: string, installations: unknown[], programs?: unknown[]) {
+function row(id: string, installations: unknown[]) {
   const agent = {
     id, name: id.toUpperCase(),
     installOptions: [{ method: 'mise', command: 'mise install', updateCommand: 'mise upgrade' }],
     capabilities: { hostDependency: { updates: { kind: 'supported', update: { kind: 'package-manager' } } } },
   }
-  return { agent, reading: { id, installations, reading: 'detected', status: 'ready', updateAvailable: true, ...(programs ? { programs } : {}) } }
+  return { agent, reading: { id, installations, reading: 'detected', status: 'ready', updateAvailable: true } }
 }
 
 let harness: ReturnType<typeof createReactHarness>
@@ -116,19 +116,6 @@ describe('harness update notices', () => {
     await act(async () => { failed.action!.onClick() })
     expect(h.updateAsync).toHaveBeenCalledWith({ id: 'codex', method: 'mise', registry: undefined })
     expect(h.notices).toHaveLength(5)
-  })
-
-  it('a companion program’s version (the agy CLI beside agy_acp_server) is part of the notice', async () => {
-    h.rows = [row('antigravity', [installation({ updateAvailable: false, latestVersion: '1.0.0' })], [
-      { dependencyId: 'antigravity', managedUpdateAvailable: false, managedLatestVersion: null },
-      { dependencyId: 'antigravity-cli', managedUpdateAvailable: true, managedLatestVersion: '1.5.25' },
-    ])]
-    await render()
-    expect(h.notices.map(({ key, title }) => ({ key, title: title() }))).toEqual([
-      { key: 'agent-operation:antigravity', title: 'agentsPage.updateNotice {"name":"ANTIGRAVITY","version":"1.5.25"}' },
-    ])
-    await act(async () => { h.notices[0]!.action!.onClick() })
-    expect(h.updateAsync).toHaveBeenCalledWith({ id: 'antigravity', method: 'mise', registry: undefined })
   })
 
   it('a copy the person installed themselves gets no notice', async () => {

@@ -31,7 +31,7 @@ import { useMessageAlbum } from './MessageAlbumContext'
 import { downloadSendFiles } from './messageAlbumDownload'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
-import { buildBubbleStyle } from './messageBubbleStyle'
+import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
@@ -180,6 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
     onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
     ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
     onForward: () => { onForward(msg); close() },
+    star: msg.seq > 0 ? { message: msg, onError: (error: Error) => toast(t('message.actions.starFailed'), 'error', safeFailureLine(error.message)) } : undefined,
     onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
     onDelete: () => { onDelete(msg.id); close() },
     onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
@@ -332,7 +333,7 @@ export const MessageBubble = memo(function MessageBubble({
         }}>
         <div data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
-            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />
+            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
           )}
 
           {/* @@@1345 逐成员读回执做成进度圆环(替文字)：本人已发消息显示 ○ 环(填充比例=已读%)，
@@ -349,15 +350,7 @@ export const MessageBubble = memo(function MessageBubble({
                 data-testid="message-read-receipt"
                 aria-label={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
                 title={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
-                style={{
-                  border: 0, background: 'transparent',
-                  width: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15, height: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15,
-                  padding: 0, display: 'inline-flex',
-                  alignItems: 'center',
-                  cursor: readReceiptHandle ? 'pointer' : 'default',
-                  flexShrink: 0,
-                  position: 'absolute', right: '100%', bottom: compactMobile ? -14 : 0, marginRight: compactMobile ? -8 : 4, justifyContent: 'center', zIndex: 1, // 回执晚到不挤窄正文;仍锚在气泡左侧,手机保留44px点击区。
-                }}
+                style={{ ...messageStatusSlot(compactMobile), border: 0, background: 'transparent', padding: 0, cursor: readReceiptHandle ? 'pointer' : 'default' }}
               >
                 <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} />
               </button>

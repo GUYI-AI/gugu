@@ -1,6 +1,4 @@
 export default {
-  "device": "Device",
-  "allDevices": "All devices",
   "platform": "Platform",
   "accounts": "Accounts",
   "disconnect": "Disconnect",

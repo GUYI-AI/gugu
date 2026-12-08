@@ -221,7 +221,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
 // 77: `getContext().layout.cover`, the edges of the page the host draws its own controls over (a chat workspace's full
 // view: its exit in the top-right corner, the conversation's composer along the bottom). An older host sends none.
-export const EXTENSION_API_VERSION = 77;
+// 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
+// on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
+export const EXTENSION_API_VERSION = 78;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

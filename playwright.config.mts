@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig, devices } from 'playwright/test'
 import { activateDbEnv } from './scripts/build/build-env-preflight.mts'
 
 // 只剩 PR CI 的 ci-local 一个 project(tests/e2e/ci/local):web 目标的 renderer 打本机 auth fixture

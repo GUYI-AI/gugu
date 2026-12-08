@@ -344,6 +344,17 @@ describe('session start with a first message', () => {
     expect(host.textContent).toContain(FIRST)
   })
 
+  it('a turn that holds its input says Starting until the host says its agent works (gugu-dev#2316)', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    const sentAt = Date.now()
+    state.session.setTurnStarting('starting')
+    state.transcript.activeTurn.set({ id: 'native', seq: 0, initiator: 'user', startedAt: sentAt,
+      items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST }] })
+    await until('the live turn says Starting', () => !!host.querySelector('[data-user-card="echo"]') && (header(host)?.textContent ?? '').includes('Starting'))
+    state.session.setTurnStarting(null)
+    await until('the live turn leaves Starting', () => !!header(host) && !(header(host)?.textContent ?? '').includes('Starting'))
+  })
+
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
     const { state, host } = mount('double', { agentConversation: true })
     state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, baselineMessageIds: [], held: false })

@@ -67,6 +67,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     readers: mergeReaders(existing, incoming),
     local_send_state: incoming.seq >= 0 ? null : incoming.local_send_state ?? existing.local_send_state ?? null,
     local_timeline: incoming.seq < 1 ? existing.local_timeline ?? incoming.local_timeline : undefined,
+    local_send_index: incoming.local_send_index ?? existing.local_send_index,
     ...(size ? { image_dimensions: size } : {}),
   }
 }

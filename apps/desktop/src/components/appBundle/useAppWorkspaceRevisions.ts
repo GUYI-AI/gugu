@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import { fetchInChunks } from '@gugu/core/shared/inChunks'
-import { readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
+import { readDeviceRevision, readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
 import { rendererLogger } from '../../lib/log'
 import { refreshFolderFiles } from '../../lib/attachmentState'
 import { chatDb } from '../../lib/supabase'
@@ -73,10 +73,20 @@ export function useAppWorkspaceRevisions(): void {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages a member was renamed failed')
       })
     }, () => undefined) // `skipped` (workspace_changed) reads the members too
+    // Which folders a group has is the account's mounts: whoever mounted one (a person here, an agent's tool, another
+    // device), the same bus says so, and main reads the folders of the chats its pages are drawn in again.
+    const mounts = subscribeAccountRevision('device_changed', (operations) => {
+      if (!platform.capabilities.agentRuntime) return
+      if (!operations.some((operation) => { const key = readDeviceRevision(operation.payload); return key.mounts || key.removed })) return
+      void rpc.extensions.groupMountsChanged().catch((error: unknown) => {
+        log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their group folders changed failed')
+      })
+    }, () => undefined) // `skipped` (workspace_changed) reads the folders too
     return () => {
       workspace()
       members()
       renamed()
+      mounts()
     }
   }, [subscribeAccountRevision])
   // Where a project file is kept is shown with whether that machine is on: the device list's own facts say when one went

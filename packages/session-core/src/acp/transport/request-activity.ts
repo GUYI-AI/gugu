@@ -12,10 +12,7 @@ type Idle = Extract<NormalizedEvent, { kind: 'agent_state' }> & { state: 'idle' 
 type PendingRequest = { admit?: () => void };
 type ActivitySession = {
   requests: Map<string, PendingRequest>;
-  tools: Set<string>;
-  releaseBoundary?: () => void;
   cancelled?: boolean;
-  interrupting?: boolean;
   result?: Idle;
   cancelledResult?: Idle;
 };
@@ -28,39 +25,14 @@ function admit(session: ActivitySession | undefined) {
   }
 }
 
-function releaseBoundary(session: ActivitySession) {
-  session.releaseBoundary?.();
-  delete session.releaseBoundary;
-}
-
 // ACP v1 receipts follow the first provider event or RPC result, without proving native acceptance or foreground work.
-export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
-  options: { interruptAtToolBoundary?: boolean } = {}) {
+export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClient['sessionEvent']) {
   const sessions = new Map<string, ActivitySession>();
-  const observe = (sessionId: string, event: { kind: string; toolCallId?: string; status?: string | null }) => {
-    const session = sessions.get(sessionId);
-    if (!session) return;
-    admit(session);
-    if ((event.kind !== 'tool_call' && event.kind !== 'tool_update') || !event.toolCallId) return;
-    if (event.status === 'completed' || event.status === 'failed') session.tools.delete(event.toolCallId);
-    else if (event.kind === 'tool_call' || event.status === 'pending' || event.status === 'in_progress') session.tools.add(event.toolCallId);
-    if (!session.tools.size) releaseBoundary(session);
-  };
-
-  const interrupt = async ({ sessionId }: { sessionId: string }) => {
-    const session = sessions.get(sessionId);
-    if (!session || session.cancelled || session.interrupting) return;
-    session.interrupting = true;
-    if (session.tools.size) await new Promise<void>(resolve => { session.releaseBoundary = resolve; });
-    const current = sessions.get(sessionId);
-    if (current?.cancelled || current !== session) return;
-    emit({ sessionId, event: { kind: 'interrupted_for_message' } });
-    await agent.cancel({ sessionId });
-  };
+  const observe = (sessionId: string) => admit(sessions.get(sessionId));
   const prompt = (params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]) => {
     const { sessionId } = params;
     const requestId = dispatch?.requestId ?? crypto.randomUUID();
-    const session: ActivitySession = sessions.get(sessionId) ?? { requests: new Map(), tools: new Set() };
+    const session: ActivitySession = sessions.get(sessionId) ?? { requests: new Map() };
     sessions.set(sessionId, session);
     const send = (event: NormalizedEvent) => emit({ sessionId, event });
     const request: PendingRequest = {};
@@ -76,7 +48,6 @@ export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClie
       // A cancelled response for one prompt cannot stop another live request.
       if (session.requests.size) return;
       sessions.delete(sessionId);
-      releaseBoundary(session);
       send(session.cancelled ? session.cancelledResult ?? event
         : event.stopReason === 'cancelled' ? session.result ?? event : event);
     };
@@ -108,10 +79,9 @@ export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClie
   const api = new Proxy(agent, {
     get(target, property) {
       if (property === 'prompt') return prompt;
-      if (property === 'interruptForMessage') return options.interruptAtToolBoundary ? interrupt : undefined;
       if (property === 'cancel') return async (params: Parameters<AcpAgentApi['cancel']>[0]) => {
         const session = sessions.get(params.sessionId);
-        if (session) { session.cancelled = true; releaseBoundary(session); }
+        if (session) session.cancelled = true;
         await target.cancel(params);
       };
       if (property === 'steer' && target.extMethod) return async (params: PromptRequest) => {

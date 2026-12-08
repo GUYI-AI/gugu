@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { notify } from '@/lib/notices';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import type { TabOpenIntent } from '@shared/view-state';
-import { closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
+import { browserTabId, closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { when } from 'mobx';
 import {
@@ -25,7 +25,6 @@ import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { prepareBackgroundBrowserPage } from '../../live-window/background-browser-page';
 import { opensInImageViewer } from '@/lib/imageViewer';
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
 import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
@@ -73,7 +72,7 @@ export async function openPathWithFailureToast(
   const result = await rpc.app.openPath(filePath, workspace);
   if (!result.success) {
     sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
   }
 }
 
@@ -85,7 +84,7 @@ async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
   if (!result?.success) {
     sessionLog.error({ err: result?.error, dirPath }, 'openIn(finder) failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result?.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(dirPath) }), description: messageForUser(result?.error), tier: 'error' });
   }
 }
 
@@ -368,7 +367,7 @@ export function makeFileLinkHandlers(
       // A click on a link: what fails is said with the same toast an open that fails says, not left in the console.
       await openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
         sessionLog.error({ err: String(error), filePath }, 'opening a linked file failed');
-        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(error), tier: 'error' });
+        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(error), tier: 'error' });
       });
     },
     onOpenExternal: (filePath) => {
@@ -378,7 +377,7 @@ export function makeFileLinkHandlers(
 }
 
 export function manageSessionTabsWhenReady(request: {
-  projectId: string; sessionId: string; tabId?: string;
+  projectId: string; sessionId: string; tabId?: string; browserId?: string;
   onResult: (result: { success: boolean; tabs?: SessionPaneTab[]; closed?: boolean; error?: string }) => void;
 }): () => void {
   return when(sessionPaneReady(request.projectId, request.sessionId), () => {
@@ -386,9 +385,12 @@ export function manageSessionTabsWhenReady(request: {
     if (!view) { request.onResult({ success: false, error: 'target session pane is unavailable' }); return; }
     void (async () => {
       try {
-        const result = request.tabId === undefined
-          ? { tabs: sessionPaneTabs(view.paneLayout) }
-          : await closeSessionPaneTab(view.paneLayout, request.tabId);
+        const tabId = request.browserId === undefined ? request.tabId : browserTabId(view.paneLayout, request.browserId);
+        const result = request.browserId !== undefined && tabId === undefined
+          ? { closed: true, tabs: sessionPaneTabs(view.paneLayout) }
+          : tabId === undefined
+            ? { tabs: sessionPaneTabs(view.paneLayout) }
+            : await closeSessionPaneTab(view.paneLayout, tabId);
         request.onResult({ success: true, ...result });
       } catch (error) {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });
@@ -507,7 +509,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true };
+  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -555,7 +557,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true },
+  request: { browserId?: string; createIfMissing: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -571,7 +573,6 @@ async function acquireBrowserPage(
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;
-  if (!chosen && request.mapped) return prepareBackgroundBrowserPage(view, url, request, signal);
   if (!chosen) {
     if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
     view.showPage(url, { reload: false, beside: true, activate: false });

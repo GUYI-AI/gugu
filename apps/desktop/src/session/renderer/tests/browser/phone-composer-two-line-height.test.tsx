@@ -38,7 +38,9 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     const input = composer.querySelector<HTMLElement>('[data-slot="composer-input"]')!
     const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
     const line = Number.parseFloat(getComputedStyle(editor).lineHeight)
-    const padding = Number.parseFloat(getComputedStyle(input).paddingTop) + Number.parseFloat(getComputedStyle(input).paddingBottom)
+    // The text's inset above and below: padding plus the border the capsule draws it with (it scrolls its own text).
+    const inset = getComputedStyle(input)
+    const padding = [inset.paddingTop, inset.paddingBottom, inset.borderTopWidth, inset.borderBottomWidth].reduce((sum, value) => sum + Number.parseFloat(value), 0)
     expect(line).toBeGreaterThan(0)
     const setLines = async (count: number) => {
       engine.commands.setContent(Array.from({ length: count }, (_, i) => `<p>第${i + 1}行</p>`).join(''))

@@ -1,15 +1,17 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { createBuiltRendererRootResolver } from '../../../../apps/desktop/electron/rendererRoot'
+import { shellContentSecurityPolicy } from '../../../../apps/desktop/electron/shell-csp'
 
-function registerForTest() {
+function registerForTest(body = 'fixture asset') {
   const appPath = join(process.cwd(), 'fixture-app')
   const rendererRoot = join(appPath, 'dist')
   const pathExists = vi.fn(() => true)
-  const fileResponse = new Response('fixture asset', { headers: { 'Content-Type': 'text/html' } })
+  const fileResponse = new Response(body, { headers: { 'Content-Type': 'text/html' } })
   const fetchFile = Promise.resolve(fileResponse)
   const localFileResponse = vi.fn((_file: string) => fetchFile)
   const handle = vi.fn<(scheme: string, read: (request: { url: string }) => Response | Promise<Response>) => void>()
@@ -21,6 +23,7 @@ function registerForTest() {
     'node:path': { join, sep },
     './rendererRoot': { createBuiltRendererRootResolver },
     './lib/file-response': { localFileResponse },
+    './shell-csp': { shellContentSecurityPolicy },
   }
   const exports = {} as { installBuiltRendererProtocol: (protocol: { handle: typeof handle }, input: Parameters<typeof createBuiltRendererRootResolver>[0]) => void }
   runInNewContext(outputText, {
@@ -52,6 +55,21 @@ describe('packaged renderer protocol', () => {
     expect(page.headers.get('Document-Policy')).toBe('include-js-call-stacks-in-crash-reports')
     expect(page.headers.get('Content-Type')).toBe('text/html')
     await expect(page.text()).resolves.toBe('fixture asset')
+  })
+
+  it('serves the shell document with a report-only policy that admits its own files and the inline scripts it carries', async () => {
+    const html = "<head><script>alert('Hello, world.');</script><!--c--><script>\n  x()\n</script></head><body><script type=\"module\" src=\"/main.js\"></script></body>"
+    const f = registerForTest(html)
+    const page = await f.read({ url: 'gugu-app://app/index.html' })
+    // MDN's worked example for CSP hashes, so the digest is checked against Chromium's rule, not against itself.
+    expect(page.headers.get('Content-Security-Policy-Report-Only')).toBe(
+      "script-src 'self' 'sha256-qznLcsROx4GACP2dm0UCKCzCG+HiZ1guq6ZZDob/Tng=' " +
+      `'sha256-${createHash('sha256').update('\n  x()\n').digest('base64')}'; object-src 'none'; base-uri 'none'`,
+    )
+    expect(page.headers.has('Content-Security-Policy')).toBe(false)
+    await expect(page.text()).resolves.toBe(html)
+    const asset = await f.read({ url: 'gugu-app://app/assets/main.js' })
+    expect(asset.headers.has('Content-Security-Policy-Report-Only')).toBe(false)
   })
 
   it('rejects a foreign host and exposes a missing packaged entry when requested', async () => {

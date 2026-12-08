@@ -19,6 +19,8 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { PhoneMarketAgents, PhoneMarketLocalAgents } from './PhoneMarketAgents'
 import { PhoneMarketConnections } from './PhoneMarketConnections'
 import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
+import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 import './phone-market.css'
 
 const AREAS = ['agents', 'apps', 'connectors'] as const
@@ -99,14 +101,12 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
           <ChevronLeft />
         </IconButton>} />
       <div className="gg-settings-body phone-market">
-        {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <label className="phone-market-device">
+        {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
           {t('phoneMarket.device')}
-          <select value={scope} onChange={event => setDeviceId(event.currentTarget.value)}>
-            {area === 'connectors' && <option value="account">{t('phoneMarket.accountConnections')}</option>}
-            <option value="this-phone">{t('phoneMarket.thisPhone')}</option>
-            {devices.map(device => <option key={device.device_id} value={device.device_id}>{device.label || device.hostname}</option>)}
-          </select>
-        </label>}
+          <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable
+            machines={[{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' }, ...devices.map(machineChoiceFromDevice)]}
+            account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
+        </div>}
         <SettingsDetailNavigation.Provider value={setDetail}>
           <MarketAreas area={area} onAreaChange={setArea} showTabs={!detail}>
             {area === 'agents' && (selected

@@ -16,15 +16,16 @@ import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
 import { relevance, type RankFacts } from './search-rank'
-import type { SearchChip, SearchFacet, SearchKind } from './search-session'
+import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
+import { subscribeStarChange } from '@/lib/messages/messageStar'
 
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
 
-type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null }
+type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean }
 
 export type SearchHit =
   | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null }
@@ -53,15 +54,20 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (owner, query: string, chatId: string | null): Promise<MessageRow[]> => {
+  read: async (owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
+    // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
     return visibleMessageRows(owner, data as MessageRow[])
   },
   fresh: 5_000,
   keep: 30_000,
 })
+
+// A star set or removed changes what a search for stars finds, and every row's starred.
+subscribeStarChange(() => { void messageSearch.refresh() })
 
 // A cached search can be opened again before its next read. Remove the hidden hit from that answer as soon as the device commits the hide.
 subscribeMessageGone((_chatId, _seq, local) => {
@@ -89,18 +95,6 @@ const sessionTurnSearch = replica({
   keep: 30_000,
   refreshEvery: (value) => value?.index.state === 'preparing' ? 2_000 : false,
 })
-
-/** Which quick-filter kinds a message is: a picture or video, any other file, a link, or one that @-mentions `me`. */
-export function messageKinds(row: Pick<MessageRow, 'content_type' | 'content' | 'file_item_id'>, me: string | null): Set<SearchKind> {
-  const kinds = new Set<SearchKind>()
-  const content = row.content ?? ''
-  if (row.content_type === 'attachment' || row.file_item_id !== null) {
-    const attachment = parseAttachmentContent(content)
-    kinds.add(attachment?.kind === 'image' || /\.(mp4|mov|m4v|webm|mkv)$/i.test(attachment?.fileName ?? '') ? 'media' : 'file')
-  } else if (/https?:\/\/\S/i.test(content)) kinds.add('link')
-  if (me && content.includes(`user:${me}`)) kinds.add('mention')
-  return kinds
-}
 
 /** The first main-timeline message (not a system notice, as search leaves them out) of `chatId` sent on or after the local day `day` (YYYY-MM-DD); null when none. */
 export async function firstMessageOn(chatId: string, day: string): Promise<string | null> {
@@ -201,13 +195,14 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
   const options = { keepPrevious: true }
-  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null] : null, options)
+  const fromId = from?.userId ?? null, starred = kinds.includes('starred')
+  const kindsAsked = kinds.filter((kind) => kind !== 'starred').sort()
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
-  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null] : null, options)
+  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
-  const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
-    && kinds.every(kind => messageKinds(row, me).has(kind))
+  const shownRow = (row: MessageRow) => row.content_type !== 'system'
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {
     if (!runnable || !query || !inChat) return null
@@ -221,7 +216,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     }
   }
   const error = () => {
-    if (messagesApply && messageSearch.key(query, null) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
+    if (messagesApply && messageSearch.key(query, null, null, false, []) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
     if (messagesApply && !online && messages.state === 'unknown') return new Error(translateSessionMessage('globalSearch.offline'))
     return (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
   }
@@ -239,7 +234,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const messageEntries = rows.filter(shownRow).map(row => {
       const hit = toMessageHit(row, query), at = instant(hit.at)
-      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: messageKinds(row, me).has('mention'), close: close(row.chat_id) }) }
+      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: !!me && !!row.content?.includes(`user:${me}`), close: close(row.chat_id) }) }
     })
     const sessionEntries = turnHits.filter(shownTurn).map(turn => {
       const hit = toSessionHit(turn, me), at = instant(hit.at)

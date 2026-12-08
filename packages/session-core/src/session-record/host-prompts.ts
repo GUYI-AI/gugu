@@ -173,8 +173,9 @@ export class HostPrompts {
     if (sent === undefined) return { item: marked, unknown: true, digest };
     if (!sent) return { item: marked, unknown: false };
     const { annotations: _annotations, ...rest } = marked;
-    // A receipt kept before files were linked in the words lists them beside the words: read as one written today.
-    const sizes = new Map<string, StoredPictureSize>();
+    // The pictures' sizes the live message carried; a receipt kept before files were linked in the words lists them
+    // beside the words (read as one written today), with theirs.
+    const sizes = new Map<string, StoredPictureSize>(Object.entries(sent.pictureSizes ?? {}));
     const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) },
       (id, size) => sizes.set(id, size));
     return { item: { ...restored, ...(sizes.size ? { _meta: { ...restored._meta, [STORED_PICTURE_SIZES]: Object.fromEntries(sizes) } } : {}), content: [{ type: 'text', text: restored.text }],

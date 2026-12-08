@@ -21,7 +21,6 @@ import {
   materializeAntigravitySessionBundle,
   trustedWorkspacePaths,
 } from './session-bundle';
-import { loadStopCommands } from './stop-hooks';
 
 const tui = { surface: 'tui' as const, lifecycle: 'fresh' as const, cwd: '/work' };
 const MANAGED = '/gugu/agent-homes/antigravity/.gemini';
@@ -240,17 +239,10 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
   it('signs the selected agy account in through its explicit ACP login command', () => {
     const auth = agy().capabilities.auth;
     if (auth.kind !== 'supported') throw new Error('auth expected');
-    // 聊天面板那个程序仍是协议登录
-    expect(auth.methods.map((method) => method.kind)).toEqual(['acp-authenticate']);
-    const programs = auth.programs ?? {};
-    expect(Object.keys(programs)).toEqual(ANTIGRAVITY_SESSION_TUI_ENABLED ? ['antigravity-cli'] : []);
-    if (!ANTIGRAVITY_SESSION_TUI_ENABLED) return;
-    // 键必须是一个真实的伴随程序
-    expect(agy().capabilities.hostDependency.companions?.map((companion) => companion.id)).toContain('antigravity-cli');
-    expect(programs['antigravity-cli']!.methods).toEqual([
+    expect(auth.methods).toEqual([
       expect.objectContaining({ kind: 'cli-login', id: 'google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }),
     ]);
-    const behavior = agy().behavior.auth?.programs?.['antigravity-cli'];
+    const behavior = agy().behavior.auth;
     expect(behavior?.checkStatus).toBeTypeOf('function');
     expect(behavior?.buildLoginCommand?.({ cli: '/managed/bin/agy', env: { GEMINI_HOME: '/managed/.gemini' } }, 'google')).toEqual({
       command: '/bin/sh',
@@ -310,15 +302,15 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
     expect(mcp.toolNames.surfaces.tui).not.toHaveProperty('server');
   });
 
-  it('分叉两条腿都有:终端腿经 sessions.forkSessionInStorage 在 antigravity-cli 存档上分叉,聊天面板腿经 acp 那一格', () => {
+  it('分叉两条腿都有:终端腿经 sessions.forkSessionInStorage 在 antigravity-cli 存档上分叉,聊天面板腿走标准 session/fork', () => {
     expect(agy().capabilities.sessions.fork).toBe('supported');
     expect(agy().behavior.sessions?.forkSessionInStorage).toBeTypeOf('function');
-    expect(agy().behavior.acp?.forkSessionInStorage).toBeTypeOf('function');
+    expect(agy().behavior.acp?.forkSessionInStorage).toBeUndefined();
   });
 });
 
 describe('antigravity hooks.json(托管根,两条腿共用)', () => {
-  it('写入器只拥有咕咕那一组:用户的组逐字保留、重写幂等;聊天面板腿代跑 Stop 时跳过咕咕的条目', async () => {
+  it('写入器只拥有咕咕那一组:用户的组逐字保留、重写幂等', async () => {
     const shadow = mkdtempSync(join(tmpdir(), 'agy-hooks-'));
     const fs = createLocalPluginFs(shadow);
     const userGroup = { Stop: [{ type: 'command', command: 'echo user' }] };
@@ -331,13 +323,6 @@ describe('antigravity hooks.json(托管根,两条腿共用)', () => {
     expect(Object.keys(written[ANTIGRAVITY_GUGU_HOOK_GROUP]!)).toEqual(['PreInvocation', 'Stop']);
     expect(isGuguHookText(JSON.stringify(written[ANTIGRAVITY_GUGU_HOOK_GROUP]))).toBe(true);
     expect(await hooks.getHooksInstalled(fs)).toBe(true);
-
-    const commands = await loadStopCommands({
-      cwd: shadow,
-      env: { GEMINI_HOME: join(shadow, '.gemini') },
-      homeDir: shadow,
-    });
-    expect(commands.map((command) => command.command)).toEqual(['echo user']);
 
     await hooks.deleteHooks(fs);
     expect(JSON.parse((await fs.read(ANTIGRAVITY_HOOKS_PATH))!)).toEqual({ mine: userGroup });

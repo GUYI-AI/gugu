@@ -5,11 +5,11 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 
 /**
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).
- * The tabs row, then a rail beside the content that stays put while the content scrolls (@@@fit-in-scroller). The rail's
- * top holds the Market/Installed switch (Skills keeps the place empty), under it what narrows the list: a section's
- * categories in the market, the devices on Installed. Above the content one bar with fixed places: search, the list's
- * own tools (Manage, grid/list), the section's Add button. A section without one of them leaves its place empty, so
- * nothing moves between sections or between Market and Installed.
+ * The tabs row, then a rail beside the content that stays put while the content scrolls (@@@fit-in-scroller). The rail
+ * is one list of rows: first Market and Installed (Skills has no market, so its rail starts with what comes next), then
+ * what narrows the list: a section's categories in the market, the devices on Installed. Above the content one bar with
+ * fixed places: search, the list's own tools (Manage, grid/list), the section's Add button. A section without one of
+ * them leaves its place empty, so nothing in the bar moves between sections or between Market and Installed.
  *
  * What fills the rail, the search place and the tools place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the
@@ -25,7 +25,7 @@ const MarketShellContext = createContext<Shell | null>(null);
 
 export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: {
   tabs: ReactNode;
-  /** The Market/Installed switch; absent = its place stays empty (Skills has no market). */
+  /** The Market/Installed rows (<MarketRailList> of <MarketRailRow>); absent for Skills, which has no market. */
   scope?: ReactNode;
   /** Which side the switch is on, named on the folded rail's button. */
   scopeLabel?: string;
@@ -65,7 +65,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
         <div className="mk-shell-body">
           <aside className="mk-rail" ref={panel} data-open={open || undefined}
             onClick={(event) => { if ((event.target as HTMLElement).closest('.mk-rail-row')) setOpen(false); }}>
-            <div className="mk-rail-scope">{scope}</div>
+            {scope}
             <div className="mk-rail-list" ref={setRail} />
           </aside>
           <main className="mk-shell-main">
@@ -97,7 +97,7 @@ export function MarketShellSlot({ slot, children }: { slot: Slot; children: Reac
   return place ? createPortal(children, place) : null;
 }
 
-/** A list in the rail: categories, devices. */
+/** A list in the rail: Market/Installed, a section's kinds, categories, devices. */
 export function MarketRailList({ label, title, children, testId }: { label: string; title?: string; children: ReactNode; testId?: string }) {
   return (
     <nav className="mk-rail-group" aria-label={label} data-testid={testId}>
@@ -115,15 +115,16 @@ export function MarketRailRow({ selected, onSelect, icon: Icon, trailing, title,
   trailing?: ReactNode;
   title?: string;
   testId?: string;
-  /** What the folded rail's button names while this row is the chosen one; defaults to `title`. */
+  /** What the folded rail's button names while this row is the chosen one; defaults to `title`. Without either the row
+   *  names nothing there (Market/Installed: the button names those with `scopeLabel`). */
   label?: string;
   children: ReactNode;
 }) {
   const shell = useContext(MarketShellContext);
   const name = label ?? title;
   useEffect(() => {
-    if (!shell || !selected) return;
-    shell.setRailLabel(name ?? null);
+    if (!shell || !selected || name === undefined) return;
+    shell.setRailLabel(name);
   }, [shell, selected, name]);
   return (
     <button type="button" className="gg-row mk-rail-row" data-selected={selected || undefined}

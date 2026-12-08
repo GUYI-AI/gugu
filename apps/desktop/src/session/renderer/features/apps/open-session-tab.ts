@@ -36,11 +36,6 @@ export function openHostRequestedAppInSessionWhenReady({
         const session = asProvisioned(getSessionPageStore(projectId, sessionId));
         try {
           if (!session?.viewModel) throw new Error('target session pane is unavailable');
-          if (ifAbsent && tabKind === 'computer-use.preview') {
-            const { revealLiveWindow } = await import('../live-window/reveal-live-window');
-            await revealLiveWindow(projectId, sessionId, 'computer');
-            onResult({ success: true }); return;
-          }
           // Settings registers its own installs. An install in main may reach this window first, so register again if needed.
           // Import the tab UI only here: its telemetry side effects otherwise fail store tests.
           if (!session.viewModel.activePane.registry.has(tabKind)) {

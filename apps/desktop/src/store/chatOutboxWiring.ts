@@ -71,7 +71,7 @@ export interface OutboxWiring {
   commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string, uploadAgainWith?: () => void): Promise<void>
   /** The row's bytes did not go up; this run still holds them, so its failed row offers `retry`. */
   failAttachmentUpload(messageId: string, error: unknown, reason: string, retry: () => void): Promise<void>
-  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }): Promise<void>
+  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }): Promise<void>
   createTopic(input: CreateTopicInput, senderUserId: string): Promise<CreatedTopic | null>
   dispose(): void
   /** sendMessage 入队入口:建持久化记录并入队(乐观行由 chat.tsx 先行插入,二者同 id)。 */
@@ -182,7 +182,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
     preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
       file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
-      send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
+      send_group_id: message.send_group_id, send_group_size: message.send_group_size, local_send_index: message.local_send_index, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
     payload: { content: message.content ?? '', contentType: message.content_type, toUserIds: message.to_user_ids ?? null,
       replyToMessageId: message.reply_to_message_id ?? null, threadRootId: message.thread_root_id ?? null,
@@ -214,6 +214,19 @@ function fileSendRoute(record: OutboxRecord): 'commit' | 'forward' | 'share' | u
   if (operation?.kind === 'forward' && operation.source.kind === 'file') return 'share'
   if (operation?.kind === 'forward' && operation.source.kind === 'message' && record.payload.contentType === 'attachment') return 'forward'
   return undefined
+}
+
+/**
+ * The route of a record that sends a file; sendTogether takes no other. Each route is written out as a literal so
+ * the Edge Function routes the client calls can be read from source (the release contract checks every one).
+ */
+function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
+  switch (fileSendRoute(record)) {
+    case 'commit': return 'commit'
+    case 'share': return 'share'
+    case 'forward': return 'forward'
+    default: throw new Error(`outbox record ${record.clientMessageId} sends no file`)
+  }
 }
 
 /** A record's file message as its route takes it. */
@@ -387,7 +400,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   /** The copies of a forwarded send queued so far, by the send they land as (released when all of them are queued). */
   const forwardsHeld = new Map<string, OutboxRecord[]>()
   async function sendTogether(record: OutboxRecord, signal: AbortSignal): Promise<Record<string, unknown>> {
-    const route = fileSendRoute(record)!
+    const route = sendRouteOf(record)
     const group = record.preview?.send_group_id
     const members = !group ? [record] : outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
       member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
@@ -595,7 +608,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
           to_user_ids: !part && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
           seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
-          retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null }
+          retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null, local_send_index: part ? undefined : opts?.sendGroup?.index }
         const record = outboxRecordForMessage(message, { kind: 'forward', source: file
           ? { kind: 'file', id: source.itemId }
           : { kind: 'message', id: source.id, copies } })
