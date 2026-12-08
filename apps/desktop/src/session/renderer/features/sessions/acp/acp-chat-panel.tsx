@@ -69,7 +69,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
 import { openDiagramViewer } from '@/lib/imageViewer';
-import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
+import { resolveSignInMethod } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
 import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
@@ -268,8 +268,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     ? (sessionStore.data.interruptedBy ?? null) : null;
   const agent = agents?.find((candidate) => candidate.id === providerId) ?? null;
   // 与 composer、抽屉的「账号」行共用同一份判据(#6100)—— ❌ 不在这里再抄一个 find。
-  // 聊天面板跑的是 `acp` 那条腿的程序(#6335):两条腿是两个程序的家,这里登的是聊天面板那个。
-  const cliAuthMethod = resolveSignInTarget(agent, 'acp')?.method ?? null;
+  const cliAuthMethod = resolveSignInMethod(agent?.capabilities);
 
   // #4900 登录门不是「加载失败」,它只是「还没登录」——一个可推迟的动作。
   // 现在它与其余故障走同一条路:消息列表末尾的一行(spec `session-always-openable`),
@@ -295,7 +294,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    */
   const lastTurnSignIn = useLastTurnSignIn(store?.chatState.transcript);
   // #6264 会话在别的机器上:登录读数与重新登录都在那台机器上(与资源库「账号」一行同一条路)。
-  const { auth: harnessAuth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
+  const { auth: harnessAuth } = useAgentAuthStatus(providerId, { probe: false, machine });
   const signInExpired = !!lastTurnSignIn && isAuthExpired(harnessAuth);
   // 同一个信号(这一轮因凭据不能用而失败),而这家在这台电脑上压根没登录过(MiMo 没 key 时):说「还没登录」。
   const signInMissing = !!lastTurnSignIn && !signInExpired && harnessAuth?.status?.kind === 'unauthenticated';

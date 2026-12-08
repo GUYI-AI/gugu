@@ -1,6 +1,5 @@
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentExecutable } from '@main/core/sessions/impl/resolve-agent-executable';
-import { agentProgramFor, type AgentProgramRole } from '@gugu/session-core/deps/runtime';
 import { localDependencyManager } from '@main/core/dependencies/dependency-managers';
 import { hostDependencyStore } from '@main/core/dependencies/host-dependency-store';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
@@ -12,20 +11,16 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
  * 入参与终端腿(`local-session.ts`)逐项相同。❌ 别在别处另拼一份 `resolveAgentExecutable`
  * 的入参,也❌ 别让 worker 自己探:worker 读不到 selection,只会拿到 PATH 上赢的那份。
  */
-export async function resolveLocalAgentCli(providerId: string, role: AgentProgramRole): Promise<string> {
-  // 按**角色**取程序(#6335):某条腿被伴随程序认领时(Antigravity 终端腿 → `agy`),选择、探测缓存、
-  // PATH 上找的名字全换成那一行的。❌ 别回到 `binaryNames[0]` —— 它只说主程序。
-  const { dependencyId, binaryName } = agentProgramFor(getPlugin(providerId), role);
+export async function resolveLocalAgentCli(providerId: string): Promise<string> {
   const executionContext = new LocalExecutionContext();
   try {
     return await resolveAgentExecutable({
       providerId,
-      dependencyId,
-      binaryName,
+      binaryName: getPlugin(providerId).capabilities.hostDependency.binaryNames[0] ?? providerId,
       ctx: executionContext,
       hostDependencyStore,
-      cachedStatePath: localDependencyManager.get(dependencyId as never)?.path,
-      installations: localDependencyManager.getHostDependency(dependencyId as never)?.installations,
+      cachedStatePath: localDependencyManager.get(providerId as never)?.path,
+      installations: localDependencyManager.getHostDependency(providerId as never)?.installations,
     });
   } finally {
     executionContext.dispose();

@@ -1122,7 +1122,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-composer-for-store.tsx",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1186,11 +1186,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSignInModal.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSourceList.tsx",
     "count": 1
   },
@@ -1212,11 +1207,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/settings/components/resource-timeline.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/subscriptions/connection-status.tsx",
     "count": 1
   },
   {
@@ -1512,11 +1502,6 @@
   {
     "rule": "complexity",
     "file": "packages/session-core/src/session-record/sources/copilot-events.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-plugins/src/agents/impl/antigravity/stop-hooks.ts",
     "count": 1
   },
   {
@@ -1943,11 +1928,6 @@
     "rule": "test-tmp-path",
     "file": "apps/desktop/src/session/renderer/lib/editor/workspace-resource-path.test.ts",
     "count": 5
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/localization/locale-store.test.ts",
-    "count": 2
   },
   {
     "rule": "test-tmp-path",

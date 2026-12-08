@@ -1,20 +1,14 @@
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
-import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
+import type { AgentRunContext, AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
-import { agentProgramFor, type AgentProgramRole } from '@gugu/session-core/deps/runtime';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
-import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
-  /**
-   * 跑的是哪条腿的程序(#6335)—— **必填**,忘了带编译不过。一家的两条腿可以是两个程序
-   * (Antigravity:聊天面板 `agy_acp_server`、终端 `agy`);`primary` = 主程序,给登录这类
-   * 「这一家」层面的动作。env / 设置 / agent home 仍按插件算:两条腿是同一家。
-   */
-  role: AgentProgramRole;
+  /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
+  role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
   connectionId?: string;
   sessionId?: string;
@@ -52,7 +46,7 @@ export async function resolveLocalAgentRunContext(
   options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
   const [cli, settings, configRootEnv] = await Promise.all([
-    resolveCli(providerId, options.role),
+    resolveCli(providerId),
     readProviderSettings(providerId),
     resolveAgentHomeEnv(providerId),
   ]);
@@ -66,10 +60,6 @@ export async function resolveLocalAgentRunContext(
     providerVars: settings?.env ?? {},
   });
   const pinned = pinnedEnv(providerId);
-  // A companion can own new ACP sessions while the primary still resumes its own older store.
-  const needsPrimary = options.role === 'acp'
-    && agentProgramFor(getPlugin(providerId), 'acp').dependencyId !== providerId;
-  const primary = needsPrimary ? await resolveCli(providerId, 'primary') : undefined;
   // 桥接按这份 CLI 的版本配(#6394)。探版本时带上关自更新的那格:别让 `--version` 顺手把它升了。
   const { resolveHostAcpAdapterEntry } = await import('@main/core/agents/acp-bridge');
   const acpAdapterEntry = await resolveHostAcpAdapterEntry(
@@ -87,7 +77,6 @@ export async function resolveLocalAgentRunContext(
 
   return {
     cli,
-    ...(primary?.kind === 'resolved' ? { programs: { [providerId]: primary.path } } : {}),
     ...(cliVersion ? { cliVersion } : {}),
     env,
     pinnedEnv: pinned,
@@ -159,12 +148,12 @@ async function applyClaudeReviewContext(
  * 解析失败不抛:它作为 `unresolved` 带着解析器自己的诊断原文进 worker,由调用边界照常报出 ——
  * 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-async function resolveCli(providerId: string, role: AgentProgramRole): Promise<AgentRunContext['cli']> {
+async function resolveCli(providerId: string): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
   const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
   const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   try {
-    return { kind: 'resolved', path: await resolveLocalAgentCli(providerId, role) };
+    return { kind: 'resolved', path: await resolveLocalAgentCli(providerId) };
   } catch (error) {
     return { kind: 'unresolved', message: error instanceof Error ? error.message : String(error),
       ...(error instanceof HarnessNotInstalledError ? { missing: true as const } : {}) };

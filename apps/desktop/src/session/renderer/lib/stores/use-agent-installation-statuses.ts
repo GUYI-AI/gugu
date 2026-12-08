@@ -307,11 +307,9 @@ export function useAgentInstallationStatuses() {
           const statuses = await agentInstallationStatus.fetch(machine);
           const status = statuses.find((entry) => entry.id === vars.id);
           const managed = status?.installations.find((entry) => entry.provenance.ours);
-          const remaining = (status?.programs ?? []).slice(1)
-            .filter((program) => program.managedUpdateAvailable).map((program) => program.name);
-          if (managed?.updateAvailable) remaining.unshift(managed.latestVersion ? `${name} v${managed.latestVersion}` : name);
-          if (remaining.length) {
-            toast({ title: translate('agentsPage.updateRemaining', { programs: remaining.join(', ') }) });
+          if (managed?.updateAvailable) {
+            const remaining = managed.latestVersion ? `${name} v${managed.latestVersion}` : name;
+            toast({ title: translate('agentsPage.updateRemaining', { programs: remaining }) });
           } else if (managed?.version) {
             toast({ title: translate('agentsPage.updateSucceeded', { name, version: managed.version }) });
           } else {

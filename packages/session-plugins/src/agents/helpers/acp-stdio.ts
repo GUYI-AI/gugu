@@ -26,7 +26,6 @@ const LEGACY_SESSION_UPDATES = new Set([
 ]);
 
 type NativeAcpOptions = {
-  interruptAtToolBoundary?: boolean;
   /**
    * Answers a vendor permission request that needs no person: Gugu's own tools, for a harness with no way to declare
    * them approved up front (Claude's `allowedTools`, Codex's `default_tools_approval_mode`). Returns the option to select.
@@ -86,8 +85,8 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
   let boundary: ReturnType<typeof createRequestActivity>;
   const deliver = (params: SessionNotification): void => {
     const event = decodeSessionUpdate(params.update);
-    // Admission and tool boundaries both read the provider's own events, before the client does.
-    boundary.observe(params.sessionId, event);
+    // Admission reads the provider's own events, before the client does.
+    boundary.observe(params.sessionId);
     client.sessionEvent({ sessionId: params.sessionId, event, trace: params.update });
   };
   const stream = ndJsonStream(
@@ -95,7 +94,7 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
     routeSessionUpdates(nodeReadableToWeb(io.stdout), deliver),
   );
   new ClientSideConnection((agent) => {
-    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options);
+    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params));
     client = toClient(boundary.agent);
     return { ...client, sessionUpdate: () => { throw new Error('Session update bypassed ingress decoding'); }, requestPermission: async params => {
       const optionId = options.preApprove?.(params);

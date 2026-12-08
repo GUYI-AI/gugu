@@ -137,7 +137,7 @@ it('opens a requested sign-in with the selected connection exactly once', async 
   await render({ signInRequested, onOpenChange });
   await render({ signInRequested, onOpenChange });
   expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    providerId: agent.id, connectionId: 'native', steps: [{ methodId: 'vendor-login' }],
+    providerId: agent.id, connectionId: 'native', step: { methodId: 'vendor-login' },
   }));
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, undefined);
 });

@@ -776,7 +776,6 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
   launchedReview?: ClaudeReviewRunContext,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
-  // Chat UI 会话 = acp 那条腿的程序(#6335:与终端腿可以不是同一个)。
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {

@@ -139,9 +139,7 @@ export const InstallSection = observer(function InstallSection({
   );
 
   /** 状态判据与图标网格**同一个函数** —— ❌ 两处各算一遍就是 #6101 那格 bug 的形状。 */
-  const companions = vm.data?.programs?.slice(1) ?? [];
-  const companionUpdate = companions.some((program) => program.managedUpdateAvailable);
-  const hasUpdate = !!describedInstall?.updateAvailable || companionUpdate;
+  const hasUpdate = !!describedInstall?.updateAvailable;
   const state = resolveHarnessState({
     reading: vm.data?.reading ?? agentPayload?.reading ?? 'not-detected',
     status: vm.status,
@@ -243,7 +241,6 @@ export const InstallSection = observer(function InstallSection({
     managedCopy,
     managedInstall,
     registry: selectedSource.registry,
-    companionUpdate,
   });
   const install = managedInstall ? onInstall : undefined;
   const upgrade = inUse === 'managed' && update
@@ -254,7 +251,7 @@ export const InstallSection = observer(function InstallSection({
   const uninstall = canUninstallManagedSource(agentPayload, managedCopy, state) ? vm.uninstall : undefined;
   const program = <>
     <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
-      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade} missingCompanion={companions.some((program) => !program.managed)}
+      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
       install={install} upgrade={upgrade} onSelect={onSelect} />
     <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
   </>;

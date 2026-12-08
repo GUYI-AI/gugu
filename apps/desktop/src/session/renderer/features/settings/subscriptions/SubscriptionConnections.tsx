@@ -96,26 +96,25 @@ function accountSignInLabel(status: ConnectionAuth | undefined) {
 
 function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
   Pick<Listed, 'form' | 'native' | 'cliSignIn'> & { agent: AgentPayload; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
-  const signInProgram = agent.capabilities.subscriptionProgram
-  const method = resolveSignInMethod(agent.capabilities, signInProgram)
+  const method = resolveSignInMethod(agent.capabilities)
   // 账号连接(多个账号、各自登录)只有 Claude / Codex;其余家的账号就是它 CLI 自己那份登录(`cliSignIn`)。
   const canSignIn = !!form?.accounts && method?.kind === 'cli-login' && (!machine || !!method.headlessArgs)
   // 面板也从新建任务、会话里打开:CLI 自己那份登在连接所属的那台机器上,❌ 落到资源库正在看的那台。
   const remote = signInRemote(machine, host)
   const cli = useAgentSignIn(agent, { probe: false, remote })
   /**
-   * CLI 自己的账号:现有 CLI 配置还没登上(或几个程序还差一步)就给,❌ 对登好的再登一遍。
+   * CLI 自己的账号:现有 CLI 配置还没登上就给,❌ 对登好的再登一遍。
    * 正在用的是不是 API Key 不相干(owner 2026-11-12「要一直都在」):那一趟登录恒在原生环境里跑
    * (主进程 `harnessLoginConnectionId`),登的是 CLI 自己那份,选中的 key 不进去。
    */
   const cliAccount =
     cliSignIn &&
     !!cli.row?.canSignIn &&
-    ((native.state === 'value' ? native.value.status.kind : undefined) !== 'authenticated' || cli.row.status === 'partial')
+    (native.state === 'value' ? native.value.status.kind : undefined) !== 'authenticated'
   const accountMethod: AccountMethod = canSignIn ? 'connection' : cliAccount ? 'cli' : null
   const vendorKeyMethod = form?.vendorKey === true
   const canAdd = accountMethod !== null || vendorKeyMethod
-  return { signInProgram, method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd }
+  return { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd }
 }
 
 function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { stopBusySessions?: true } },
@@ -205,7 +204,7 @@ export function SubscriptionConnections({
     if (next && empty) setAdding(true)
     else setOpen(next, details)
   }
-  const { signInProgram, method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd } = useSignInTargets({
+  const { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd } = useSignInTargets({
     agent, machine, host, form, native, cliSignIn,
   })
   const refresh = () => {
@@ -362,7 +361,7 @@ export function SubscriptionConnections({
       providerId: agent.id,
       providerName: agent.name,
       connectionId,
-      steps: [{ methodId: method.id, ...(signInProgram ? { program: signInProgram } : {}) }],
+      step: { methodId: method.id },
       ...(machine
         ? {
             remote: {
@@ -376,7 +375,7 @@ export function SubscriptionConnections({
       onSuccess: finished,
       onClose: codexDraft ? () => {
         void getAgentConfigRuntimeClient(machine).then(async client => {
-          const result = await client.cancelLogin({ providerId: agent.id, connectionId, ...(signInProgram ? { program: signInProgram } : {}) })
+          const result = await client.cancelLogin({ providerId: agent.id, connectionId })
           if (result.success) await client.refreshAuthStatus({ providerId: agent.id, connectionId })
           refresh()
         }).catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'Codex sign-in cleanup failed'))
@@ -524,11 +523,11 @@ export function SubscriptionConnections({
         onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
         onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
-            program={signInProgram} queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
+            queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {
               const client = await getAgentConfigRuntimeClient(machine)
               const { id } = await createAccountConnection(client, agent.id)
-              const target = { providerId: agent.id, connectionId: id, ...(signInProgram ? { program: signInProgram } : {}) }
+              const target = { providerId: agent.id, connectionId: id }
               const stop = async () => {
                 const result = await client.cancelLogin(target)
                 if (!result.success) throw new ConnectionActionError(result.error)
@@ -582,7 +581,6 @@ type ModelPlanSignInProps = {
   agent: AgentPayload
   remote: ReturnType<typeof signInRemote>
   methodId?: string
-  program?: string
   queue: RefObject<Promise<void>>
   onClose: () => void
   started: boolean
@@ -590,7 +588,7 @@ type ModelPlanSignInProps = {
   prepare: NonNullable<Parameters<typeof LinkSignIn>[0]['inline']>['prepare']
 }
 
-function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, started, onBack, prepare }: ModelPlanSignInProps) {
+function ModelPlanSignIn({ agent, remote, methodId, queue, onClose, started, onBack, prepare }: ModelPlanSignInProps) {
   const { translate } = useSessionMessages()
   const [device, setDevice] = useState(true)
   const [cancelled, setCancelled] = useState(false)
@@ -620,8 +618,8 @@ function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, sta
     {/* ❌ Sign in as the plan is chosen: only the person's Sign in (the dialog's step two) asks for a link. */}
     {!started ? null : cancelled
       ? <SubscriptionAuthPanel phase="failed" mode={mode} onClose={onClose} onCancel={onClose} onRetry={retry} />
-      : <LinkSignIn key={attempt} providerId={agent.id} providerName={agent.name} program={program} methodId={methodId}
-          stepLabel={null} remote={remote ? { ...remote, headless: true, command: agent.id } : undefined}
+      : <LinkSignIn key={attempt} providerId={agent.id} providerName={agent.name} methodId={methodId}
+          remote={remote ? { ...remote, headless: true, command: agent.id } : undefined}
           onClose={onClose} onSuccess={onClose} inline={{ mode, queue, prepare, onBack, onCancel: () => setCancelled(true), onRetry: retry }} />}
   </div>
 }
