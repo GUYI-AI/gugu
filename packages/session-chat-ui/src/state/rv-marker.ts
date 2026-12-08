@@ -17,7 +17,7 @@
  * has no host row in the page's projection, so it reads accepted (pendingSessionDeliveries.ts `deliveryReceipt`) and is
  * marked taken: nothing drawn, by design (#4855: taken in, it leaves the pending area).
  */
-import type { ChatMessage } from '@session-chat/model';
+import type { ChatMessage, InputSendStatus } from '@session-chat/model';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 
 export type SaidState = 'held' | 'sending' | 'taken' | 'echoed' | 'echoed-unknown' | 'failed';
@@ -51,17 +51,20 @@ export function saidMarker(item: Pick<ChatMessage, 'id' | 'role' | 'text' | 'sen
   // delivery can carry a client id equal to its own id (12-07 juma3, F6).
   const recorded = item._meta?.guguOptimistic !== true;
   const receipt = item.sendStatus?.state;
-  // A receipt still in flight is sending, the record's copy or not; an optimistic row with no receipt yet is held.
-  const inFlight = receipt === 'sending' || receipt === 'receiving' || receipt === 'waiting';
-  const state: SaidState = receipt === 'failed' || (receipt === 'unknown' && !recorded) ? 'failed'
-    : receipt === 'unknown' ? 'echoed-unknown'
-      : inFlight ? 'sending'
-        : recorded ? 'echoed'
-          : receipt === 'accepted' ? 'taken' : 'held';
+  const state = saidState(receipt, recorded);
   const stage: MessageStage = state === 'failed' || state === 'echoed-unknown' ? 'failed'
     : receipt === 'receiving' ? 'waiting'
       : state === 'sending' || state === 'held' ? 'sending' : 'delivered';
   return { kind: 'said', id, state, stage };
+}
+
+function saidState(receipt: InputSendStatus['state'] | undefined, recorded: boolean): SaidState {
+  if (receipt === 'failed') return 'failed';
+  if (receipt === 'unknown') return recorded ? 'echoed-unknown' : 'failed';
+  // A receipt still in flight is sending, the record's copy or not; an optimistic row with no receipt yet is held.
+  if (receipt === 'sending' || receipt === 'receiving' || receipt === 'waiting') return 'sending';
+  if (recorded) return 'echoed';
+  return receipt === 'accepted' ? 'taken' : 'held';
 }
 
 /** The marker printed on the element that draws it. */

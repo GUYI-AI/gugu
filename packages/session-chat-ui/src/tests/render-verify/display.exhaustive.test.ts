@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { TranscriptTurn } from '@session-chat/model';
 import { describe, expect, it } from 'vitest';
 import { provenance } from './provenance';
-import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Seen, type Variant } from './exhaustive-world';
+import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Finding, type Letter, type Seen, type Variant } from './exhaustive-world';
 
 /** Findings are kept apart by the record's shape (a harness's): what one shape breaks another may not. */
 /** A record that does not name the runtime's turn (no prompt receipt) holds the same turn under its own id
@@ -18,6 +18,22 @@ const sameTurn = (page: Seen[], v: Variant): Seen[] => (v.recordNamesTurn ? page
 
 const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
+function logStep(world: World, path: Letter[], letter: Letter, now: Seen[]): void {
+  if (process.env.RV_DEBUG && path.join(' ') === process.env.RV_DEBUG && JSON.stringify(world.variant) === (process.env.RV_DEBUG_VARIANT ?? JSON.stringify(world.variant))) {
+    console.warn(`[debug] ${letter}: ${JSON.stringify(now)}`);
+    if (letter === 'H' || letter === 'E') console.warn(`[debug] turns: ${JSON.stringify((world.timeline.getSnapshot({ limit: 500 }).turns as TranscriptTurn[]).map((t) => ({ id: t.id, items: t.items.map((i) => i.id) })))}`);
+  }
+}
+
+function checkReopenedPage(before: Seen[], opened: Seen[]): Finding[] {
+  // 10. A page opened now (refresh, reopen) shows what was seen live in the same order.
+  const common = before.filter((b) => opened.some((o) => o.id === b.id)).map((b) => b.id);
+  const coldOrder = opened.filter((o) => common.includes(o.id)).map((o) => o.id);
+  const missing = before.filter((b) => !opened.some((o) => o.id === b.id)).map((b) => b.id);
+  return [...(common.join('|') !== coldOrder.join('|') ? [{ rule: 'R10 reopen keeps the order', detail: `live ${common.join(' < ')}; reopened ${coldOrder.join(' < ')}` }] : []),
+    ...(missing.length ? [{ rule: 'R10 reopen shows what was seen', detail: `missing on reopen: ${missing.join(', ')}` }] : [])];
+}
+
 describe('render-verify: display messages × timing, exhaustive', () => {
   const code = provenance();
   console.warn(code.line);
@@ -25,6 +41,12 @@ describe('render-verify: display messages × timing, exhaustive', () => {
     it(family.name, { timeout: 600_000 }, async () => {
       const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
       const byRule = new Map<string, { count: number; shortest: string; detail: string; variant: Variant }>();
+      const recordFinding = (finding: Finding, string: string, variant: Variant) => {
+        const key = `${finding.rule}${recordShape(variant)}`;
+        const seen = byRule.get(key);
+        if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: finding.detail, variant });
+        else seen.count += 1;
+      };
       let steps = 0;
       const started = performance.now();
       for (const variant of family.variants) {
@@ -44,10 +66,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
             const rekeyed = raw.filter((b) => !rawNow.some((n) => n.id === b.id) && rawNow.some((n) => n.id !== b.id && unturned(n.id) === unturned(b.id))).map((b) => b.id);
             raw = rawNow;
             steps += 1;
-            if (process.env.RV_DEBUG && path.join(' ') === process.env.RV_DEBUG && JSON.stringify(variant) === (process.env.RV_DEBUG_VARIANT ?? JSON.stringify(variant))) {
-              console.warn(`[debug] ${letter}: ${JSON.stringify(now)}`);
-              if (letter === 'H' || letter === 'E') console.warn(`[debug] turns: ${JSON.stringify((world.timeline.getSnapshot({ limit: 500 }).turns as TranscriptTurn[]).map((t) => ({ id: t.id, items: t.items.map((i) => i.id) })))}`);
-            }
+            logStep(world, path, letter, now);
             for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
             const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted, world.mine_ids()), ...approvals(now, path.slice(0, step + 1)), ...sends(now, path.slice(0, step + 1)), ...closeReason(now, closedByStop),
@@ -55,27 +74,12 @@ describe('render-verify: display messages × timing, exhaustive', () => {
               // A rewind is the one way what appeared may go (§三 7): what came after the rewound message.
               .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
             for (const f of found.map((f) => (letter === 'H' && CHANGES.test(f.rule) ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
-              const string = path.slice(0, step + 1).join(' ');
-              const key = `${f.rule}${recordShape(variant)}`;
-              const seen = byRule.get(key);
-              if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
-              else seen.count += 1;
+              recordFinding(f, path.slice(0, step + 1).join(' '), variant);
             }
             before = now;
           }
-          // 10. A page opened now (refresh, reopen) shows what was seen live in the same order.
           const opened = sameTurn(await world.cold(), variant);
-          const common = before!.filter((b) => opened.some((o) => o.id === b.id)).map((b) => b.id);
-          const coldOrder = opened.filter((o) => common.includes(o.id)).map((o) => o.id);
-          const missing = before!.filter((b) => !opened.some((o) => o.id === b.id)).map((b) => b.id);
-          for (const f of [...(common.join('|') !== coldOrder.join('|') ? [{ rule: 'R10 reopen keeps the order', detail: `live ${common.join(' < ')}; reopened ${coldOrder.join(' < ')}` }] : []),
-            ...(missing.length ? [{ rule: 'R10 reopen shows what was seen', detail: `missing on reopen: ${missing.join(', ')}` }] : [])]) {
-            const string = `${path.join(' ')} O`;
-            const key = `${f.rule}${recordShape(variant)}`;
-            const seen = byRule.get(key);
-            if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
-            else seen.count += 1;
-          }
+          for (const f of checkReopenedPage(before!, opened)) recordFinding(f, `${path.join(' ')} O`, variant);
           world.timeline.dispose();
         }
       }

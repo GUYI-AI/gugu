@@ -198,7 +198,7 @@ function render() {
     b.onclick = () => { stop(); si = i; render(); };
     $('events').append(b);
   });
-  $('nowNote').textContent = '第 ' + si + ' 步：' + (DATA.letters[s.letter] || s.letter) + (violation ? '　← 违反在这一步' : '');
+  $('nowNote').textContent = '第 ' + si + ' 步：' + (DATA.letters[s.letter] || s.letter) + (violation ? '\u3000← 违反在这一步' : '');
   const devMarked = mount($('devFrame'), s.html, s.scroll, { focus: c.focus, mark: violation ? '#d92d20' : '', tag: violation ? c.rule.split('：')[0] : '' }).length;
   // Gone at the violation: where it stood a step before, drawn as a ghost with what it said.
   if (violation && !devMarked && si > 0) {

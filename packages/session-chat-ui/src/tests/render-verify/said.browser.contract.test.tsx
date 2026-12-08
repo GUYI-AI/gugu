@@ -49,6 +49,7 @@ const LAGGING = new Set(['permission', 'obligation', 'collection-points']);
 const trace: unknown[] = [];
 
 type Finding = { scenario: string; layer: 1 | 2 | 3; rule: string; detail: string; frame: number; frames: number };
+type FrameFinding = Omit<Finding, 'scenario' | 'frame' | 'frames'>;
 
 /** What the host has handed over by a step of a hand-cut scenario (the driver's ledger: promise minus withdraw). */
 function handedOver(scenario: Scenario, step: Step): Map<string, HostRow> {
@@ -71,12 +72,7 @@ function watcher(scenario: Scenario, lines: string[] | null) {
   let beforeTop = new Map<string, { top: number; height: number; row?: number }>();
   /** Elements that changed state, with their place before: judged once the page has settled (rows animate height). */
   const settling = new Map<string, { prior: { top: number; height: number; row?: number }; move: string; at: number }>();
-  const watch: FrameWatch = (host, step, frame, state) => {
-    if (!step) return;
-    const truth: Truth = lines && step.truth ? { record: claudeEvidence(lines.slice(0, step.truth.lines)), host: hostRows(step.truth.rows) }
-      : { record: [], host: lines ? new Map() : handedOver(scenario, step) };
-    const now = alphaFromDom(host);
-    const seen: Omit<Finding, 'scenario' | 'frame' | 'frames'>[] = [];
+  const checkEvidence = (now: Element[], truth: Truth, seen: FrameFinding[]) => {
     // Layer 1, minus the obligation: a virtualised list draws only its tail (the state layer owes every fact).
     const judged = lines ? (rule: string) => rule !== 'obligation' : (rule: string) => rule === 'one-per-id' || rule === 'obligation';
     for (const v of judge(now, truth)) if (judged(v.rule)) seen.push({ layer: 1, rule: v.rule, detail: v.detail });
@@ -86,17 +82,22 @@ function watcher(scenario: Scenario, lines: string[] | null) {
       if (move.includes('absent') || EDGES.has(move) && !(REWIND.has(move) && !(was && truth.record.some((f) => f.rewound && shows(was, f))))) continue;
       seen.push({ layer: 1, rule: 'edge', detail: `${id} moved ${move}` });
     }
-    // Layer 2: no two said boxes overlap; a state change keeps the element's place in the content and its height.
-    const scroller = [...host.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
-      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
-    const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : 0;
-    const drawn = now.filter((e) => e.box && e.box.height > 0);
+  };
+  const checkOverlaps = (drawn: Element[], seen: FrameFinding[]) => {
     for (let i = 0; i < drawn.length; i += 1) for (let j = i + 1; j < drawn.length; j += 1) {
       const a = drawn[i]!.box!, b = drawn[j]!.box!;
       if (Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 1 && Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 1) {
         seen.push({ layer: 2, rule: 'overlap', detail: `${drawn[i]!.id} and ${drawn[j]!.id}` });
       }
     }
+  };
+  const checkGeometry = (host: HTMLElement, now: Element[], frame: number, seen: FrameFinding[]) => {
+    // Layer 2: no two said boxes overlap; a state change keeps the element's place in the content and its height.
+    const scroller = [...host.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+    const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : 0;
+    const drawn = now.filter((e) => e.box && e.box.height > 0);
+    checkOverlaps(drawn, seen);
     // An element's place is its own box (the marked node holds its status line); in content coordinates, so scrolling
     // is not a move. (Measuring its row instead mixed two measures: a row of one card is taller than the card.)
     const tops = new Map(drawn.map((e) => [e.id, { top: e.box!.top + offset, height: e.box!.height, row: e.rowHeight }]));
@@ -120,6 +121,16 @@ function watcher(scenario: Scenario, lines: string[] | null) {
         seen.push({ layer: 2, rule: 'edge-row', detail: `${id} ${change.move} row height ${Math.round(change.prior.row)}→${Math.round(at.row)}` });
       }
     }
+    return tops;
+  };
+  const watch: FrameWatch = (host, step, frame, state) => {
+    if (!step) return;
+    const truth: Truth = lines && step.truth ? { record: claudeEvidence(lines.slice(0, step.truth.lines)), host: hostRows(step.truth.rows) }
+      : { record: [], host: lines ? new Map() : handedOver(scenario, step) };
+    const now = alphaFromDom(host);
+    const seen: FrameFinding[] = [];
+    checkEvidence(now, truth, seen);
+    const tops = checkGeometry(host, now, frame, seen);
     // Layer 3: the DOM and the row list agree on each drawn source id's state.
     const s = state.transcript.state;
     const projected = withContinuedActiveTurn(projectPendingMessages(s.committedTurns, s.activeTurnSnapshot, state.session.state.pendingMessages));
@@ -132,7 +143,7 @@ function watcher(scenario: Scenario, lines: string[] | null) {
     // Run lengths. What waits on evidence (the page may draw a step a few frames late) counts once it outlasts LATE_FRAMES
     // frames; a message drawn twice, an overlap or an illegal move is never legal, not for one frame.
     const keys = new Set(seen.map((f) => `${f.rule}\u0000${f.detail}`));
-    for (const [key, f] of open) if (!keys.has(key)) open.delete(key);
+    for (const key of open.keys()) if (!keys.has(key)) open.delete(key);
     for (const f of seen) {
       const key = `${f.rule}\u0000${f.detail}`;
       const run = open.get(key) ?? { scenario: scenario.id, ...f, frame, frames: 0 };

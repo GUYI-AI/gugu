@@ -44,8 +44,6 @@ export type Seen = { id: string; paragraph?: string; open?: boolean; stage?: str
 export function alpha(rows: readonly RenderUnit[]): Seen[] {
   const out: Seen[] = [];
   const add = (row: RenderUnit) => {
-    for (const child of row.children ?? []) add(child);
-    if (row.children?.length) return;
     const data = row.data as { kind?: string; role?: string; text?: string; id?: string; conversationPart?: string } & Record<string, unknown>;
     if (data?.kind === 'turn-outcome') { out.push({ id: String(data.id), outcome: true }); return; }
     const said = data && data.role === 'user' ? saidMarker(data as never) : null;
@@ -65,7 +63,11 @@ export function alpha(rows: readonly RenderUnit[]): Seen[] {
     if (message && row.rvParagraph) out.push({ id: own, paragraph: row.rvParagraph.id, open: row.rvParagraph.open, size });
     else if (message && data.role !== 'user') out.push({ id: own, insert: true, size });
   };
-  for (const row of rows) add(row);
+  const visit = (row: RenderUnit) => {
+    for (const child of row.children ?? []) visit(child);
+    if (!row.children?.length) add(row);
+  };
+  for (const row of rows) visit(row);
   return out;
 }
 
@@ -179,65 +181,9 @@ export class World {
         return this.live({ kind: 'message', role: 'assistant', messageId: this.cut ? 'a2' : 'a1', contentMode: 'append',
           text: this.variant.longAnswer ? `word${this.words}: ${'the CI run failed in the lint step and the unit step, '.repeat(6)}\n\n`.repeat(4) : `word${this.words} ` });
       }
-      case 'G': case 'g': this.deliveries.set(letter === 'G' ? 1 : 2, 'queued'); return;
-      case 'A': case 'a': {
-        const n = letter === 'A' ? 1 : 2;
-        this.deliveries.set(n, 'gone');
-        this.cut = true;
-        if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
-        return this.live({ kind: 'message', role: 'user', messageId: `d${n}`, text: envelope(n), steering: true });
-      }
-      case 'U': case 'V': this.queue.push(letter === 'U' ? 'm1' : 'm2'); this.mine = 'queued'; return;
-      // Queued ones are sent by the host once the agent stops (it holds them already); else the page sends it.
-      case 'S': this.mine = this.queue.length ? 'host' : 'sending'; if (this.queue.length) this.receipted = true; return;
-      case 'R': this.mine = 'host'; this.receipted = true; return;
-      // The host takes it in at once and lists it no more (an accepted row is the agent's: dc28 12-08 IF5, the host's
-      // LifeView at 0.12 s has count 0), and the runtime injects it (dc28 12-08 IF1-IF4, Claude: receipt accepted, admission
-      // injected; the raw log has the `prompt` and no echo): the running turn draws it, under its host id. The record has it
-      // only once the agent reads it, which this agent never does here.
-      case 'I': {
-        this.mine = 'accepted';
-        this.receipted = true;
-        return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: WORDS.m1!, steering: true, _meta: { guguClientMessageId: 'm1' } as never }, false);
-      }
-      case 'F': this.mine = 'failed'; return;
-      case 'Y': this.mine = 'host'; return;
-      case 'M': {
-        this.mine = 'taken';
-        // Only an insert mid-turn cuts the answer; a queued message opens the next turn after it ended.
-        if (!this.variant.queued) this.cut = true;
-        if (!this.variant.queued && !this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
-        // The runtime has the picture; the record's copy does not (readers drop a user message's image blocks:
-        // session-record/sources/shared.ts), which is what the hand-over then draws.
-        // Queued, they open the next turn in the order they were queued (sent once the turn before it ended); inserted, it
-        // steers the running one.
-        // Sent after the turn ended (queued, resent), it opens the next turn: the record writes that turn on its own.
-        const fresh = !this.parser.activeTurn;
-        for (const [i, id] of this.mine_ids().entries()) {
-          const event: NormalizedEvent = { kind: 'message', role: 'user', messageId: id, text: WORDS[id]!, ...(this.variant.queued && i === 0 ? {} : { steering: true }),
-            _meta: { guguClientMessageId: id } as never, ...(this.variant.picture ? { attachments: PICTURE } : {}) };
-          this.live(event, false);
-          if (fresh && i === 0) this.turns.push({ at: this.record.length, name: this.turnName() });
-          this.record.push({ ...event, attachments: undefined } as NormalizedEvent);
-        }
-        return;
-      }
       case 'N': return this.live({ ...SEND, status: 'in_progress' });
       case 'D': return this.live({ ...SEND, status: 'completed', outputText: 'sent (id=msg:aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa)' });
-      case 'P': {
-        this.asking = true;
-        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
-        this.timeline.syncPendingRequests([{ itemId: 't2', kind: 'permission', title, options: [] } as never]);
-        return this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'pending', parentToolCallId: null, locations: [] });
-      }
-      case 'Q': {
-        this.asking = false;
-        this.timeline.syncPendingRequests([]);
-        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
-        this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [], outputText: 'ok' });
-        if (this.variant.approvalReplyAsMessage) this.live({ kind: 'message', role: 'user', messageId: 'q1', text: this.variant.planApproval ? '批准这个计划' : '允许', steering: true });
-        return;
-      }
+      case 'P': case 'Q': return this.applyApproval(letter);
       case 'X': case 'Z': {
         this.clock += 1_000;
         this.ending = letter === 'X' ? 'turn_aborted' : 'turn_failed';
@@ -255,35 +201,101 @@ export class World {
         return;
       }
       case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
-      case 'H': {
-        if (this.variant.recordInsertsNextTurn) {
-          const steered = this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering) as Extract<NormalizedEvent, { kind: 'message' }>[];
-          const own = this.record.filter((e) => !steered.includes(e as never));
-          const end = (key: string) => ({ key, at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } }) as RecordEntry;
-          this.push([...own.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry), end('rec:end'),
-            ...(steered.length ? [{ key: 'rec:merged', at: this.clock, turn: 'rec-next', event: { kind: 'message', role: 'user', messageId: 'merged', text: steered.map((e) => e.text).join('\n') } } as RecordEntry, end('rec:end-next')] : [])]);
-          return;
-        }
-        if (this.turns.length) {
-          // Turns of their own after the first: each its entries, ended but the one still running.
-          const cuts = [0, ...this.turns.map((t) => t.at), this.record.length];
-          const ops: RecordEntry[] = [];
-          for (let n = 0; n + 1 < cuts.length; n += 1) {
-            const last = n + 2 === cuts.length;
-            this.record.slice(cuts[n], cuts[n + 1]).forEach((event, i) => ops.push({ key: `rec:${n}:${i}`, at: this.clock, ...(n && !i ? { turn: this.turns[n - 1]!.name } : {}), event } as RecordEntry));
-            if (!last || !this.parser.activeTurn) ops.push({ key: `rec:end:${n}`, at: this.clock, boundary: last && this.ending !== 'turn_end' ? { kind: this.ending } : { kind: 'turn_end', stopReason: 'end_turn' } } as RecordEntry);
-          }
-          this.push(ops);
-          return;
-        }
-        const record = this.variant.recordAnswerFirst
-          ? [...this.record.filter((e) => !(e.kind === 'message' && (e as { steering?: boolean }).steering)), ...this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering)]
-          : this.record;
-        this.push([...record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
-          { key: 'rec:end', at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } } as RecordEntry]);
+      case 'H': return this.handOverToRecord();
+      default: return this.applyPersonInput(letter);
+    }
+  }
+  private applyPersonInput(letter: Letter) {
+    switch (letter) {
+      case 'G': case 'g': this.deliveries.set(letter === 'G' ? 1 : 2, 'queued'); return;
+      case 'A': case 'a': return this.takeDelivery(letter === 'A' ? 1 : 2);
+      case 'U': case 'V': this.queue.push(letter === 'U' ? 'm1' : 'm2'); this.mine = 'queued'; return;
+      // Queued ones are sent by the host once the agent stops (it holds them already); else the page sends it.
+      case 'S': this.mine = this.queue.length ? 'host' : 'sending'; if (this.queue.length) this.receipted = true; return;
+      case 'R': this.mine = 'host'; this.receipted = true; return;
+      // The host takes it in at once and lists it no more (an accepted row is the agent's: dc28 12-08 IF5, the host's
+      // LifeView at 0.12 s has count 0), and the runtime injects it (dc28 12-08 IF1-IF4, Claude: receipt accepted, admission
+      // injected; the raw log has the `prompt` and no echo): the running turn draws it, under its host id. The record has it
+      // only once the agent reads it, which this agent never does here.
+      case 'I': {
+        this.mine = 'accepted';
+        this.receipted = true;
+        return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: WORDS.m1!, steering: true, _meta: { guguClientMessageId: 'm1' } as never }, false);
+      }
+      case 'F': this.mine = 'failed'; return;
+      case 'Y': this.mine = 'host'; return;
+      case 'M': return this.takeOwnMessages();
+    }
+  }
+  private takeDelivery(n: number) {
+    this.deliveries.set(n, 'gone');
+    this.cut = true;
+    if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
+    return this.live({ kind: 'message', role: 'user', messageId: `d${n}`, text: envelope(n), steering: true });
+  }
+  private takeOwnMessages() {
+    this.mine = 'taken';
+    // Only an insert mid-turn cuts the answer; a queued message opens the next turn after it ended.
+    if (!this.variant.queued) this.cut = true;
+    if (!this.variant.queued && !this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
+    // The runtime has the picture; the record's copy does not (readers drop a user message's image blocks:
+    // session-record/sources/shared.ts), which is what the hand-over then draws.
+    // Queued, they open the next turn in the order they were queued (sent once the turn before it ended); inserted, it
+    // steers the running one.
+    // Sent after the turn ended (queued, resent), it opens the next turn: the record writes that turn on its own.
+    const fresh = !this.parser.activeTurn;
+    for (const [i, id] of this.mine_ids().entries()) {
+      const event: NormalizedEvent = { kind: 'message', role: 'user', messageId: id, text: WORDS[id]!, ...(this.variant.queued && i === 0 ? {} : { steering: true }),
+        _meta: { guguClientMessageId: id } as never, ...(this.variant.picture ? { attachments: PICTURE } : {}) };
+      this.live(event, false);
+      if (fresh && i === 0) this.turns.push({ at: this.record.length, name: this.turnName() });
+      this.record.push({ ...event, attachments: undefined } as NormalizedEvent);
+    }
+  }
+  private applyApproval(letter: 'P' | 'Q') {
+    switch (letter) {
+      case 'P': {
+        this.asking = true;
+        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
+        this.timeline.syncPendingRequests([{ itemId: 't2', kind: 'permission', title, options: [] } as never]);
+        return this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'pending', parentToolCallId: null, locations: [] });
+      }
+      case 'Q': {
+        this.asking = false;
+        this.timeline.syncPendingRequests([]);
+        const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
+        this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [], outputText: 'ok' });
+        if (this.variant.approvalReplyAsMessage) this.live({ kind: 'message', role: 'user', messageId: 'q1', text: this.variant.planApproval ? '批准这个计划' : '允许', steering: true });
         return;
       }
     }
+  }
+  private handOverToRecord() {
+    if (this.variant.recordInsertsNextTurn) {
+      const steered = this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering) as Extract<NormalizedEvent, { kind: 'message' }>[];
+      const own = this.record.filter((e) => !steered.includes(e as never));
+      const end = (key: string) => ({ key, at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } }) as RecordEntry;
+      this.push([...own.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry), end('rec:end'),
+        ...(steered.length ? [{ key: 'rec:merged', at: this.clock, turn: 'rec-next', event: { kind: 'message', role: 'user', messageId: 'merged', text: steered.map((e) => e.text).join('\n') } } as RecordEntry, end('rec:end-next')] : [])]);
+      return;
+    }
+    if (this.turns.length) {
+      // Turns of their own after the first: each its entries, ended but the one still running.
+      const cuts = [0, ...this.turns.map((t) => t.at), this.record.length];
+      const ops: RecordEntry[] = [];
+      for (let n = 0; n + 1 < cuts.length; n += 1) {
+        const last = n + 2 === cuts.length;
+        this.record.slice(cuts[n], cuts[n + 1]).forEach((event, i) => ops.push({ key: `rec:${n}:${i}`, at: this.clock, ...(n && !i ? { turn: this.turns[n - 1]!.name } : {}), event } as RecordEntry));
+        if (!last || !this.parser.activeTurn) ops.push({ key: `rec:end:${n}`, at: this.clock, boundary: last && this.ending !== 'turn_end' ? { kind: this.ending } : { kind: 'turn_end', stopReason: 'end_turn' } } as RecordEntry);
+      }
+      this.push(ops);
+      return;
+    }
+    const record = this.variant.recordAnswerFirst
+      ? [...this.record.filter((e) => !(e.kind === 'message' && (e as { steering?: boolean }).steering)), ...this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering)]
+      : this.record;
+    this.push([...record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
+      { key: 'rec:end', at: this.clock, boundary: this.ending === 'turn_end' ? { kind: 'turn_end', stopReason: 'end_turn' } : { kind: this.ending } } as RecordEntry]);
   }
   /** Turns the runtime opened after the first (a message sent once the turn ended): where they start in `record`. */
   readonly turns: { at: number; name: string }[] = [];
@@ -378,28 +390,30 @@ export function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string
     for (const s of now.slice(0, place)) if (s.open) { out.push({ rule: 'R2 insert closes the paragraph', detail: `${s.paragraph} still open above ${id}` }); break; }
     if (step > at) for (const s of now.slice(0, place)) if (s.paragraph && !before?.some((b) => b.id === s.id)) out.push({ rule: 'R2 later output below the insert', detail: `${s.id} (${s.paragraph}) appeared above ${id}` });
   }
-  if (before) {
-    // §二: a closed paragraph never reopens, and what it holds no longer changes (only folding may, and α reads folds open).
-    for (const s of now) {
-      const was = before.find((b) => b.id === s.id);
-      if (!was || !was.paragraph || was.open) continue;
-      if (s.open) out.push({ rule: 'closed paragraph reopens', detail: `${s.paragraph} open again` });
-      // The agent's send card fills in when the send completes (#222): the one change a closed paragraph may take.
-      else if (was.size !== s.size && !isSendCard(s.id)) out.push({ rule: 'closed paragraph changes', detail: `${s.id} grew ${was.size}→${s.size} after ${s.paragraph} closed` });
-    }
-    // A message's attachments are part of it (§一): once drawn, they stay.
-    for (const s of now) {
-      const was = before.find((b) => b.id === s.id);
-      if (was?.attachments && (s.attachments ?? 0) < was.attachments) out.push({ rule: 'R7 attachments stay with their message', detail: `${s.id} had ${was.attachments}, now ${s.attachments ?? 0}` });
-    }
-    // 7. Nothing that appeared disappears (no rewind in this family).
-    for (const s of before) if (!now.some((n) => n.id === s.id)) out.push({ rule: 'R7 nothing disappears', detail: `${s.id} gone` });
-    // 1 / 5. Order is the order things appeared in: two things on the page both times never swap.
-    const both = now.filter((n) => before.some((b) => b.id === n.id)).map((n) => n.id);
-    const was = before.filter((b) => both.includes(b.id)).map((b) => b.id);
-    if (both.join('|') !== was.join('|')) out.push({ rule: 'R1 order never changes', detail: `was ${was.join(' < ')}; now ${both.join(' < ')}` });
-  }
+  if (before) judgeFrameChanges(before, now, out);
   return out;
+}
+
+function judgeFrameChanges(before: Seen[], now: Seen[], out: Finding[]): void {
+  // §二: a closed paragraph never reopens, and what it holds no longer changes (only folding may, and α reads folds open).
+  for (const s of now) {
+    const was = before.find((b) => b.id === s.id);
+    if (!was || !was.paragraph || was.open) continue;
+    if (s.open) out.push({ rule: 'closed paragraph reopens', detail: `${s.paragraph} open again` });
+    // The agent's send card fills in when the send completes (#222): the one change a closed paragraph may take.
+    else if (was.size !== s.size && !isSendCard(s.id)) out.push({ rule: 'closed paragraph changes', detail: `${s.id} grew ${was.size}→${s.size} after ${s.paragraph} closed` });
+  }
+  // A message's attachments are part of it (§一): once drawn, they stay.
+  for (const s of now) {
+    const was = before.find((b) => b.id === s.id);
+    if (was?.attachments && (s.attachments ?? 0) < was.attachments) out.push({ rule: 'R7 attachments stay with their message', detail: `${s.id} had ${was.attachments}, now ${s.attachments ?? 0}` });
+  }
+  // 7. Nothing that appeared disappears (no rewind in this family).
+  for (const s of before) if (!now.some((n) => n.id === s.id)) out.push({ rule: 'R7 nothing disappears', detail: `${s.id} gone` });
+  // 1 / 5. Order is the order things appeared in: two things on the page both times never swap.
+  const both = now.filter((n) => before.some((b) => b.id === n.id)).map((n) => n.id);
+  const was = before.filter((b) => both.includes(b.id)).map((b) => b.id);
+  if (both.join('|') !== was.join('|')) out.push({ rule: 'R1 order never changes', detail: `was ${was.join(' < ')}; now ${both.join(' < ')}` });
 }
 
 /** §二: my message is on the page from the moment I send it, in the stage the world says it is in. */

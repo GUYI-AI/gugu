@@ -3,7 +3,8 @@
  * many commits behind it the code is), so a finding is never read against code that is not the latest. origin/dev is
  * fetched first; when the fetch fails the line says the count is against the local ref.
  */
-import { execFileSync } from 'node:child_process';
+// vitest.config.ts loads this module before its aliases are available.
+import { execFileSync } from '../../../../core/src/local/childProcess.ts';
 
 export type Provenance = { sha: string; dev: string; behind: number; fetched: boolean; line: string };
 

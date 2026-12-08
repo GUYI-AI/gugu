@@ -75,6 +75,40 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
     seen.add(key);
     findings.push({ scenario: id, string: path.slice(0, Math.max(0, stepAt)).join(' '), step: stepAt, rule, detail });
   };
+  // §二 stop (spec 08:56, yangchichi #224): a stopped paragraph ends with one line, 「你已停止」, ❌ the stopped badge with
+  // 「继续」 / 「丢弃」.
+  const checkStoppedTurns = (host: HTMLElement) => {
+    for (const row of host.querySelectorAll<HTMLElement>('[data-slot="turn-outcome"][data-outcome="cancelled"]')) {
+      // Anything but the one line: the stopped badge (drawn whether or not the turn is the latest), 「继续」, 「丢弃」.
+      const drawnThere = [...row.querySelectorAll<HTMLElement>('[data-slot="turn-outcome-badge"], button')].map((b) => b.textContent?.trim() || b.dataset.slot).filter(Boolean);
+      if (drawnThere.length || !row.querySelector('[data-slot="turn-outcome-stopped"]')) report('stop: only the line 「你已停止」', `the stopped turn draws ${drawnThere.map((b) => `「${b}」`).join(' ') || 'no stopped line'}`);
+    }
+  };
+  // R5: a closed paragraph's messages keep their box. What changed above it says whether a fold moved it.
+  const checkClosedParagraphBox = (d: Drawn, was: Drawn, now: Drawn[]) => {
+    if (!was.paragraph || was.open || d.open) return;
+    if (!(Math.abs(d.box.top - was.box.top) > 1 || Math.abs(d.box.height - was.box.height) > 1)) return;
+    const above = now.filter((o) => o.box.top < d.box.top).flatMap((o) => {
+      const p = before.find((b) => b.id === o.id);
+      return !p ? [`${o.id} appeared`] : Math.abs(p.box.height - o.box.height) > 1 ? [`${o.id} ${Math.round(p.box.height)}→${Math.round(o.box.height)}`] : [];
+    });
+    // Rows above it that went during this step (a fold closed them, or they are no longer drawn).
+    const gone = atStepStart.filter((p) => p.box.top < was.box.top && !now.some((o) => o.id === p.id));
+    for (const p of gone) above.push(`${p.id} gone (${Math.round(p.box.height)}px)`);
+    // And what was above it and is now below it: a reorder, not a fold.
+    for (const p of atStepStart) {
+      const o = now.find((x) => x.id === p.id);
+      if (o && p.box.top < was.box.top && o.box.top > d.box.top) above.push(`${p.id} moved below it`);
+    }
+    // §三 5's exception: a paragraph's trace folds the moment the paragraph closes (it ran out or an insert closed
+    // it; yangchichi 12-08 #201). Folding at any other moment moves a closed paragraph: a violation.
+    // #222: the agent's send card filling in when the send completes may move what is below it.
+    if (above.length && above.every((a) => /:tool:s1/.test(a) && !/moved below|gone|appeared/.test(a))) return;
+    const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
+    const closedThisStep = atStepStart.some((p) => p.paragraph === d.paragraph && p.open);
+    if (ownTraceFolded && closedThisStep) return;
+    report(ownTraceFolded ? 'R5 the trace folds after its paragraph closed' : 'R5 closed paragraph keeps its place', `${d.id}: top ${Math.round(was.box.top)}→${Math.round(d.box.top)}, height ${Math.round(was.box.height)}→${Math.round(d.box.height)}; above it: ${above.join(', ') || 'nothing changed'}`);
+  };
   const watch: Parameters<typeof runScenario>[2] = (host, step) => {
     if (!step) return;
     const first = steps.indexOf(step) !== stepAt;
@@ -83,15 +117,7 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
     if (first) atStepStart = before;
     if (import.meta.env.VITE_RV_TRACE && first) trace.push({ scenario: id, step: stepAt, letter: step.note, drawn: now.map((d) => `${d.id}${d.stage ? `:${d.stage}/${d.look}` : ''}${d.paragraph ? `@${d.open ? 'open' : 'closed'}` : ''}`),
       rows: [...host.querySelectorAll<HTMLElement>('[data-row-kind]')].map((r) => `${r.dataset.rowKind}${r.dataset.rvParagraph ? '¶' : ''}`).join(' ') });
-    // §二 stop (spec 08:56, yangchichi #224): a stopped paragraph ends with one line, 「你已停止」, ❌ the stopped badge with
-    // 「继续」 / 「丢弃」.
-    if (path.slice(0, Math.max(0, stepAt)).includes('X')) {
-      for (const row of host.querySelectorAll<HTMLElement>('[data-slot="turn-outcome"][data-outcome="cancelled"]')) {
-        // Anything but the one line: the stopped badge (drawn whether or not the turn is the latest), 「继续」, 「丢弃」.
-        const drawnThere = [...row.querySelectorAll<HTMLElement>('[data-slot="turn-outcome-badge"], button')].map((b) => b.textContent?.trim() || b.dataset.slot).filter(Boolean);
-        if (drawnThere.length || !row.querySelector('[data-slot="turn-outcome-stopped"]')) report('stop: only the line 「你已停止」', `the stopped turn draws ${drawnThere.map((b) => `「${b}」`).join(' ') || 'no stopped line'}`);
-      }
-    }
+    if (path.slice(0, Math.max(0, stepAt)).includes('X')) checkStoppedTurns(host);
     for (const d of now) {
       // look: the stage is drawn as the spec draws it.
       if (d.stage && d.look !== LOOK[d.stage]) report('look', `${d.id} is ${d.stage}: owed ${LOOK[d.stage]}, drawn ${d.look}`);
@@ -100,29 +126,7 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
       // #3890: my message's row keeps its height when its stage changes (unless the failure line comes or goes).
       if (d.stage && was.stage && d.stage !== was.stage && d.row !== undefined && was.row !== undefined && Math.abs(d.row - was.row) > 1
         && d.stage !== 'failed' && was.stage !== 'failed') report('row height on a stage change', `${d.id} ${was.stage}→${d.stage}: row ${Math.round(was.row)}→${Math.round(d.row)}`);
-      // R5: a closed paragraph's messages keep their box. What changed above it says whether a fold moved it.
-      if (was.paragraph && !was.open && !d.open && (Math.abs(d.box.top - was.box.top) > 1 || Math.abs(d.box.height - was.box.height) > 1)) {
-        const above = now.filter((o) => o.box.top < d.box.top).flatMap((o) => {
-          const p = before.find((b) => b.id === o.id);
-          return !p ? [`${o.id} appeared`] : Math.abs(p.box.height - o.box.height) > 1 ? [`${o.id} ${Math.round(p.box.height)}→${Math.round(o.box.height)}`] : [];
-        });
-        // Rows above it that went during this step (a fold closed them, or they are no longer drawn).
-        const gone = atStepStart.filter((p) => p.box.top < was.box.top && !now.some((o) => o.id === p.id));
-        for (const p of gone) above.push(`${p.id} gone (${Math.round(p.box.height)}px)`);
-        // And what was above it and is now below it: a reorder, not a fold.
-        for (const p of atStepStart) {
-          const o = now.find((x) => x.id === p.id);
-          if (o && p.box.top < was.box.top && o.box.top > d.box.top) above.push(`${p.id} moved below it`);
-        }
-        // §三 5's exception: a paragraph's trace folds the moment the paragraph closes (it ran out or an insert closed
-        // it; yangchichi 12-08 #201). Folding at any other moment moves a closed paragraph: a violation.
-        // #222: the agent's send card filling in when the send completes may move what is below it.
-        if (above.length && above.every((a) => /:tool:s1/.test(a) && !/moved below|gone|appeared/.test(a))) continue;
-        const ownTraceFolded = gone.some((p) => p.paragraph === d.paragraph);
-        const closedThisStep = atStepStart.some((p) => p.paragraph === d.paragraph && p.open);
-        if (ownTraceFolded && closedThisStep) continue;
-        report(ownTraceFolded ? 'R5 the trace folds after its paragraph closed' : 'R5 closed paragraph keeps its place', `${d.id}: top ${Math.round(was.box.top)}→${Math.round(d.box.top)}, height ${Math.round(was.box.height)}→${Math.round(d.box.height)}; above it: ${above.join(', ') || 'nothing changed'}`);
-      }
+      checkClosedParagraphBox(d, was, now);
     }
     before = now;
   };
