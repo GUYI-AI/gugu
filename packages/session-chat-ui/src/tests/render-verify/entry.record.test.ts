@@ -14,29 +14,12 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@session-chat/model';
-import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
 import { provenance } from './provenance';
+import { factsOf, shapeOf } from './entry-shape';
 import { decodeRecord, handFedSource, timelineOptions, type Harness } from '../../../../session-core/tooling/render-verify/record-ops';
 
 const DIR = process.env.RV_ENTRY_DIR;
-
-/** One element of a turn, as the record holds it. */
-type Shape = { kind: 'person' | 'delivery' | 'words' | 'thinking' | 'tool'; id: string; size?: number; attachments?: number; native?: boolean };
-function shapeOf(turn: TranscriptTurn): Shape[] {
-  return turn.items.flatMap((item): Shape[] => {
-    const one = item as { kind: string; id: string; role?: string; text?: string; attachments?: unknown[]; _meta?: Record<string, unknown>; toolCallId?: string };
-    if (one.kind === 'message' && one.role === 'user') {
-      const delivery = readDeliveryEnvelope(one.text ?? '');
-      return [{ kind: delivery ? 'delivery' : 'person', id: delivery?.segments.map((s) => s.facts?.messageId).join(',') || one.id,
-        attachments: one.attachments?.length ?? 0, native: typeof one._meta?.guguClientMessageId === 'string' }];
-    }
-    if (one.kind === 'message') return [{ kind: 'words', id: one.id, size: one.text?.length ?? 0 }];
-    if (one.kind === 'thinking') return [{ kind: 'thinking', id: one.id }];
-    if (one.toolCallId) return [{ kind: 'tool', id: one.toolCallId }];
-    return [];
-  });
-}
 
 describe.skipIf(!DIR)('render-verify entry layer: record side', () => {
   const code = DIR ? provenance() : undefined;
@@ -52,13 +35,7 @@ describe.skipIf(!DIR)('render-verify entry layer: record side', () => {
         timeline.dispose();
         const shapes = turns.map((turn) => ({ turn: turn.id, outcome: turn.outcome?.kind ?? null, items: shapeOf(turn) }));
         // The facts the exhaustive world takes as variants.
-        const facts = shapes.map(({ turn, items }) => {
-          const words = items.map((s, i) => (s.kind === 'words' ? i : -1)).filter((i) => i >= 0);
-          const lastWords = words.at(-1) ?? -1;
-          const inserts = items.map((s, i) => (i > 0 && (s.kind === 'delivery' || s.kind === 'person') ? i : -1)).filter((i) => i >= 0);
-          return { turn, inserts: inserts.length, insertsAfterLastWords: inserts.filter((i) => i > lastWords).length,
-            attachments: items.reduce((n, s) => n + (s.attachments ?? 0), 0), userLinesWithClientId: items.filter((s) => s.native).length };
-        });
+        const facts = shapes.map(({ turn, items }) => ({ turn, ...factsOf(items) }));
         mkdirSync('.report', { recursive: true });
         writeFileSync(`.report/entry-record-${harness}-${file}.json`, JSON.stringify({ code: code?.line, harness, file, turns: shapes.length, facts, shapes }, null, 2));
         console.warn(`[render-verify entry] ${harness} ${file}: ${shapes.length} turns`);
