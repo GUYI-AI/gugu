@@ -196,6 +196,48 @@ it.runIf(import.meta.env.VITE_RV_REPLAY)('replay capture: each case\'s string, t
   expect(out.length).toBe(cases.length);
 });
 
+/**
+ * R8, the reader's state: an answer the reader opened (「展开全文」) stays open when the record takes the turn over. The
+ * state layer reads every fold open, so only the page can tell; the long answer is opened just before H.
+ */
+it.skipIf(import.meta.env.VITE_RV_REPLAY)('R8: what the reader opened stays open across the hand-over', { timeout: 600_000 }, async () => {
+  const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
+  const family = FAMILIES.find((f) => f.name === 'insert during output')!;
+  const findings: { string: string; shape: string; detail: string }[] = [];
+  let opened = 0;
+  for (const shape of [{}, { recordAnswerFirst: true }, { recordInsertsNextTurn: true }]) {
+    for (const string of ['T W w E H', 'T K W w G A E H', 'T K W w G A W E H']) {
+      const variant: Variant = { recordKeepsCutAnswer: true, recordNamesTurn: true, longAnswer: true, ...shape };
+      const world = new World(variant);
+      await world.start();
+      const path = string.split(' ') as Letter[];
+      const { scenario, watch } = scenarioOf(family, path, variant, world, []);
+      const open = new Set<string>();
+      let after = false;
+      const at = scenario.steps.findIndex((s) => s.note === 'H');
+      scenario.steps.splice(at, 0, { note: 'open', frames: 8, apply: (m) => {
+        for (const b of m.host.querySelectorAll<HTMLElement>('[data-expand-user-card]')) { open.add(b.dataset.expandUserCard!); b.click(); }
+      } });
+      await runScenario(scenario, '.report/shots-fold', (host, step, frame, state) => {
+        watch(host, step, frame, state);
+        if (step?.note === 'H') after = true;
+        if (!after) return;
+        for (const id of open) if (host.querySelector(`[data-expand-user-card="${CSS.escape(id)}"]`)) {
+          const detail = `${id} opened by the reader before H, folded again after it`;
+          if (!findings.some((f) => f.string === string && f.shape === JSON.stringify(shape) && f.detail === detail)) findings.push({ string, shape: JSON.stringify(shape), detail });
+        }
+      });
+      opened += open.size;
+      world.timeline.dispose();
+    }
+  }
+  await commands.writeFile('.report/fold-keep.json', JSON.stringify({ code: code.line, opened, findings }, null, 2));
+  console.warn(`${code.line}\n[render-verify fold] ${opened} answers opened before H; ${findings.length} folded again after it`);
+  for (const f of findings) console.warn(`  R8 the hand-over keeps what the reader opened [${f.shape}] ${f.string}: ${f.detail}`);
+  // Nothing opened means nothing was judged: fail loudly rather than pass.
+  expect(opened).toBeGreaterThan(0);
+});
+
 it.skipIf(import.meta.env.VITE_RV_REPLAY)('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
   const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
   console.warn(code.line);

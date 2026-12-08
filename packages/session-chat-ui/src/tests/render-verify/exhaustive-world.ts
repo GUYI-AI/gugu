@@ -112,7 +112,9 @@ export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean;
   recordAnswerFirst?: boolean;
   /** The record writes what came in during the answer as a turn of its own after it, merged into one user line (Claude:
    * 12-08 juma3 ST2, FY; the entry layer's record side). */
-  recordInsertsNextTurn?: boolean };
+  recordInsertsNextTurn?: boolean;
+  /** The answer is long enough to be folded (「展开全文」): for the reader's fold across the hand-over. */
+  longAnswer?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -169,7 +171,8 @@ export class World {
         this.words += 1;
         // Once an insert cut the answer, what the agent says next is a message of its own (the records: Claude ST2 and
         // Codex SX2 write the words after a delivery as a new message); the cut one (a1) is what Codex never records.
-        return this.live({ kind: 'message', role: 'assistant', messageId: this.cut ? 'a2' : 'a1', contentMode: 'append', text: `word${this.words} ` });
+        return this.live({ kind: 'message', role: 'assistant', messageId: this.cut ? 'a2' : 'a1', contentMode: 'append',
+          text: this.variant.longAnswer ? `word${this.words}: ${'the CI run failed in the lint step and the unit step, '.repeat(6)}\n\n`.repeat(4) : `word${this.words} ` });
       }
       case 'G': case 'g': this.deliveries.set(letter === 'G' ? 1 : 2, 'queued'); return;
       case 'A': case 'a': {
