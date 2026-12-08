@@ -1,4 +1,5 @@
-import { hasAttachmentDeliveryHints, type ChatAttachment, type ChatState, type DeliveryMessagePresentation } from '@gugu/session-chat-ui';
+import { hasAttachmentDeliveryHints } from '@gugu/session-chat-ui/headless';
+import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';

@@ -64,8 +64,8 @@ const NEW = '0b1e7c1a-0000-4000-8000-0000000000aa'
 const OLD = '0b1e7c1a-0000-4000-8000-0000000000bb'
 const turn: SessionTurnHit = { sessionId: 's1', projectId: 'p1', title: '发布排查', archived: false, itemId: 's1:turn:s3:m', role: 'assistant', excerpt: '已经把回滚开关打开了', at: '2026-10-31 08:00:00' }
 const rows = [
-  { id: NEW, chat_id: GROUP, sender_user_id: 'u1', sender_name: '阿威', content_type: 'text', content: '收到，回滚脚本已经演练过', created_at: '2026-10-31T09:00:00Z', file_item_id: null },
-  { id: OLD, chat_id: OTHER, sender_user_id: 'u2', sender_name: '小林', content_type: 'attachment', content: '回滚方案.pdf', created_at: '2026-10-30T09:00:00Z', file_item_id: 'f1' },
+  { id: NEW, chat_id: GROUP, sender_user_id: 'u1', sender_name: '阿威', content_type: 'text', content: '收到，回滚脚本已经演练过', created_at: '2026-10-31T09:00:00Z', file_item_id: null, mentions_reader: false },
+  { id: OLD, chat_id: OTHER, sender_user_id: 'u2', sender_name: '小林', content_type: 'attachment', content: '回滚方案.pdf', created_at: '2026-10-30T09:00:00Z', file_item_id: 'f1', mentions_reader: false },
 ]
 const systemRow = { ...rows[0]!, id: 'system-row', sender_user_id: null, sender_name: '未知用户', content_type: 'system', content: 'Codex 1 加入了群聊' }
 
@@ -592,6 +592,15 @@ describe('global search panel', () => {
     expect(remote.messages).toHaveBeenLastCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['mention'] })
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('@srchu 回滚之前看一下')])
     expect(options()[0]!.textContent).not.toContain('user:me-1')
+  })
+
+  it('everywhere, a message that calls me ranks first by what the database says, not by an id in its text', async () => {
+    // An @ is stored in to_user_ids and the text holds only the name; an id in the text is not a call.
+    const called = { ...rows[0]!, id: 'called-row', content: '@srchu 加了 3 条', mentions_reader: true }
+    const idInText = { ...rows[0]!, id: 'id-in-text-row', content: '@[srchu](user:me-1) 加了 3 条', mentions_reader: false }
+    remote.messages.mockResolvedValue({ data: [idInText, called], error: null })
+    await render('加了')
+    expect(options().map((option) => option.dataset.id).filter((id) => id?.startsWith('m:'))).toEqual(['m:called-row', 'm:id-in-text-row'])
   })
 
   it('without a conversation in scope the member and date filters are not offered', async () => {

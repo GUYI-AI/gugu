@@ -2,7 +2,8 @@ import { activityPreviewLabel, activityPreviewSources } from '@gugu/session-chat
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import { isAppRoute, readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
 import { timelineRailAdmits, timelineRailMessages, timelineRailPreviewText, type TimelineRailOptions } from '@gugu/core/shared/timelineRail';
-import { shownSender, type SelfIdentity, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { shownSender } from '@gugu/session-chat-ui/headless';
+import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
