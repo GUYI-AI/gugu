@@ -39,13 +39,15 @@ const ctx = (active: boolean, pending: ReadonlySet<string> = new Set()) => ({ ac
 
 /** One element on the page as α reads it: its id, its paragraph (agent output) or its message stage (a message). */
 /** `insert`: a message that is not a person's (an approval request drawn on its own, between paragraphs). */
-export type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true; attachments?: number; twice?: true };
+/** `outcome`: the row that says why a turn ended (stopped, failed): the reason its paragraph closed. */
+export type Seen = { id: string; paragraph?: string; open?: boolean; stage?: string; size?: number; insert?: true; attachments?: number; twice?: true; outcome?: true };
 export function alpha(rows: readonly RenderUnit[]): Seen[] {
   const out: Seen[] = [];
   const add = (row: RenderUnit) => {
     for (const child of row.children ?? []) add(child);
     if (row.children?.length) return;
     const data = row.data as { kind?: string; role?: string; text?: string; id?: string; conversationPart?: string } & Record<string, unknown>;
+    if (data?.kind === 'turn-outcome') { out.push({ id: String(data.id), outcome: true }); return; }
     const said = data && data.role === 'user' ? saidMarker(data as never) : null;
     if (said) {
       const known = out.find((s) => s.id === said.id);
@@ -362,6 +364,18 @@ export function approvals(now: Seen[], done: readonly Letter[]): Finding[] {
   if (request?.paragraph) out.push({ rule: 'R3 approval request is a message', detail: `${request.id} drawn inside ${request.paragraph}` });
   if (done.includes('Q') && !now.some((s) => s.id.includes('approval-reply'))) out.push({ rule: 'R3 approval reply is a message', detail: 'my answer is not drawn' });
   return out;
+}
+
+/**
+ * §二: a paragraph closes for a reason (it ran out, an insert, a stop, an error); a stop's or an error's mark belongs to the
+ * paragraph it closed, the one open when the turn stopped: drawn right after it, ❌ after one an insert closed earlier.
+ */
+export function closeReason(now: Seen[], closed: string | undefined): Finding[] {
+  if (!closed) return [];
+  const at = now.findIndex((s) => s.outcome);
+  if (at < 0 || !now.some((s) => s.paragraph === closed)) return [];
+  const owner = now.slice(0, at).reverse().find((s) => s.paragraph || s.stage || s.insert);
+  return owner?.paragraph === closed ? [] : [{ rule: 'a stop is marked on the paragraph it closed', detail: `the stop follows ${owner?.id ?? 'nothing'}, ❌ ${closed}` }];
 }
 
 /** The rules that compare a frame with the one before it: what changes at the hand-over is rule 8's. */

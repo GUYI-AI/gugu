@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { TranscriptTurn } from '@session-chat/model';
 import { describe, expect, it } from 'vitest';
-import { approvals, CHANGES, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Seen, type Variant } from './exhaustive-world';
+import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Seen, type Variant } from './exhaustive-world';
 
 describe('render-verify: display messages × timing, exhaustive', () => {
   for (const family of FAMILIES) {
@@ -21,7 +21,10 @@ describe('render-verify: display messages × timing, exhaustive', () => {
           await world.start();
           let before: Seen[] | null = world.page();
           const insertedAt = new Map<string, number>();
+          /** The paragraph open when the turn was stopped or failed (X, Z): its mark belongs there. */
+          let closedByStop: string | undefined;
           for (const [step, letter] of path.entries()) {
+            if (letter === 'X' || letter === 'Z') closedByStop = before?.find((s) => s.open)?.paragraph;
             world.apply(letter);
             const now = world.page();
             steps += 1;
@@ -31,7 +34,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
             }
             for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
-            const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted, world.mine_ids()), ...approvals(now, path.slice(0, step + 1)), ...sends(now, path.slice(0, step + 1))]
+            const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted, world.mine_ids()), ...approvals(now, path.slice(0, step + 1)), ...sends(now, path.slice(0, step + 1)), ...closeReason(now, closedByStop)]
               // A rewind is the one way what appeared may go (§三 7): what came after the rewound message.
               .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
             for (const f of found.map((f) => (letter === 'H' && CHANGES.test(f.rule) ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
