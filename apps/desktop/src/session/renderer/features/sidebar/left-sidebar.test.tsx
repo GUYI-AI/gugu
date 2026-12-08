@@ -36,7 +36,10 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSetti
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { splitKeys: ['chat:group-1', 'session:session-1'] } }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ retiredAssistant: assistant.get() }) }));
-vi.mock('@/lib/sidebarChatsBridge', () => ({ publishSidebarChatView: ports.publishView }));
+vi.mock('@/lib/sidebarChatsBridge', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/sidebarChatsBridge')>(),
+  publishSidebarChatView: ports.publishView,
+}));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: (id?: string) => id === 'session-1' ? 'session-chat-1' : null }));
 vi.mock('./inner-sidebar', () => ({
   innerSidebarChat: { get: () => ({ chatId: 'group-1' }) },
