@@ -5,6 +5,7 @@ import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/grow
 import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
+import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
@@ -20,12 +21,14 @@ import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
 import { AgentHarnessIcon } from '../AgentHarnessIdentity'
+import { Avatar } from '../Avatar'
 import { useShownAgentContactStatus } from '../contactAgentTone'
-import { Marked } from '../contacts/ContactSearch'
+import { Marked, SelectionCheckbox } from '../contacts/ContactSearch'
 import { ContactsAzIndex } from '../contacts/ContactsLetterPicker'
 import { Button } from '../ui/Button'
-import { ChatPickOption, ChatPickPanel } from '../chat/ChatPickSheet'
-import { personPickRow } from '../chat/forwardMessageUtils'
+import { IconButton } from '../ui/IconButton'
+import { ListRow } from '../ui/ListRow'
+import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
 import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
@@ -59,9 +62,8 @@ type MemberPickerProps = PickerSelection & {
   agentNote?: (id: string) => ReactNode | undefined
   busy?: boolean
   busyLabel?: string
-  /** 提交后的错误 / 说明,画在确认按钮上方。 */
-  error?: string | null
-  notice?: string | null
+  /** 提交后的说明 / 错误,画在确认按钮上方。 */
+  footer?: ReactNode
   /** 选人之外的动作:桌面在确认按钮左边,手机在标题下。确认按钮手机在底栏,标题整行不让。 */
   actions?: ReactNode
   /** 一个可选的人都没有时(通讯录已读到、没在搜、没选人)画的主体;给了它,选人区和确认按钮就收起。 */
@@ -73,7 +75,7 @@ type MemberPickerProps = PickerSelection & {
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy, busyLabel, error, notice, actions, empty, onBack, besideConfirm, underlineMobileSources }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, besideConfirm, underlineMobileSources = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -127,9 +129,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
-  const ready = !loadingContacts && contactsStatus === 'ready'
-  const actionLabel = () => busy && busyLabel ? busyLabel : confirmLabel(selected.length)
-  const canSubmit = () => !busy && ready && selected.length > 0 && !selectionUnavailable
+  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !selectionUnavailable
   const readRows = () => {
     const source = sources.find(source => source.key === chosenSource)
       ?? sources.find(source => source.entries.length && !(source.kind === 'people' && peopleDenied))
@@ -206,6 +206,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
         picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
     ]} />
+  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()} className={mobile ? 'flex-1' : undefined}>
+    {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
+  </Button>
 
   // @@@growing-list: the candidates mount around the visible part of the list; a letter's head stays stuck at the top.
   const lines: ({ kind: 'head'; letter: string } | { kind: 'option'; index: number })[] = []
@@ -244,8 +247,10 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       }}
     />
   )
-  const showEmpty = empty != null && ready && !query && selected.length === 0
-    && sources.every(s => s.entries.length === 0)
+  const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
+  const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
+    && sources.every(s => s.entries.length === 0))()
 
   const renderRows = () => {
     if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
@@ -253,57 +258,60 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list
   }
-  const rows = <>
-    {projects.length > 0 ? (
-      <div role="radiogroup" className="flex shrink-0 flex-wrap gap-2 !px-3 !pt-2">
-        {[{ name: null, count: source.entries.length }, ...projects].map((p) => (
-          <Button key={p.name ?? ''} variant="option" size="sm" role="radio" aria-checked={project === p.name} onClick={() => { setProject(p.name); setActive(0) }} className="!rounded-[var(--radius-capsule)]">
-            {p.name ?? t('memberPicker.allProjects')} <span className="tabular-nums text-[var(--muted-fg)]">{p.count}</span>
-          </Button>
-        ))}
+  const pickerBody = () => (
+    showEmpty ? <div className="flex min-h-0 flex-1 items-center justify-center !p-6">{empty}</div> : <>
+      {mobile && actions ? <div className="flex shrink-0 !px-3 !pb-2">{actions}</div> : null}
+      <div className={mobile ? '!px-3 !pb-2' : '!px-5 !pb-2'}>
+        <SearchField value={query} onChange={(event) => changeQuery(event.target.value)} onKeyDown={onSearchKeyDown} placeholder={t('createGroup.searchPlaceholder')}
+          clearLabel={t('friendSearch.clearSearch')} onClear={() => changeQuery('')} autoFocus={!mobile}
+          role="combobox" aria-expanded aria-controls="member-picker-list" aria-activedescendant={visibleRows[activeIndex] ? `member-option-${visibleRows[activeIndex].entry.contact.id}` : undefined} />
       </div>
-    ) : null}
-    <div ref={setListEl} data-growing-list="" id="member-picker-list" role="listbox" aria-multiselectable="true" className={cn('min-h-0 flex-1 overflow-y-auto !px-2 !pb-3', letters && !mobile && '!pr-6')}>
-      {renderRows()}
-    </div>
-    {letters ? <ContactsAzIndex mobile={mobile} present={new Set(visibleRows.map((row) => getPinyinInitial(displayName(row.entry.contact))))} onPick={(letter) => {
-      const line = lines.findIndex(one => one.kind === 'head' && one.letter === letter)
-      if (line >= 0) lineWindowRef.current?.scrollToIndex(line, { align: 'start' })
-    }} /> : null}
-  </>
-  const chips = selected.flatMap((id) => {
-    const contact = entryOf.get(id)?.contact
-    return contact ? [personPickRow({ id, name: displayName(contact), avatar: contact.avatar, isAgent: contact.type === 'agent' })] : []
-  })
-  const unavailable = ready && selectionUnavailable ? t('memberPicker.selectionUnavailable') : null
+      {selected.length > 0 ? (
+        <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
+          {selected.map((id) => { const contact = entryOf.get(id)?.contact; if (!contact) return null; return (
+            <Button key={id} variant="secondary" size="sm" onClick={() => toggle(id)} aria-label={t('createGroup.removeMember', { name: displayName(contact) })} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
+              <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="xs" isAgent={contact.type === 'agent'} />
+              <span className="max-w-[160px] truncate">{displayName(contact)}</span><X size={12} />
+            </Button>
+          ) })}
+        </div>
+      ) : null}
+      {mobile ? sourceControls() : null}
+      <div className={cn('flex min-h-0 flex-1', !(mobile && underlineMobileSources) && 'border-t border-[var(--border-subtle)]')}>
+        {!mobile ? sourceControls() : null}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {projects.length > 0 ? (
+            <div role="radiogroup" className="flex shrink-0 flex-wrap gap-2 !px-3 !pt-2">
+              {[{ name: null, count: source.entries.length }, ...projects].map((p) => (
+                <Button key={p.name ?? ''} variant="option" size="sm" role="radio" aria-checked={project === p.name} onClick={() => { setProject(p.name); setActive(0) }} className="!rounded-[var(--radius-capsule)]">
+                  {p.name ?? t('memberPicker.allProjects')} <span className="tabular-nums text-[var(--muted-fg)]">{p.count}</span>
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <div ref={setListEl} data-growing-list="" id="member-picker-list" role="listbox" aria-multiselectable="true" className={cn('min-h-0 flex-1 overflow-y-auto !px-2 !pb-3', letters && !mobile && '!pr-6')}>
+            {renderRows()}
+          </div>
+          {letters ? <ContactsAzIndex mobile={mobile} present={new Set(visibleRows.map((row) => getPinyinInitial(displayName(row.entry.contact))))} onPick={(letter) => {
+            const line = lines.findIndex(one => one.kind === 'head' && one.letter === letter)
+            if (line >= 0) lineWindowRef.current?.scrollToIndex(line, { align: 'start' })
+          }} /> : null}
+        </div>
+      </div>
+      {!loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
+      </>
+  )
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
-      <ChatPickPanel
-        title={title}
-        onClose={onClose}
-        testId="member-picker"
-        rows={[]}
-        selected={new Set(selected)}
-        onToggle={toggle}
-        query={query}
-        onQuery={changeQuery}
-        placeholder={t('createGroup.searchPlaceholder')}
-        empty=""
-        searchProps={{ onKeyDown: onSearchKeyDown, clearLabel: t('friendSearch.clearSearch'), role: 'combobox', 'aria-expanded': true, 'aria-controls': 'member-picker-list',
-          'aria-activedescendant': visibleRows[activeIndex] ? `member-option-${visibleRows[activeIndex].entry.contact.id}` : undefined }}
-        chips={chips}
-        sources={sourceControls()}
-        list={rows}
-        blank={showEmpty ? empty : undefined}
-        onBack={onBack ? () => onBack(selected) : undefined}
-        actions={actions}
-        besideAction={besideConfirm}
-        actionLabel={actionLabel()}
-        actionDisabled={!canSubmit()}
-        onAction={() => void confirm()}
-        error={error ?? unavailable}
-        notice={notice}
-      />
+      <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+        {backButton ?? (mobile ? closeButton : null)}
+        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{title}</h3>
+        {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
+      </div>
+      {pickerBody()}
+      {footer}
+      {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{besideConfirm}{confirmButton()}</div>
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
     </div>
   )
 }
@@ -341,24 +349,25 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
     </span>
   ) : null
   return (
-    <ChatPickOption
-      row={{
-        id: contact.id,
-        name: nameText,
-        avatar: { name: contact.display_name, avatarUrl: contact.avatar, seed: contact.id, isAgent },
-        badge: mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>,
-        trailing: mobile || !where ? time : `${where}${metadataSeparator()}${time}`,
-        hint: mobile ? <>{where ? `${where} ` : ''}{faint}</> : undefined,
-      }}
-      checked={checked}
-      mobile={mobile}
+    <ListRow
+      role="option"
       id={`member-option-${contact.id}`}
       data-contact-option={contact.id}
       data-option-index={index}
+      aria-selected={checked}
       aria-disabled={locked || undefined}
       tabIndex={active ? 0 : -1}
       selected={active && !mobile}
+      mobile={mobile}
       className={cn(locked && 'opacity-60')}
+      leading={<>
+        <SelectionCheckbox checked={checked} />
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={isAgent} />
+      </>}
+      title={nameText}
+      accessory={mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
+      meta={mobile || !where ? time : `${where}${metadataSeparator()}${time}`}
+      subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : undefined}
       onClick={onToggle}
       onKeyDown={onKeyDown}
     />

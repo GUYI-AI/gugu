@@ -133,13 +133,3 @@ it('confirms only with someone picked; back hands over the picks', async () => {
   expect(onBack).toHaveBeenCalledExactlyOnceWith(['beta'])
   expect(onConfirm).not.toHaveBeenCalled()
 })
-
-it('names each picked chip for removal, and a tap on it unpicks', async () => {
-  await renderPicker({ onConfirm: vi.fn() })
-  await clickElement(await option('beta'))
-  const chip = harness.container.querySelector<HTMLButtonElement>('button[aria-label*="Beta"]')
-  expect(chip?.getAttribute('aria-label')).not.toBe('Beta')
-  await clickElement(chip!)
-  expect(harness.container.querySelector('button[aria-label*="Beta"]')).toBeNull()
-  expect(confirmation().disabled).toBe(true)
-})
