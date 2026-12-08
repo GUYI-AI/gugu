@@ -59,7 +59,7 @@ export type AppHostAction =
   | { kind: 'setTabDirty'; tabId: string; dirty: boolean; webContentsId: number }
   | { kind: 'openBrowserTab'; url: string }
   /**
-   * `files.openTerminal` (API 78): a terminal in a group's folder, beside the folder page, in its chat's strip. `chatId` the
+   * `files.openTerminal` (API 79): a terminal in a group's folder, beside the folder page, in its chat's strip. `chatId` the
    * group the folder is mounted on (the page's own chat), `deviceId` the machine that has it (null: this computer).
    */
   | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
@@ -126,7 +126,7 @@ export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
 export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
 
 /**
- * `files.terminalOffer` (API 78): main asks the window whether a group folder on `{ deviceId }` (null: this computer) can open a
+ * `files.terminalOffer` (API 79): main asks the window whether a group folder on `{ deviceId }` (null: this computer) can open a
  * terminal now → `FolderTerminalOffer`.
  */
 export const APP_FOLDER_TERMINAL_OFFER_METHOD = 'extensions.folderTerminalOffer';

@@ -1,6 +1,7 @@
 import { chatPageOrigin } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { directToolsUnavailableText, remoteToolReach, remoteWorkspaceTools } from '@renderer/features/remote-hosts/workspace/remote-workspace-routing';
+import { machineReachLabel } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
+import { directToolsUnavailableText, remoteWorkspaceTools } from '@renderer/features/remote-hosts/workspace/remote-workspace-routing';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { FolderTerminalOffer } from '@shared/extensions/host-actions';
@@ -8,15 +9,15 @@ import { chatFolderTerminals, type FolderTerminalPlace } from './folder-terminal
 
 /**
  * Whether the group folder page offers 「在此目录开终端」 for a folder on `deviceId` (null: this computer). Not at all while
- * the terminal switch (设置 → 通用 → 终端) is off, as every terminal entry; for another machine, the same reach a session's
- * terminal there has (`remoteWorkspaceTools`) and, when it has none, the same reason said.
+ * the terminal switch (设置 → 通用 → 终端) is off, as every terminal entry; for another machine, the same reading a session's
+ * workspace there gets (`machineReachLabel`, then `remoteWorkspaceTools`) and, when it cannot, the same reason said.
  */
 export async function folderTerminalOffer(deviceId: string | null): Promise<FolderTerminalOffer> {
   if ((await fetchAppSettingValue('terminal')).enabled !== true) return null;
   if (!deviceId) return { ok: true };
+  const unreachable = machineReachLabel(deviceId);
+  if (unreachable) return { ok: false, reason: unreachable };
   const device = remoteHostsStore.device(deviceId) ?? null;
-  const reach = remoteToolReach(device, Date.now(), translateSessionMessage);
-  if (!reach.ok) return { ok: false, reason: reach.label };
   if (!remoteWorkspaceTools(device).includes('terminal')) return { ok: false, reason: directToolsUnavailableText(device, translateSessionMessage) };
   return { ok: true };
 }

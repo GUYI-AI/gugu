@@ -3,7 +3,6 @@ import type {
   TrelloChecklist,
   TrelloCommentAction,
 } from '../../../integrations/impl/trello/types';
-import { formatTrelloDate } from './mapper';
 
 export function formatTrelloContext(card: TrelloCardWithContext): string | undefined {
   const sections = [formatChecklists(card.checklists), formatComments(card.actions)].filter(
@@ -32,7 +31,7 @@ function formatComments(actions: TrelloCommentAction[] | undefined): string | un
   return comments
     .map((action) => {
       const author = action.memberCreator?.fullName ?? action.memberCreator?.username ?? 'Unknown';
-      return `**${author}** (${formatTrelloDate(action.date) ?? ''}):\n${action.data.text}`;
+      return `**${author}** (${action.date ?? ''}):\n${action.data.text}`;
     })
     .join('\n\n');
 }

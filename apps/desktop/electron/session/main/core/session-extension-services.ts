@@ -141,6 +141,7 @@ export async function sessionActions() {
     get openSessionFileForApp() { return actions.openSessionFileForApp; },
     get revealAppTabInSession() { return actions.revealAppTabInSession; },
     get openSessionBrowserPane() { return actions.openSessionBrowserPane; },
+    get closeSessionBrowserPane() { return actions.closeSessionBrowserPane; },
     get showSessionAppPageOnDesktop() { return actions.showSessionAppPageOnDesktop; },
   };
 }

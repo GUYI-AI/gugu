@@ -18,6 +18,8 @@ import {
   sessionOpenAppInPaneResultChannel,
   sessionOpenFileInPaneChannel,
   sessionOpenFileInPaneResultChannel,
+  sessionManageTabsChannel,
+  sessionManageTabsResultChannel,
 } from '@shared/events/appEvents';
 import { recordSessionOutput } from '../session-outputs';
 import {
@@ -228,7 +230,7 @@ export async function openSessionBrowserPane(
       sessionId: target.sessionId,
       url: normalized,
       intent: 'pinned',
-      acquire: { browserId, createIfMissing: url !== undefined, deadline: Date.now() + 9_000, mapped: true },
+      acquire: { browserId, createIfMissing: url !== undefined, deadline: Date.now() + 9_000 },
     });
   }, signal).catch((error: unknown) => {
     if (acquisitionId) events.emit(sessionCancelBrowserAcquireChannel, { requestId: acquisitionId });
@@ -238,6 +240,13 @@ export async function openSessionBrowserPane(
   // 空白页不是产出(会话还没有页签时先开的那一页);只记这一次新开出来的页。
   if (ack.created && normalized !== 'about:blank') await recordSessionOutput(target.sessionId, { kind: 'page', url: normalized });
   return ack.browserId;
+}
+
+/** Close the browser tab holding this page: an App closing the page it was lent (Browser Use's `browser_close`). */
+export async function closeSessionBrowserPane(target: { projectId: string; sessionId: string }, browserId: string, signal?: AbortSignal): Promise<void> {
+  await requestPaneOpen(sessionManageTabsResultChannel, 'browser page', (requestId) => {
+    events.emit(sessionManageTabsChannel, { requestId, projectId: target.projectId, sessionId: target.sessionId, browserId });
+  }, signal);
 }
 
 /**

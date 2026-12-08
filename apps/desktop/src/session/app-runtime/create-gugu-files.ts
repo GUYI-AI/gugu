@@ -194,7 +194,7 @@ export function filesApi(
       })) } : {}),
     ...(host.appFiles.reveal ? { reveal: (file: unknown) => withRef(file, (ref) => host.appFiles.reveal!({ ref })) } : {}),
     ...(host.appFiles.openIn ? { openInApps: () => host.appFiles.openInApps!({}), openIn: (file: unknown, app: string) => withRef(file, (ref) => host.appFiles.openIn!({ ref, app })) } : {}),
-    // API 78: a terminal in one of the chat's group folders, named by its workspace (`ctx.chat.folders[].workspace`).
+    // API 79: a terminal in one of the chat's group folders, named by its workspace (`ctx.chat.folders[].workspace`).
     ...(host.appFiles.openTerminal ? {
       terminalOffer: (place: { workspace: string }) => host.appFiles.terminalOffer!({ workspace: place.workspace }),
       openTerminal: (place: { workspace: string }) => host.appFiles.openTerminal!({ workspace: place.workspace }),

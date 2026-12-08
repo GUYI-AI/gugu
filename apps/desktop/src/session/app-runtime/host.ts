@@ -92,7 +92,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     reveal?(args: { ref: AppFileRef }): Promise<void>;
     openInApps?(args: Record<string, never>): Promise<Array<{ id: string; label: string }>>;
     openIn?(args: { ref: AppFileRef; app: string }): Promise<void>;
-    /** API 78 「在此目录开终端」: a group folder of the page's chat (`ctx.chat.folders[].workspace`). */
+    /** API 79 「在此目录开终端」: a group folder of the page's chat (`ctx.chat.folders[].workspace`). */
     terminalOffer?(args: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
     openTerminal?(args: { workspace: string }): Promise<void>;
     /** 「设为临时 / 一直保留」: the cloud copy of a chat file this person uploaded, cleared after their temporary period or kept. */

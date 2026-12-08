@@ -2181,7 +2181,7 @@ async function dispatchFilePresentation(
 }
 
 /**
- * 「在此目录开终端」 (API 78): one of the page's group's folders, as its context lists them (`readChatMembers`: the person's own
+ * 「在此目录开终端」 (API 79): one of the page's group's folders, as its context lists them (`readChatMembers`: the person's own
  * mounts, each said on this computer or not) — the machine that has it then checks it is that group's folder there.
  */
 function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
@@ -2371,7 +2371,7 @@ const surfaceDispatchHandlers = {
   },
   async taskPageRelease(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
-    return appTaskPages.release(caller, args.id);
+    return appTaskPages.release(caller, args.id, args.close ?? false);
   },
   async taskPageMount(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');

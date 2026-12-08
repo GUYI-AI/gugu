@@ -559,7 +559,7 @@ const STRINGS = {
 }
 
 const state = {
-  /** 「在此文件夹开终端」 (API 78): what the host said for each group folder, by its workspace; absent = not offered. */
+  /** 「在此文件夹开终端」 (API 79): what the host said for each group folder, by its workspace; absent = not offered. */
   terminalOffers: new Map(),
   /** Files edited whole and not shown now, by id, each as `state.current` holds one: see `leaveCurrent`. */
   parked: new Map(),
@@ -2563,7 +2563,7 @@ const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
 // A working copy's own folder is named `.` there (files.openIn).
 const folderOpenIn = (workspace) => openInItems({ workspace, id: '.' })
 
-// 「在此文件夹开终端」 (API 78): a group's folder only — a session's working copy has its own terminals in its page — on
+// 「在此文件夹开终端」 (API 79): a group's folder only — a session's working copy has its own terminals in its page — on
 // whichever of the person's machines has it, as the host says (null: not offered, the terminal switch is off). Asked again
 // with each context, as the programs are: the switch and a machine's link change.
 function hearTerminalOffers() {

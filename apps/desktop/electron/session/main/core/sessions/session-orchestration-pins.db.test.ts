@@ -253,7 +253,7 @@ describe('openTaskBrowserPane', () => {
     await expect(openSessionBrowserPane(target, 'https://example.com/page')).resolves.toBe('browser-1');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, {
       requestId: expect.any(String), projectId: 'project-1', sessionId: 'target', url: 'https://example.com/page', intent: 'pinned',
-      acquire: { browserId: undefined, createIfMissing: true, deadline: expect.any(Number), mapped: true },
+      acquire: { browserId: undefined, createIfMissing: true, deadline: expect.any(Number) },
     });
     expect(await sessionOutputs('target')).toEqual([{ kind: 'page', url: 'https://example.com/page' }]);
   });

@@ -221,10 +221,12 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
 // 77: `getContext().layout.cover`, the edges of the page the host draws its own controls over (a chat workspace's full
 // view: its exit in the top-right corner, the conversation's composer along the bottom). An older host sends none.
-// 78 (folder-terminals): `files.terminalOffer({ workspace })` says whether a group folder (`ctx.chat.folders[].workspace`)
+// 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
+// on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
+// 79 (folder-terminals): `files.terminalOffer({ workspace })` says whether a group folder (`ctx.chat.folders[].workspace`)
 // can open a terminal now — null: not offered (the terminal switch is off), `{ ok: false, reason }` when its machine cannot —
 // and `files.openTerminal({ workspace })` opens one beside the page, on that machine. An older host has neither.
-export const EXTENSION_API_VERSION = 78;
+export const EXTENSION_API_VERSION = 79;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -1121,7 +1123,7 @@ export const BRIDGE_VERBS = {
   filesOpenInApps: { needs: 'files:read', only: 'page' },
   filesOpenIn: { needs: 'files:read', gesture: true, only: 'page' },
   /**
-   * 「在此目录开终端」 (API 78): whether one of the page's group's folders can open a terminal now, and opening one beside the
+   * 「在此目录开终端」 (API 79): whether one of the page's group's folders can open a terminal now, and opening one beside the
    * page — on the machine that has the folder, shown only to this person.
    */
   filesTerminalOffer: { needs: 'files:read', only: 'page' },

@@ -1282,19 +1282,25 @@ function useInitialSessionFastMode({
   fastModeDraft: boolean;
   customFastSupported: ReturnType<typeof initialSessionModelSelection>['customFastSupported'];
 }) {
-  const targetFastCatalog = useTargetModelCatalog(
-    !selectedCustom && !unattended && !platformModel && agentOffersFastMode(capabilities) ? providerId : null,
+  // The default catalog's Fast option and thinking levels are facts about the model it was read on (`selected`): another
+  // own model gets its own read, for Fast and for the levels the harness reports for it.
+  const fastWanted = !unattended && agentOffersFastMode(capabilities);
+  const levelsWanted = harnessCatalogState.kind === 'ready' && harnessCatalogState.efforts.length > 0;
+  const targetCatalog = useTargetModelCatalog(
+    !selectedCustom && !platformModel && (fastWanted || levelsWanted) ? providerId : null,
     sessionpageSurface,
     harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null,
   );
   return {
-    fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetFastCatalog ?? harnessCatalogState }),
+    fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetCatalog ?? harnessCatalogState }),
     tokenMultiplier: fastTokenMultiplier(capabilities, customFastSupported !== undefined),
+    targetCatalog,
   };
 }
 
 function initialSessionEffortOptions({
   harnessCatalogState,
+  targetCatalog,
   capabilities,
   staticModelsCapability,
   platformCatalog,
@@ -1306,6 +1312,8 @@ function initialSessionEffortOptions({
   setEffortOverrides,
 }: {
   harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
+  /** The chosen own model's own read, when it is not the default catalog's `selected`. */
+  targetCatalog: ReturnType<typeof useHarnessModelCatalog>['state'] | undefined;
   capabilities: AgentCapabilities | null | undefined;
   staticModelsCapability: ReturnType<typeof useInitialSessionHarnessCatalog>['staticModelsCapability'];
   platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
@@ -1319,7 +1327,8 @@ function initialSessionEffortOptions({
   // 活目录 → 插件声明 → 静态表三级合成,与手机新建页共用同一个 resolveCreateEfforts(shared),
   // ❌ 别在这里再展开一遍那三步 —— 两处各写一份就会漂。
   const effortsFor = (targetModel: string | null, targetPlatform: string | null) => resolveComposerTargetEfforts({
-    state: harnessCatalogState,
+    state: targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel)
+      ? targetCatalog : harnessCatalogState,
     effortCapability: capabilities?.effort,
     staticModelsCapability,
     model: targetModel,
@@ -1731,12 +1740,12 @@ export function useInitialSessionState(
   const { model, selectedCustom, customFeatures, customFastSupported, runtimeModel } = initialSessionModelSelection({
     platformModel, customSelection, modelOverride, modelOptions, resolvedDefaultModel, customReading, agents, providerId,
   });
-  const { fastMode, tokenMultiplier } = useInitialSessionFastMode({
+  const { fastMode, tokenMultiplier, targetCatalog } = useInitialSessionFastMode({
     selectedCustom, unattended, platformModel, capabilities, providerId, sessionpageSurface,
     harnessCatalogState, runtimeModel, model, fastModeDraft, customFastSupported,
   });
   const { effortsFor, modelEfforts, writeEffort, effortKey } = initialSessionEffortOptions({
-    harnessCatalogState, capabilities, staticModelsCapability, platformCatalog, customReading,
+    harnessCatalogState, targetCatalog, capabilities, staticModelsCapability, platformCatalog, customReading,
     sessionpageSurface, model, platformModel, providerId, setEffortOverrides,
   });
   const { effort, pickedEffort } = initialSessionEffortSelection({
