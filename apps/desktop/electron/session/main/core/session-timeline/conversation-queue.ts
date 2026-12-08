@@ -58,6 +58,12 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   return true;
 }
 
+/** The person's own waiting message goes now: first in the queue, and a working turn ends so it opens the next one. */
+export async function sendNowEndingTurn(sessionId: string, messageId: string): Promise<void> {
+  sessionLife().reviseQueued(sessionId, { kind: 'insert', messageId });
+  await cancelWorkingTurn(sessionId);
+}
+
 /** Send now on an agent that takes nothing mid-reply: its turn ends, and the inserted message goes at that idle. */
 async function cancelWorkingTurn(sessionId: string): Promise<void> {
   if (!(await readAcpSessionState(sessionId))?.isGenerating) return;

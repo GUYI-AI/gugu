@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQu
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.client }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => mocks.life }));
-import { changeConversationQueue } from './conversation-queue';
+import { changeConversationQueue, sendNowEndingTurn } from './conversation-queue';
 
 const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hiddenContext: 'retained context', attachments: [], createdAt: 1, updatedAt: 1 });
 beforeEach(() => {
@@ -81,4 +81,14 @@ describe('messages waiting in the host queue', () => {
     await expect(changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: true })).rejects.toThrow('already went');
     await expect(changeConversationQueue('s', { kind: 'reorder', ids: ['h1', 'a'] })).rejects.toThrow('queue changed');
   });
+});
+
+it("a denial's note goes first and ends a working turn; on an idle agent nothing is stopped", async () => {
+  await sendNowEndingTurn('s', 'n1');
+  expect(mocks.life.reviseQueued).toHaveBeenCalledWith('s', { kind: 'insert', messageId: 'n1' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+  vi.clearAllMocks();
+  mocks.read.mockResolvedValue({ isGenerating: false, queuedPrompts: [] });
+  await sendNowEndingTurn('s', 'n2');
+  expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
 });

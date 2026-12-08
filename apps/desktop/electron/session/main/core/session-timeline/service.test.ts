@@ -214,6 +214,8 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
 // ❌ 不用 importOriginal:真 write-bridge 会把 ACP 运行时宿主(electron app-scope)一起拉起来,
 // 而这一组用例问的是服务层的账,不是写侧的实现。桩里自带同一个错误类型,`instanceof` 仍然成立
 // (被测模块和用例拿到的是同一个被 mock 的模块对象)。
+const sendNow = vi.hoisted(() => vi.fn(async (_sessionId: string, _messageId: string) => {}));
+vi.mock('./conversation-queue', () => ({ sendNowEndingTurn: sendNow }));
 vi.mock('./write-bridge', () => {
   class SessionWriteError extends Error {
     readonly code: string;
@@ -1056,7 +1058,7 @@ describe('session timeline service', () => {
     expect(answeredAsks.get('conv-1')).toMatchObject({ itemId: 'req-1', optionId: 'allow-once', resolvedBy: 'phone' });
   });
 
-  it('a refusal with words: the note is kept on the settlement and reaches the agent as the next message, after the decision', async () => {
+  it('a refusal with words: the refusal lands, then the note is queued and sent now, ending the turn so it opens the next', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);
     state.deliverText.mockResolvedValue({ accepted: 'started' });
@@ -1066,8 +1068,12 @@ describe('session timeline service', () => {
     expect(result).toMatchObject({ ok: true, value: { accepted: true, settlement: { optionId: 'reject-once', note: 'use the staging db' } } });
     expect(state.deliverPermission).toHaveBeenCalledTimes(1);
     expect(state.deliverText).toHaveBeenCalledTimes(1);
-    expect(state.deliverText.mock.calls[0]?.[1]).toMatchObject({ text: 'use the staging db' });
+    const sent = state.deliverText.mock.calls[0]?.[1];
+    expect(sent).toMatchObject({ text: 'use the staging db' });
+    expect(sent).not.toHaveProperty('steerIfBusy');
+    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId);
     expect(state.deliverPermission.mock.invocationCallOrder[0]).toBeLessThan(state.deliverText.mock.invocationCallOrder[0]!);
+    expect(state.deliverText.mock.invocationCallOrder[0]).toBeLessThan(sendNow.mock.invocationCallOrder[0]!);
   });
 
   it('投递失败时把结算放回去，并把 provider 的 code 原样带出来', async () => {

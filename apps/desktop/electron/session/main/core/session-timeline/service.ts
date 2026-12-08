@@ -927,12 +927,15 @@ export async function respond(
   if (result.ok && result.value.accepted) {
     recordAnsweredAsk(row.id, answeredAskOf(result.value.settlement));
     events.emit(sessionChangedChannel, { sessionId: row.id, projectId: row.projectId, changes: { lastAnswered: true } });
-    // 「拒绝并发送」: the words reach the agent as the next message, sent once the decision has landed (outside the
-    // session lock `respondOn` holds). No harness here takes a denial reason with the decision itself.
+    // 「拒绝并发送」, all here on the host whichever page answered (it may close at once): the refusal has landed, then
+    // the note goes as the person's "send now" does — first in the queue, the working turn ended, so it opens the next
+    // turn. Every harness the same way; only the first settlement of a request gets here.
     const note = result.value.settlement.note;
     if (note) {
-      const sent = await send({ conversationId: row.id, text: note, steerIfBusy: true });
+      const messageId = crypto.randomUUID();
+      const sent = await send({ conversationId: row.id, text: note, clientMessageId: messageId });
       if (!sent.ok) return fail('note_not_sent', sent.error.message);
+      await (await import('./conversation-queue')).sendNowEndingTurn(row.id, messageId);
     }
   }
   return result;
