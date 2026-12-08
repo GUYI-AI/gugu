@@ -10,12 +10,12 @@ import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/libr
 import { useMemo, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { RefreshCw, Globe, Plus, ChevronRight } from '@/lib/icons';
-import { useReplica, valueOf } from '@/lib/replica';
+import { useReplica, useReplicas, valueOf } from '@/lib/replica';
 import { Button } from '@renderer/lib/ui/button';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useAgents } from '@renderer/lib/stores/use-agents';
-import { refreshModelSubscriptions, subscriptionPlan, useSubscriptionPlan, errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
+import { connectionDetails, refreshModelSubscriptions, subscriptionPlan, useSubscriptionPlan, errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
@@ -72,6 +72,10 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
   const accountAgents = agents?.filter(agent => agent.id === 'claude' || agent.id === 'codex' || agent.id === 'antigravity') ?? [];
   const planAgents = agents?.filter(agent => agent.id !== 'claude' && agent.id !== 'codex' && agent.id !== 'antigravity' &&
     agent.capabilities.subscription && agent.reading === 'installed') ?? [];
+  // Sign-in probes run one at a time (the agent-config runtime). The plan rows below draw nothing until an agent turns out to
+  // be on a subscription, so their probes wait until the account rows, which show a placeholder meanwhile, have their reading.
+  const accountReadings = useReplicas(connectionDetails, accountAgents.map(agent => [machine, agent.id, 'native'] as [string | null, string, string]));
+  const accountsRead = accountReadings.every(reading => reading.state !== 'unknown');
   const [userEdit, setEditing] = useState<CustomModelConnection | NewModel | null>(null);
   const [editingModel, setEditingModel] = useState<string | undefined>(undefined);
   const editModel = (connection: CustomModelConnection, modelId?: string) => {
@@ -142,7 +146,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       {group === 'coding-plan' && accountAgents.sort((a, b) => Number(a.id === 'claude') - Number(b.id === 'claude')).map(agent => (
         <SubscriptionConnections key={agent.id} agent={agent} machine={machine} modelRows />
       ))}
-      {group === 'coding-plan' && planAgents.map(agent => <DetectedCodingPlan key={agent.id} agent={agent} machine={machine} />)}
+      {group === 'coding-plan' && planAgents.map(agent => <DetectedCodingPlan key={agent.id} agent={agent} machine={machine} enabled={accountsRead} />)}
       {group === 'custom' && providedModels}
       {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={errorText(reading.error)} control={<Button onClick={refresh}>{translate('common.retry')}</Button>} /> : null)
         : reading.state === 'unknown' ? <SettingsRow control={<Unknown className="w-32" />} /> : <>
@@ -182,9 +186,9 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
   </>;
 });
 
-const DetectedCodingPlan = observer(function DetectedCodingPlan({ agent, machine }: { agent: AgentPayload; machine: string | null }) {
+const DetectedCodingPlan = observer(function DetectedCodingPlan({ agent, machine, enabled }: { agent: AgentPayload; machine: string | null; enabled: boolean }) {
   const { translate } = useSessionMessages();
-  const plan = valueOf(useSubscriptionPlan(machine, agent.id));
+  const plan = valueOf(useSubscriptionPlan(machine, agent.id, enabled));
   if (plan?.payer !== 'subscription') return null;
   return <SettingsRow data-coding-provider={agent.id} leading={<AppIcon id={agent.id} size={20} />}
     title={planLabel(plan, translate) ?? translate('subscriptions.payer.subscription')}
