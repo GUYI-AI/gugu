@@ -118,7 +118,9 @@ export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean;
   /** The answer is long enough to be folded (「展开全文」): for the reader's fold across the hand-over. */
   longAnswer?: boolean;
   /** Replay only: the answer to an approval drawn as my message (the spec's look, with the message component dev has). */
-  approvalReplyAsMessage?: boolean };
+  approvalReplyAsMessage?: boolean;
+  /** When the turn fails, the host drops a row it had accepted (it counts it consumed): what the page then has of it. */
+  hostDropsAcceptedOnFailure?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -292,7 +294,7 @@ export class World {
       ...[...this.deliveries].flatMap(([n, row]) => (row === 'queued' ? [{ seq: n, messageId: `msg:0000000${n}-0000-4000-8000-00000000000${n}`, preview: `question ${n}`, text: envelope(n),
         kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.sentAt + n }] : [])),
       // My message once the host has it: being handed to the agent, or failed (resendable in place).
-      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'accepted' || this.mine === 'failed' ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
+      ...(this.mine === 'queued' || this.mine === 'host' || this.mine === 'failed' || (this.mine === 'accepted' && !(this.variant.hostDropsAcceptedOnFailure && this.ending === 'turn_failed')) ? this.mine_ids().map((id, i) => ({ seq: 10 + i, messageId: id, preview: WORDS[id], text: WORDS[id], kind: 'ordinary',
         // Queued while the agent works: waiting to be sent, in the queue above the composer (`waits`), not in the conversation.
         state: this.mine === 'failed' ? 'failed' : this.mine === 'queued' ? 'queued' : this.mine === 'accepted' ? 'accepted' : 'dispatching',
         ...(this.mine === 'queued' ? { waits: true } : this.variant.queued ? {} : { inserted: true }),
@@ -537,7 +539,7 @@ export const FAMILIES: Family[] = [{
   lanes: [['T', 'W', 'w', 'Z'], ['S', 'I']],
   tail: ['H'],
   legal: (path) => path.indexOf('I') < path.indexOf('Z'),
-  variants: BOTH,
+  variants: [...BOTH, ...BOTH.map((v) => ({ ...v, hostDropsAcceptedOnFailure: true }))],
 }, {
   name: 'rewind to before my message',
   lanes: [['T', 'W', 'w', 'E'], ['S', 'R', 'M']],
