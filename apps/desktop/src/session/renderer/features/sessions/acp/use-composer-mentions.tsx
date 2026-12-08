@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, type RefObject } from 'react';
 import { useObserver } from 'mobx-react-lite';
-import { GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
+import { GUGU_CLIENT_COMMAND_MCP, GUGU_CLIENT_COMMAND_PLAN } from '@gugu/session-core/acp/commands';
 import type { CommandItem, ContextMentionProvider, MentionItem, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { useConnectedIssueProviders } from '@renderer/features/integrations/use-connected-issue-providers';
@@ -35,8 +35,8 @@ type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type PromptLibrary = ReturnType<typeof usePromptLibrary>;
 
 /** `/mcp` 这条自有命令的匹配 —— 与 agent 命令同一口径:空查询全列,否则按名字包含。 */
-function commandMatchesClientQuery(normalized: string): boolean {
-  return normalized.length === 0 || 'mcp'.includes(normalized);
+function commandMatchesClientQuery(name: string, normalized: string): boolean {
+  return normalized.length === 0 || name.includes(normalized);
 }
 const ISSUE_SEARCH_MIN_LENGTH = 2;
 const ISSUE_SEARCH_LIMIT = 20;
@@ -274,7 +274,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
 }
 
 /** What the session composer offers after `/`: the agent's commands, the person's and Apps' prompts, and `/mcp`. */
-export function useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog }: {
+export function useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, planOffered }: {
   store: AcpChatStore;
   promptLibrary: PromptLibrary['value'];
   promptOverrides: PromptLibrary['overrides'];
@@ -282,6 +282,8 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
   providerId: string | null;
   /** The harness's probed catalog: its commands stand in while this session has no engine running to report its own. */
   harnessCatalog: HarnessCatalogState;
+  /** `/plan` is offered: the harness has a plan mode, the session keeps a tier to leave it for, and is not planning. */
+  planOffered: boolean;
 }) {
   const querySlashItems = useCallback(
     async (query: string): Promise<CommandItem[]> => {
@@ -303,22 +305,16 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
       // 选中时被 `onCommand` 拦下来开面板,**一个字都不发给 agent**。
       // ⚠️ 它出现在这里的前提是 apply 那条路已经接通(面板 → 记录 → 重开)——
       //    一条点了没反应的命令就是假控件,那是这仓零容忍的。
-      const clientCommands: CommandItem[] = commandMatchesClientQuery(normalized)
-        ? [
-            {
-              id: GUGU_CLIENT_COMMAND_MCP,
-              name: 'mcp',
-              token: '/mcp',
-              label: '/mcp',
-              description: translate('mcpSession.commandDescription'),
-              behavior: 'execute' as const,
-              section: translate('chat.commands'),
-            },
-          ]
-        : [];
-      return [...clientCommands, ...commands, ...prompts];
+      const clientCommands: CommandItem[] = [
+        { id: GUGU_CLIENT_COMMAND_MCP, name: 'mcp', description: translate('mcpSession.commandDescription') },
+        ...(planOffered ? [{ id: GUGU_CLIENT_COMMAND_PLAN, name: 'plan', description: translate('composer.planCommandDescription') }] : []),
+      ].filter((command) => commandMatchesClientQuery(command.name, normalized)).map((command) => ({
+        ...command, token: `/${command.name}`, label: `/${command.name}`, behavior: 'execute' as const, section: translate('chat.commands'),
+      }));
+      // Gugu's `/plan` is the one offered: an agent's own `plan` command would set the mode behind the chip's back.
+      return [...clientCommands, ...commands.filter((command) => !(planOffered && command.name === 'plan')), ...prompts];
     },
-    [store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog]
+    [store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, planOffered]
   );
 
   return querySlashItems;

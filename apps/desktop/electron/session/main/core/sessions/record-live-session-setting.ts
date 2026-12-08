@@ -83,7 +83,7 @@ export async function recordLiveSessionSetting(
     }
 
     // ⚠️ 补丁走 Record 再展开 —— `config` 列是 pty | acp 的联合,理由同 set-session-mcp-servers。
-    const changes: Partial<Pick<Session, 'permissionMode' | 'effort' | 'fastMode'>> = {};
+    const changes: Partial<Pick<Session, 'permissionMode' | 'planMode' | 'effort' | 'fastMode'>> = {};
     if (setting.dimension === 'permission') {
       const permissionMode = permissionModeForProviderMode(row.provider, setting.modeId);
       if (!permissionMode) {
@@ -96,7 +96,9 @@ export async function recordLiveSessionSetting(
         });
         return null;
       }
-      changes.permissionMode = permissionMode;
+      // Plan is not a tier: entering it keeps the tier to return to; any tier chosen leaves plan.
+      if (permissionMode === 'plan') changes.planMode = true;
+      else Object.assign(changes, { permissionMode, planMode: false });
     } else if (setting.dimension === 'fast') {
       changes.fastMode = setting.value;
     } else {

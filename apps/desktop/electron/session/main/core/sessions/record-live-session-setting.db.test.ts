@@ -33,6 +33,7 @@ const { recordLiveSessionSetting } = await import('./record-live-session-setting
 const { mapSessionRowToSession } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');
+const { resolveSessionPermissionMode } = await import('@gugu/session-core/acp');
 
 const CONV = 'conv-1';
 
@@ -75,8 +76,21 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, {
       sessionId: CONV,
       projectId: 'project-1',
-      changes: { permissionMode: 'read-only' },
+      changes: { permissionMode: 'read-only', planMode: false },
     });
+  });
+
+  it('plan is not a tier: `/plan` keeps the tier to return to and starts in plan; choosing a tier leaves plan', async () => {
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'plan' });
+    let session = await reopened();
+    expect(session).toMatchObject({ permissionMode: 'full-access', planMode: true });
+    expect(resolveSessionPermissionMode(session)).toBe('plan');
+
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'bypassPermissions' });
+    session = await reopened();
+    expect(session.permissionMode).toBe('full-access');
+    expect(session.planMode).toBeUndefined();
+    expect(resolveSessionPermissionMode(session)).toBe('full-access');
   });
 
   it('权限:别名档(`dontAsk`)归到它声明的那一档', async () => {
@@ -89,7 +103,7 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     const session = await reopened();
     expect(session.permissionMode).toBe('ai-review');
     expect(session.model).toBe('opus');
-    expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, { sessionId: CONV, projectId: 'project-1', changes: { permissionMode: 'ai-review' } });
+    expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, { sessionId: CONV, projectId: 'project-1', changes: { permissionMode: 'ai-review', planMode: false } });
   });
 
   it('推理档:原样写回', async () => {

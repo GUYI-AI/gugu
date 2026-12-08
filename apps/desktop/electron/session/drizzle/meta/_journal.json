@@ -463,6 +463,13 @@
       "when": 1794787500000,
       "tag": "0066_terminal_outbox_into_life",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1796745600000,
+      "tag": "0067_plan_mode_out_of_tiers",
+      "breakpoints": true
     }
   ]
 }

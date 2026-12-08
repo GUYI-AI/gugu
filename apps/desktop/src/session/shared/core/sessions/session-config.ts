@@ -189,6 +189,8 @@ const acpConfigV1 = z.object({
   version: z.literal('1'),
   type: z.literal('acp'),
   permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),
+  /** In plan mode (entered with `/plan`, left with the chip's ×), over the tier above; absent = not planning. */
+  planMode: z.boolean().optional(),
   /** @deprecated Use initialQueue; kept so older in-progress ACP configs remain readable. */
   initialPrompt: z.string().optional(),
   /** Initial queued prompts to deliver on first spawn (delivered once, gated on sessionId === null). */

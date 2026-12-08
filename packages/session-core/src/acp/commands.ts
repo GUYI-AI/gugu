@@ -76,6 +76,8 @@ export function invokesCommand(
  * 表现是一条永远「运行中」的 turn(见 `mcp/gugu-mcp-name.mjs`)。
  */
 export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
+/** `/plan`: enters plan mode (Orca's), for a harness that declares one; left with the composer's 「计划」 chip. */
+export const GUGU_CLIENT_COMMAND_PLAN = 'gugu-client:plan';
 
 /** 这条命令是咕咕自己的吗(⇒ 拦下来,❌ 不发给 agent)。 */
 export function isGuguClientCommand(id: string): boolean {

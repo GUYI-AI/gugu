@@ -112,7 +112,8 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { GUGU_CLIENT_COMMAND_MCP, GUGU_CLIENT_COMMAND_PLAN, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { PlanModeChip } from './plan-mode-chip';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -419,6 +420,27 @@ export const ComposerForStore = observer(function ComposerForStore({
   // 出现「摆着三档,却哪一档都没选中」。
   const providerPermissionModeMap = agents?.find((agent) => agent.id === providerId)?.capabilities
     ?.autoApprove.modes;
+
+  // Orca's plan mode: not a tier but a mode over the recorded one — `/plan` enters it, the 「计划」 chip's × returns to the tier.
+  // Read live while the session runs (the agent may leave plan itself), from the record while it is stopped.
+  const planHost = sessionRecord;
+  const planModeMap = providerPermissionModeMap;
+  const planModeId = planModeMap?.plan?.id;
+  const tierModeId = planHost?.permissionMode ? planModeMap?.[planHost.permissionMode]?.id : undefined;
+  const planning = !!planModeId && (store.session ? store.permissionMode === planModeId : !!planHost?.planMode);
+  const planOffered = !!planModeId && !!tierModeId && !planning && !store.isTransient;
+  const enterPlan = useCallback(() => { if (planModeId) void store.setMode(planModeId); }, [store, planModeId]);
+  const leavePlan = useCallback(() => { if (tierModeId) void store.setMode(tierModeId); }, [store, tierModeId]);
+
+  // `/plan` typed out and sent is the command, as picked from the menu: it never reaches the agent.
+  const submitOrPlan = useCallback((value: string) => {
+    if (planOffered && value.trim() === '/plan') {
+      enterPlan();
+      store.setDraftText('');
+      return;
+    }
+    return handleSubmit(value);
+  }, [planOffered, enterPlan, store, handleSubmit]);
 
   // ── 会话内的模型 / 强度:能不能改,按会话自己报得出什么来判 ────────────────────
   //
@@ -1035,7 +1057,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   useEffect(() => {
     if (liveUnrecordedEffort) rememberLiveEffort(store.sessionId, liveUnrecordedEffort);
   }, [liveUnrecordedEffort, store.sessionId]);
-  const querySlashItems = useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog: harnessCatalog.state });
+  const querySlashItems = useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog: harnessCatalog.state, planOffered });
 
   const selectedModelOption = composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel });
   // 换了模型、新模型还没报读数:记录里那份已用量,分母换成此刻模型的窗口(recordedContextUsage)。
@@ -1119,7 +1141,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
-        onSubmit={handleSubmit}
+        onSubmit={submitOrPlan}
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
         onSubmitWhileWorking={handleSubmitWhileWorking}
@@ -1183,12 +1205,14 @@ export const ComposerForStore = observer(function ComposerForStore({
           agents?.find((agent) => agent.id === providerId)?.name ?? providerId ?? '',
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
+        // While planning, the selector shows the tier the session returns to (plan is the chip beside it).
         selectedPermissionMode={selectedPermissionModeId(
-          store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
+          (planning ? tierModeId : store.permissionMode) ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
           providerPermissionModeMap
         )}
         onPermissionModeChange={handleModeChange}
+        toolbarExtra={planning ? <PlanModeChip label={translate('composer.planMode')} exitLabel={translate('composer.exitPlanMode')} disabled={!tierModeId} onExit={leavePlan} /> : undefined}
         agentOptions={agentOptions}
         agentOptionsLoading={agentsReading.state === 'unknown'}
         selectedAgent={providerId ?? undefined}
@@ -1204,6 +1228,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onCommand={(item) => {
           if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
+          if (item.id === GUGU_CLIENT_COMMAND_PLAN) enterPlan();
         }}
         attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}

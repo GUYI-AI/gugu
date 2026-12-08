@@ -188,6 +188,8 @@ export type Session = {
   resume?: boolean;
   /** 咕咕的权限档;缺席(导入的会话)按编辑档(`resolveSessionPermissionMode`)。 */
   permissionMode?: GuguPermissionMode;
+  /** Planning (`/plan`) over `permissionMode`; leaving plan returns to that tier. ACP only. */
+  planMode?: boolean;
   /**
    * The agent-facing session identifier. Null / absent means the conversation has never spawned.
    * For providers that accept a supplied id (most PTY), this is set to conversation.id before
