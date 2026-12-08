@@ -21,6 +21,11 @@ type AuthStatusHandle = {
   dispose(): void;
 };
 
+/** The host declined to start this sign-in and said why, in words written for the person (not a transport failure). */
+export class LoginRefusedError extends Error {
+  override name = 'LoginRefusedError';
+}
+
 export class AcpAuthLoginBinding {
   private disposed = false;
 
@@ -53,7 +58,9 @@ export class AcpAuthLoginBinding {
       ...(args.headless ? { headless: true } : {}),
       ...(args.manualBrowser ? { manualBrowser: true } : {}),
     });
-    if (!result.success) throw new Error(errorMessage(result));
+    if (!result.success) {
+      throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message) : new Error(errorMessage(result));
+    }
 
     const key = target;
     const status = followAuthStatus(args.machine ?? null, args.providerId, args.connectionId);

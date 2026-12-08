@@ -124,6 +124,8 @@ const control = vi.hoisted(() => ({
   detectedPlan: false,
   antigravity: false,
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
+  /** The CLI's own login is a subscription sign-in (a ChatGPT / Claude account, as `codex login` writes it). */
+  nativeSubscription: false,
   /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
   bareLogin: false,
   signInFixture: false,
@@ -212,7 +214,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
         return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
       }
-      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' || (connectionId === 'native' && control.nativeSubscription) ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
     },
     cancelLogin: async ({ connectionId }: { connectionId: string }) => {
       control.endedAttempts.push(connectionId);
@@ -326,6 +328,7 @@ beforeEach(() => {
   control.forcedUsage = [];
   control.origin = undefined;
   control.nativePayer = undefined;
+  control.nativeSubscription = false;
   control.detectedPlan = false;
   control.antigravity = false;
   control.selected = '';
@@ -972,31 +975,36 @@ it('Models shows no switch or current label for a provider with one subscription
 });
 
 
-it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and login entry with expired=$expired', async ({ provider, expired }) => {
+it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and leads to adding an account with expired=$expired', async ({ provider, expired }) => {
   control.codex = true;
   control.signedOut = expired;
   control.expired = expired;
+  control.nativeSubscription = true;
   control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true }];
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
   const row = () => host.querySelector(`[data-subscription-model="${provider}:native"]`);
   await until('the native row displays its actual state', () => row()?.textContent?.includes(expired ? 'Sign-in expired' : 'from terminal') === true);
-  // Both providers have a native connection: scope the click to this provider, never pick the first match.
-  // Expired, re-login is the row's one button; signed in, it waits in the row's •••, and a terminal login has no Remove.
-  if (!expired) {
-    expect(row()!.querySelector('[data-testid="model-sign-in-native"]')).toBeNull();
-    await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
-    await until('the row menu is open', () => !!document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]'));
-  }
-  const signIn = (expired ? row()! : document.querySelector('[role="menu"]')!).querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
-  expect(signIn?.textContent).toBe('Sign in again');
+  // Signed in through the CLI, the group's sign-in adds another account; signed out, it is still the first sign-in.
+  await until('the add button reads the CLI login', () => host.querySelector('[data-testid="coding-plan-add"]')?.textContent === (expired ? 'Sign in' : 'Add another account'));
+  // The CLI's own login is signed in from its terminal (the host refuses it): no re-login, and a terminal login has no Remove.
+  await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
+  await until('the row menu is open', () => !!document.querySelector('[role="menu"]'));
+  expect(document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]')).toBeNull();
   expect(document.querySelector('[data-testid="model-remove-native"]')).toBeNull();
-  await userEvent.click(signIn!);
-  await until('the same native connection signs in', () => modalStore.activeModalId === 'agentSignInModal');
-  expect(control.created).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  const signIn = row()!.querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
+  if (!expired) {
+    expect(signIn).toBeNull();
+  } else {
+    // Expired: the row's one button adds an account (the same sign-in the group's button starts).
+    expect(signIn?.textContent).toBe('Sign in');
+    await userEvent.click(signIn!);
+    await until('the add-account form opens', () => !!document.querySelector('[role="dialog"]'));
+    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
+  }
   expect(control.removed).toEqual([]);
   expect(control.selected).toBe('');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'native' });
   expect(thrown).toEqual([]);
 });
 

@@ -3,7 +3,7 @@ import { ExternalLink } from '@/lib/icons'
 import { CommandBlock } from '@/components/settings/addServer/CommandBlock';
 import '@/i18n/registerSettingsCatalog';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
+import { AcpAuthLoginBinding, LoginRefusedError } from '@renderer/lib/acp/auth-login-binding';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
@@ -224,7 +224,8 @@ export function LinkSignIn({
 }: StepProps & { inline?: InlineSignIn }) {
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
-  const [startFailed, setStartFailed] = useState(false);
+  /** This attempt could not start or be confirmed: the host's reason, or '' when there is none to show; null otherwise. */
+  const [startFailure, setStartFailure] = useState<string | null>(null);
   const [state, setState] = useState<AuthStatusModelState | null>(null);
   /** 这次登录印出来的链接;主进程那格被标成已处理后就清空了,这里留着。 */
   const [link, setLink] = useState<string | null>(null);
@@ -256,7 +257,7 @@ export function LinkSignIn({
     let target: PreparedSignIn | undefined;
     let started = false;
     let settlement: Promise<void> | undefined;
-    setStartFailed(false);
+    setStartFailure(null);
     setState(null);
     setLink(null);
     setRevealed(false);
@@ -326,7 +327,7 @@ export function LinkSignIn({
       });
     })().catch((error: unknown) => {
       rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
-      if (!disposed) setStartFailed(true);
+      if (!disposed) setStartFailure(failureText(error));
     });
 
     const settle = (confirm: boolean) => {
@@ -341,7 +342,7 @@ export function LinkSignIn({
             rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in could not be confirmed');
             if (!disposed) {
               setConfirming(false);
-              setStartFailed(true);
+              setStartFailure(failureText(error));
             }
           }
         }
@@ -374,12 +375,12 @@ export function LinkSignIn({
 
   const prompts = login?.inputPromptCount ?? 0;
   const askingAgain = submittedAt !== null && login?.awaitingInput === true && prompts > submittedAt;
-  const failed = startFailed || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
+  const failed = startFailure !== null || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
   useEffect(() => {
     if (failed) stopInline.current?.();
   }, [failed]);
-  // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的),不是我们的内部异常。
-  const failure = !startFailed && failed ? exit?.tail || null : null;
+  // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的);起不来时是宿主说的原因。
+  const failure = startFailure || (failed ? exit?.tail || null : null);
   const signInPhase = (): SignInLinkPhase => {
     if (failed) return 'failed';
     if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
@@ -446,4 +447,9 @@ export function LinkSignIn({
       {linkFooter()}
     </>
   );
+}
+
+/** Only the host's own refusal is shown; any other failure (a broken wire) goes to the log and the dialog says only that it failed. */
+function failureText(error: unknown): string {
+  return error instanceof LoginRefusedError ? error.message : '';
 }
