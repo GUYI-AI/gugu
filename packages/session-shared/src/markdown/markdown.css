@@ -190,6 +190,11 @@
 .gg-md [data-md='table-wrapper'] { display: flex; flex-direction: column; gap: 2px; }
 .gg-md [data-md='table-wrapper'] > div:last-child { overflow: auto; }
 .gg-md [data-md='table-wrapper'][data-capped] > div:last-child { max-height: 300px; }
+/* A table on its own page (full screen): boxed, its header filled, roomier cells — the look it had there before. */
+.gg-md [data-md='table-wrapper']:not([data-capped]) table { border: 1px solid var(--border); border-collapse: collapse; }
+.gg-md [data-md='table-wrapper']:not([data-capped]) thead { background: color-mix(in srgb, var(--muted) 80%, transparent); }
+.gg-md [data-md='table-wrapper']:not([data-capped]) :is(th, td) { padding: 0.5rem 1rem; border-bottom: 1px solid var(--border); }
+.gg-md [data-md='table-wrapper']:not([data-capped]) th { color: inherit; font-weight: 600; white-space: nowrap; }
 /* The React table's cells are the compact interface size whatever the body's (14/20); the transcript's inherit the table's. */
 .gg-md [data-md='table'] :is(th, td) { font-size: 0.875rem; line-height: 1.25rem; }
 .gg-md .gg-md-table-scroll { overflow-x: auto; }

@@ -54,18 +54,18 @@ function TableTools({ table, onExpand }: { table: () => HTMLTableElement | null;
   const formats: Format[] = ['markdown', 'csv', 'tsv']
   return <div className="flex items-center justify-end gap-1">
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger render={<IconButton size="sm" title={t('message.markdownTable.copy')} aria-label={t('message.markdownTable.copy')} data-md="table-copy-button" data-copied={copied || undefined}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>} />
+      <DropdownMenu.Trigger render={<IconButton size="sm" tone="strong" title={t('message.markdownTable.copy')} aria-label={t('message.markdownTable.copy')} data-md="table-copy-button" data-copied={copied || undefined}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>} />
       <DropdownMenu.Content>
         {formats.map((format) => <MenuItem key={format} onClick={() => void copy(format).catch(() => undefined)}>{t(`message.markdownTable.${format}`)}</MenuItem>)}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger render={<IconButton size="sm" title={t('message.markdownTable.download')} aria-label={t('message.markdownTable.download')}><Download size={14} /></IconButton>} />
+      <DropdownMenu.Trigger render={<IconButton size="sm" tone="strong" title={t('message.markdownTable.download')} aria-label={t('message.markdownTable.download')}><Download size={14} /></IconButton>} />
       <DropdownMenu.Content>
         {(['csv', 'markdown'] as const).map((format) => <MenuItem key={format} onClick={() => download(format)}>{t(`message.markdownTable.${format}`)}</MenuItem>)}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
-    {onExpand && <IconButton size="sm" title={t('message.markdownTable.fullscreen')} aria-label={t('message.markdownTable.fullscreen')} onClick={onExpand}><Expand size={14} /></IconButton>}
+    {onExpand && <IconButton size="sm" tone="strong" title={t('message.markdownTable.fullscreen')} aria-label={t('message.markdownTable.fullscreen')} onClick={onExpand}><Expand size={14} /></IconButton>}
   </div>
 }
 
