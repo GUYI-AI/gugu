@@ -1,13 +1,8 @@
 import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import { createAsanaClient, readAsanaCredentials } from '../../../integrations/impl/asana/client';
-import type {
-  AsanaResponse,
-  AsanaSearchTasksOpts,
-  AsanaTask,
-  RawAsanaTask,
-} from '../../../integrations/impl/asana/types';
+import { asanaGet, readAsanaCredentials } from '../../../integrations/impl/asana/client';
+import type { AsanaTask, RawAsanaTask } from '../../../integrations/impl/asana/types';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type { IssueListResult, IssueSearchOpts } from '../../types';
@@ -26,24 +21,21 @@ async function searchIssues(
 
   const parsedCredentials = readAsanaCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
-  const client = await createAsanaClient(parsedCredentials.data);
-
-  const workspace = await resolveAsanaWorkspace(client);
+  const workspace = await resolveAsanaWorkspace(parsedCredentials.data);
   if (!workspace.success) return err(workspace.error);
 
   try {
-    const searchOpts: AsanaSearchTasksOpts = {
-      text: term,
-      resource_subtype: 'default_task',
-      completed: false,
-      limit: clampIssueLimit(opts.limit, 20, 100),
-      opt_fields: SESSION_OPT_FIELDS,
-    };
-
-    const response = (await client.sessions.searchTasksForWorkspace(
-      workspace.data.gid,
-      searchOpts
-    )) as AsanaResponse<RawAsanaTask[]>;
+    const response = await asanaGet<RawAsanaTask[]>(
+      parsedCredentials.data,
+      `/workspaces/${encodeURIComponent(workspace.data.gid)}/tasks/search`,
+      {
+        text: term,
+        resource_subtype: 'default_task',
+        completed: false,
+        limit: clampIssueLimit(opts.limit, 20, 100),
+        opt_fields: SESSION_OPT_FIELDS,
+      }
+    );
 
     return ok(
       (response.data ?? [])

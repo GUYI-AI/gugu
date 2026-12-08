@@ -1,3 +1,4 @@
+import { EgressError } from '@gugu/core/shared/egress';
 import type { IntegrationError } from '../types';
 import { hasKnownNetworkErrorCode } from './hosted-instance';
 
@@ -61,7 +62,7 @@ export function toIntegrationError(
     };
   }
 
-  if (hasKnownNetworkErrorCode(error)) {
+  if (error instanceof EgressError || hasKnownNetworkErrorCode(error)) {
     return {
       type: 'host_unreachable',
       message: `Unable to reach ${provider}. Check your URL and network connection.`,

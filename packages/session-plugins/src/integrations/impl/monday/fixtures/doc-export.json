@@ -1,0 +1,10 @@
+{
+  "data": {
+    "export_markdown_from_doc": {
+      "success": true,
+      "markdown": "# Checkout redesign\n\nMove payment to a single page.\n",
+      "error": null
+    }
+  },
+  "account_id": 9876543
+}
