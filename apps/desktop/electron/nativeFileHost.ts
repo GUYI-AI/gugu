@@ -1,32 +1,23 @@
-import { createReadStream } from 'node:fs'
-import { chmod, mkdir, rename, stat } from 'node:fs/promises'
-import { createHash, randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import { createFileSink } from './fileSnapshot'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
-import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
-import { FileIntegrityError, fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision, type FileStageCommand } from '@gugu/core/shared/fileResolver'
+import { fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision } from '@gugu/core/shared/fileResolver'
 
 type NativeFileHostDependencies = {
   attachments?: ReturnType<typeof createAttachmentUploadHost>
-  root: string
   owner(): Promise<string | null>
   alive(scope: number): boolean
   local: FileProviders['local']
   ssh: FileProviders['ssh']
-  openPath(path: string): Promise<string>
-  published(directory: string): void
-  maxBytes?: number
   publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage): Promise<unknown>
   /** Several files published with their messages as one send (gugu#4903); null when this device uploads what it sends. */
   publishSend?(chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], owner: string): Promise<unknown>
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
-  stored?(sha256: string): Promise<FileBytes | null>
+  stored?(sha256: string): Promise<FileBytes & { path?: string } | null>
   /** The files this account read or sent here (`desktopFileAccess`): as it opens offline, one it sent, one refused. */
   records?: {
     known(itemId: string): Promise<FileRevision | null>
@@ -41,16 +32,21 @@ type NativeFileHostDependencies = {
   /**
    * The window's reads and saves of cloud files, all run here (`desktopFileAccess`): main signs, reads, verifies and keeps
    * the bytes, and the window reads the kept copy at its address. `preview`: a video's signed address, or a small preview's
-   * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `known`: this machine's
-   * bytes of the content the window already knows (`stored`), saved without asking the server.
+   * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `openWith`: opened in its
+   * system app, as the person's own copy in `<Downloads>/咕咕/<folder>/`; `known`: this machine's bytes of the content the
+   * window already knows (`stored`, `sha256`), saved without asking the server.
    */
   cloud?: {
     read(revision: FileRevision, context: FileContext): Promise<FileBytes>
     preview(revision: FileRevision, context: FileContext): Promise<{ url: string; expiresAt: number } | Uint8Array>
     expiredPreview(preview: FilePreview, context: FileContext): Promise<Uint8Array>
-    download(scope: number, context: FileContext, name: string, known: FileBytes | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
+    download(scope: number, context: FileContext, name: string, known: KnownBytes | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
+    openWith(context: FileContext, name: string, known: KnownBytes | null, folder?: string): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
   }
 }
+
+/** `path`: where this machine keeps them, cloned rather than copied byte by byte. */
+type KnownBytes = { bytes: FileBytes & { path?: string }; sha256: string }
 
 type FileHandle = {
   scope: number
@@ -60,14 +56,6 @@ type FileHandle = {
   release?: () => void
   url?: string
   context?: string
-  name?: string
-  size?: number
-  sha?: string
-  sink?: Awaited<ReturnType<typeof createFileSink>>
-  hash?: ReturnType<typeof createHash>
-  written?: number
-  path?: string
-  busy?: boolean
 }
 
 type NativeFileReadRequest = {
@@ -82,6 +70,8 @@ type NativeFileReadRequest = {
   read?: string
   preview?: FilePreview
   name?: string
+  /** Open-with: the group the file is in, named as the window shows it. */
+  folder?: string
 }
 
 type ReportReadProgress = (progress: { id: string; done: number; total: number; stalled?: true }) => void
@@ -127,7 +117,6 @@ class NativeFileCapabilities {
       entries.delete(id)
       entry.release?.()
       await entry.file?.dispose()
-      await entry.sink?.abort()
     }))
   }
 
@@ -185,6 +174,7 @@ class NativeFileCapabilities {
       case 'cloud-preview':
       case 'cloud-expired-preview':
       case 'download':
+      case 'open-with':
         return this.readCloud(reader, context, request, report)
       case 'cancel':
         return this.cancelRead(scope, request.read)
@@ -214,6 +204,14 @@ class NativeFileCapabilities {
     } catch (error) { await file.dispose(); throw error }
   }
 
+  /** Download and open-with both save the file on this machine; this machine's bytes (`stored`) go first. */
+  private async saveCloud(cloud: NonNullable<NativeFileHostDependencies['cloud']>, scope: number, reading: FileContext, request: NativeFileReadRequest) {
+    const bytes = request.sha256 ? await this.deps.stored?.(request.sha256) ?? null : null
+    const known = bytes ? { bytes, sha256: request.sha256! } : null
+    return request.op === 'download' ? await cloud.download(scope, reading, request.name!, known)
+      : await cloud.openWith(reading, request.name!, known, typeof request.folder === 'string' ? request.folder : undefined)
+  }
+
   private async readCloud(reader: Reader, context: FileContext, request: NativeFileReadRequest, report?: ReportReadProgress) {
     const { scope, owner, epoch, key } = reader
     const { deps, running, entries } = this
@@ -221,17 +219,14 @@ class NativeFileCapabilities {
     const cloud = deps.cloud
     const name = request.read
     if (!cloud || typeof name !== 'string' || running.has(name)) throw new Error('Cloud file reads are unavailable')
-    if (request.op === 'download' && (typeof request.name !== 'string' || !request.name)) throw new Error('A download needs its file name')
+    const saving = request.op === 'download' || request.op === 'open-with'
+    if (saving && (typeof request.name !== 'string' || !request.name)) throw new Error('A download needs its file name')
     const stop = new AbortController()
     running.set(name, { scope, stop })
     const named = request.progress
     const reading: FileContext = { ...context, signal: stop.signal, ...readProgress(named, report) }
     try {
-      if (request.op === 'download') {
-        return await cloud.download(
-          scope, reading, request.name!, request.sha256 ? await deps.stored?.(request.sha256) ?? null : null,
-        )
-      }
+      if (saving) return await this.saveCloud(cloud, scope, reading, request)
       if (request.op === 'cloud-expired-preview') {
         const bytes = await cloud.expiredPreview(request.preview!, reading)
         await this.check(scope, owner, epoch)
@@ -331,88 +326,9 @@ class NativeFileCapabilities {
     await this.check(scope, owner, entry.epoch)
     return bytes
   }
-
-  async stage(scope: number, command: FileStageCommand) {
-    if (command.op === 'begin') return this.beginStage(scope, command)
-    const { entries } = this
-    const entry = await this.entryFor(scope, command.id)
-    if (entry.busy) throw new Error('File stage is busy')
-    entry.busy = true
-    try {
-      if (command.op === 'abort') return
-      if (!entry.sink) throw new Error('File stage is unavailable')
-      if (command.op === 'chunk') {
-        if (!(command.bytes instanceof Uint8Array)) throw new Error('Invalid file bytes')
-        requireFileRange(entry.size!, entry.written!, command.bytes.length)
-        await entry.sink.write(command.bytes)
-        entry.hash!.update(command.bytes)
-        entry.written! += command.bytes.length
-        return
-      }
-      if (command.op !== 'commit') throw new Error('Unknown file stage operation')
-      if (entry.written !== entry.size || entry.hash!.digest('hex') !== entry.sha) throw new FileIntegrityError()
-      await this.commitStage(scope, entry, entry.sink)
-    } catch (error) {
-      entries.delete(command.id)
-      await entry.sink?.abort()
-      throw error
-    } finally {
-      entry.busy = false
-      if (command.op === 'abort') {
-        entries.delete(command.id)
-        await entry.sink?.abort()
-      }
-    }
-  }
-
-  private async beginStage(scope: number, command: Extract<FileStageCommand, { op: 'begin' }>) {
-    const { deps, entries } = this
-    const { revision } = command
-    const epoch = this.epochOf(scope)
-    const owner = await deps.owner()
-    if (!owner) throw new Error('File reader is not signed in')
-    requireFileRange(revision.size_bytes, 0, 0)
-    if (revision.size_bytes > (deps.maxBytes ?? Infinity)) throw new Error('File exceeds the byte limit')
-    if (typeof revision.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(revision.sha256)) throw new Error('Invalid file commitment')
-    const name = sanitizeRemoteFileName(command.name)
-    const sink = await createFileSink(deps.root, revision.size_bytes)
-    try { await this.check(scope, owner, epoch) } catch (error) { await sink.abort(); throw error }
-    const id = randomUUID()
-    entries.set(id, {
-      scope, epoch, owner, name, sink, sha: revision.sha256, size: revision.size_bytes, written: 0, hash: createHash('sha256'),
-    })
-    return { id }
-  }
-
-  private async commitStage(scope: number, entry: FileHandle, sink: NonNullable<FileHandle['sink']>): Promise<void> {
-    const { deps } = this
-    await sink.commit()
-    await this.check(scope, entry.owner, entry.epoch)
-    const directory = join(deps.root, `open-${entry.sha}`)
-    const path = join(directory, entry.name!)
-    const existing = await stat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
-    const hash = createHash('sha256')
-    if (existing?.size === entry.size) for await (const bytes of createReadStream(path)) hash.update(bytes)
-    if (existing?.size !== entry.size || hash.digest('hex') !== entry.sha) {
-      if (existing) await chmod(path, 0o600)
-      await mkdir(directory, { recursive: true, mode: 0o700 })
-      await rename(sink.path(), path)
-    }
-    await sink.abort()
-    entry.sink = undefined
-    entry.path = path
-    deps.published(directory)
-  }
-
-  async open(scope: number, id: string) {
-    const entry = await this.entryFor(scope, id)
-    if (!entry.path || entry.sink) throw new Error('File stage is not committed')
-    try { const error = await this.deps.openPath(entry.path); if (error) throw new Error(`Could not open file: ${error}`) }
-    finally { this.entries.delete(id) } // Keep the verified cache file for repeated opens, including an OS refusal.
-  }
 }
 
-/** Opaque capabilities stay within the issuing renderer and account. Bytes use the existing invoke bus and FileSink. */
+/** Opaque capabilities stay within the issuing renderer and account. Bytes use the existing invoke bus. */
 export function createNativeFileHost(deps: NativeFileHostDependencies) {
   const host = new NativeFileCapabilities(deps)
   return {
@@ -421,8 +337,6 @@ export function createNativeFileHost(deps: NativeFileHostDependencies) {
     publish: host.publish.bind(host),
     ownerChanged: host.ownerChanged.bind(host),
     read: host.read.bind(host),
-    stage: host.stage.bind(host),
-    open: host.open.bind(host),
   }
 }
 
@@ -460,6 +374,4 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,
     (progress) => { if (!event.sender.isDestroyed()) event.sender.send('files:read-progress', progress) }))
-  ipc.handle('files:stage', (event, row: FileStageCommand) => host.stage(scope(event), row))
-  ipc.handle('files:stage-open', (event, row: { id: string }) => host.open(scope(event), row.id))
 }

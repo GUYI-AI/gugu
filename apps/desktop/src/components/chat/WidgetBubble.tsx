@@ -1,5 +1,6 @@
+import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { observer } from 'mobx-react-lite'
-import { useContext, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useContext, useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { refreshFailure, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from '../appSlot/marketOffers'
@@ -23,7 +24,7 @@ import { useWidgetPresence } from './useWidgetPresence'
 import type { ResolvedWidget } from '../../lib/widgetRegistry'
 import { useConversationVisibility } from './useConversationVisibility'
 import { useStayedInView } from './useStayedInView'
-import { PinnedWindowSurface, SentMessageSurface, widgetTabId } from './sentMessageSurface'
+import { PinnedWindowSurface, SentMessageSurface, widgetPanes, widgetTabId } from './sentMessageSurface'
 import { widgetPinWindowsOf } from './widgetPinWindows'
 import { useAuth } from '../../store/auth'
 import { messageForUser } from '../../lib/userFacingError'
@@ -82,6 +83,13 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
   const phone = platform.kind !== 'electron'
   const { ref, shown } = useConversationVisibility(true)
   const inTimeline = useContext(SentMessageSurface)
+  const pane = useContext(PaneContext)?.pane
+  const attachPage = useCallback((element: HTMLDivElement | null) => {
+    if (!element || !pane) return
+    widgetPanes.set(element, pane)
+    return () => { widgetPanes.delete(element) }
+  }, [pane])
+
   const reveal = useContext(PinnedWindowSurface)
   // Pinned when sent (the original's body says so): on desktop its line opens it in the chat's floating window.
   const pinned = useMemo(() => !phone && !reveal && parseWidgetMessage(message.content)?.pin === true, [phone, reveal, message.content])
@@ -105,7 +113,7 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
         placeholder={<WidgetLoading text={widget.text} />}
         onOpenWith={detail => window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail }))}
         testId="widget-frame" missingTestId="widget-frame-missing"
-      /> : <div className="absolute inset-0" data-widget-page>
+      /> : <div ref={attachPage} className="absolute inset-0" data-widget-page>
         <AppPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
       </div> : <>
         {phone ? <WidgetLoading text={widget.text} loading={false} /> : null}

@@ -92,7 +92,7 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
             // This React tree owns the pane shell and its blank space; portaled content owns its input in ChatPaneContent.
             return <PaneProvider group={group} isFocusedPane={focused}>
               <SplitPaneHotkey chatLayout={layout} />
-              <div className="h-full min-h-0 min-w-0" data-pane-cell={paneId} data-chat-panes={chatId} onPointerDown={(event) => { if (makesPaneCurrent(event)) layout.setActiveGroup(paneId); }}>
+              <div className="h-full min-h-0 min-w-0" data-pane-cell={paneId} data-chat-panes={chatId} onPointerDown={(event) => { if (makesPaneCurrent(event.target)) layout.setActiveGroup(paneId); }}>
                 <PaneContent part={part} {...strip} contentOverlay={edges.length ? <PaneEdgeDropZones paneId={paneId} edges={edges} /> : null} />
               </div>
             </PaneProvider>;

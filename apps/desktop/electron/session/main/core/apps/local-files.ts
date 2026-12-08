@@ -8,7 +8,7 @@ import * as Y from 'yjs';
 import { applyJson, buildDoc, InvalidJson, isJson, parseJsonObject, readText, sameContent, spliceText } from '@gugu/files-core/content';
 import { createOpenFiles } from '@gugu/files-core/open-files';
 import { colorFor } from '@gugu/files-core/presence';
-import { WORKSPACE_TEXT_MAX_BYTES, opensAsStoredText, workspaceStoredText, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs';
+import { WORKSPACE_TEXT_MAX_BYTES, opensAsStoredText, workspaceStoredText, workspaceTextKind } from '@gugu/core/shared/workspaceUpload.mjs';
 import { AppFileError, contentTypeOf, requireHandedOr, tooLargeError, type FilesPlatform } from '@shared/extensions/app-files-core';
 import {
   APP_FILE_MAX_BYTES,
@@ -170,7 +170,7 @@ function localContentType(name: string): string {
 }
 
 /** Whether a file of the working copy is a document to open — the one rule a group upload follows too (F19). */
-const documentKind = (name: string, raw: Uint8Array) => workspaceUploadKind(name, localContentType(name), raw);
+const documentKind = (name: string, raw: Uint8Array) => workspaceTextKind(name, localContentType(name), raw);
 
 /**
  * A working copy's file (or folder: no `stat` read) as `gugu.files` shows it — the same shape as a chat file's. Its id is

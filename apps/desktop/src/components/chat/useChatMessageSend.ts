@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { buildRosterNameIndex, resolveOpeningAgentCall } from '@gugu/core/shared/rosterNameMatching.mjs'
-import { firstMentionedUserId, resolveMentionUserIds, type MentionCandidate } from '@/lib/mention'
+import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
+import { firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
+import { composerAddress } from './composerAddress'
 import { rememberGroupMention } from '@/lib/groupMentionRecall'
 import { citeRecipientIds } from '@/lib/citedFileEditors'
 import { scheduleComposerFocus } from '@/lib/focusComposer'
@@ -65,26 +66,13 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     const annotationFields = annotations ? { annotations } : {}
     const content = contentWithQuote(words, quoteContent)
     const replyToMessageId = quoteContent?.messageId ?? null
-    const explicitIds = resolveMentionUserIds(typed, activeMentionTargets.map(target => target.userId), members, !!isGroupChat)
-    const openingCall = () => !whisperTarget && isGroupChat && !explicitIds.length && !replyToMessageId
-      ? resolveOpeningAgentCall(rosterNameIndex, typed) : null
-    const rosterIds = openingCall()
+    const address = composerAddress({ text: typed, mentionIds: activeMentionTargets.map(target => target.userId),
+      members, group: isGroupChat, roster: groupMembers ?? [], index: rosterNameIndex, replyId: replyToMessageId,
+      chatId, sender: currentUserId, whisperId: whisperTarget?.userId, sendsAttachments: !!(pendingFiles.length && onSendAttachments), annotations: annotated })
     sendingRef.current = true
     setSending(true)
-
-    // With no named recipient, address the editors or authors of the cited material.
-    const citedScope = () => rosterIds && !rosterIds.length && currentUserId && chatId
-      ? { ownerId: currentUserId, groupId: chatId, memberIds: (groupMembers ?? []).map(member => member.id) } : null
-    const cited = citedScope()
-    const citedText = () => [typed, ...annotated.flatMap(item => item.kind === 'file' ? [item.file.target] : [])].join('\n')
-    const citedIds = cited ? [
-      ...await citeRecipientIds(cited.groupId, citedText(), cited.ownerId, cited.memberIds),
-      ...annotated.flatMap(item => item.kind === 'message' && item.authorId && item.authorId !== cited.ownerId && cited.memberIds.includes(item.authorId) ? [item.authorId] : []),
-    ] : []
-    // @@@1703 Typed and picked @mentions have the same structured delivery; #1641 does the same for opening calls.
-    const route = () => whisperTarget ? { toUserIds: [whisperTarget.userId], replyToMessageId, isWhisper: true }
-      : { toUserIds: [...new Set(explicitIds.length ? explicitIds : rosterIds?.length ? rosterIds : citedIds)], replyToMessageId }
-    const sendOptions = route()
+    const toUserIds = address.recipients(address.files ? await citeRecipientIds(...address.files) : [])
+    const sendOptions = { toUserIds: toUserIds ?? [], replyToMessageId, ...(whisperTarget ? { isWhisper: true } : {}) }
 
     const scope = JSON.stringify([currentUserId, chatId])
     const revision = draft.revisionOf(draftChatId)
@@ -109,7 +97,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       // The outbox now holds the sent files and their previews.
       revokeAttachmentPreviewUrls(attachments)
       if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
-        const first = firstMentionedUserId(typed, explicitIds, members)
+        const first = firstMentionedUserId(typed, address.explicit, members)
         if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
       }
       if (whisperTarget) onExitWhisper?.()

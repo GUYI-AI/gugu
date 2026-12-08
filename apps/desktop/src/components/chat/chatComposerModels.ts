@@ -26,7 +26,6 @@ export interface ChatMessageComposerProps {
   groupMembers?: GroupRosterCandidate[]
   /** The same subscribed roster that the member panel uses; null means not read yet. */
   groupAgents?: import('@gugu/core/shared/types/chat').GroupAgentItem[] | null
-  groupNotificationRules?: import('./groupNotificationRules').GroupNotificationRules | null
   messages?: readonly MessageItem[]
   currentUserId?: string | null; agentStatuses?: AgentStatusById
   disabled?: boolean

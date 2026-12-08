@@ -264,13 +264,22 @@ describe('task file preview routing', () => {
       expect(viewer.open).not.toHaveBeenCalled();
     });
 
-    it("an agent's open (the host's, beside the conversation): the viewer too, never a tab", async () => {
+    it("an agent's open (open_in_tab): a tab beside the conversation that draws it, not the viewer", async () => {
       const onResult = vi.fn();
-      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: 'shots/a.png', external: false, intent: 'navigate', onResult });
+      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: '/repo/shots/a.png', external: false, intent: 'navigate', onResult });
       await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, openedWith: null }));
       dispose();
-      expect(viewer.open).toHaveBeenCalledOnce();
-      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('file-view', { path: '/repo/shots/a.png' }, { from: null, intent: 'beside', activate: false });
+      expect(viewer.open).not.toHaveBeenCalled();
+    });
+
+    it("an agent's open outside the working copy: the outside file's tab, not the viewer", async () => {
+      const onResult = vi.fn();
+      const dispose = openHostRequestedFileInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1', path: '/Volumes/SSD/photo.jpg', external: true, intent: 'navigate', onResult });
+      await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, openedWith: null }));
+      dispose();
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('file-view', { path: '/Volumes/SSD/photo.jpg', external: true }, { from: null, intent: 'beside', activate: false });
+      expect(viewer.open).not.toHaveBeenCalled();
     });
   });
 
@@ -656,12 +665,23 @@ describe('task file preview routing', () => {
     const onResult = vi.fn();
     const dispose = openHostRequestedBrowserInSessionWhenReady({
       projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
-      acquire: { browserId: 'original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
+      acquire: { tabId: 't-original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
     });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, browserId: 'original', created: false }));
     expect(mocks.showPage).not.toHaveBeenCalled();
     expect(mocks.ensurePage).toHaveBeenCalledWith({ browserId: 'original', partition: 'persist:original', url: original.currentUrl });
     dispose();
+
+    // A tab this session does not have (another conversation's) is refused, never replaced by one it does have.
+    mocks.ensurePage.mockClear();
+    const refused = vi.fn();
+    const disposeRefused = openHostRequestedBrowserInSessionWhenReady({
+      projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
+      acquire: { tabId: 't-elsewhere', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult: refused,
+    });
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('no browser tab t-elsewhere') }));
+    expect(mocks.ensurePage).not.toHaveBeenCalled();
+    disposeRefused();
   });
 
   it('#7323 a non-navigation reconnect with no persisted page fails without making a blank tab', async () => {
