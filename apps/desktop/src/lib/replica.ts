@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, focusManager, onlineManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
@@ -189,6 +189,12 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
  */
 export function readOnReturn(watch: (back: () => void) => () => void): void {
   focusManager.setEventListener((handleFocus) => watch(() => handleFocus()))
+}
+
+/** Replica reads pause while the link is down and resume when it is back: `follow(setUp)` reports the connection owner's
+ * link (@@@connection-owner), instead of react-query listening to the page's online/offline itself. */
+export function readWhileLinkUp(follow: (setUp: (up: boolean) => void) => () => void): void {
+  onlineManager.setEventListener((setOnline) => follow(setOnline))
 }
 
 /** Hear the returns `readOnReturn` reports (the same moment `refreshOnFocus` models read), for a follower outside React. */

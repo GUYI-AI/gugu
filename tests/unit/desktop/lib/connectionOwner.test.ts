@@ -58,7 +58,7 @@ describe('connection owner', () => {
     setOnline(false)
     expect(linkUp()).toBe(false)
     setOnline(true)
-    expect(linkUp()).toBe(false) // the socket has not reopened yet
+    expect(linkUp()).toBe(true) // `online` says up; the probe then checks the socket
     fire('open')
     expect(linkUp()).toBe(true)
     realtime.heartbeat?.('timeout')

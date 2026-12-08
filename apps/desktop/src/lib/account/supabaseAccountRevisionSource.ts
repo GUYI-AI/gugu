@@ -53,7 +53,7 @@ export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSourc
         (payload) => onWake(parseWakeHead(payload)),
         { onSubscribed },
       )
-      // R2 广播之外的拉取时机归账号作用域(ChatProvider 的 watchRendererRevisionReconcile),这里只管广播。
+      // 广播之外,这个频道重新立住时由账号作用域(accountStartBeat)清零退避再拉一次,这里只管广播。
       return () => unsubscribePrivateUserEventBus(handle)
     },
   }

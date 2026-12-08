@@ -82,16 +82,16 @@ type ConversationPorts = {
   room: (kind: RoomKind) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
-  /** The app woke (network back, visible, foreground); returns the stop. */
+  /** The link came back (the connection owner's link up); returns the stop. */
   wake: (listener: () => void) => () => void
 }
 
 /**
  * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands, or
- * earlier when the app wakes, and its events are numbered from what that read answered. What the channel missed is read
- * with events_since from the number held: when the app wakes, without waiting for the channel to stand again (after a
- * long time offline that waits behind every other channel's join), and once more when it stands. With no number held
- * (not opened yet, or a failed read dropped it), the wake opens the conversation instead of waiting for the channel.
+ * earlier when the link comes back, and its events are numbered from what that read answered. What the channel missed is
+ * read with events_since from the number held: when the link comes back, without waiting for the channel to stand again
+ * (after a long time offline that waits behind every other channel's join), and once more when it stands. With no number
+ * held (not opened yet, or a failed read dropped it), the link coming back opens the conversation instead of waiting.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
 const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined }>()
@@ -224,8 +224,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   attached.set(key, entry)
   /**
    * Bring the conversation current: read it from the number held (what the channel carried while it was down), or open
-   * it when nothing is held — not opened yet, or a failed read dropped the number. Both the app waking and the channel
-   * standing call this, whichever comes first; the second finds the number held and reads only what came between.
+   * it when nothing is held — not opened yet, or a failed read dropped the number. Both the link coming back and the
+   * channel standing call this, whichever comes first; the second finds the number held and reads only what came between.
    */
   const refresh = () => serial(async () => {
     if (held === null) { await open(); return }

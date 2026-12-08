@@ -1,7 +1,7 @@
 import { useChatListState } from './chatListState'
 import { publishChatRemoved } from '../lib/chatRemovalBridge'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
-import { useChatCatchupPriority, useChatCatchupResume } from './chatCatchupPriority'
+import { useChatCatchupPriority } from './chatCatchupPriority'
 import { useChatListRefresh } from './chatListRefresh'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
@@ -732,7 +732,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (userId) await chatProjection.readRows(userId, chatIds)
     return chatsRef.current.filter(chat => chatIds.includes(chat.id))
   }, [chatProjection, chatsRef, userId])
-  useChatCatchupResume(catchupPriority, loadChats, getImRepository)
   const line = useChatLine(activeChatId, conversations, chats, subscribeAccountRevision)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages

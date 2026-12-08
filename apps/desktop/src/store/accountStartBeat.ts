@@ -1,7 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
-import { watchRendererRevisionReconcile } from '../lib/accountRevisionReconcile'
+import { onChannel, onLink } from '../lib/connection/connectionOwner'
 import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
 import type { AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
@@ -21,9 +21,10 @@ export type RevisionRegistration = {
 }
 
 /**
- * @@@account-start-beat - one owner for the account's reconcile beat (visible / online / foreground).
- * Until the repository and coordinator have started, each beat advances that start again (a transient snapshot
- * failure is one failed step, not a dead account); afterwards recovery restarts the drain backoff and an ordinary hint respects it.
+ * @@@account-start-beat - one owner for the account's beat. Until the repository and coordinator have started, the link
+ * coming back advances that start again (a transient snapshot failure is one failed step, not a dead account). Afterwards
+ * the account's events channel standing again restarts the drain's and each consumer's backoff (only a return clears a
+ * read clock, SPEC §2.3); an ordinary hint respects it. Focus and visibility are not connectivity events.
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -63,8 +64,9 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       if (coordinator) coordinator[kind]()
       else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     }
-    // The socket itself is brought back by the connection owner (@@@connection-owner).
-    const stopBeat = watchRendererRevisionReconcile(() => beat('resume'))
+    const stopLink = onLink((link) => { if (link === 'up' && !coordinatorRef.current) beat() })
+    const eventsTopic = `gugu:user:${userId}:events`
+    const stopStood = onChannel((topic, state) => { if (topic === eventsTopic && state === 'stood') beat('resume') })
     const wake = () => beat()
     window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {
@@ -82,7 +84,8 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     // Reads this account could not write, and wakes it read, are this account's: they never carry over to the next one.
     return () => {
       cancelled = true
-      stopBeat()
+      stopLink()
+      stopStood()
       window.removeEventListener('gugu:ios-push-reconcile', wake)
       stopNative?.()
       window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)

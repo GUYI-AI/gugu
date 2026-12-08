@@ -7,8 +7,10 @@
 // timeout are the one channel clock.
 //
 // States: link `up` | `down`.
-//   down = the OS says offline, or the socket closed / a heartbeat timed out and the socket has not reopened since.
-//   up   = the OS says online and the socket is open, or no socket has been asked for yet (nothing to contradict the OS).
+//   down = the OS says offline, or the socket closed / a heartbeat timed out, and neither `online` nor the socket opening
+//          has said otherwise since.
+//   up   = `online` fired or the socket opened since the last sign of down (the probe then checks the socket; a dead one
+//          times its heartbeat out and the link goes down again), or no socket has been asked for yet.
 //   While down nothing on the sync path acts; the socket's own reconnect timer is the one probe that keeps running.
 //
 //   channel (per topic): `stood` (joined on the current socket) | `fell` (errored or closed, or the socket under it went
@@ -64,7 +66,7 @@ function install(): void {
   if (installed || typeof window === 'undefined') return
   installed = true
   link = navigator.onLine === false ? 'down' : 'up'
-  window.addEventListener('online', () => { settle(); probe() })
+  window.addEventListener('online', () => { socketDown = false; settle(); probe() })
   window.addEventListener('offline', settle)
   platform.subscribeAppForeground(probe, (error) => log.error({ error }, 'app foreground subscription failed'))
   const callbacks = dataClient.realtime.stateChangeCallbacks

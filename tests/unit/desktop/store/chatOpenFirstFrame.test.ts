@@ -93,6 +93,14 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     }),
   }
 })
+// The connection owner (@@@connection-owner): the test says when the link is back and when a channel stands.
+const owner = vi.hoisted(() => ({ link: new Set<(link: 'up' | 'down') => void>(), channel: new Set<(topic: string, state: string) => void>() }))
+vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
+  linkUp: () => true,
+  onLink: (listener: (link: 'up' | 'down') => void) => { owner.link.add(listener); return () => owner.link.delete(listener) },
+  onChannel: (listener: (topic: string, state: string) => void) => { owner.channel.add(listener); return () => owner.channel.delete(listener) },
+  noteChannel: () => undefined,
+}))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),
   unsubscribePrivateUserEventBus: vi.fn(),
@@ -282,7 +290,7 @@ describe('打开会话的第一帧', () => {
     }
   })
 
-  it.each(['foreground', 'online'] as const)('a native %s resumes the account journal and catches up the open channel', async (signal) => {
+  it('the link coming back catches up the open channel, the events channel standing resumes the journal, a foreground does neither', async () => {
     shell.native = true
     network.resolve()
     const harness = await mount()
@@ -295,9 +303,6 @@ describe('打开会话的第一帧', () => {
       await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       await settled()
       vi.mocked(chatService.getMessages).mockClear()
-      const recover = () => signal === 'foreground'
-        ? shell.foreground.dispatchEvent(new Event('foreground'))
-        : window.dispatchEvent(new Event('online'))
       vi.mocked(conversationEventsSince).mockClear()
       revisionCoordinatorMock.resume.mockClear()
       revisionCoordinatorMock.wake.mockClear()
@@ -305,17 +310,22 @@ describe('打开会话的第一帧', () => {
       expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
       expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
       expect(conversationEventsSince).not.toHaveBeenCalled()
-      await act(async () => { recover() })
-      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+      await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')); window.dispatchEvent(new Event('online')) })
+      expect(revisionCoordinatorMock.resume, 'focus and raw online are not the owner\'s link').not.toHaveBeenCalled()
+      expect(conversationEventsSince).not.toHaveBeenCalled()
+      await act(async () => { owner.link.forEach((listener) => listener('up')) })
       expect(conversationEventsSince).toHaveBeenCalledTimes(1)
+      expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
+      await act(async () => { owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood')) })
+      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
       await settled()
       // The conversation catches up from its event number and keeps the current message window.
       expect(chatService.getMessages).not.toHaveBeenCalled()
       expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
     } finally { await harness.cleanup() }
     window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
-    window.dispatchEvent(new Event('online'))
-    shell.foreground.dispatchEvent(new Event('foreground'))
+    owner.link.forEach((listener) => listener('up'))
+    owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood'))
     expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
     expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
     expect(conversationEventsSince).toHaveBeenCalledTimes(1)
