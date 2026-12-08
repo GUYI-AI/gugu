@@ -11,9 +11,9 @@ import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER
 
 /** Findings are kept apart by the record's shape (a harness's): what one shape breaks another may not. */
 /** A record that does not name the runtime's turn (no prompt receipt) holds the same turn under its own id
- * (`rec-turn-0` for the runtime's `ref:0`): the rules judge what is drawn, so the turn's name is taken out of the ids;
+ * (`rec-turn-N` for the runtime's `ref:N`): the rules judge what is drawn, so the turn's name is taken out of the ids;
  * that the rows changed their key at the hand-over is reported on its own. */
-const unturned = (id: string) => id.replace(/^(rv-claude:)(ref:0|rec-turn-0)(?=:|$)/, '$1turn');
+const unturned = (id: string) => id.replace(/^(rv-claude:)(?:ref:|rec-turn-)(\d+)(?=:|$)/, '$1turn$2');
 const sameTurn = (page: Seen[], v: Variant): Seen[] => (v.recordNamesTurn ? page : page.map((s) => ({ ...s, id: unturned(s.id), ...(s.paragraph ? { paragraph: unturned(s.paragraph) } : {}) })));
 
 const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');

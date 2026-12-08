@@ -60,7 +60,9 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
   };
   const id = `${family.name} :: ${path.join(' ')} :: ${variant.recordKeepsCutAnswer ? 'keeps' : 'drops'}/${variant.recordNamesTurn ? 'named' : 'unnamed'}`;
   const steps: Step[] = [{ note: 'start', apply: feed, frames: 6 },
-    ...path.map((letter): Step => ({ note: letter, apply: (m) => { world.apply(letter); feed(m); }, frames: 8 }))];
+    // O: the page a person opens now; the record is read again, so it is drawn a few frames later.
+    ...path.map((letter): Step => (letter === 'O' ? { note: letter, apply: (m) => { void world.reopen().then(() => feed(m)); }, frames: 24 }
+      : { note: letter, apply: (m) => { world.apply(letter); feed(m); }, frames: 8 }))];
   let before: Drawn[] = [];
   /** What was drawn when this step began: a fold animates over frames, so its cause is found against the step's start. */
   let atStepStart: Drawn[] = [];

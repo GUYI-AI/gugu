@@ -193,10 +193,13 @@ export class World {
         // session-record/sources/shared.ts), which is what the hand-over then draws.
         // Queued, they open the next turn in the order they were queued (sent once the turn before it ended); inserted, it
         // steers the running one.
+        // Sent after the turn ended (queued, resent), it opens the next turn: the record writes that turn on its own.
+        const fresh = !this.parser.activeTurn;
         for (const [i, id] of this.mine_ids().entries()) {
           const event: NormalizedEvent = { kind: 'message', role: 'user', messageId: id, text: WORDS[id]!, ...(this.variant.queued && i === 0 ? {} : { steering: true }),
             _meta: { guguClientMessageId: id } as never, ...(this.variant.picture ? { attachments: PICTURE } : {}) };
           this.live(event, false);
+          if (fresh && i === 0) this.turns.push({ at: this.record.length, name: this.turnName() });
           this.record.push({ ...event, attachments: undefined } as NormalizedEvent);
         }
         return;
@@ -241,6 +244,18 @@ export class World {
             ...(steered.length ? [{ key: 'rec:merged', at: this.clock, turn: 'rec-next', event: { kind: 'message', role: 'user', messageId: 'merged', text: steered.map((e) => e.text).join('\n') } } as RecordEntry, end('rec:end-next')] : [])]);
           return;
         }
+        if (this.turns.length) {
+          // Turns of their own after the first: each its entries, ended but the one still running.
+          const cuts = [0, ...this.turns.map((t) => t.at), this.record.length];
+          const ops: RecordEntry[] = [];
+          for (let n = 0; n + 1 < cuts.length; n += 1) {
+            const last = n + 2 === cuts.length;
+            this.record.slice(cuts[n], cuts[n + 1]).forEach((event, i) => ops.push({ key: `rec:${n}:${i}`, at: this.clock, ...(n && !i ? { turn: this.turns[n - 1]!.name } : {}), event } as RecordEntry));
+            if (!last || !this.parser.activeTurn) ops.push({ key: `rec:end:${n}`, at: this.clock, boundary: last && this.ending !== 'turn_end' ? { kind: this.ending } : { kind: 'turn_end', stopReason: 'end_turn' } } as RecordEntry);
+          }
+          this.push(ops);
+          return;
+        }
         const record = this.variant.recordAnswerFirst
           ? [...this.record.filter((e) => !(e.kind === 'message' && (e as { steering?: boolean }).steering)), ...this.record.filter((e) => e.kind === 'message' && (e as { steering?: boolean }).steering)]
           : this.record;
@@ -249,6 +264,12 @@ export class World {
         return;
       }
     }
+  }
+  /** Turns the runtime opened after the first (a message sent once the turn ended): where they start in `record`. */
+  readonly turns: { at: number; name: string }[] = [];
+  /** The record's name for the runtime's current turn: its own when it names it, else one of its own. */
+  private turnName(): string {
+    return this.variant.recordNamesTurn ? this.parser.activeTurn!.id.slice(`${timelineOptions('claude').sessionId}:`.length) : `rec-turn-${this.turns.length + 1}`;
   }
   /** My messages, in the order I queued them. */
   mine_ids(): string[] { return this.queue.length ? [...this.queue] : ['m1']; }
@@ -270,6 +291,7 @@ export class World {
   /** What the session page's host hands the page now: the timeline's turns, the runtime's running turn, the host's rows
    * as its projection draws them, and my message while it is on its way (the sender's own copy). */
   snapshot(): { turns: TranscriptTurn[]; running: string | null; pending: PendingPrompt[]; sending: PendingPrompt | null } {
+    if (this.reopened) return { turns: this.reopened, running: null, pending: projectSessionPendingDeliveries([], this.hostView(), this.reopened), sending: null };
     const turns = this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
     this.previous = projectSessionPendingDeliveries(this.previous, this.hostView(), turns);
     const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' },
@@ -285,12 +307,20 @@ export class World {
     const pending = new Set(this.asking ? ['t2'] : []);
     return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
   }
-  /** Rule 10: the page a person opens now, on what the record holds (no runtime, no host). */
-  async cold(): Promise<Seen[]> {
+  /** The record's turns as a page opened now reads them (no runtime). */
+  private async recordTurns(): Promise<TranscriptTurn[]> {
     const fed = handFedSource({ harness: 'claude', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.pushed as never);
     const opened = await createSessionTimeline(fed.source, timelineOptions('claude'));
     const turns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
     opened.dispose();
+    return turns;
+  }
+  /** O in the browser: from now on the page is the one a person opens now (snapshot() hands it over). */
+  reopened: TranscriptTurn[] | undefined;
+  async reopen() { this.reopened = await this.recordTurns(); }
+  /** Rule 10: the page a person opens now, on what the record holds (no runtime, no host). */
+  async cold(): Promise<Seen[]> {
+    const turns = await this.recordTurns();
     const { settled, active } = splitActiveTurn(turns, null);
     const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, projectSessionPendingDeliveries([], this.hostView(), turns), new WeakMap()));
     const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
