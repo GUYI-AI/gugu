@@ -206,6 +206,16 @@ describe('the reader learns the version from the stream\'s head, acknowledges, r
     }
   })
 
+  it('a link to a server too old for it answers the read as server_outdated, and the read says so by its code', async () => {
+    const line = fakeLinks()
+    const opening = open(line)
+    await flush()
+    const request = line.sent.find(m => m.type === 'file.stream')!
+    // What ssh-link.ts answers for a server below MIN_SERVER_PROTOCOL (the link stays open for its update controls only).
+    line.reply(request.request_id, { error: { code: 'server_outdated', message: '请更新该设备上的咕咕' } })
+    await expect(opening).rejects.toMatchObject({ code: 'server_outdated' })
+  })
+
   it('a machine refusing the read is said at once with its reason, never retried as a dropped line', async () => {
     const line = fakeLinks()
     const opening = open(line)

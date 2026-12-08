@@ -125,13 +125,17 @@ function watchAcpAgent(attempt: AcpAttempt, cb: (busy: boolean) => void): () => 
   });
 }
 
-/** The runtime summary's startProgress, the same summaries onExit watches: one report per step it enters. */
-function watchAcpStartStep(sessionId: string, cb: (step: LegStartStep | null) => void): () => void {
+/**
+ * The runtime summary's startProgress, the same summaries onExit watches: one report per step it enters. A summary
+ * without one (the runtime drops it once the session is open) enters no step: the last one holds until the stage moves.
+ */
+function watchAcpStartStep(sessionId: string, cb: (step: LegStartStep) => void): () => void {
   let last: LegStartStep | null = null;
   return acpAgentStatusBridge.watch(sessionId, summary => {
     const progress = summary?.startProgress;
-    const step = progress ? { at: progress.stage, since: progress.since } : null;
-    if (step?.at === last?.at && step?.since === last?.since) return;
+    if (!progress) return;
+    const step = { at: progress.stage, since: progress.since };
+    if (step.at === last?.at && step.since === last?.since) return;
     last = step;
     cb(step);
   });
