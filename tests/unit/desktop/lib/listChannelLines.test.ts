@@ -42,7 +42,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
 const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
-const { _resetConnectionOwnerForTesting, noteChannel } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
+const { _resetConnectionOwnerForTesting, noteChannel, noteJoining, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -445,6 +445,41 @@ describe('the list read clock', () => {
     calls.length = 0
     await vi.advanceTimersByTimeAsync(30_000)
     expect(lineReads()).toEqual([]) // no clock left
+    detach()
+  })
+})
+
+// @@@connection-owner afterWave: after a reconnect, the list reads once for the whole wave of joins, not once per channel
+// that stands (SPEC §2.2 "重读按屏合并").
+describe('the list after a reconnect', () => {
+  beforeEach(() => { _resetConnectionOwnerForTesting() })
+
+  it('reads once when every join of the wave is answered', async () => {
+    const projection = await started()
+    const subscribed = new Map<string, () => void>()
+    const detach = projection.attach({
+      subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
+      topics: {
+        subscribe: (topic: string, _event: string, _on: unknown, options: { onSubscribed: () => void }) => {
+          if (!subscribed.has(topic)) subscribed.set(topic, options.onSubscribed); return topic
+        },
+        unsubscribe: () => undefined,
+      },
+    } as never)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    calls.length = 0
+    const topicsHeld = [...subscribed.keys()]
+    expect(topicsHeld.sort()).toEqual(['chat:g-1:head', 'user:u-me'])
+    for (const topic of topicsHeld) noteJoining(topic)
+    noteSocket('open')
+    const stand = (topic: string) => { noteChannel(topic, 'stood'); subscribed.get(topic)!() }
+    stand('user:u-me')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(lineReads()).toEqual([]) // the head has not answered yet
+    stand('chat:g-1:head')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(lineReads()).toEqual([['d-1', 'g-1', 't-1']])
     detach()
   })
 })

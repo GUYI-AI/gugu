@@ -19,7 +19,10 @@
 //   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no
 //   answer within the join timeout). Refused counts as answered; fell and timed-out wait for Phoenix's rejoin.
 //
-// Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall.
+// Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall;
+// `wave answered`: every topic this process holds was joined again when the socket opened, and the wave is answered when
+// each of those joins has stood, been refused or timed out. Readers that re-read on a channel standing wait for it
+// (`afterWave`), so a screen reads once per wave, not once per channel (SPEC §2.2 "重读按屏合并").
 //
 // What it does on a signal: `online` or app foreground → run the bound probe now instead of waiting for the socket's next
 // backoff tick (connectionSignals: an open socket gets a heartbeat, so a dead one is found at once; a closed one reconnects
@@ -44,6 +47,10 @@ let socketDown = false
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
 let probe: () => void = () => {}
+// Topics the registry holds (joining or joined), the joins of the current wave not yet answered, and who waits for it.
+const held = new Set<string>()
+let wave: Set<string> | null = null
+let waiting: Array<() => void> = []
 
 function settle(): void {
   const next: Link = !osOnline || socketDown ? 'down' : 'up'
@@ -73,7 +80,13 @@ export function noteForeground(): void {
 
 /** The realtime socket opened or closed; a close fells every channel that stood on it. */
 export function noteSocket(state: 'open' | 'close'): void {
-  if (state === 'open') { socketDown = false; settle(); return }
+  if (state === 'open') {
+    socketDown = false
+    settle()
+    wave = new Set(held) // Phoenix joins every channel of the socket again on open
+    if (wave.size === 0) answerWave()
+    return
+  }
   socketDown = true
   for (const [topic, channel] of channels) if (channel === 'stood') noteChannel(topic, 'fell')
   settle()
@@ -99,6 +112,33 @@ export function onLink(listener: LinkListener): () => void {
 export function noteChannel(topic: string, state: ChannelState): void {
   channels.set(topic, state)
   channelListeners.forEach((listener) => listener(topic, state))
+  if (state !== 'fell' && wave?.delete(topic) && wave.size === 0) answerWave()
+}
+
+/** The registry is joining `topic` (a new channel, or one replaced); it stays held until `forgetChannel`. */
+export function noteJoining(topic: string): void {
+  held.add(topic)
+}
+
+/** No join of `topic` will come on this socket: the registry let it go, or it needs a new channel (closed by the server,
+ * or its token never reached the socket) that it makes later, which notes it joining again. No answer is awaited from it. */
+export function forgetChannel(topic: string): void {
+  held.delete(topic)
+  if (wave?.delete(topic) && wave.size === 0) answerWave()
+}
+
+function answerWave(): void {
+  wave = null
+  const run = waiting
+  waiting = []
+  log.info({ readers: run.length }, 'wave answered')
+  run.forEach((read) => read())
+}
+
+/** Run `read` once the current wave of joins is answered; at once when no wave is waiting. */
+export function afterWave(read: () => void): void {
+  if (wave) waiting.push(read)
+  else read()
 }
 
 /** The last known state of `topic`'s channel; undefined before its first answer. */
@@ -116,6 +156,9 @@ export function _resetConnectionOwnerForTesting(): void {
   listeners.clear()
   channels.clear()
   channelListeners.clear()
+  held.clear()
+  wave = null
+  waiting = []
   osOnline = true
   socketDown = false
   link = 'up' // the bound probe stays: the connection side binds it once per document

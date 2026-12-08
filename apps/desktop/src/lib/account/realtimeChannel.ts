@@ -1,6 +1,6 @@
 import { dataClient } from '../supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from '../realtimeSessionManager'
-import { noteChannel, onLink } from '../connection/connectionOwner'
+import { forgetChannel, noteChannel, noteJoining, onLink } from '../connection/connectionOwner'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
 type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
@@ -232,6 +232,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       const current = registry.get(id)
       if (!current || !current.shouldSubscribe() || current.status === 'closed') return
       setRegistryStatus(id, 'subscribing')
+      noteJoining(current.label)
       const channel = current.channel
       const handleSubscribeStatus = (status: string, error?: Error) => {
         const active = registry.get(id)
@@ -251,6 +252,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
           const refused = status === 'CHANNEL_ERROR' && !!error && socketOpen()
           setRegistryStatus(id, 'error', status)
           noteChannel(current.label, refused ? 'refused' : status === 'TIMED_OUT' ? 'timed-out' : 'fell')
+          if (status === 'CLOSED') forgetChannel(current.label) // Phoenix will not rejoin it; its replacement joins anew
           console.error(`[Realtime] ${current.label} subscribe status: ${status}`, error ?? '')
         }
       }
@@ -260,6 +262,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
     })
     .catch((error: unknown) => {
       setRegistryStatus(id, 'auth_error', errorMessage(error))
+      forgetChannel(entry.label) // no join was sent; the token push replaces it
       console.error(`[Realtime] ${entry.label} auth error`, error)
     })
 }
@@ -270,6 +273,7 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
   if (id) {
     setRegistryStatus(id, 'closed')
     const entry = registry.get(id)
+    if (entry) forgetChannel(entry.label)
     const channelToRemove = entry?.channel ?? channel
     try {
       // @@@owner-handle-cleanup - owners may hold the original channel while recovery has swapped in a fresh physical channel; cleanup must remove the registry's current channel.

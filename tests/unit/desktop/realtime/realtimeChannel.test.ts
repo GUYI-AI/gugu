@@ -17,6 +17,8 @@ const { authPushedListeners, linkListeners } = vi.hoisted(() => ({
 vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   onLink: (listener: (link: 'up' | 'down') => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener) },
   noteChannel: vi.fn(),
+  noteJoining: vi.fn(),
+  forgetChannel: vi.fn(),
 }))
 const linkBack = () => linkListeners.forEach((listener) => listener('up'))
 let fakeChannel: FakeChannel

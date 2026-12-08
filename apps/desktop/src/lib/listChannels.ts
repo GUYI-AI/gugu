@@ -15,6 +15,7 @@
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
+import { afterWave } from './connection/connectionOwner'
 
 const log = rendererLogger('chat/list-channels')
 
@@ -197,8 +198,9 @@ export function attachListChannels<Handle>(
   }
   const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void, covered: () => LineEvent) => {
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
-      // One bus per topic: every listener hears the subscription; the first one re-reads.
-      onSubscribed: index === 0 ? () => apply([covered()], []) : () => undefined,
+      // One bus per topic: every listener hears the subscription; the first one re-reads, once the wave of joins this
+      // one belongs to is answered, together with the others of that wave (@@@connection-owner afterWave).
+      onSubscribed: index === 0 ? () => afterWave(() => apply([covered()], [])) : () => undefined,
     })))
   }
   const close = (topic: string) => {
