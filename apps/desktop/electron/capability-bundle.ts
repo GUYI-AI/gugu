@@ -567,7 +567,7 @@ export async function sessionExpertSkills(agentUserId: string): Promise<Extensio
 }
 
 /** Host-owned search; availability is read after the platform injector has finished. */
-let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
+let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearchSource) | null = null
 
 export function setSessionWebSearchBridge(bridge: typeof sessionWebSearchBridge): void {
   sessionWebSearchBridge = bridge

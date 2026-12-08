@@ -129,7 +129,7 @@ describe('desktop social MCP bridge', () => {
 
     await expect(fixture.socialContext().webSearch?.run('fixture', signal))
       .rejects.toThrow('gugu MCP owner changed; revoke the old session grant')
-    expect(run).toHaveBeenCalledWith('fixture', signal)
+    expect(run).toHaveBeenCalledWith('fixture', expect.any(Function), signal)
     await expect(fixture.socialContext().attachments?.drop('fixture-message')).rejects.toThrow('gugu MCP owner changed')
     expect(fixture.deps.attachments.drop).not.toHaveBeenCalled()
   })

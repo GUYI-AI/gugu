@@ -1,17 +1,15 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { platformVideoGenerationForSession } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-video'
+import { platformVideoGeneration } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-video'
 
 const ports = vi.hoisted(() => ({
   invoke: vi.fn(),
   delay: vi.fn(),
-  capability: vi.fn(),
-  session: vi.fn(),
+  ticket: vi.fn(),
 }))
 vi.mock('node:timers/promises', () => ({ setTimeout: ports.delay }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: ports.invoke }))
-vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
-  heldPlatformModelForSession: ports.capability,
-  platformCredentialGenerationForSession: ports.session,
+vi.mock('../../../../apps/desktop/electron/sessionpage/account-tools-ticket', () => ({
+  accountToolsTicket: ports.ticket, accountToolsAvailable: () => true,
 }))
 
 const auth = async () => ({ userId: 'owner', accessToken: 'test-token' })
@@ -22,9 +20,11 @@ const artifact = {
   filename: 'video.mp4', mimeType: 'video/mp4',
 }
 
+const held = (id: string, routes: Record<string, string[]> = { '/v1/videos': ['video-fixture'] }) => ({
+  id, owner: 'owner', token: 'fixture-token', relayUrl: 'https://staging.example.test', callableRoutes: routes, search: null,
+})
 function grantVideo() {
-  ports.session.mockReturnValue('ticket-1')
-  ports.capability.mockReturnValue({ modelCapability: { platformCallableRoutes: { '/v1/videos': ['video-fixture'] } } })
+  ports.ticket.mockResolvedValue(held('ticket-1'))
 }
 
 afterEach(() => {
@@ -32,15 +32,14 @@ afterEach(() => {
 })
 
 describe('platform video generation', () => {
-  test('uses one submission, polls with the current session ticket and returns the published artifact', async () => {
-    grantVideo()
-    ports.session.mockReturnValueOnce('ticket-1').mockReturnValueOnce('ticket-1').mockReturnValue('ticket-2')
+  test('uses one submission, polls with the current account tools ticket and returns the published artifact', async () => {
+    ports.ticket.mockResolvedValueOnce(held('ticket-1')).mockResolvedValue(held('ticket-2'))
     ports.invoke
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'queued' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'publishing' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', artifact })
     const { signal } = new AbortController()
-    const promise = platformVideoGenerationForSession('conversation').run(input, auth, signal)
+    const promise = platformVideoGeneration().run(input, auth, signal)
     await expect(promise).resolves.toEqual(artifact)
     expect(ports.invoke.mock.calls.map(([, , requestSignal]) => requestSignal)).toEqual([signal, signal, signal])
     expect(ports.delay).toHaveBeenLastCalledWith(2500, undefined, { signal })
@@ -56,7 +55,7 @@ describe('platform video generation', () => {
     ports.invoke
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'queued', model: 'video-cheap', price_cny: 0.5832 })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', model: 'video-cheap', artifact })
-    await expect(platformVideoGenerationForSession('conversation')
+    await expect(platformVideoGeneration()
       .run({ ...input, model: 'video-cheap', options: { ratio: '9:16' } }, auth, new AbortController().signal))
       .resolves.toEqual({ ...artifact, model: 'video-cheap', price_cny: 0.5832 })
     expect(ports.invoke.mock.calls[0][1]).toMatchObject({ action: 'generate_video', model: 'video-cheap', options: { ratio: '9:16' } })
@@ -65,24 +64,16 @@ describe('platform video generation', () => {
   test('leaves model and options out when the agent did not choose, so the service picks the default', async () => {
     grantVideo()
     ports.invoke.mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', artifact })
-    await platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal)
+    await platformVideoGeneration().run(input, auth, new AbortController().signal)
     expect(Object.keys(ports.invoke.mock.calls[0][1])).not.toContain('model')
     expect(Object.keys(ports.invoke.mock.calls[0][1])).not.toContain('options')
   })
 
-  test('says a refused model choice cost nothing and points to media_models', async () => {
+  test('says a refused model choice cost nothing and points to session_list_models', async () => {
     grantVideo()
     ports.invoke.mockRejectedValueOnce(Object.assign(new Error('video-dear is estimated at ¥2.7 per call, above the per-call cap of ¥1'), { reason: 'price_cap_exceeded' }))
-    await expect(platformVideoGenerationForSession('conversation').run({ ...input, model: 'video-dear' }, auth, new AbortController().signal))
-      .rejects.toThrow(/above the per-call cap of ¥1\. This was not charged\. Call media_models/)
-  })
-
-  test('lists media models through the service for this person', async () => {
-    grantVideo()
-    ports.invoke.mockResolvedValueOnce({ modality: 'video', models: [], default: null })
-    await expect(platformVideoGenerationForSession('conversation').models(auth, new AbortController().signal))
-      .resolves.toEqual({ modality: 'video', models: [], default: null })
-    expect(ports.invoke.mock.calls[0][1]).toEqual({ action: 'media_models', modality: 'video' })
+    await expect(platformVideoGeneration().run({ ...input, model: 'video-dear' }, auth, new AbortController().signal))
+      .rejects.toThrow(/above the per-call cap of ¥1\. This was not charged\. Call session_list_models with model_type video/)
   })
 
   test('stops polling on the session signal without starting a new job', async () => {
@@ -94,7 +85,7 @@ describe('platform video generation', () => {
       controller.abort(stopped)
       signal.throwIfAborted()
     })
-    await expect(platformVideoGenerationForSession('conversation').run(input, auth, controller.signal))
+    await expect(platformVideoGeneration().run(input, auth, controller.signal))
       .rejects.toBe(stopped)
     expect(ports.invoke).toHaveBeenCalledOnce()
   })
@@ -104,7 +95,7 @@ describe('platform video generation', () => {
     ports.invoke
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'running' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'failed', error: { code: 'generation_timeout' } })
-    await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
+    await expect(platformVideoGeneration().run(input, auth, new AbortController().signal))
       .rejects.toThrow('The video took longer than 10 minutes and was abandoned; if the provider finishes it later, it will not be posted to the chat. This may still be charged. Try again later, or with a shorter duration. (video job video-job)')
     expect(ports.invoke.mock.calls.map(([, body]) => body.action)).toEqual(['generate_video', 'video_status'])
   })
@@ -112,7 +103,7 @@ describe('platform video generation', () => {
   test('leaves an ambiguous submission alone', async () => {
     grantVideo()
     ports.invoke.mockResolvedValue({ jobId: 'video-job', status: 'submission_unknown' })
-    await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
+    await expect(platformVideoGeneration().run(input, auth, new AbortController().signal))
       .rejects.toThrow('It is not certain whether the video request reached the provider')
     expect(ports.invoke).toHaveBeenCalledOnce()
   })
@@ -122,15 +113,13 @@ describe('platform video generation', () => {
     ports.invoke.mockResolvedValue({
       jobId: 'video-job', status: 'failed', error: { code: 'submission_rejected', message: 'The prompt was refused.' },
     })
-    await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
+    await expect(platformVideoGeneration().run(input, auth, new AbortController().signal))
       .rejects.toThrow(/^The prompt was refused\. \(video job video-job\)$/)
   })
 
-  test('requires a video route on the active ticket', async () => {
-    ports.session.mockReturnValue('ticket-1')
-    const video = platformVideoGenerationForSession('conversation')
-    expect(video.available()).toBe(false)
-    await expect(video.run(input, auth, new AbortController().signal)).rejects.toThrow('does not grant')
+  test('requires a video route on the account tools ticket', async () => {
+    ports.ticket.mockResolvedValue(held('ticket-1', {}))
+    await expect(platformVideoGeneration().run(input, auth, new AbortController().signal)).rejects.toThrow('This account cannot generate videos')
     expect(ports.invoke).not.toHaveBeenCalled()
   })
 })
