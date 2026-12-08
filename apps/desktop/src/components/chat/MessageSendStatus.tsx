@@ -4,6 +4,7 @@
 // 重试/丢弃 popover。重试/丢弃经 useChatStore 直连 outbox(无 props 钻孔,冻结调用方零增行)。
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
+import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageSendState, MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../../store/chatContext'
@@ -13,7 +14,8 @@ import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { MessageSendingIndicator } from './MessageSendingIndicator'
 
-type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }
+// slot: where the bubble keeps its status mark (messageStatusSlot); the sending ring sits there, as the read receipt does after it.
+type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; slot?: CSSProperties }
 
 export function MessageSendStatus(props: Props) {
   const { t } = useTranslation('messaging')
@@ -32,14 +34,15 @@ export function MessageSendStatus(props: Props) {
   </>
 }
 
-function MessageTransportStatus({ state, messageId, reason, retryable = true }: Props) {
+function MessageTransportStatus({ state, messageId, reason, retryable = true, slot }: Props) {
   const { t } = useTranslation('messaging')
   const { retrySend, discardSend } = useChatStore('retrySend', 'discardSend')
   // #2581 A send of several files: what failed is the failed files, and only they are resent or dropped.
   const album = useMessageAlbum(messageId)
 
   // The message's own transport only: its files' bytes going up are drawn on the files (owner 11-15), never here.
-  if (state === 'sending') return <MessageSendingIndicator label={t('message.sendStatus.sending')} title={t('message.sendStatus.sending')} />
+  const sending = <MessageSendingIndicator label={t('message.sendStatus.sending')} title={t('message.sendStatus.sending')} />
+  if (state === 'sending') return slot ? <span style={slot}>{sending}</span> : sending
 
   const failed = album?.filter(member => member.local_send_state === 'failed')
   if (state === 'failed' && failed?.length) {
