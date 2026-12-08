@@ -47,3 +47,23 @@ it('waits while the link is down, and a return runs every waiting key at once wi
   vi.advanceTimersByTime(1_000)
   expect(read).toHaveBeenCalledTimes(3)
 })
+
+// Keys that failed in one batched read retry in one task, so the reader batches them again (12-08 f cell: 20 agents'
+// failed presence batch came back as one read per agent, 123 reads in 120 s with HTTP down).
+it('keys that failed together are read again in one task', async () => {
+  const tasks: string[][] = []
+  const clock = createReadClock<string>((key) => {
+    if (tasks.length === 0 || tasks.at(-1)!.length === 0) tasks.push([])
+    tasks.at(-1)!.push(key)
+    queueMicrotask(() => { if (tasks.at(-1)!.length) tasks.push([]) })
+  })
+  for (const key of ['a', 'b', 'c']) clock.failed(key)
+  await Promise.resolve()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(tasks.filter((t) => t.length)).toEqual([['a', 'b', 'c']])
+  clock.answered('a')
+  clock.failed('b'); clock.failed('c')
+  await Promise.resolve()
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(tasks.filter((t) => t.length)).toEqual([['a', 'b', 'c'], ['b', 'c']])
+})

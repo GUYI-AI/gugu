@@ -21,25 +21,49 @@ export type ReadClock<Key> = {
 }
 
 export function createReadClock<Key>(read: (key: Key) => void): ReadClock<Key> {
-  const clocks = new Map<Key, { attempt: number; timer: ReturnType<typeof setTimeout> | null; due: boolean }>()
+  type Tick = { keys: Set<Key>; timer: ReturnType<typeof setTimeout> }
+  const clocks = new Map<Key, { attempt: number; timer: Tick | null; due: boolean }>()
+  // Keys that failed together (one batched read) retry together: one timer fires them all in one task, so the reader
+  // batches them again. A timer per key fired them in separate tasks: N agents' failed presence batch came back as N reads.
+  const forming = new Map<number, Tick>()
   const run = (key: Key) => { clocks.delete(key); read(key) }
+  const untick = (key: Key, tick: Tick) => {
+    tick.keys.delete(key)
+    if (tick.keys.size > 0) return
+    clearTimeout(tick.timer)
+    for (const [delay, each] of forming) if (each === tick) forming.delete(delay)
+  }
   return {
     failed(key) {
       const clock = clocks.get(key) ?? { attempt: 0, timer: null, due: false }
       if (clock.timer || clock.due) return
       const delay = DELAYS_MS[Math.min(clock.attempt, DELAYS_MS.length - 1)]
       clock.attempt += 1
-      clock.timer = setTimeout(() => {
-        clock.timer = null
-        if (!linkUp()) { clock.due = true; return }
-        clock.due = false
-        read(key)
-      }, delay)
+      let tick = forming.get(delay)
+      if (!tick) {
+        const keys = new Set<Key>()
+        const formed: Tick = tick = { keys, timer: setTimeout(() => {
+          if (forming.get(delay) === formed) forming.delete(delay)
+          const up = linkUp()
+          for (const each of keys) {
+            const c = clocks.get(each)
+            if (!c) continue
+            c.timer = null
+            if (!up) { c.due = true; continue }
+            c.due = false
+            read(each)
+          }
+        }, delay) }
+        forming.set(delay, tick)
+        queueMicrotask(() => forming.delete(delay))
+      }
+      tick.keys.add(key)
+      clock.timer = tick
       clocks.set(key, clock)
     },
     answered(key) {
       const clock = clocks.get(key)
-      if (clock?.timer) clearTimeout(clock.timer)
+      if (clock?.timer) untick(key, clock.timer)
       clocks.delete(key)
     },
     waiting(key) {
@@ -48,17 +72,17 @@ export function createReadClock<Key>(read: (key: Key) => void): ReadClock<Key> {
     },
     back() {
       for (const [key, clock] of [...clocks]) {
-        if (clock.timer) clearTimeout(clock.timer)
+        if (clock.timer) untick(key, clock.timer)
         run(key)
       }
     },
     forget(key) {
       const clock = clocks.get(key)
-      if (clock?.timer) clearTimeout(clock.timer)
+      if (clock?.timer) untick(key, clock.timer)
       clocks.delete(key)
     },
     stop() {
-      for (const clock of clocks.values()) if (clock.timer) clearTimeout(clock.timer)
+      for (const [key, clock] of clocks) if (clock.timer) untick(key, clock.timer)
       clocks.clear()
     },
   }
