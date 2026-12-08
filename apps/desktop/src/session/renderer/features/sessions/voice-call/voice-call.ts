@@ -16,9 +16,8 @@ interface CallOptions {
   activity: (level: number) => void
 }
 
-let activeCall: AgentVoiceCall | undefined
-
 export class AgentVoiceCall {
+  private static activeCall: AgentVoiceCall | undefined
   private readonly id = crypto.randomUUID()
   private readonly context = new AudioContext()
   private readonly inputs = new Set<string>()
@@ -47,8 +46,8 @@ export class AgentVoiceCall {
 
   constructor(private readonly options: CallOptions) {
     this.onAudio = options.transport.subscribeAudio(data => this.play(data))
-    activeCall?.close()
-    activeCall = this
+    AgentVoiceCall.activeCall?.close()
+    AgentVoiceCall.activeCall = this
   }
 
   async start(): Promise<void> {
@@ -259,7 +258,7 @@ export class AgentVoiceCall {
     if (this.closed) return
     this.closed = true
     this.lifetime.abort()
-    if (activeCall === this) activeCall = undefined
+    if (AgentVoiceCall.activeCall === this) AgentVoiceCall.activeCall = undefined
     clearTimeout(this.timer)
     this.onAudio()
     this.stopAudio()

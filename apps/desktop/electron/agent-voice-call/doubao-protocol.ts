@@ -2,7 +2,7 @@
 /** Bounded Doubao ASR framing and SSE audio decoding; credential values never enter failures. */
 import { randomUUID } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
-import WebSocket, { type RawData } from 'ws'
+import { egress } from '@gugu/core/shared/egress'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 
@@ -108,37 +108,30 @@ export interface RecognitionOptions {
  */
 export async function recognize(pcm: Buffer, options: RecognitionOptions, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
-  const socket = new WebSocket(options.url, {
+  const socket = egress.webSocket(options.url, {
     headers: { ...options.headers, 'X-Api-Resource-Id': options.resourceId, 'X-Api-Request-Id': randomUUID(), 'X-Api-Connect-Id': randomUUID(), 'X-Api-Sequence': '-1' },
-    maxPayload: options.maxFrameBytes,
-    perMessageDeflate: false,
-    followRedirects: false,
   })
   const closed = Promise.withResolvers<void>()
   const result = Promise.withResolvers<string>()
-  const abort = () => { result.reject(signal.reason); socket.terminate() }
-  socket.on('error', () => { result.reject(new SpeechProviderFailure('network')) })
-  socket.on('close', () => { closed.resolve(); result.reject(new SpeechProviderFailure('protocol')) })
-  socket.on('unexpected-response', (_request, response) => {
-    response.destroy()
-    result.reject(new SpeechProviderFailure('rejected'))
-    socket.terminate()
-  })
-  socket.on('open', () => {
+  const abort = () => { result.reject(signal.reason); socket.close() }
+  socket.addEventListener('error', () => { result.reject(new SpeechProviderFailure('network')) })
+  socket.addEventListener('close', () => { closed.resolve(); result.reject(new SpeechProviderFailure('protocol')) }, { once: true })
+  socket.addEventListener('open', () => {
     if (signal.aborted) { abort(); return }
     const settings = { user: { uid: 'gugu-voice-call' }, audio: { format: 'pcm', rate: 16000, bits: 16, channel: 1 },
       request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true, result_type: 'full' } }
-    const send = (data: Buffer) => { socket.send(data, (error) => { if (error) result.reject(new SpeechProviderFailure('network')) }) }
-    send(asrFrame(1, false, Buffer.from(JSON.stringify(settings))))
-    for (let offset = 0; offset < pcm.length; offset += 16000) {
-      send(asrFrame(2, offset + 16000 >= pcm.length, pcm.subarray(offset, offset + 16000)))
-    }
+    try {
+      socket.send(Uint8Array.from(asrFrame(1, false, Buffer.from(JSON.stringify(settings)))))
+      for (let offset = 0; offset < pcm.length; offset += 16000) {
+        socket.send(Uint8Array.from(asrFrame(2, offset + 16000 >= pcm.length, pcm.subarray(offset, offset + 16000))))
+      }
+    } catch { result.reject(new SpeechProviderFailure('network')) }
   })
   let text = ''
-  socket.on('message', (data: RawData, binary: boolean) => {
+  socket.addEventListener('message', ({ data }) => {
     try {
-      if (!binary) throw new SpeechProviderFailure('protocol')
-      const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+      if (!(data instanceof ArrayBuffer)) throw new SpeechProviderFailure('protocol')
+      const bytes = Buffer.from(data)
       const parsed = asrResult(bytes, options.maxFrameBytes)
       if (parsed.text) text = parsed.text
       if (Array.from(text).length > options.maxTextLength) throw new SpeechProviderFailure('protocol')
@@ -150,7 +143,7 @@ export async function recognize(pcm: Buffer, options: RecognitionOptions, signal
   try { return await result.promise }
   finally {
     signal.removeEventListener('abort', abort)
-    if (socket.readyState !== WebSocket.CLOSED) socket.terminate()
+    if (socket.readyState !== socket.CLOSED) socket.close()
     await closed.promise
   }
 }
@@ -190,7 +183,7 @@ export interface SynthesisOptions {
 export async function synthesizePcm(
   text: string, options: SynthesisOptions, signal: AbortSignal, emit: (audio: Buffer) => void | Promise<void>,
 ): Promise<void> {
-  const response = await fetch(options.url, {
+  const response = await egress.fetch(options.url, {
     method: 'POST', signal, redirect: 'error',
     headers: { ...options.headers, 'X-Api-Resource-Id': options.resourceId, 'X-Api-Request-Id': randomUUID(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ user: { uid: 'gugu-voice-call' }, req_params: { text, speaker: options.speaker,

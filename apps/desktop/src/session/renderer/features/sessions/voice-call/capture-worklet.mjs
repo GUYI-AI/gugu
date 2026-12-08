@@ -1,4 +1,3 @@
-/* global AudioWorkletProcessor, registerProcessor */
 class VoiceCallCapture extends AudioWorkletProcessor {
   frame = new Float32Array(1024)
   offset = 0

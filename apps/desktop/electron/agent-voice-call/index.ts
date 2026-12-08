@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { app, ipcMain, type WebContents } from 'electron'
 import { z } from 'zod'
+import { anySignal } from '@gugu/core/shared/anySignal'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
   voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
@@ -78,7 +79,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     if (pending.has(request.id) || pending.size >= 3) throw new Error('Voice service busy')
     const controller = new AbortController()
     pending.set(request.id, { owner, controller })
-    const signal = AbortSignal.any([controller.signal, lifetime, AbortSignal.timeout(15_000)])
+    const signal = anySignal([controller.signal, lifetime, AbortSignal.timeout(15_000)])
     try {
       if (request.type === 'transcribe') {
         const pcm = recordingPcm(request.wavBase64, 480_044, 15_000)
