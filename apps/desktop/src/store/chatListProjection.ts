@@ -22,7 +22,6 @@ import { shareRows } from '../lib/chatProjectionAlgebra'
 import { presentChatMessage } from '../lib/chatNotificationPresentation'
 import { unknownMemberName } from '../lib/memberFallbackName'
 import { rendererLogger } from '@/lib/log'
-import type { ChatWindowCache } from './chatWindowCache'
 
 // @@@selection-is-intent (#4314) — 一次刷新没提到某条会话，含义取决于这一发相对「最后一次看见它」有多新：
 // 刚 open_dm 出来的会话还没被任何一发投影过，对它的沉默是仪器还没读到、不是阴性读数。契约见 [[conversation-data]]。
