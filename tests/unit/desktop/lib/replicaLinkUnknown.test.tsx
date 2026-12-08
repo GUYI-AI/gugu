@@ -61,3 +61,41 @@ it('does not retry a failed read while the link is unknown; reads it again when 
   expect(reads).toBe(2)
   expect(shown).toMatchObject({ state: 'value' })
 })
+
+// One key failing changes no other key: each key keeps its own value, freshness and failure (SPEC §2.1). Before the read
+// ledger, a batch read was all or nothing (one chat's timeout held back every row of the batch).
+const source: Record<string, string> = { good: 'g1' }
+let goodReads = 0, badReads = 0
+const cells = replica({
+  name: 'test-key-isolation',
+  scope: 'device',
+  networkMode: 'online',
+  refreshEvery: 10_000,
+  retry: 3,
+  retryDelay: () => 1_000,
+  read: async (_owner, id: string) => {
+    if (id === 'bad') { badReads += 1; throw new Error('read timed out') }
+    goodReads += 1
+    return source[id]
+  },
+})
+const seen: Record<string, unknown> = {}
+function Cell({ id }: { id: string }) { seen[id] = useReplica(cells, [id]); return null }
+function Both() { return [createNode(Cell, { id: 'good', key: 'good' }), createNode(Cell, { id: 'bad', key: 'bad' })] }
+
+it('a key that keeps failing leaves another key its value, and the other key still publishes what is new', async () => {
+  await harness.render(createNode(Both, {}))
+  await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+  expect(seen.good).toMatchObject({ state: 'value', value: 'g1' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_000) })
+  expect(badReads).toBeGreaterThanOrEqual(4) // the first read and three retries, all failed
+  expect(seen.bad).not.toMatchObject({ state: 'value' })
+  expect(seen.good).toMatchObject({ state: 'value', value: 'g1' })
+
+  source.good = 'g2'
+  const before = goodReads
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+  expect(goodReads).toBeGreaterThan(before)
+  expect(seen.good).toMatchObject({ state: 'value', value: 'g2' })
+  expect(seen.bad).not.toMatchObject({ state: 'value' })
+})
