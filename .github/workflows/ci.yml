@@ -26,7 +26,8 @@ jobs:
   # (`db`: a database test, the schema or migrations, or a file importing the main database) and the
   # community database contracts (`contract`: the community client, its pinned backend, the contract tests,
   # or a file calling the backend). The classifier selects the unit runner before either unit job can start.
-  # Browser checks are due only on workflow_dispatch. ci-spec-coverage verifies the exact classifier guards.
+  # The session browser project runs whenever tests do; projection native media runs with `full`; the local web specs
+  # (`browser`) are due only on workflow_dispatch. ci-spec-coverage verifies the exact classifier guards.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
   # Manual diagnostic runs always build and test everything.
@@ -468,7 +469,7 @@ jobs:
   projection-media:
     name: Projection native media
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -508,7 +509,7 @@ jobs:
   session-browser:
     name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
+    if: needs.changes.outputs.tests == 'true'
     # On GitHub-hosted macOS (macos-14 and macos-15 alike) a full session-browser run turns animation,
     # IME and tab-density cases red that pass there in isolation, on Linux runners and on local Macs;
     # until that host difference is understood this project runs on Linux (87/87 green there).
@@ -678,8 +679,19 @@ jobs:
             *) exit 1 ;;
           esac
           case "${{ needs.changes.outputs.tests }}" in
-            true) test "${{ needs.tooling.result }}" = success ;;
-            false) not_due "${{ needs.tooling.result }}" ;;
+            true)
+              test "${{ needs.tooling.result }}" = success
+              test "${{ needs.session-browser.result }}" = success
+              ;;
+            false)
+              not_due "${{ needs.tooling.result }}"
+              not_due "${{ needs.session-browser.result }}"
+              ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.changes.outputs.full }}" in
+            true) test "${{ needs.projection-media.result }}" = success ;;
+            false) not_due "${{ needs.projection-media.result }}" ;;
             *) exit 1 ;;
           esac
           # The database and contract jobs have their own switches (both true whenever full is).
@@ -695,13 +707,9 @@ jobs:
           esac
           case "${{ needs.changes.outputs.browser }}" in
             true)
-              test "${{ needs.session-browser.result }}" = success
-              test "${{ needs.projection-media.result }}" = success
               if [ "${{ needs.web-smoke.result }}" != "success" ]; then exit 1; fi
               ;;
             false)
-              not_due "${{ needs.session-browser.result }}"
-              not_due "${{ needs.projection-media.result }}"
               not_due "${{ needs.web-smoke.result }}"
               ;;
             *) exit 1 ;;
