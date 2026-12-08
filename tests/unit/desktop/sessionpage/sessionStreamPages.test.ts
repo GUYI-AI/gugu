@@ -7,11 +7,6 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { LeanPage, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
-import { folderPictureSize } from '@/components/markdown/pictureBox'
-
-// The records of linked pictures, read as the words arrive (`readLinkedPictureSizes`): here the test answers them.
-const records = vi.hoisted(() => ({ fileMetadata: vi.fn() }))
-vi.mock('@/lib/fileAccess', () => records)
 
 const turn = (id: string, seq: number, form: 'held' | 'whole'): TranscriptTurn => ({
   id, seq, initiator: 'user',
@@ -112,37 +107,5 @@ it('tells the page that asked when a held turn cannot be read whole', async () =
   client.fetchOlder.mockRejectedValueOnce(new Error('no answer'))
   reader.fillHeld('t3:call')
   await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
-  reader.detach()
-})
-
-it('a page that links pictures not known here lands once their records are in, read together, and what came after it lands after it', async () => {
-  const a = 'aaaaaaaa-1111-4111-8111-111111111111', b = 'bbbbbbbb-2222-4222-8222-222222222222'
-  const said = (id: string, text: string): TranscriptTurn => ({ id, seq: 1, initiator: 'user', items: [{ kind: 'message', id: `${id}:m`, seq: 0, role: 'user', text }] } as unknown as TranscriptTurn)
-  const { client, push } = machine({})
-  client.fetchSnapshot.mockResolvedValueOnce({ cursor: { epoch: 'e', seq: 1 }, hasOlder: false, settlements: [],
-    turns: [said('p1', `look ![Image 1](gugu-file://${a}) and [b.png](gugu-file://${b})`)] })
-  const answers: Array<() => void> = []
-  records.fileMetadata.mockImplementation((itemId: string) => new Promise((resolve) => answers.push(() =>
-    resolve({ status: 'ready', revision: { width: itemId === a ? 1600 : 300, height: itemId === a ? 1000 : 1200 } }))))
-  const reader = followSessionStream({ client, deviceId: 'dev', sessionId: 's-pictures', enabled: true })
-  const turns = () => sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId: 's-pictures' })]?.timeline.turns ?? []
-  await vi.waitFor(() => expect(records.fileMetadata).toHaveBeenCalledTimes(2))
-  await new Promise((done) => setTimeout(done, 20))
-  expect(turns()).toEqual([])
-  for (const answer of answers.splice(0)) answer()
-  await vi.waitFor(() => expect(turns().map((one) => one.id)).toEqual(['p1']))
-  expect(folderPictureSize(a)).toEqual({ width: 1600, height: 1000 })
-  expect(folderPictureSize(b)).toEqual({ width: 300, height: 1200 })
-  // A pushed turn whose picture is not known waits for its record; a plain one pushed after it does not overtake it.
-  await vi.waitFor(() => expect(client.subscribeSession).toHaveBeenCalled())
-  const c = 'cccccccc-3333-4333-8333-333333333333'
-  const p1 = turns()[0]!, p2 = said('p2', `![Image 1](gugu-file://${c})`)
-  push({ ok: false, reset: 'source_replaced', snapshot: { cursor: { epoch: 'e2', seq: 2 }, turns: [p1, p2], settlements: [], hasOlder: false } })
-  push({ ok: false, reset: 'source_replaced', snapshot: { cursor: { epoch: 'e3', seq: 3 }, turns: [p1, p2, said('p3', 'plain')], settlements: [], hasOlder: false } })
-  await new Promise((done) => setTimeout(done, 20))
-  expect(turns().map((one) => one.id)).toEqual(['p1'])
-  for (const answer of answers.splice(0)) answer()
-  await vi.waitFor(() => expect(turns().map((one) => one.id)).toEqual(['p1', 'p2', 'p3']))
-  expect(records.fileMetadata).toHaveBeenCalledTimes(3)
   reader.detach()
 })
