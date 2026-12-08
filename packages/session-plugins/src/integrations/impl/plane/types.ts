@@ -29,7 +29,8 @@ export type PlaneWorkItemSearchItem = {
   project__identifier?: string;
 };
 
-type PlaneWorkItemFields = {
+/** A work item read with `expand=assignees,state,project`. */
+export type PlaneWorkItemDetail = {
   id: string;
   name?: string;
   sequence_id?: number | string;
@@ -38,10 +39,6 @@ type PlaneWorkItemFields = {
   description_html?: string | null;
   created_at?: string;
   updated_at?: string;
-};
-
-/** A work item read with `expand=assignees,state,project`. */
-export type PlaneWorkItemDetail = PlaneWorkItemFields & {
   assignees: PlaneUser[];
   state: { name?: string; group?: string };
   project: { name?: string; identifier?: string };

@@ -2,12 +2,9 @@ import { egress } from '@gugu/core/shared/egress';
 
 /** A non-2xx answer from a provider's API. `toIntegrationError` maps it by `status`. */
 export class IntegrationHttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
+  override name = 'IntegrationHttpError';
+  constructor(readonly status: number, message: string) {
     super(message);
-    this.name = 'IntegrationHttpError';
   }
 }
 
@@ -20,10 +17,7 @@ export type JsonRequest = {
   body?: unknown;
 };
 
-/**
- * One JSON request to a provider's HTTP API, through the product's egress (system proxy and certificates), the
- * way every other integration reaches the network. A non-2xx status throws `IntegrationHttpError`.
- */
+/** One JSON request to a provider's API through egress (system proxy and certificates), as every integration does. */
 export async function fetchJson<T>(url: string, request: JsonRequest = {}): Promise<T> {
   const target = new URL(url);
   for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -40,10 +34,7 @@ export async function fetchJson<T>(url: string, request: JsonRequest = {}): Prom
   });
   if (!response.ok) {
     const detail = (await response.text().catch(() => '')).trim().slice(0, 300);
-    throw new IntegrationHttpError(
-      response.status,
-      `${target.host} answered ${response.status}${detail ? `: ${detail}` : ''}`
-    );
+    throw new IntegrationHttpError(response.status, `${target.host} answered ${response.status}${detail && `: ${detail}`}`);
   }
   return (await response.json()) as T;
 }

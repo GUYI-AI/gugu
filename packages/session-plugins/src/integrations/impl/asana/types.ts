@@ -54,10 +54,6 @@ export type AsanaUser = {
 };
 
 export type AsanaVerifiedConnection = {
-  account?: {
-    id: string;
-    login: string;
-  };
   displayName?: string;
   displayDetail?: string;
   credentials: AsanaCredentials;
