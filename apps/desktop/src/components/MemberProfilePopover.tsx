@@ -88,7 +88,7 @@ export function MemberProfilePopover({
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById } = useChatStore('identitiesById')
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const width = 284
   const gap = 10
   const { contacts, updateContactAlias } = useContactsStore()
@@ -97,7 +97,7 @@ export function MemberProfilePopover({
     ? { alias: contact.alias ?? null, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
     : undefined
   const isSelf = user?.id === profile.member.id
-  const bio = profile.member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
+  const bio = profilesById[profile.member.id]?.bio ?? profile.member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
   const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
   const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName

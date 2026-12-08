@@ -1,7 +1,7 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { readDisplayIdentities } from '../identityReadAdapter'
 import { imSelectors, type AccountImRepository } from '../imRepository'
-import { installIdentityDirectoryBridge, publishIdentityDirectory, type IdentityDirectorySnapshot } from '../identityDirectoryBridge'
+import { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory, type IdentityDirectorySnapshot, type ProfileDirectorySnapshot } from '../identityDirectoryBridge'
 import { rendererLogger } from '../log'
 import { messageReferencedUserIds } from './messageReferencedUserIds'
 
@@ -74,18 +74,25 @@ async function ensureIdentities(
 export function subscribeIdentities(
   repository: AccountImRepository,
   onIdentities: (identities: IdentityDirectorySnapshot) => void,
+  onProfiles: (profiles: ProfileDirectorySnapshot) => void,
 ): () => void {
-  return repository.subscribe(imSelectors.identitiesById, (identities) => {
+  const identities = repository.subscribe(imSelectors.identitiesById, (identities) => {
     onIdentities(identities)
     publishIdentityDirectory(identities, (ids) => {
       void ensureIdentities(repository, ids, { source: 'session-page delivery card' })
         .catch((error) => directoryLog.error({ error, ids }, 'ensure identities for session page failed'))
     })
   })
+  const profiles = repository.subscribe(imSelectors.profilesById, (profiles) => {
+    onProfiles(profiles)
+    publishProfileDirectory(profiles)
+  })
+  return () => { identities(); profiles() }
 }
 
 /** 账号作用域结束:关本地库,会话页的身份目录随之清空(目录的寿命 = 这份缓存的寿命)。 */
 export function closeImRepository(repository: AccountImRepository): void {
   repository.close()
   publishIdentityDirectory(null, null)
+  publishProfileDirectory(null)
 }

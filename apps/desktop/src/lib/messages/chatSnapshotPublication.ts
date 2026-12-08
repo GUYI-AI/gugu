@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { subscribeIdentities } from '../chatMessageWindowPublication'
-import type { IdentityDirectorySnapshot } from '../identityDirectoryBridge'
+import type { IdentityDirectorySnapshot, ProfileDirectorySnapshot } from '../identityDirectoryBridge'
 import type { DisplayIdentity } from '../displayIdentity'
 import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository, type RosterPublication } from '../imRepository'
 import { rendererLogger } from '../log'
@@ -56,11 +56,12 @@ export function publishLocalFirstFrame(
   repository: AccountImRepository,
   isCurrent: () => boolean,
   onIdentities: (identities: IdentityDirectorySnapshot) => void,
+  onProfiles: (profiles: ProfileDirectorySnapshot) => void,
   onRosters: (rosterIds: Readonly<Record<string, readonly string[]>>) => void,
   paint: (repository: AccountImRepository) => void,
 ): void {
   if (!isCurrent()) return
-  subscribeIdentities(repository, onIdentities) // people (incl. my own avatar) resolve from local rows too
+  subscribeIdentities(repository, onIdentities, onProfiles) // people (incl. my own avatar) resolve from local rows too
   repository.subscribe(imSelectors.rosterIds, onRosters)
   paint(repository)
 }

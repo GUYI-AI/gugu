@@ -8,7 +8,7 @@ import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { canEditAgentListenMode, groupInviteAccess } from '../../lib/groupMemberPermissions'
 import { transferGroupOwner } from '../../lib/groupAdmin'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { MemberProfilePopover, MemberProfileRoot } from '../MemberProfilePopover'
 import { Popover } from '../ui/Popover'
 import type { MemberProfileCardModel, MemberProfileChatTarget, MemberProfileEditControls } from '../MemberProfileCard'
@@ -33,7 +33,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   chatKind: 'group' | 'topic'
   settings: GroupChatSettings | null
   snapshot: GroupCollabSnapshot | null
-  identities: Readonly<Record<string, DisplayIdentity>>
+  identities: Readonly<Record<string, Identity>>
   agentStatuses: Record<string, AgentDisplayStatus>
   currentUserId: string | null
   onReload: () => Promise<void>

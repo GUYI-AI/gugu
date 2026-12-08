@@ -81,6 +81,7 @@ it('adds a historical delivery when its missing sender identity arrives', async 
   const ensure = vi.fn();
   vi.stubGlobal('__GUGU_IDENTITY_DIRECTORY__', {
     getSnapshot: () => directory,
+    getProfiles: () => null,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     ensure,
   } satisfies IdentityDirectoryBridge);

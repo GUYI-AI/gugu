@@ -69,6 +69,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const devicePreferences = useDevicePreferences(); useWatchAppActive() // reads are taken only while the app is active
   const [chats, setChats, chatsRef] = useChatListState()
   const [identitiesById, setIdentitiesById] = useState<ReturnType<typeof imSelectors.identitiesById>>({})
+  const [profilesById, setProfilesById] = useState<ReturnType<typeof imSelectors.profilesById>>({})
   const [rosterIds, setRosterIds] = useState<ReturnType<typeof imSelectors.rosterIds>>({})
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
   const [chatsLoad, setChatsLoad] = useState<'unread' | 'idle' | 'loading' | 'failed'>('unread') // unread = 这个号的列表还没读成过;failed = 最近一次读失败了(#2118:空着不是「没有」)
@@ -143,7 +144,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (imRepositoryScope.disposed || imRepositoryScope.accountId !== userId) throw new Error(`IM repository scope ${userId} disposed`)
     if (imRepositoryRef.current?.accountId === userId) return imRepositoryRef.current
     if (imRepositoryPromiseRef.current?.accountId === userId) return imRepositoryPromiseRef.current.promise
-    const loaded = (local: AccountImRepository) => publishLocalFirstFrame(local, () => !imRepositoryScope.disposed && imRepositoryPromiseRef.current?.promise === promise, setIdentitiesById, setRosterIds, paintLocal)
+    const loaded = (local: AccountImRepository) => publishLocalFirstFrame(local, () => !imRepositoryScope.disposed && imRepositoryPromiseRef.current?.promise === promise, setIdentitiesById, setProfilesById, setRosterIds, paintLocal)
     const promise: Promise<AccountImRepository> = openImRepository(userId, { initialize: initializeAccountSync, loaded }).catch((error: unknown) => {
       if (imRepositoryPromiseRef.current?.promise === promise) imRepositoryPromiseRef.current = null
       throw error
@@ -747,6 +748,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         getImRepository,
         subscribeAccountRevision, conversations,
         identitiesById,
+        profilesById,
         rosterIds,
         chats: listedChats,
         activeChatId,

@@ -10,12 +10,15 @@
 //
 // 桥只由咕咕壳的 bundle 装(chatMessageWindowPublication.ts 在模块加载时装上,store/chat.tsx 静态引入它),会话页 bundle 只读:两个 bundle 各有一份本模块,
 // 读写都经 window 上那一个对象,❌ 在会话页侧装桥(那会装上一个永远空的副本)。
-import type { DisplayIdentity } from '../displayIdentity'
+import type { Identity, Profile } from '../displayIdentity'
 
-export type IdentityDirectorySnapshot = Readonly<Record<string, DisplayIdentity>>
+export type IdentityDirectorySnapshot = Readonly<Record<string, Identity>>
+/** The profile cells held (@@@profile-cell): only people whose full row was read have one. */
+export type ProfileDirectorySnapshot = Readonly<Record<string, Profile>>
 
 export interface IdentityDirectoryBridge {
   getSnapshot(): IdentityDirectorySnapshot | null
+  getProfiles(): ProfileDirectorySnapshot | null
   subscribe(listener: () => void): () => void
   ensure(ids: readonly string[]): void
 }
@@ -25,10 +28,12 @@ const IDENTITY_DIRECTORY_BRIDGE_KEY = '__GUGU_IDENTITY_DIRECTORY__' as const
 type IdentityDirectoryWindow = Window & { [IDENTITY_DIRECTORY_BRIDGE_KEY]?: IdentityDirectoryBridge }
 
 let current: IdentityDirectorySnapshot | null = null
+let currentProfiles: ProfileDirectorySnapshot | null = null
 let ensureHandler: ((ids: readonly string[]) => void) | null = null
 const listeners = new Set<() => void>()
 const bridge: IdentityDirectoryBridge = {
   getSnapshot: () => current,
+  getProfiles: () => currentProfiles,
   subscribe: (listener) => {
     listeners.add(listener)
     return () => {
@@ -52,6 +57,13 @@ export function publishIdentityDirectory(
   ensureHandler = ensure
   if (sameDirectory(current, snapshot)) return
   current = snapshot
+  for (const listener of listeners) listener()
+}
+
+/** 咕咕侧:资料格一变就发布(同一组订阅者);本地库关闭时发 null。 */
+export function publishProfileDirectory(profiles: ProfileDirectorySnapshot | null): void {
+  if (currentProfiles === profiles) return
+  currentProfiles = profiles
   for (const listener of listeners) listener()
 }
 

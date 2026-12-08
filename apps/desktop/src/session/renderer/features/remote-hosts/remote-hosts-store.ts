@@ -386,6 +386,7 @@ export class RemoteHostsStore {
   directoryPeers(): { peers: SessionShellPeer[]; notRead: RemoteHostDevice[] } {
     const identities = readIdentityDirectoryBridge();
     const snapshot = identities?.getSnapshot() ?? null;
+    const profiles = identities?.getProfiles() ?? null;
     const missing = new Set<string>();
     const peers = [...this.hosts.keys()].flatMap((deviceId) => this.sessionsOf(deviceId).sessions.flatMap((session) => {
       const id = session.agent?.userId;
@@ -395,7 +396,7 @@ export class RemoteHostsStore {
         missing.add(id);
         return [];
       }
-      return [directoryPeerOf(session, id, identity)];
+      return [directoryPeerOf(session, id, identity, profiles?.[id])];
     }));
     if (missing.size) identities?.ensure([...missing]);
     const notRead = [...this.hosts.values()].flatMap(({ device }) => {

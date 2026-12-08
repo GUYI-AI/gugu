@@ -113,7 +113,7 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
 }
 
 function MemberList({ label, total, members }: { label: string; total: number; members: RosterMember[] }) {
-  const { identitiesById } = useChatStore('identitiesById')
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { user } = useAuth()
   const names = useShownAgentName(members.map((member) => ({ name: identitiesById[member.id]?.display_name ?? '', createdAt: member.type === 'agent' ? identitiesById[member.id]?.created_at ?? undefined : undefined })))
   if (total === 0) return null
@@ -128,7 +128,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
             <Avatar name={names[index]!} avatarUrl={identity?.avatar} seed={member.id} size="sm" isAgent={member.type === 'agent'} />
             <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{names[index]}</span>
             <span className="shrink-0 text-xs text-[var(--muted-fg)]">
-              {mine ? <OwnAgentWhere agentId={member.id} deviceId={identity?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
+              {mine ? <OwnAgentWhere agentId={member.id} deviceId={profilesById[member.id]?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
             </span>
           </div>
         )

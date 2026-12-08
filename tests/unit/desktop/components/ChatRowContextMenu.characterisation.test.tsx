@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/store/chatContext', () => ({
   useChatStore: () => ({
-    chats: mocks.chats, identitiesById: mocks.identities,
+    chats: mocks.chats, identitiesById: mocks.identities, profilesById: {},
   }),
 }))
 vi.mock('@/store/contactsContext', () => ({

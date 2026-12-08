@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
-import type { DisplayIdentity } from '@/lib/displayIdentity';
+import type { DisplayIdentity, Profile } from '@/lib/displayIdentity';
 import type { CloudComputerWakeFailure, RemoteHostDevice } from '@/session/shared/remote-hosts';
 import {
   cameBackOnline,
@@ -39,6 +39,10 @@ const summary = (overrides: Partial<SessionpageSessionSummary> = {}): Sessionpag
   ...overrides,
 }) as SessionpageSessionSummary;
 
+const profile = (overrides: Partial<Profile> = {}): Profile => ({
+  id: 'agent-1', bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null,
+  local_path: null, updated_at: null, ...overrides,
+} as Profile);
 const identity = (overrides: Partial<DisplayIdentity> = {}): DisplayIdentity => ({
   display_name: 'Codex 8',
   gugu_number: 42,
@@ -159,9 +163,9 @@ describe('directoryPeerOf', () => {
   });
 
   it('carries session_archived_at only when it is set', () => {
-    const archived = directoryPeerOf(summary(), 'agent-1', identity({ session_archived_at: '2026-03-01T00:00:00.000Z' }));
+    const archived = directoryPeerOf(summary(), 'agent-1', identity(), profile({ session_archived_at: '2026-03-01T00:00:00.000Z' }));
     expect(archived.identity.users).toEqual({ id: 'agent-1', display_name: 'Codex 8', gugu_number: 42, session_archived_at: '2026-03-01T00:00:00.000Z' });
-    expect(directoryPeerOf(summary(), 'agent-1', identity({ session_archived_at: null })).identity.users).not.toHaveProperty('session_archived_at');
+    expect(directoryPeerOf(summary(), 'agent-1', identity(), profile({ session_archived_at: null })).identity.users).not.toHaveProperty('session_archived_at');
     expect(directoryPeerOf(summary(), 'agent-1', identity()).identity.users).not.toHaveProperty('session_archived_at');
   });
 

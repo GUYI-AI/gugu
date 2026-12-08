@@ -11,7 +11,7 @@ import type {
   GroupSchedulerState,
   MessageItem,
 } from '@gugu/core/shared/types/chat'
-import { identityFromRow, profileFromRow, type DisplayIdentity, type Identity, type Profile } from './displayIdentity'
+import { identityFromRow, profileFromRow, type Identity, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import { assertIdentityClosure } from './identityClosure'
@@ -137,19 +137,11 @@ function fromTable<S extends ImStoreName, T>(store: S, derive: (rows: ImReposito
   return snapshot => project(snapshot[store], undefined)
 }
 
-// A person as drawn: the identity cell, with the profile cell's fields where one is held (@@@profile-cell). The same two
-// cells give the same object, so an unchanged person stays the object it was (@@@table-selector).
-const withProfile = memoizeByReference((identity: Identity, profile: Profile): DisplayIdentity => ({ ...profile, ...identity }))
-const joinIdentities = memoizeByReference((identities: readonly IdentityRow[], profiles: readonly ProfileRow[]) => {
-  const profileOf = new Map(profiles.map((row) => [row.id, row.value]))
-  return Object.freeze(Object.fromEntries(identities.map((row) => {
-    const profile = profileOf.get(row.id)
-    return [row.id, profile ? withProfile(row.value, profile) : row.value]
-  }))) as Readonly<Record<string, DisplayIdentity>>
-})
-
 export const imSelectors = {
-  identitiesById: (snapshot: ImRepositorySnapshot) => joinIdentities(snapshot.identity, snapshot.profile),
+  /** Who a person is wherever drawn: the identity cell (@@@identity-cell). */
+  identitiesById: fromTable('identity', (rows) => Object.freeze(Object.fromEntries(rows.map((row) => [row.id, row.value]))) as Readonly<Record<string, Identity>>),
+  /** What a profile view shows: the profile cell, held for people whose full row was read (@@@profile-cell). */
+  profilesById: fromTable('profile', (rows) => Object.freeze(Object.fromEntries(rows.map((row) => [row.id, row.value]))) as Readonly<Record<string, Profile>>),
   // List order is the projection's (activity, then id); it is sorted here, on a read, not stored per row — a stored
   // position would make one moved conversation rewrite every row below it.
   chats: fromTable('chat', (rows) => rows

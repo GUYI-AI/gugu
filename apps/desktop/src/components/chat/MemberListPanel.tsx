@@ -57,7 +57,7 @@ import { Avatar } from '../Avatar'
 import { AgentOwnerLabel } from '../AgentOwnerLabel'
 import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useAgentModelNames } from '../../hooks/useAgentModelName'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
@@ -162,7 +162,7 @@ function MemberRow({
   actions,
 }: {
   memberId: string
-  identity: DisplayIdentity | undefined
+  identity: Identity | undefined
   isAgent: boolean
   roleLabel: string | null
   statusBadge?: AgentDisplayStatus
@@ -232,7 +232,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById: identities } = useChatStore('identitiesById')
+  const { identitiesById: identities, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { devices } = useDevicesStore()
   const { contacts } = useContactsStore()
   // The conversation owns the roster. Opening this drawer only requests a quiet refresh.
@@ -297,10 +297,10 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
     return agentType ? getAgentTypeLabel(agentType) : null
   }, [contacts])
 
-  const deviceLabel = useCallback((identity: DisplayIdentity | undefined): string | null => {
+  const deviceLabel = useCallback((agentId: string): string | null => {
     // 与聊天标题栏、会话列表同一个判据与叫法(本机 / 咕咕云 / 设备名)。
-    return agentLocationText(resolveAgentLocation(identity?.device_id, devices), t)
-  }, [devices, t])
+    return agentLocationText(resolveAgentLocation(profilesById[agentId]?.device_id, devices), t)
+  }, [devices, profilesById, t])
 
   // 普通成员不写「成员」(人人都是);只有群主、管理员这类特殊角色才标。
   const roleLabel = useCallback((role: GroupMemberRole): string | null => (
@@ -352,12 +352,12 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
 }
 
 type MemberListTranslate = TFunction<'messaging'>
-type MemberIdentities = Readonly<Record<string, DisplayIdentity>>
+type MemberIdentities = Readonly<Record<string, Identity>>
 type MemberRowLabels = {
   identities: MemberIdentities
   currentUserId: string | undefined
   engineLabel: (agent: GroupAgentItem) => string | null
-  deviceLabel: (identity: DisplayIdentity | undefined) => string | null
+  deviceLabel: (agentId: string) => string | null
   agentModels: ReturnType<typeof useAgentModelNames>
 }
 type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'profileTrigger' | 'rowActions'>
@@ -380,7 +380,7 @@ function visibleMemberRoster(
       identity ? agentOwnerDisplayName(identity, identities) : null,
       engineLabel(agent),
       agentModels[agent.id],
-      deviceLabel(identity),
+      deviceLabel(agent.id),
     ])
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
@@ -401,7 +401,7 @@ function memberListAgentRow(member: UnifiedMember, {
 }) {
   const agent = member.raw as GroupAgentItem
   const identity = identities[agent.id]
-  const device = deviceLabel(identity)
+  const device = deviceLabel(agent.id)
   const engine = engineLabel(agent)
   const controls = identity
     ? resolveEditControls(toAgentProfile(
