@@ -7,7 +7,7 @@ import { useLiveWindowLabels } from './desktop-labels';
 import { LiveWindowDisconnected } from './LiveWindowHeaderIcon';
 
 // Every source opens in the same box (Browser and Computer alike); a tall page shrinks into it rather than towering.
-const DEFAULT_BOX = { width: 240, height: 195 }, MIN_WIDTH = 160, GAP = 16;
+const DEFAULT_BOX = { width: 240, height: 195 }, MIN_WIDTH = 120, GAP = 16;
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 type Corner = typeof CORNERS[number];
 type Gesture = { corner: Corner | null; x: number; y: number; left: number; top: number; width: number; height: number; moved: boolean };

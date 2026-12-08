@@ -66,6 +66,11 @@ it('keeps the small window read-only, resizes it proportionally from its corners
   expect(openTab).toHaveBeenCalledTimes(1);
   expect(model.getSnapshot().presentation?.mode).toBe('floating');
 
+  // A small first pull grows the default window a little; it does not jump to the minimum width.
+  const opened = window();
+  await drag({ x: opened.left + 3, y: opened.top + 3 }, -8, -8);
+  await vi.waitFor(() => expect(window().width).toBeGreaterThan(opened.width));
+  expect(window().width).toBeLessThan(opened.width + 12);
   // Top-left corner: grows up and left, the bottom-right corner stays where it was.
   const before = window();
   await drag({ x: before.left + 3, y: before.top + 3 }, -120, -40);
@@ -76,7 +81,7 @@ it('keeps the small window read-only, resizes it proportionally from its corners
   // Far past the minimum: it stops at its smallest size, still proportional.
   const grown = window();
   await drag({ x: grown.right - 3, y: grown.bottom - 3 }, -600, -600);
-  await vi.waitFor(() => expect(window().width).toBe(160));
+  await vi.waitFor(() => expect(window().width).toBe(120));
   proportional();
   // Far past the room: it stops inside the conversation, above the composer.
   const shrunk = window();
