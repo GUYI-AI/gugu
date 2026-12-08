@@ -162,8 +162,8 @@ async function capture({ family: familyName, variant: chosen, string, openTraces
   await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
     watch(host, step, frame, state);
     // The trace drawn open, as a reader who opened it sees it (what it holds is the point of the case).
-    if (openTraces) for (const row of host.querySelectorAll<HTMLElement>('[data-conversation-process][aria-expanded="false"]')) {
-      const id = row.dataset.conversationProcess!;
+    if (openTraces) for (const row of host.querySelectorAll<HTMLElement>('[data-conversation-process][aria-expanded="false"], [data-slot="collapse-header"][aria-expanded="false"]')) {
+      const id = row.dataset.conversationProcess ?? row.dataset.collapseId ?? '';
       if (!opened.has(id)) { opened.add(id); row.click(); }
     }
     const index = step ? scenario.steps.indexOf(step) : -1;
