@@ -62,6 +62,26 @@ export default {
     },
     "turnFailure": {
       "reply": {
+        "fiveHourQuota": {
+          "lead": "我的模型账号",
+          "cause": "五小时额度用完",
+          "tail": "了，"
+        },
+        "weeklyQuota": {
+          "lead": "我的模型账号",
+          "cause": "周限额度用完",
+          "tail": "了，"
+        },
+        "monthlyQuota": {
+          "lead": "我的模型账号",
+          "cause": "月限额度用完",
+          "tail": "了，"
+        },
+        "creditsQuota": {
+          "lead": "我的",
+          "cause": "咕咕积分用完",
+          "tail": "了，"
+        },
         "quota": {
           "lead": "我的模型账号",
           "cause": "额度用完",
@@ -115,6 +135,8 @@ export default {
       },
       "state": {
         "quota": "额度已用完",
+        "fiveHourQuota": "五小时额度已满",
+        "creditsQuota": "咕咕积分不足",
         "weeklyQuota": "周限额度已满",
         "monthlyQuota": "月限额度已满",
         "modelUnavailable": "模型不可用"
@@ -122,6 +144,8 @@ export default {
       "stateAction": "{{name}} {{state}}，点击切换模型",
       "authentication": "模型服务拒绝了本次请求的授权，回复未完成。",
       "network": "与模型服务的连接中断，本次回复未完成。",
+      "fiveHourQuota": "五小时额度不足，当前账号暂时无法回复。",
+      "creditsQuota": "咕咕积分不足，充值或切换模型后再试。",
       "weeklyQuota": "周限额度不足，当前账号暂时无法回复。",
       "monthlyQuota": "月限额度不足，当前账号暂时无法回复。",
       "rateLimited": "请求过于频繁，请稍后重试。",

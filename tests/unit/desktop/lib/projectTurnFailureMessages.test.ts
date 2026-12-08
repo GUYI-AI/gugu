@@ -40,6 +40,15 @@ describe('one group reply per unresolved Agent failure incident', () => {
     expect(projected[4]!.reply_to_message_id).toBe('source')
   })
 
+  it('keeps each person\'s answer apart, with its quote, and recovers them all with the Agent\'s next reply', () => {
+    const rows = [failure('to-a', 1, 'fiveHourQuota', { to_user_ids: ['a'], reply_to_message_id: 'from-a' }),
+      failure('to-b', 2, 'fiveHourQuota', { to_user_ids: ['b'], reply_to_message_id: 'from-b' })]
+    expect(projectTurnFailureMessages(rows).map(row => [row.id, row.reply_to_message_id, row.turnFailure])).toEqual([
+      ['to-a', 'from-a', { count: 1, recovered: false }], ['to-b', 'from-b', { count: 1, recovered: false }],
+    ])
+    expect(projectTurnFailureMessages([...rows, reply('success', 3)]).map(row => row.turnFailure?.recovered)).toEqual([true, true, undefined])
+  })
+
   it('does not recover from a pending, failed, retracted or different-thread message', () => {
     for (const extra of [{ seq: 0 }, { local_send_state: 'failed' as const }, { local_send_state: 'sending' as const },
       { retracted_at: '2026-12-03T00:00:00Z' }, { thread_root_id: 'other' }]) {

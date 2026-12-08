@@ -62,6 +62,26 @@ export default {
     },
     "turnFailure": {
       "reply": {
+        "fiveHourQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its 5-hour limit",
+          "tail": ". "
+        },
+        "weeklyQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its weekly limit",
+          "tail": ". "
+        },
+        "monthlyQuota": {
+          "lead": "My model account has ",
+          "cause": "hit its monthly limit",
+          "tail": ". "
+        },
+        "creditsQuota": {
+          "lead": "I have ",
+          "cause": "run out of Gugu credits",
+          "tail": ". "
+        },
         "quota": {
           "lead": "My model account has ",
           "cause": "run out of quota",
@@ -116,6 +136,8 @@ export default {
       },
       "state": {
         "quota": "out of credits",
+        "fiveHourQuota": "5-hour limit reached",
+        "creditsQuota": "out of Gugu credits",
         "weeklyQuota": "weekly limit reached",
         "monthlyQuota": "monthly limit reached",
         "modelUnavailable": "model unavailable"
@@ -123,6 +145,8 @@ export default {
       "stateAction": "{{name}}: {{state}}. Click to change model",
       "authentication": "The model service refused authorization for this reply.",
       "network": "The connection to the model service was interrupted; this reply could not be completed.",
+      "fiveHourQuota": "5-hour usage limit reached. This account cannot reply right now.",
+      "creditsQuota": "Out of Gugu credits. Top up or choose another model, then retry.",
       "weeklyQuota": "Weekly usage limit reached. This account cannot reply right now.",
       "monthlyQuota": "Monthly usage limit reached. This account cannot reply right now.",
       "rateLimited": "Too many requests. Please try again shortly.",
