@@ -22,9 +22,13 @@ function leaves(items: readonly TranscriptItem[]): TranscriptItem[] {
   return items.flatMap((item) => (item.kind === 'tool-group' ? leaves(item.children as TranscriptItem[]) : [item]));
 }
 
-/** Where an insert arriving now goes in `turn`: after the last thing it has drawn. */
-export function placeInsert(insert: TimelineInsert, turn: TranscriptTurn): PlacedInsert {
-  const last = leaves(turn.items).at(-1);
+/**
+ * Where an insert arriving now goes in `turn`: after the last thing it has drawn. `placed`: the inserts that have a
+ * place already. The harness's copy of one of them is not a thing drawn (the insert is, where it stands): an insert
+ * never stands after such a copy, which its harness may write anywhere later than the words that came since.
+ */
+export function placeInsert(insert: TimelineInsert, turn: TranscriptTurn, placed: readonly TimelineInsert[] = []): PlacedInsert {
+  const last = leaves(turn.items).findLast((item) => !placed.some((one) => echoOf(one, [item])));
   const grows = last && (last.kind === 'thinking' || (last.kind === 'message' && last.role === 'assistant'));
   return { insert, turn: turn.id, after: last?.id ?? null, chars: grows ? last.text.length : null };
 }
@@ -135,7 +139,8 @@ export class InsertPlaces {
     for (const insert of inserts) {
       if (this.known.has(insert.id)) continue;
       // One first seen already undelivered was not sent into the turn that runs now: it stands on its own.
-      this.known.set(insert.id, { insert, place: running && !insert.undelivered ? placeInsert(insert, running) : null, held: true });
+      this.known.set(insert.id, { insert, place: running && !insert.undelivered
+        ? placeInsert(insert, running, [...this.known.values()].flatMap((one) => (one.place ? [one.insert] : []))) : null, held: true });
       changed = true;
     }
     return changed;

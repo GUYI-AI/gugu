@@ -48,6 +48,17 @@ describe('an insert stands where its turn ended when it arrived', () => {
       ['answer', 'Half an '], ['a', envelope('a')], ['answer~a', 'answer.']]);
   });
 
+  it('stands after the words written since an earlier insert, not after the harness copy of that insert', () => {
+    const places = new InsertPlaces();
+    places.hold([insert('a')], turn([says('answer', 'One. ')]));
+    // The harness wrote its copy of `a` into the turn, and the answer went on, before `b` came.
+    places.hold([insert('a'), insert('b')], turn([says('answer', 'One. Two. '), echo('a', envelope('a'))]));
+    const list = places.list();
+    const shown = withInserts(turn([says('answer', 'One. Two. Three.'), echo('a', envelope('a')), echo('b', envelope('b'))]),
+      list.map((one) => one.place!), list.map((one) => one.insert));
+    expect(shown.items.map((item) => (item.kind === 'message' && item.role === 'assistant' ? item.text : item.id))).toEqual(['One. ', 'a', 'Two. ', 'b', 'Three.']);
+  });
+
   it('does not draw the message again where its harness wrote it into the turn later', () => {
     const placed = [placeInsert(insert('a'), turn([tool('before')]))];
     const shown = withInserts(turn([tool('before'), tool('after'), echo('native', envelope('a')), tool('last')]), placed, [insert('a')]);
