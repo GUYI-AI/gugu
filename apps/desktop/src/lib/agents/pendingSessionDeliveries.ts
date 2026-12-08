@@ -60,7 +60,8 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
     const delivery = deliveryReceipt(row, view)
     const nativeEcho = pendingPromptNativeEcho(input, turns)
     if ((delivery.state === 'accepted' || delivery.state === 'receiving') && nativeEcho) return []
-    return [{ ...input, starting, delivery, nativeEcho }]
+    const stopped = view.hold === 'user-stop' && row?.state === 'queued'
+    return [{ ...input, starting, delivery, nativeEcho, ...(stopped ? { stopped } : {}) }]
   }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }
 

@@ -1951,8 +1951,8 @@ export class AcpChatStore {
     if (before.kind === 'ready') return true;
     if (before.kind === 'failed' && !retry) return false;
     if (retry) runInAction(() => { this._lifeRetriedVersion = before.version; });
-    // A person's stop holds across a reopen: opening never undoes it, and the page is simply open. Continuing or sending
-    // starts it, and the view going ready attaches this page then (`_drawLifeHead`).
+    // A person's stop holds across a reopen: opening never undoes it, and the page is simply open. Sending (or sending a
+    // held message now) starts it, and the view going ready attaches this page then (`_drawLifeHead`).
     if (!retry && before.hold === 'user-stop') {
       runInAction(() => {
         this._attachWhenReady = true;

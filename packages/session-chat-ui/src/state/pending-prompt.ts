@@ -36,6 +36,8 @@ export type PendingPrompt = {
   hostSequence?: number;
   /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
   senderRejected?: boolean;
+  /** The person's stop holds it on the host: nothing runs for it until the stop lets go (no process row). */
+  stopped?: boolean;
   /** Once found, a receipt stays on this native message even if a later history window omits it. */
   nativeEcho?: { turnId: string; itemId: string };
 };

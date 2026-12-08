@@ -32,3 +32,16 @@ it('tears down the failed generation before clearing the hold for a new configur
     [{ e: 'teardown', ...residue }, { e: 'write-hold', hold: null }],
   ])
 })
+
+it('a stop still settling keeps a delivery for its held rows; a start lets the stop go once it has stopped', () => {
+  const hold = { reason: 'user-stop' as const, barrier: 10 as Seq }
+  const stopping = { kind: 'stopping' as const, gen: null, have: {}, destination: { kind: 'held' as const, hold } }
+  const q = pending([5, 10])
+
+  expect(step(stopping, { k: 'deliver', seq: 5 as Seq }, q, { next })[0]).toBe(stopping)
+  const [restart] = step(stopping, { k: 'start', origin: 'user-open' }, q, { next })
+  expect(restart).toMatchObject({ kind: 'stopping', destination: { kind: 'rest', wakeAfter: true } })
+  const [after, effects] = step(restart, { k: 'settled', gen: null }, q, { next })
+  expect(after.kind).toBe('starting')
+  expect(effects).toContainEqual({ e: 'write-hold', hold: null })
+})

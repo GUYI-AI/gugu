@@ -1173,6 +1173,7 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'dormant', [{ ...row('queued'), kind: 'session-direct' as 'ordinary', discardable: false }], 'user-stop');
     await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages.map(input => [input.id, input.delivery?.state])).toEqual([['m-first', 'receiving']]));
     expect(queued(store)).toEqual([]);
+    expect(store.chatState.session.state.pendingMessages[0]?.stopped, 'held: nothing runs for it (no process row)').toBe(true);
     noStoppedTurn(store);
 
     const running = { ...turn('live', 9), items: [] };
