@@ -1,3 +1,4 @@
+import { replica, useReplica, valueOf } from '@/lib/replica'
 import { machineRpc } from '@/lib/sessionpageRpc'
 import { messageForUser } from '@/lib/userFacingError'
 import { readSessionLife, startSessionLife } from '../stores/session-life-views'
@@ -16,8 +17,18 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { AcpChatStore } from '../acp/acp-chat-store'
 import { sendThroughCustody } from '../acp/queue-native-input'
 import { AgentVoiceCall } from './voice-call'
-import { desktopVoiceCallTransport, deviceVoiceCallTransport, type VoiceCallTransport } from './voice-call-transport'
+import { desktopVoiceCallTransport, deviceVoiceCallTransport } from './voice-call-transport'
 import { platform } from '@/platform'
+
+const voiceCallAvailability = replica({
+  name: 'agentVoiceCallAvailability',
+  scope: 'account',
+  networkMode: 'always',
+  read: async (_account, deviceId: string | null) => {
+    const transport = deviceId ? deviceVoiceCallTransport(deviceId) : desktopVoiceCallTransport
+    return transport.request<boolean>({ type: 'available' })
+  },
+})
 
 type CallError = 'mic' | 'connect' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
@@ -46,8 +57,10 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     if (platform.kind === 'electron' && !deviceId) return desktopVoiceCallTransport
     return null
   }, [deviceId])
-  const [available, setAvailable] = useState<VoiceCallTransport | null>(null)
   const [appActive, setAppActive] = useState(true)
+  const canProbe = eligible && transport !== null && appActive &&
+    typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
+  const available = valueOf(useReplica(voiceCallAvailability, canProbe ? [deviceId] : null)) === true
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
   const [muted, setMuted] = useState(false)
   const [level, setLevel] = useState(0)
@@ -75,23 +88,17 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   }, [])
 
   useEffect(() => {
-    if (!eligible || !transport || !appActive || !navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) return
-    let live = true
-    const probe = new AbortController()
-    void transport.request<boolean>({ type: 'available' }, probe.signal).then(value => { if (live && value) setAvailable(transport) }, () => {})
+    if (!canProbe || !available) return
     const stop = store && reaction(() => store.transcriptRevision, () => {
       const state = store.chatState.transcript.state
       call.current?.observe(state.committedTurns.at(-1), true)
       call.current?.observe(state.activeTurnSnapshot ?? undefined, false)
     })
     return () => {
-      live = false
-      probe.abort()
-      setAvailable(null)
       stop?.()
       call.current?.close()
     }
-  }, [eligible, sessionId, store, transport, appActive])
+  }, [canProbe, available, sessionId, store, transport])
 
   useEffect(() => {
     if (!turns) return
@@ -106,7 +113,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     return () => { composer.removeAttribute('data-phone-voice-call') }
   }, [deviceId])
 
-  if (!eligible || !transport || available !== transport || !appActive) return null
+  if (!canProbe || !transport || !available) return null
 
   const start = () => {
     if (call.current) return
