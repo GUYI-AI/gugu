@@ -30,7 +30,7 @@ export const videoArtifact = z.object({
 }).passthrough()
 
 /** The published video, with the model it was made by and the price estimate it was admitted at (CNY), when the service said. */
-export type VideoResult = z.infer<typeof videoArtifact> & { model?: string; price_cny?: number | null }
+type VideoResult = z.infer<typeof videoArtifact> & { model?: string; price_cny?: number | null }
 
 export interface SessionVideoGeneration {
   available(): boolean

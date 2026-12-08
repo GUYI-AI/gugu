@@ -52,7 +52,7 @@ export interface LegAdapter {
   closureDrain?(): Promise<void>;
   onExit(have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void;
   /** The step its process reports while the channel opens (LifeView `stage.step`); a leg whose process reports none omits it. */
-  onStartStep?(cb: (step: LegStartStep | null) => void): () => void;
+  onStartStep?(cb: (step: LegStartStep) => void): () => void;
 }
 
 export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;

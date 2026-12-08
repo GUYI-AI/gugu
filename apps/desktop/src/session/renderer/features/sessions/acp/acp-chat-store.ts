@@ -779,13 +779,15 @@ export class AcpChatStore {
     if (phase || (view && (view.hold !== null || (view.kind !== 'dormant' && view.kind !== 'ready')))) return phase;
     const state = this.session?.sessionState.current();
     if (state && state.lifecycle !== 'ready' && state.lifecycle !== 'starting' && state.lifecycle !== 'replaying') return undefined;
+    // Ready but not working yet: the start went through its last step, so the line stays on it and never falls back.
     const head = view?.resumes ? 'restoring' : 'starting';
+    const next: PendingPrompt['starting'] = view?.kind === 'ready' ? `${head}:session` : head;
     const turn = this.runningTurn;
-    if (turn) return turn.items.every(item => item.kind === 'message' && item.role === 'user') ? head : undefined;
+    if (turn) return turn.items.every(item => item.kind === 'message' && item.role === 'user') ? next : undefined;
     void this.transcriptRevision; // `pendingPrompt` is solid-js state: see `affordances`.
     const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
-    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? head : undefined;
+    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? next : undefined;
   }
 
   /**
@@ -2354,7 +2356,7 @@ export class AcpChatStore {
 
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
-  loadOlderHistory(): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this); }
+  loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 

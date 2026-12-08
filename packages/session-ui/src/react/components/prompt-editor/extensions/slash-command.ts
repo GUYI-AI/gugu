@@ -69,9 +69,10 @@ export function buildSlashCommandExtension(
     suggestion: {
       char: '/',
       allowSpaces: false,
-      // TipTap interpolates these prefixes into a character class. A command
-      // starts a whitespace-delimited token; slashes inside paths are text.
-      allowedPrefixes: ['\\s'],
+      // A command starts a whitespace-delimited token; slashes inside paths are text.
+      // TipTap escapes each prefix as a literal character (since 3.35), so these are the
+      // spaces themselves: a typed space, or the no-break space a trailing space becomes.
+      allowedPrefixes: [' ', '\u00a0'],
       startOfLine: false,
       pluginKey: slashCommandPluginKey,
       // Wrap the command handler so 'execute' items don't insert a node.

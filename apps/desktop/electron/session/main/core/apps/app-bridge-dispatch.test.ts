@@ -932,7 +932,8 @@ describe('extension host method routing', () => {
     ['taskPageMaintain', { id: 'task-page' }, hooks.sessionAppPages.maintain, [{ id: 'task-page' }]],
     ['taskPagePresentation', { id: 'task-page' }, hooks.sessionAppPages.presentation, [{ id: 'task-page' }]],
     ['taskPageFilePayloads', { id: 'task-page' }, hooks.sessionAppPages.filePayloads, [{ id: 'task-page' }]],
-    ['taskPageRelease', { id: 'task-page' }, hooks.sessionAppPages.release, ['task-page']],
+    ['taskPageRelease', { id: 'task-page' }, hooks.sessionAppPages.release, ['task-page', false]],
+    ['taskPageRelease', { id: 'task-page', close: true }, hooks.sessionAppPages.release, ['task-page', true]],
   ] as const)('%s forwards the exact program caller and action arguments', async (method, args, handler, forwarded) => {
     hooks.capabilities.add('agents:tools');
     const receipt = { method };

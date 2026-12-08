@@ -6,7 +6,8 @@ import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { withLegacyTurnFiles } from './input-admission';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { canonicalPath } from '@gugu/session-core/files';
 import { desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
@@ -523,7 +524,11 @@ async function createSessionSteps(
   // The first turn is sent by the caller once the session and its agent's DM exist (`fileNames`).
   const firstTurnLater = !!request.fileNames?.length;
 
-  const resolved = await resolveProjectWorkspace({ projectId: request.projectId, projectPath: request.projectPath });
+  // Only a folder (the phone's new task: the folder decides the computer, #4475): its project is the one that folder is in.
+  const folderProject = !request.projectId?.trim() && !request.projectPath?.trim() && request.cwd?.trim()
+    ? await projectOfFolder(request.cwd) : null;
+  if (folderProject && !folderProject.ok) return folderProject;
+  const resolved = await resolveProjectWorkspace({ projectId: folderProject?.value ?? request.projectId, projectPath: request.projectPath });
   if (!resolved.ok) return resolved;
   const { projectId } = resolved.value;
   const folder = request.cwd?.trim() ? await resolveProjectFolderWorkspace(projectId, request.cwd) : null;
@@ -740,6 +745,20 @@ export async function resolveProjectWorkspace(input: {
 }
 
 /**
+ * The project a folder of this machine is in: the one it is the root of, or the one it is attached to. None ⇒ said, ❌ the
+ * task workspace in its place (the session would start somewhere the person did not pick).
+ */
+async function projectOfFolder(cwd: string): Promise<CreateSessionResult<string>> {
+  const target = expandHome(cwd);
+  if (!isAbsolute(target)) return fail('folder_not_in_project', `文件夹要给绝对路径:${cwd}`);
+  const { getLocalProjectByPath } = await import('@main/core/projects/operations/getProjects');
+  const { getProjectOwningAttachedFolder } = await import('@main/core/projects/operations/project-folders');
+  const project = (await getLocalProjectByPath(target)) ?? (await getProjectOwningAttachedFolder(target));
+  if (!project) return fail('folder_not_in_project', `${cwd} 不在这台机器的任何项目里`);
+  return { ok: true, value: project.id };
+}
+
+/**
  * 「在项目的哪个文件夹里开工」(手机新任务:点项目文件夹卡开工)→ 那个文件夹的工作区。只认这个项目的文件夹
  * (根目录或挂上的),❌ 不替它登记一个新文件夹:不是的就说出来,会话一行都不写。
  */
@@ -749,7 +768,8 @@ async function resolveProjectFolderWorkspace(projectId: string, cwd: string): Pr
   const { listProjectFolderRefs } = await import('@main/core/projects/operations/project-folders');
   const folders = await listProjectFolderRefs(projectId);
   if (!folders) return fail('project_not_found', `这台机器上没有项目 ${projectId}`);
-  const folder = folders.find((candidate) => resolve(candidate.path) === resolve(target));
+  const canonical = canonicalPath(target);
+  const folder = folders.find((candidate) => candidate.path === canonical);
   if (!folder) return fail('folder_not_in_project', `${cwd} 不是这个项目的文件夹`);
   return { ok: true, value: folder.workspaceId };
 }
