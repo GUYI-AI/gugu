@@ -115,7 +115,49 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
   return { scenario: { id, sources: [family.name], tail: 4, height: 1200, steps }, watch };
 }
 
-it('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
+/**
+ * Replay capture (VITE_RV_REPLAY=<cases json>): each case's string played in the real page, and after every step the page
+ * as it was painted — its DOM and where it was scrolled — with the page's CSS once. scripts render-verify/replay.mjs
+ * builds the side-by-side replay (dev as drawn, the spec's owed result) from it. Nothing here is redrawn by hand.
+ */
+type ReplayCase = { name: string; family: string; variant: number; string: string };
+type Painted = { letter: string; html: string; scroll: number };
+it.runIf(import.meta.env.VITE_RV_REPLAY)('replay capture: each case\'s string, the page after every step', { timeout: 1_800_000 }, async () => {
+  const cases = JSON.parse(await commands.readFile(import.meta.env.VITE_RV_REPLAY as string)) as ReplayCase[];
+  const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
+  const out: { name: string; string: string; steps: Painted[]; findings: Finding[] }[] = [];
+  for (const c of cases) {
+    const family = FAMILIES.find((f) => f.name === c.family);
+    if (!family) throw new Error(`replay: no family ${c.family}`);
+    const variant = family.variants[c.variant];
+    if (!variant) throw new Error(`replay: ${c.family} has no variant ${c.variant}`);
+    const world = new World(variant);
+    await world.start();
+    const findings: Finding[] = [];
+    const path = c.string.split(' ').filter(Boolean) as Letter[];
+    const { scenario, watch } = scenarioOf(family, path, variant, world, findings);
+    const steps: Painted[] = [];
+    let last: Painted | undefined;
+    let at = -1;
+    await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
+      watch?.(host, step, frame, state);
+      const index = step ? scenario.steps.indexOf(step) : -1;
+      if (index !== at && last) steps.push(last);
+      at = index;
+      const scroller = [...host.querySelectorAll<HTMLElement>('*')].find((el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+      last = { letter: step?.note ?? 'mount', html: host.outerHTML, scroll: scroller?.scrollTop ?? 0 };
+    });
+    if (last) steps.push(last);
+    world.timeline.dispose();
+    out.push({ name: c.name, string: c.string, steps, findings });
+  }
+  const css = [...document.styleSheets].flatMap((sheet) => { try { return [...sheet.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n');
+  await commands.writeFile('.report/replay-capture.json', JSON.stringify({ code: code.line, css, cases: out }));
+  console.warn(`${code.line}\n[render-verify replay] ${out.length} cases captured (.report/replay-capture.json)`);
+  expect(out.every((c) => c.steps.length > 1)).toBe(true);
+});
+
+it.skipIf(import.meta.env.VITE_RV_REPLAY)('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
   const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
   console.warn(code.line);
   const findings: Finding[] = [];
