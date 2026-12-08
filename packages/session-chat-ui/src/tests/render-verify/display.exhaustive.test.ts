@@ -63,10 +63,18 @@ const envelope = (n: number) => `<gugu_delivery route="chat" chat="g-1" chat_kin
 /** The person's prompt, with the client id the host stamps on what it sends (contract.ts `nativeInputIdentity`). */
 const PROMPT: NormalizedEvent = { kind: 'message', role: 'user', messageId: 'u0', text: 'Please look at the CI failures', _meta: { guguClientMessageId: 'c0' } as never };
 
+/** What I send while the agent runs (the person at this page). */
+const MINE = 'and check the flaky one too';
+
 /** A letter of the alphabet: what it does to the world. */
-type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H';
+type Letter = 'T' | 'K' | 'W' | 'w' | 'G' | 'A' | 'E' | 'H' | 'S' | 'R' | 'M' | 'F' | 'Y';
 const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K: 'the tool call finishes', W: 'the first words appear', w: 'the words grow',
-  G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)' };
+  G: 'a group delivery reaches the host (waiting)', A: 'the agent takes the delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
+  S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
+  F: 'my message fails', Y: 'I resend it in place (the host has it again)' };
+/** Where my message is, as the world knows it; the stage the page must show for it (建模定稿.md §二). */
+type Mine = 'none' | 'sending' | 'host' | 'failed' | 'taken';
+const OWED: Record<Exclude<Mine, 'none'>, readonly string[]> = { sending: ['sending'], host: ['waiting'], failed: ['failed'], taken: ['delivered'] };
 
 /**
  * `recordKeepsCutAnswer`: an answer cut by an insert reaches the record (Claude) or not (Codex, 12-08 juma3 SX2).
@@ -84,9 +92,13 @@ class World {
   /** What the record will hold for this turn (written at H), in the order the runtime saw it. */
   readonly record: NormalizedEvent[] = [];
   host: 'none' | 'queued' | 'gone' = 'none';
+  mine: Mine = 'none';
+  /** The host gave a receipt for my message once (R): without one there is no 'waiting' (§二). */
+  receipted = false;
   previous: PendingPrompt[] = [];
   readonly cache: PendingMessageProjectionCache = new WeakMap();
   words = 0;
+  readonly sentAt = Date.parse('2026-12-08T00:00:05Z');
   cut = false;
   clock = Date.parse('2026-12-08T00:00:00Z');
 
@@ -120,6 +132,16 @@ class World {
         if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
         return this.live({ kind: 'message', role: 'user', messageId: 'd1', text: envelope(1), steering: true });
       }
+      case 'S': this.mine = 'sending'; return;
+      case 'R': this.mine = 'host'; this.receipted = true; return;
+      case 'F': this.mine = 'failed'; return;
+      case 'Y': this.mine = 'host'; return;
+      case 'M': {
+        this.mine = 'taken';
+        this.cut = true;
+        if (!this.variant.recordKeepsCutAnswer) for (let i = this.record.length - 1; i >= 0; i -= 1) if (this.record[i]!.kind === 'message' && (this.record[i] as { role: string }).role === 'assistant') this.record.splice(i, 1);
+        return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: MINE, steering: true, _meta: { guguClientMessageId: 'm1' } as never });
+      }
       case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
       case 'H': {
         this.fed.push([...this.record.map((event, i) => ({ key: `rec:${i}`, at: this.clock, event }) as RecordEntry),
@@ -130,14 +152,21 @@ class World {
   }
   page(): Seen[] {
     const turns = this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    const items = [
+      ...(this.host === 'queued' ? [{ seq: 1, messageId: 'msg:00000001-0000-4000-8000-000000000001', preview: 'question 1', text: envelope(1), kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.clock }] : []),
+      // My message once the host has it: being handed to the agent, or failed (resendable in place).
+      ...(this.mine === 'host' || this.mine === 'failed' ? [{ seq: 2, messageId: 'm1', preview: MINE, text: MINE, kind: 'ordinary', state: this.mine === 'host' ? 'dispatching' : 'failed',
+        failure: this.mine === 'failed' ? 'send failed' : null, resendable: true, discardable: true, sentAt: this.sentAt }] : []),
+    ];
     const view = { sessionId: 'rv', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, processExited: false, nativeSession: null,
-      pending: { count: this.host === 'queued' ? 1 : 0, items: this.host === 'queued' ? [{ seq: 1, messageId: 'msg:00000001-0000-4000-8000-000000000001', preview: 'question 1',
-        text: envelope(1), kind: 'inbox-batch', state: 'dispatching', failure: null, sentAt: this.clock }] : [] } } as unknown as LifeView;
+      pending: { count: items.length, items } } as unknown as LifeView;
     this.previous = projectSessionPendingDeliveries(this.previous, view, turns);
     const running = this.parser.activeTurn?.id ?? null;
     const { settled, active } = splitActiveTurn(turns, running);
     const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, this.previous, this.cache));
-    const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
+    // My message while it is on its way to the host: the sender's own copy (the host's row takes over once it has it).
+    const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' } } as PendingPrompt : null;
+    const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, settled);
     return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(true), segmenters) : [])]);
   }
 }
@@ -181,6 +210,15 @@ function judge(before: Seen[] | null, now: Seen[], insertedAt: Map<string, numbe
   return out;
 }
 
+/** §二: my message is on the page from the moment I send it, in the stage the world says it is in. */
+function stages(now: Seen[], mine: Mine, receipted: boolean): Finding[] {
+  if (mine === 'none') return [];
+  const shown = now.find((s) => s.id === 'm1');
+  if (!shown) return [{ rule: 'message on the page once sent', detail: `my message (${mine}) is not drawn` }];
+  if (shown.stage === 'waiting' && !receipted) return [{ rule: 'no waiting without a receipt', detail: 'drawn waiting with no host receipt' }];
+  return OWED[mine].includes(shown.stage ?? '') ? [] : [{ rule: 'message stage', detail: `my message is ${mine}: owed ${OWED[mine].join('/')}, drawn ${shown.stage}` }];
+}
+
 // ── Enumeration: every interleaving of the lanes, each lane in its own order ────────────────────────────────────────
 function interleavings(lanes: Letter[][]): Letter[][] {
   const out: Letter[][] = [];
@@ -193,13 +231,34 @@ function interleavings(lanes: Letter[][]): Letter[][] {
 }
 
 type Family = { name: string; lanes: Letter[][]; tail: Letter[]; legal: (path: Letter[]) => boolean; variants: Variant[] };
+const BOTH = [true, false].flatMap((recordKeepsCutAnswer) => [true, false].map((recordNamesTurn) => ({ recordKeepsCutAnswer, recordNamesTurn })));
 const FAMILIES: Family[] = [{
   name: 'insert during output',
   // The agent works and answers; a delivery arrives and is taken in while it runs; the turn ends; the record writes it.
   lanes: [['T', 'K', 'W', 'w', 'E'], ['G', 'A']],
   tail: ['H'],
   legal: (path) => path.indexOf('A') < path.indexOf('E'),
-  variants: [true, false].flatMap((recordKeepsCutAnswer) => [true, false].map((recordNamesTurn) => ({ recordKeepsCutAnswer, recordNamesTurn }))),
+  variants: BOTH,
+}, {
+  name: 'my message, with a receipt',
+  // I send while the agent works: sending, then the host has it (waiting), then the agent takes it in (delivered).
+  lanes: [['T', 'W', 'w', 'E'], ['S', 'R', 'M']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH,
+}, {
+  name: 'my message, no receipt',
+  // A session whose host gives no receipt: sending, then delivered; never waiting.
+  lanes: [['T', 'W', 'w', 'E'], ['S', 'M']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH,
+}, {
+  name: 'my message fails and is resent',
+  lanes: [['T', 'W', 'E'], ['S', 'R', 'F', 'Y', 'M']],
+  tail: ['H'],
+  legal: (path) => path.indexOf('M') < path.indexOf('E'),
+  variants: BOTH,
 }];
 
 describe('render-verify: display messages × timing, exhaustive', () => {
@@ -225,7 +284,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
             }
             for (const s of now) if (s.stage && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
-            for (const f of judge(before, now, insertedAt, step).map((f) => (letter === 'H' ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
+            for (const f of [...judge(before, now, insertedAt, step), ...stages(now, world.mine, world.receipted)].map((f) => (letter === 'H' ? { rule: `R8 hand-over changes what was drawn (${f.rule})`, detail: f.detail } : f))) {
               const string = path.slice(0, step + 1).join(' ');
               const seen = byRule.get(f.rule);
               if (!seen || string.length < seen.shortest.length) byRule.set(f.rule, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f.detail, variant });
