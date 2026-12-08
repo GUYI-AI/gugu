@@ -70,13 +70,16 @@ export class LiveWindowConversation {
     if (shown) this.visible.add(holder); else this.visible.delete(holder);
     const next = this.visible.size > 0 && this.context.privateAgentChat;
     if (next === this.context.shown) return;
-    this.context = { ...this.context, shown: next }; this.model.activate(this.context);
+    this.context = { ...this.context, shown: next };
+    // Stop the watches before publishing: a live view told to drop input would otherwise reset (re-send) its watch first.
+    if (!next) {
+      this.generation++; this.offSources?.(); this.offSources = null; this.observing = false;
+      for (const picture of this.pictures.values()) this.freeze(picture);
+    }
+    this.model.activate(this.context);
     if (next) {
       this.startObservation();
       this.startPictures();
-    } else {
-      this.generation++; this.offSources?.(); this.offSources = null; this.observing = false;
-      for (const picture of this.pictures.values()) this.freeze(picture);
     }
   }
   private startObservation(): void {
@@ -209,6 +212,7 @@ export class LiveWindowConversation {
       if (!displayed.has(picture.source.id) && (picture.view || picture.opening)) this.freeze(picture);
     }
     this.startPictures();
+    // The small window is only watched; input goes through the enlarged phone window or the desktop picture tab.
     const interactive = snapshot.visible && snapshot.connected && (state?.mode === 'enlarged' || this.sourceTab === 'picture');
     for (const picture of this.pictures.values()) picture.view?.setInteractive(interactive && snapshot.source?.id === picture.source.id);
   }

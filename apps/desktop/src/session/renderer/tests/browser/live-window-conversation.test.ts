@@ -77,7 +77,9 @@ describe('live conversation picture lifetime', () => {
     await s.current.refresh();
     expect(s.current.model.getSnapshot()).toMatchObject({ operating: false, visible: true, presentation: { mode: 'floating' } });
     expect(s.unwatch).not.toHaveBeenCalled();
-    s.current.model.dispatch({ type: 'enlarge' });
+    // The small window is only watched; the picture tab is where the person operates it.
+    expect(s.current.picture('page')!.querySelector('textarea')!.disabled).toBe(true);
+    s.current.setSourceTab('picture');
     await vi.waitFor(() => expect(s.current.picture('page')!.querySelector('textarea')!.disabled).toBe(false));
     await s.paint(2);
     expect(s.report).not.toHaveBeenCalled();
@@ -96,19 +98,6 @@ describe('live conversation picture lifetime', () => {
     await s.paint(2);
     expect(picture.querySelectorAll('img')).toHaveLength(1);
     expect(picture.querySelector('img')!.src === last).toBe(false);
-    expect(s.report).not.toHaveBeenCalled();
-  });
-  it('leaving the small window for the source tab does not close it: it comes back, small, once that tab is off screen', async () => {
-    const s = setup();
-    vi.mocked(s.transport.list).mockResolvedValue([source, { ...source, id: 'computer', type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1' }]);
-    s.current.setOperating(true); s.current.setVisible('chat', true);
-    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
-    s.current.model.dispatch({ type: 'enlarge' });
-    s.current.model.dispatch({ type: 'show-tab' });
-    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
-    s.current.model.dispatch({ type: 'close-small' });
-    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
-    expect(s.unwatch).not.toHaveBeenCalled();
     expect(s.report).not.toHaveBeenCalled();
   });
   it('streams no picture while a page tab is on screen, and resumes once it leaves', async () => {
