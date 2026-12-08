@@ -60,7 +60,6 @@ describe('chat list projection publication', () => {
       visibleSeqOf: () => 4,
       setChats: vi.fn(),
       onActiveRevoked: vi.fn(),
-      conversations: { readSeqsOf: () => undefined },
     }
     function Shell() {
       binding = useChatProjectionBinding(deps)

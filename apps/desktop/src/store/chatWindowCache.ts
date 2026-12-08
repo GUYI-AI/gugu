@@ -19,8 +19,6 @@ type Listener = (rows: MessageItem[]) => void
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
   constructor(private readonly accountId: string | null = null) { super() }
-  /** Read positions the account already holds, so a newly opened conversation paints its receipts in its first frame. */
-  readSeqsOf: (chatId: string) => Record<string, number> | undefined = () => undefined
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
@@ -106,7 +104,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), view: {
-      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: this.readSeqsOf(chatId) ?? {},
+      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)

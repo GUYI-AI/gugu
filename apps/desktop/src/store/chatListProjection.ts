@@ -206,8 +206,6 @@ export function useChatProjectionBinding(deps: {
   setChats: (rows: ChatItem[]) => void
   /** 当前选中被权威地撤销了 —— store 自己决定怎么清空那一侧的状态。 */
   onActiveRevoked: (chatId: string) => void
-  /** Conversations opened later start from the member read positions this projection already holds. */
-  conversations: Pick<ChatWindowCache, 'readSeqsOf'>
 }) {
   const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, setChats, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
   const ownerRef = useRef<{ accountId: string; owner: ChatProjection } | null>(null)
@@ -316,7 +314,6 @@ export function useChatProjectionBinding(deps: {
 
   // Capture this account's owner now; a queued commit must never re-enter ownerFor after an account switch.
   const identityPublication = useCallback((accountId: string) => ownerFor(accountId).identities, [ownerFor])
-  deps.conversations.readSeqsOf = (chatId) => ownerRef.current?.owner.memberReadSeqs(chatId)
 
   /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
    * the same my_list re-read a channel `row` event makes. */
