@@ -532,7 +532,8 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
     const section = () => host.querySelector('[data-testid="settings-coding-plans"]');
     await until('the account section renders', () => !!section());
-    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
+    // The fixture's Codex CLI is signed in with a ChatGPT subscription, so the button adds another account (#4973).
+    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('添加其他账号');
     expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
     // A ChatGPT account row leads with OpenAI's mark, the same one as the sign-in row.
     await until('the ChatGPT account row renders', () => !!section()!.querySelector('[data-coding-provider="chatgpt-subscription"]'));
