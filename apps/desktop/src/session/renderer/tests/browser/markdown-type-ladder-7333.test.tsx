@@ -90,7 +90,9 @@ it.each([
   root = createRoot(host);
   root.render(<Markdown trust="chat" content={'> Quoted result\n\n| Result |\n| --- |\n| Readable |\n\nNoted[^1]\n\n[^1]: Source note'} />);
   await until('the quote and table are rendered', () => host!.querySelector('blockquote p') !== null && host!.querySelector('th') !== null);
-  for (const selector of ['blockquote p', 'th', '[data-footnotes]']) {
+  for (const selector of ['blockquote p', '[data-footnotes]']) {
     expect(getComputedStyle(host!.querySelector(selector)!).color).toBe(muted);
   }
+  // A table's head row is filled and reads at the text's own colour.
+  expect(getComputedStyle(host!.querySelector('th')!).color).toBe(ink);
 });

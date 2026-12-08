@@ -286,15 +286,9 @@
   display: flex; align-items: center; justify-content: center;
   aspect-ratio: 21 / 9; padding: 0; overflow: hidden; cursor: pointer;
 }
-/* The transcript's artifact surface (ui-visual-spec §6): where the agent's prose stops and a verbatim artifact starts
-   is one closed outline in the chat theme's border, no fill, no shadow. A diagram's frame and a code block wear it. */
-.gg-md.gg-md--transcript :is(.gg-md-mermaid, .gg-md-code) {
+/* A diagram's frame in the transcript: one closed outline in the chat theme's border, no fill, no shadow. */
+.gg-md.gg-md--transcript .gg-md-mermaid {
   border: 1px solid var(--chat-border); border-radius: var(--chat-radius-md); background: transparent;
-}
-/* On an own-message bubble of an agent conversation the bubble inverts the page: the outline is the border token's 8%
-   strength of the bubble's own text colour, not the page's border. */
-[data-chat-root][data-agent-conversation='true'] [data-user-card] .gg-md--transcript .gg-md-code {
-  border-color: color-mix(in oklab, currentColor 8%, transparent);
 }
 .gg-md.gg-md--transcript .gg-md-mermaid:hover { border-color: var(--chat-fg-muted); }
 .gg-md.gg-md--transcript .gg-md-mermaid > pre { display: none; }
@@ -471,11 +465,10 @@
   .gg-md .gg-md-fresh { animation: none; }
 }
 
-/* ── documents (comfortable only: chat, transcript and cards keep the compact look) ──
+/* ── documents (comfortable only: chat, transcript and cards keep the compact rhythm) ──
    Notion/Craft-style reading (owner 10-30, folder-docs mock in gugu-base design/app-borrow-1030/folder-docs): sections
-   breathe, quotes read at full contrast, done tasks step back, tables sit in one quiet frame with a filled head row, a
-   code block says its language and copies (its head is documentToHtml's), front matter is a property list. The #7333
-   type scale is unchanged. */
+   breathe, quotes read at full contrast, done tasks step back, front matter is a property list. The #7333 type scale
+   is unchanged. */
 .gg-md--comfortable { --md-gap: 0.75em; --md-h-top: 1.75em; --md-h-bottom: 0.4em; }
 .gg-md--comfortable h3 { --md-h-top: 1.25em; }
 .gg-md--comfortable blockquote { padding-left: 1em; border-left-width: 3px; color: inherit; }
@@ -484,17 +477,20 @@
   text-decoration: line-through;
   text-decoration-color: var(--md-rule);
 }
-.gg-md--comfortable .gg-md-table-scroll { overflow-y: hidden; border: 1px solid var(--md-rule-soft); border-radius: 6px; }
-.gg-md--comfortable .gg-md-table-scroll > table { margin: 0; }
-.gg-md--comfortable .gg-md-table-scroll :is(th, td) { padding: 0.5em 0.85em; }
-.gg-md--comfortable .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 1px solid var(--md-rule-soft); }
-.gg-md--comfortable .gg-md-table-scroll th { border-bottom-color: var(--md-rule-soft); background: var(--md-fill); color: inherit; font-weight: 600; }
+/* ── tables and code blocks: one look on every surface (a document, a chat bubble, the transcript, an App page) ──
+   A table sits in one quiet frame with grid lines and a filled head row, and scrolls sideways when it is wide. A code
+   block is a filled box that says its language and copies (its head is the pipeline's). */
+.gg-md .gg-md-table-scroll { overflow-y: hidden; border: 1px solid var(--md-rule-soft); border-radius: 6px; }
+.gg-md .gg-md-table-scroll > table { margin: 0; }
+.gg-md .gg-md-table-scroll :is(th, td) { padding: 0.5em 0.85em; }
+.gg-md .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 1px solid var(--md-rule-soft); }
+.gg-md .gg-md-table-scroll th { border-bottom-color: var(--md-rule-soft); background: var(--md-fill); color: inherit; font-weight: 600; }
 .gg-md .gg-md-code { margin: 0 0 var(--md-gap); overflow: hidden; border-radius: 8px; background: var(--md-fill); }
 .gg-md .gg-md-code > pre { margin: 0; padding: 4px 14px 12px; border: 0; border-radius: 0; background: transparent; }
-/* In a bubble, a card or a document a tall block is capped and scrolls both ways inside its `pre`, so its sideways
-   scrollbar sits at the bottom of the visible box, not at the end of the code. The transcript's rows and an App page's
-   documents show the whole block, as they did. */
-.gg-md:not(.gg-md--transcript):not([data-gugu-markdown]) .gg-md-code > pre { max-height: 400px; overflow: auto; }
+/* In a chat bubble or a card a tall block is capped and scrolls both ways inside its `pre`, so its sideways scrollbar
+   sits at the bottom of the visible box, not at the end of the code. A document, the transcript's rows and an App page
+   show the whole block; a long line scrolls sideways everywhere. */
+.gg-md--compact:not(.gg-md--transcript):not([data-gugu-markdown]) .gg-md-code > pre { max-height: 400px; overflow: auto; }
 .gg-md .gg-md-code-head {
   display: flex;
   align-items: center;

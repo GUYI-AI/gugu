@@ -123,7 +123,8 @@ it.each(['compact', 'comfortable'] as const)('gg-md--%s spaces items and item pa
   const items = [...body.querySelectorAll('li')];
   const paragraphs = [...body.querySelectorAll<HTMLElement>('li > p')];
   // Every structure the fixture promises is there, so the reads below are not vacuous.
-  for (const before of ['UL', 'BLOCKQUOTE', 'PRE', 'DIV', 'HR', 'H3', 'P']) {
+  // A code block in an item is its box (`div.gg-md-code`), as a table is its scroll box.
+  for (const before of ['UL', 'BLOCKQUOTE', 'DIV', 'HR', 'H3', 'P']) {
     expect(paragraphs.some(p => p.previousElementSibling?.tagName === before), before).toBe(true);
   }
   const label = (el: Element) => el.textContent!.slice(0, 32);

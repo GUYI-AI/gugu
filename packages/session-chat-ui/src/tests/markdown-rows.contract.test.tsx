@@ -473,7 +473,10 @@ const undecorated = [
  * between the agent's prose and an embedded verbatim artifact. Stripping it
  * goes red too — this list is the other half of the two-sided inventory.
  */
-const surfaced = [codePlain, codeHighlighted, mermaidPending, mermaidDrawn, mermaidBroken]
+const surfaced = [mermaidPending, mermaidDrawn, mermaidBroken]
+
+/** A code block is one filled box, the same on every markdown surface: no outline, no shadow. */
+const filled = [codePlain, codeHighlighted]
 
 describe('markdown block decoration inventory', () => {
   for (const theme of ['light', 'dark'] as const) {
@@ -523,6 +526,18 @@ describe('markdown block decoration inventory', () => {
             expect(rootProjections, `${fixture.label}: the artifact surface started casting a shadow`).toBe(0)
             // `radiusMd`, the package surface radius (ui-visual-spec §8 gap 3).
             expect(rootMaxRadius, `${fixture.label}: left the package surface radius scale`).toBe(8)
+          })
+        }
+
+        for (const fixture of filled) {
+          it(`${fixture.label} is exactly one filled box`, async () => {
+            const reading = await read(fixture, width, inventory(theme))
+            expectHeightMatch(`${fixture.label} [${theme} ${width}]`, reading)
+            const { artifactBordered, artifactFilled, artifactMaxRadius, artifactProjections } = reading.inspected
+            expect(artifactFilled, `${fixture.label} lost or duplicated its fill`).toBe(1)
+            expect(artifactBordered, `${fixture.label}: the box grew an outline`).toBe(0)
+            expect(artifactProjections, `${fixture.label}: the box started casting a shadow`).toBe(0)
+            expect(artifactMaxRadius, `${fixture.label}: left the package surface radius scale`).toBe(8)
           })
         }
 

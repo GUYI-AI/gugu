@@ -73,15 +73,12 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
     // Two blocks of the body and the one nested in the list: dressed alike.
     expect(fences).toHaveLength(3);
     for (const fence of fences) {
-      // The transcript's artifact surface: one closed outline tinted from the bubble's own text, no fill.
+      // A code block is a filled box on every surface: a tint of the bubble's own text colour, no outline.
       const style = getComputedStyle(fence);
-      const border = rgba(style.borderTopColor);
-      expect(border[3]).toBeCloseTo(255 * 0.08, 0);
-      for (const [index, channel] of rgb(style.color).entries()) {
-        expect(Math.abs(border[index] - channel)).toBeLessThanOrEqual(6);
-      }
-      expect(style.borderTopWidth).toBe('1px');
-      expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      const fill = rgba(style.backgroundColor);
+      expect(fill[3]).toBeGreaterThan(0);
+      expect(fill[3]).toBeLessThan(40);
+      expect(style.borderTopWidth).toBe('0px');
       const code = fence.querySelector<HTMLElement>('pre code')!;
       expect(getComputedStyle(code).color).toBe(getComputedStyle(card).color);
       expect(contrast(getComputedStyle(code).color, background)).toBeGreaterThanOrEqual(4.5);
