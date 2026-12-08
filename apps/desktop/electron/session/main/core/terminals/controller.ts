@@ -1,4 +1,4 @@
-import { createRPCController } from '@shared/lib/ipc/rpc';
+import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import { createTerminal } from './createTerminal';
 import { deleteTerminal } from './deleteTerminal';
 import { createFolderTerminal, deleteFolderTerminal } from './folder-terminals';
@@ -10,7 +10,7 @@ import { renameTerminal } from './renameTerminal';
 export const terminalsController = createRPCController({
   createTerminal,
   deleteTerminal,
-  createFolderTerminal,
+  createFolderTerminal: withSender(createFolderTerminal),
   deleteFolderTerminal,
   getTerminalShellAvailability,
   hydrateTerminal,
