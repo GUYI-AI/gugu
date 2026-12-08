@@ -2,7 +2,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordSource, TimelineInsert } from './contract';
-import { placeInsert, withInserts } from './inserts';
+import { InsertPlaces, placeInsert, withInserts } from './inserts';
 import { createSessionTimeline } from './timeline';
 
 const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
@@ -64,16 +64,24 @@ describe('an insert stands where its turn ended when it arrived', () => {
 
 describe('the timeline draws the inserts its host holds', () => {
   const source: SessionRecordSource = { locator: { harness: 'codex', providerSessionId: 'record', roots: [] }, async start() {}, stop() {} };
-  const shown = (timeline: Awaited<ReturnType<typeof createSessionTimeline>>) => timeline.getSnapshot().turns.map((one) => [one.id, ...one.items.map((item) => item.id)]);
+  type Timeline = Awaited<ReturnType<typeof createSessionTimeline>>;
+  const shown = (timeline: Timeline) => timeline.getSnapshot().turns.map((one) => [one.id, ...one.items.map((item) => item.id)]);
+  // The host: it places each insert it holds against the turn that runs, and tells the timeline where each stands.
+  const host = (timeline: Timeline) => {
+    const places = new InsertPlaces();
+    return (inserts: TimelineInsert[], running: TranscriptTurn | null) => { places.hold(inserts, running); timeline.syncInserts(places.list()); };
+  };
 
   it('places one that arrives mid-turn in the turn, and keeps it there when the host lets go of it', async () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
-      timeline.syncActiveTurn(turn([tool('before')]));
-      timeline.syncInserts([insert('a')]);
+      const hold = host(timeline);
+      const running = turn([tool('before')]);
+      timeline.syncActiveTurn(running);
+      hold([insert('a')], running);
       timeline.syncActiveTurn(turn([tool('before'), tool('after')]));
       expect(shown(timeline)).toEqual([['running', 'before', 'a', 'after']]);
-      timeline.syncInserts([]);
+      hold([], running);
       expect(shown(timeline)).toEqual([['running', 'before', 'a', 'after']]);
     } finally { timeline.dispose(); }
   });
@@ -81,10 +89,11 @@ describe('the timeline draws the inserts its host holds', () => {
   it('draws one that arrives while nothing runs as a turn of its own, until the turn that takes it has it', async () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
-      timeline.syncInserts([insert('a')]);
+      const hold = host(timeline);
+      hold([insert('a')], null);
       expect(shown(timeline)).toEqual([['pending:a:turn', 'a']]);
       // Taken: the host lets go of it before its turn shows it.
-      timeline.syncInserts([]);
+      hold([], null);
       expect(shown(timeline)).toEqual([['pending:a:turn', 'a']]);
       timeline.syncActiveTurn(turn([echo('native', envelope('a')), tool('work')]));
       expect(shown(timeline)).toEqual([['running', 'native', 'work']]);
@@ -94,10 +103,12 @@ describe('the timeline draws the inserts its host holds', () => {
   it('keeps one first seen undelivered out of the running turn, and drops it when the host lets go of it', async () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
-      timeline.syncActiveTurn(turn([tool('before')]));
-      timeline.syncInserts([{ ...insert('failed'), undelivered: true }]);
+      const hold = host(timeline);
+      const running = turn([tool('before')]);
+      timeline.syncActiveTurn(running);
+      hold([{ ...insert('failed'), undelivered: true }], running);
       expect(shown(timeline)).toEqual([['pending:failed:turn', 'failed'], ['running', 'before']]);
-      timeline.syncInserts([]);
+      hold([], running);
       expect(shown(timeline)).toEqual([['running', 'before']]);
     } finally { timeline.dispose(); }
   });

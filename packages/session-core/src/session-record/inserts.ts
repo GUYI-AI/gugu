@@ -110,3 +110,53 @@ export function insertTurn(insert: TimelineInsert): TranscriptTurn {
   return { id: `pending:${insert.id}:turn`, seq: 0, initiator: readDeliveryEnvelope(insert.text) ? 'agent' : 'user',
     ...(insert.sentAt !== undefined ? { startedAt: insert.sentAt } : {}), items: [insertItem(insert)] };
 }
+
+/** An insert its host knows of, and where it stands: in a turn (`place`), or, with none, as a turn of its own. */
+export type HeldInsert = { insert: TimelineInsert; place: PlacedInsert | null };
+
+/**
+ * Where each insert of one session stands, decided once: when its host first holds it (`hold`), against the turn that
+ * runs then. Kept by the host itself, not by a timeline, which exists only while somebody reads the session.
+ */
+export class InsertPlaces {
+  private known = new Map<string, HeldInsert & { held: boolean }>();
+
+  /** Told every insert the host holds now, and the turn that runs: a new one gets its place. True when anything changed. */
+  hold(inserts: readonly TimelineInsert[], running: TranscriptTurn | null): boolean {
+    let changed = false;
+    for (const [id, entry] of this.known) {
+      const told = inserts.find((insert) => insert.id === id);
+      if (entry.held === !!told && (!told || told.undelivered === entry.insert.undelivered)) continue;
+      changed = true;
+      // Let go of undelivered: it was discarded. Let go of otherwise: the agent took it, and it stays where it stands.
+      if (!told && entry.insert.undelivered) this.known.delete(id);
+      else this.known.set(id, { ...entry, held: !!told, insert: told ?? entry.insert });
+    }
+    for (const insert of inserts) {
+      if (this.known.has(insert.id)) continue;
+      // One first seen already undelivered was not sent into the turn that runs now: it stands on its own.
+      this.known.set(insert.id, { insert, place: running && !insert.undelivered ? placeInsert(insert, running) : null, held: true });
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * A turn ended. An insert that stood on its own and the host let go of is over: this turn took it. One that stands
+   * in a turn is kept: its turn can be committed again later (a late tail, a background command that ends), and is
+   * then written as drawn again, and its harness may open a later turn with a copy of it.
+   */
+  ended(): void {
+    for (const [id, entry] of this.known) if (!entry.held && entry.place === null) this.known.delete(id);
+  }
+
+  list(): HeldInsert[] {
+    return [...this.known.values()].map(({ insert, place }) => ({ insert, place }));
+  }
+}
+
+/** `turn` as drawn among `inserts`: those that stand in it placed, and no second copy of any that stands in a turn. */
+export function drawnWith(turn: TranscriptTurn, inserts: readonly HeldInsert[], lost?: (insert: TimelineInsert) => void): TranscriptTurn {
+  return withInserts(turn, inserts.flatMap((one) => (one.place?.turn === turn.id ? [one.place] : [])),
+    inserts.flatMap((one) => (one.place ? [one.insert] : [])), lost);
+}

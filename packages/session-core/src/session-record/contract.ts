@@ -25,7 +25,7 @@ import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
-export type { TurnHandover, TurnNameMiss } from './host-prompts';
+export type { TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -594,10 +594,10 @@ export interface SessionTimeline {
    */
   syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[]): void;
   /**
-   * The messages from other sources than the agent that the host holds for this session now (`inserts.ts`), whole,
-   * oldest first: each is drawn from the moment it is first told here, where the timeline then ends.
+   * The messages from other sources than the agent that the host knows of for this session now, each where the host
+   * placed it when it first held it (`inserts.ts`, `InsertPlaces`), whole, oldest first.
    */
-  syncInserts(inserts: readonly TimelineInsert[]): void;
+  syncInserts(inserts: readonly import('./inserts').HeldInsert[]): void;
   syncLiveReply(reply: SessionLiveReply | null): void;
   syncTerminals(terminals: readonly TerminalState[]): void;
   /**

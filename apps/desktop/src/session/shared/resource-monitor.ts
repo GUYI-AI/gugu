@@ -1,4 +1,3 @@
-import type { TurnHandover } from '@gugu/session-core/session-record/contract';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { RendererMetrics } from './renderer-metrics';
 export const RESOURCE_MONITOR_WINDOW_NAME = 'gugu-aux:resource-monitor';
@@ -152,12 +151,7 @@ export interface ResourceSnapshot {
   recordingError?: string;
   /** Only while an open monitor page has advanced diagnostics expanded. */
   internals?: { renderers: RendererMetrics[] };
-  /** Turn handovers since the app started (`turn-handovers.ts`). */
-  turnHandovers?: TurnHandoverCounts;
 }
-
-/** By harness: how many running turns gave way to the record's copy under the runtime's name (`kept`), or why not. */
-export type TurnHandoverCounts = Record<string, Partial<Record<TurnHandover, number>>>;
 
 export interface ResourceProcessGroup {
   id: string;

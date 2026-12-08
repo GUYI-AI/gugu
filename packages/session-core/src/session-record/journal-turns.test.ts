@@ -8,31 +8,33 @@ const turn = (id: string, items: TranscriptTurn['items'], extra: Partial<Transcr
   ({ id, seq: 0, initiator: 'user', startedAt: 1_000, items, ...extra }) as TranscriptTurn;
 const texts = (turns: readonly TranscriptTurn[]) => turns.map(one => one.items.map(item => item.kind === 'message' ? item.text : item.kind));
 
-// A turn that ended abnormally (the agent killed mid-reply, the app gone mid-reply) is journaled whole by the host, as
-// `recorded`, and its record copy may hold only what the agent wrote before it died.
-describe('a recorded turn that ended abnormally', () => {
+// The host journals each turn its runtime ended as it drew it (`recorded`); the agent's record of the same turn is read
+// beside it, and its copy is never drawn in the journal's place.
+describe('a turn its host journaled as drawn', () => {
   const runtime = turn('S:turn:3', [prompt('S:turn:3', 'write'), reply('S:turn:3', 0, 'the streamed half')],
     { outcome: { kind: 'error', reason: 'prompt_failed' }, endedAt: 9_000 });
 
-  it('shows what the runtime streamed when the record holds only the prompt', () => {
-    const record = [turn('rec-3', [prompt('rec-3', 'write')])];
-    const [shown] = withJournalTurns(record, [], [runtime]);
-    expect(shown!.id).toBe('rec-3');
-    expect(texts([shown!])).toEqual([['write', 'the streamed half']]);
-    expect(shown!.items[0]).toBe(record[0]!.items[0]);
-    expect(shown!.outcome).toEqual(runtime.outcome);
+  it('is shown as drawn in the place of the record\'s copy, whether that holds less, more, or the same worded its own way', () => {
+    const records = [
+      [turn('rec-3', [prompt('rec-3', 'write')])],
+      [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half'), reply('rec-3', 1, 'and one more line')])],
+      [turn('rec-3', [reply('rec-3', 0, 'the str'), prompt('rec-3', 'write')])],
+    ];
+    for (const record of records) {
+      const shown = withJournalTurns(record, [], [runtime]);
+      expect(shown).toHaveLength(1);
+      expect(shown[0]!.id).toBe('S:turn:3');
+      expect(shown[0]!.items.map(item => item.id)).toEqual(runtime.items.map(item => item.id));
+      expect(texts(shown)).toEqual([['write', 'the streamed half']]);
+      expect(shown[0]!.outcome).toEqual(runtime.outcome);
+    }
   });
 
-  it('shows the record when it holds as much or more (a cancel the agent wrote itself)', () => {
-    const record = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half'), reply('rec-3', 1, 'and one more line')])];
-    expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half', 'and one more line']]);
-    const same = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half, written')])];
-    expect(texts(withJournalTurns(same, [], [runtime]))).toEqual([['write', 'the streamed half, written']]);
-  });
-
-  it('shows the runtime\'s side when the record wrote the same messages shorter', () => {
-    const record = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the str')])];
-    expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half']]);
+  it('takes a tool call as the record wrote it, under the id and place it was drawn with', () => {
+    const call = (id: string, seq: number, outputText?: string) => ({ kind: 'tool', id, seq, toolCallId: 'call-1', title: 'Read', status: 'completed', ...(outputText ? { outputText } : {}) }) as unknown as TranscriptTurn['items'][number];
+    const drawn = turn('S:turn:3', [prompt('S:turn:3', 'write'), call('S:turn:3:tool:call-1', 1)], { outcome: { kind: 'done' } });
+    const record = [turn('rec-3', [prompt('rec-3', 'write'), call('rec-3:tool:call-1', 7, 'the whole output')])];
+    expect(withJournalTurns(record, [], [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', 1, 'the whole output'));
   });
 
   it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
@@ -63,20 +65,20 @@ describe('a recorded turn that ended abnormally', () => {
   });
 });
 
-// A journaled end (a stop the record wrote no end for) finds the record's copy by the turn's name, not by the journal
+// A journaled turn (here a stop the record wrote no end for) finds the record's copy by the turn's name, not by the journal
 // line's own id (`journalLineId`), and by no other named turn's (`@@@turn-identity`).
 describe('a journaled end of a named turn', () => {
   const name = 'source:7f6c';
   // As the journal source reads it back: under the line's own id, the turn's name kept.
   const ended = turn(`S:${name}@1000`, [prompt(`S:${name}`, '/compact')], { referenceId: name, outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
 
-  it('ends the record copy that carries its name, with the record\'s own items', () => {
+  it('stands in the place of the record copy that carries its name', () => {
     const record = [turn(`S:${name}`, [prompt(`S:${name}`, '/compact'), { kind: 'compaction', id: `S:${name}:compaction:1`, seq: 1 } as TranscriptTurn['items'][number]], { referenceId: name })];
     const shown = withJournalTurns(record, [], [ended]);
     expect(shown).toHaveLength(1);
     expect(shown[0]!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
     expect(shown[0]!.endedAt).toBe(9_000);
-    expect(shown[0]!.items).toBe(record[0]!.items);
+    expect(shown[0]!.items).toEqual(ended.items);
   });
 
   it('is no other named turn\'s end', () => {

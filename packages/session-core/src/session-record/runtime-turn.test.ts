@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import { endedTurnIds, recordHolds, sameTurnAs, withDrawnTurns } from './runtime-turn';
-import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
+import { endedTurnIds, sameTurnAs, withDrawnTurns } from './runtime-turn';
 
 const withRuntimeTurn = (turns: readonly TranscriptTurn[], runtime: TranscriptTurn | null, before: ReadonlySet<string> = new Set()) =>
   withDrawnTurns(turns, runtime ? [{ turn: runtime, before }] : []);
@@ -42,8 +41,6 @@ describe('which record turn is the runtime turn', () => {
     const second = at(named(turn('S:source:b', 'continue', { ended: false }), 'source:b'), 20_400);
     expect(withRuntimeTurn([first, second], live).map((t) => t.id)).toEqual(['S:source:a', 'S:source:b']);
     expect(withRuntimeTurn([first, second], live).at(-1)).toBe(live);
-    // Nothing had ended, but the record held `first` when the runtime turn started.
-    expect(recordHolds([first], { turn: named(turn('S:source:b', 'continue'), 'source:b'), before: new Set(), existed: new Set(['S:source:a']) }, true)).toBe(false);
   });
 });
 
@@ -60,58 +57,13 @@ describe('a turn that only compacts', () => {
   });
 });
 
-describe('a turn its runtime ended is shown until the record holds it', () => {
+describe('the turns its runtime ended and the one that runs', () => {
   const none = new Set<string>();
-  const ended = turn('S:turn:1', 'second', { tool: 'call-2' });
-  it('is held by an ended copy, read to now or not', () => {
-    expect(recordHolds([turn('S:turn:1', 'second')], { turn: ended, before: none }, false)).toBe(true);
-  });
-  it('is not held by an open copy until the record was read as written at that end', () => {
-    const open = turn('rec-2', 'second', { ended: false });
-    expect(recordHolds([open], { turn: ended, before: none }, false)).toBe(false);
-    expect(recordHolds([open], { turn: ended, before: none }, true)).toBe(true);
-  });
-  it('is not held by a record without it, however far that was read, nor by a turn that had ended when it started', () => {
-    expect(recordHolds([], { turn: ended, before: none }, true)).toBe(false);
-    expect(recordHolds([turn('rec-1', 'second')], { turn: ended, before: new Set(['rec-1']) }, true)).toBe(false);
-  });
-  it('is held, once the record was read to now, by a turn it did not hold when this one started, though they share nothing', () => {
-    // Not by when each started: the record held `rec-1` then (`existed`), open or not, and `rec-2` came after.
-    const held = { turn: ended, before: none, existed: new Set(['rec-1']) };
-    const earlier = turn('rec-1', 'the turn before', { ended: false });
-    const later = turn('rec-2', 'worded its own way');
-    expect(recordHolds([earlier, later], held, true)).toBe(true);
-    expect(recordHolds([earlier], held, true)).toBe(false);
-    expect(recordHolds([earlier, later], held, false)).toBe(false);
-  });
-  it('draws held turns and the running one, oldest first, each in place of its copies', () => {
+  it('are drawn oldest first, each in place of its copies', () => {
     const first = turn('S:turn:1', 'first', { tool: 'call-1' });
     const running = turn('S:turn:2', 'second', { ended: false });
     const record = [turn('rec-0', 'zero'), turn('rec-1', 'first', { ended: false, tool: 'call-1' }), turn('S:turn:2', 'second', { ended: false })];
     expect(withDrawnTurns(record, [{ turn: first, before: none }, { turn: running, before: none }]).map((t) => t.id)).toEqual(['rec-0', 'S:turn:1', 'S:turn:2']);
-  });
-});
-
-// gugu-dev#1642: Codex records a /goal as a thread goal, not a user message, so its record appends the goal's work to the
-// turn before and opens no turn for it. The runtime's ended /goal turn then had no copy and stayed drawn, running, for good;
-// the journal's turn for the person's input (`journalUnrecordedInput`) is that copy.
-describe('a /goal turn the record holds no input for', () => {
-  const goalLine = { kind: 'message' as const, id: 'S:turn:2:message:goal:c1', seq: 0, role: 'user' as const, text: '/goal ship it',
-    _meta: { [HOST_PROMPT_HASH]: 'f'.repeat(64), guguUnrecorded: true } };
-  const runtime = { id: 'S:turn:2', seq: 2, initiator: 'user', startedAt: 20_000, outcome: { kind: 'done' },
-    items: [goalLine, { kind: 'message', id: 'S:turn:2:message:msg_goal', seq: 1, role: 'assistant', text: 'shipped' }] } as TranscriptTurn;
-  // The record: the turn before, with the goal's work appended to it.
-  const record = [{ ...turn('rec-1', 'seed', { message: 'msg_goal' }), startedAt: 10_000 }];
-
-  // The turn before had ended when the /goal turn started (`before`), and the record held it (`existed`).
-  const then = { turn: runtime, before: new Set(['rec-1']), existed: new Set(['rec-1']) };
-  it('is not held by the record alone, however far it was read', () => {
-    expect(recordHolds(record, then, true)).toBe(false);
-  });
-
-  it('is held once the journal has the input as a turn of its own', () => {
-    const input = { ...runtime, id: 'S:turn:2~input', items: [goalLine], endedAt: 20_000 } as TranscriptTurn;
-    expect(recordHolds([...record, input], then, true)).toBe(true);
   });
 });
 
@@ -150,7 +102,7 @@ describe('the runtime turn in progress replaces the record copy of it', () => {
 });
 
 describe('a timeline shows the runtime turn in progress', () => {
-  it('in its snapshot and in the batch a subscriber gets, and after it ends until the record holds it', async () => {
+  it('in its snapshot and in the batch a subscriber gets, and after it ends until the journal holds it', async () => {
     const { mkdtemp, mkdir, readFile, writeFile, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
@@ -170,7 +122,7 @@ describe('a timeline shows the runtime turn in progress', () => {
         const after = timeline.getAfter(cursor);
         expect(after.ok && after.batch.turns.map((t) => t.id)).toEqual(['S:turn:9']);
         const next = timeline.getSnapshot().cursor;
-        // Ended by its runtime and not in the record: it stays, read to now or not, until the record holds it.
+        // Ended by its runtime and not in the journal: it stays, however far the record was read.
         timeline.syncActiveTurn(null);
         await timeline.catchUp();
         await new Promise<void>((resolve) => setImmediate(resolve));

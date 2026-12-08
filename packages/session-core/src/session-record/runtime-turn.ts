@@ -12,8 +12,8 @@ import { ownMessageId } from '../acp/native-prompt';
  * for a turn no prompt opened, the ones that share an id the agent numbered with it (a tool call, an agent message,
  * the person's message, its receipt). Being still open says nothing: a
  * record without turn ends keeps its last turn open until the next prompt is written. The first turn from the end
- * that is neither stays, and so does everything before it. Once the runtime's turn ends (`runtime` null), the
- * record's turns are shown as they are (`withDrawnTurns`), from when the record holds that turn (`recordHolds`).
+ * that is neither stays, and so does everything before it. A turn the runtime ended stays drawn the same way until
+ * the journal has it as drawn (`withJournalTurns`).
  */
 
 /**
@@ -28,11 +28,8 @@ export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: Transcri
   return turns.slice(0, end);
 }
 
-/**
- * A turn of the runtime drawn in place of the record's copies of it. `before`: see `withoutCopiesOf`. `existed`: every
- * turn the record held when it started, ended or not (`turnIds`, taken then): none of them is it, whatever it is like.
- */
-export type DrawnTurn = { turn: TranscriptTurn; before: ReadonlySet<string>; existed?: ReadonlySet<string> };
+/** A turn of the runtime drawn in place of the record's copies of it. `before`: see `withoutCopiesOf`. */
+export type DrawnTurn = { turn: TranscriptTurn; before: ReadonlySet<string> };
 
 /** `turns` with each drawn turn, oldest first, in place of its copies at the tail. */
 export function withDrawnTurns(turns: readonly TranscriptTurn[], drawn: readonly DrawnTurn[]): TranscriptTurn[] {
@@ -41,27 +38,6 @@ export function withDrawnTurns(turns: readonly TranscriptTurn[], drawn: readonly
   // The newest first: its copies are the ones at the tail.
   for (let index = drawn.length - 1; index >= 0; index -= 1) rest = withoutCopiesOf(rest, drawn[index]!.turn, drawn[index]!.before);
   return [...rest, ...drawn.map((one) => one.turn)];
-}
-
-/**
- * Whether the record holds a turn its runtime has ended, so the record's copy is shown from here on. An ended copy
- * does. So does any copy once the record was read as written at that end (`readToNow`): the record is then as far as
- * its agent wrote it, and an open copy is what a record without turn ends keeps. A record read to there that has a
- * later turn and no copy (it numbers nothing the runtime does and words the prompt its own way) holds it too.
- */
-export function recordHolds(turns: readonly TranscriptTurn[], held: DrawnTurn, readToNow: boolean): boolean {
-  const same = sameTurnAs(held.turn);
-  const since = turns.filter((turn) => !held.before.has(turn.id));
-  const copies = since.filter(same);
-  if (copies.length > 0) return readToNow || copies.every((turn) => turn.outcome !== undefined || turn.endedAt !== undefined);
-  // A record that names nothing the runtime does: once read as written by now, a turn it holds that it did not hold when
-  // the runtime's started is that turn, however it words it.
-  return readToNow && since.some((turn) => !held.existed?.has(turn.id));
-}
-
-/** Every turn held now: what a turn starting now cannot be (`DrawnTurn.existed`). */
-export function turnIds(turns: readonly TranscriptTurn[]): Set<string> {
-  return new Set(turns.map((turn) => turn.id));
 }
 
 /** The turns that have ended: what a turn starting now cannot be a copy of (`withoutCopiesOf`). */
