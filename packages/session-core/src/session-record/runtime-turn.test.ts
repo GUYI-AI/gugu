@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import { endedTurnIds, sameTurnAs, withDrawnTurns } from './runtime-turn';
+import { coveredBy, endedTurnIds, withDrawnTurns } from './runtime-turn';
 
 const withRuntimeTurn = (turns: readonly TranscriptTurn[], runtime: TranscriptTurn | null, before: ReadonlySet<string> = new Set()) =>
   withDrawnTurns(turns, runtime ? [{ turn: runtime, before }] : []);
@@ -14,31 +14,40 @@ const turn = (id: string, prompt: string, extra: { ended?: boolean; tool?: strin
   ],
 } as TranscriptTurn);
 
-describe('which record turn is the runtime turn', () => {
-  const anchored = (one: TranscriptTurn, anchor: string): TranscriptTurn =>
-    ({ ...one, items: one.items.map((item, index) => index === 0 ? { ...item, revertAnchor: anchor } : item) } as TranscriptTurn);
-  const at = (one: TranscriptTurn, startedAt: number): TranscriptTurn => ({ ...one, startedAt });
-  it('two turns that both name themselves are one turn only by that name, whatever words they share', () => {
-    const live = anchored(turn('S:turn:2', 'continue', { ended: false }), 'turn-b');
-    expect(sameTurnAs(live)(anchored(turn('rec-1', 'continue'), 'turn-a'))).toBe(false);
-    expect(sameTurnAs(live)(anchored(turn('rec-2', 'worded its own way'), 'turn-b'))).toBe(true);
+describe('which turns a turn covers', () => {
+  const at = (one: TranscriptTurn, startedAt: number, endedAt?: number): TranscriptTurn => ({ ...one, startedAt, ...(endedAt !== undefined ? { endedAt } : {}) });
+  it('the one that goes by its id, and one holding a tool call or a message the agent numbered in it', () => {
+    const live = turn('S:turn:2', 'continue', { ended: false, tool: 'call-1', message: 'msg_1' });
+    expect(coveredBy(live)(turn('S:turn:2', 'worded its own way'))).toBe(true);
+    expect(coveredBy(live)(turn('rec-2', 'x', { tool: 'call-1' }))).toBe(true);
+    expect(coveredBy(live)(turn('rec-2', 'x', { message: 'msg_1' }))).toBe(true);
+    expect(coveredBy(live)(turn('rec-2', 'x', { tool: 'call-9', message: 'msg_9' }))).toBe(false);
   });
-  // @@@turn-identity: the record's copy takes the runtime's name from the receipt of the prompt that opened it.
-  const named = (one: TranscriptTurn, referenceId: string): TranscriptTurn => ({ ...one, referenceId });
-  it('a record turn with the runtime turn\'s name is that turn; one another runtime turn named is not, whatever they share', () => {
-    const live = named(turn('S:source:b', 'continue', { ended: false, tool: 'call-1' }), 'source:b');
-    expect(sameTurnAs(live)(named(turn('S:source:b', 'continue'), 'source:b'))).toBe(true);
-    expect(sameTurnAs(live)(named(turn('S:source:a', 'continue', { tool: 'call-1' }), 'source:a'))).toBe(false);
+  it('words say nothing: a turn that only opens with the same words is another turn', () => {
+    expect(coveredBy(turn('S:turn:2', 'continue', { ended: false }))(turn('rec-2', 'continue'))).toBe(false);
   });
-  it('words are not a name: a record turn that only opens with the same words is not the runtime turn', () => {
-    const live = turn('S:turn:2', 'continue', { ended: false });
-    expect(sameTurnAs(live)(anchored(turn('rec-2', 'continue'), 'turn-b'))).toBe(false);
+  it('one that began while it ran, whatever it holds; not one that began before it or after it ended', () => {
+    const ran = at(turn('S:turn:2', 'continue'), 20_000, 30_000);
+    expect(coveredBy(ran)(at(turn('rec-2', 'a message sent into it'), 25_000))).toBe(true);
+    expect(coveredBy(ran)(at(turn('rec-1', 'continue'), 19_999))).toBe(false);
+    expect(coveredBy(ran)(at(turn('rec-3', 'continue'), 30_001))).toBe(false);
+    // Still running: everything that begins from its start on.
+    expect(coveredBy(at(turn('S:turn:2', 'continue', { ended: false }), 20_000))(at(turn('rec-3', 'later'), 90_000))).toBe(true);
+    // A turn its prompt opened starts by its sender's clock, here 7 s ahead of the device: the device's own clock tells.
+    const sentAhead = { ...at(turn('S:turn:5', 'continue'), 27_000, 30_000), openedAt: 20_000 } as TranscriptTurn;
+    expect(coveredBy(sentAhead)(at(turn('rec-5', 'continue'), 20_300))).toBe(true);
+    // A turn with no start is told by ids alone.
+    expect(coveredBy(ran)(turn('rec-4', 'no start'))).toBe(false);
   });
-  it('the same words sent again are two turns, each copy known by its own name, read late or not', () => {
-    // Read late: nothing had ended when the runtime turn started, so `before` holds nothing; the names still tell.
-    const live = at(named(turn('S:source:b', 'continue', { ended: false }), 'source:b'), 20_000);
-    const first = at(named(turn('S:source:a', 'continue'), 'source:a'), 5_000);
-    const second = at(named(turn('S:source:b', 'continue', { ended: false }), 'source:b'), 20_400);
+  it('the end of a background command names a call of the turn that started it, not of the turn it ended in', () => {
+    const done = (id: string): TranscriptTurn => ({ id, seq: 0, initiator: 'agent', outcome: { kind: 'done' },
+      items: [{ kind: 'background-command-done-tool-call', id: `${id}:command-done:call-1`, seq: 0, toolCallId: 'call-1', title: 'sleep', status: 'completed' }] } as unknown as TranscriptTurn);
+    expect(coveredBy(done('S:turn:3'))(turn('rec-1', 'start it', { tool: 'call-1' }))).toBe(false);
+  });
+  it('the same words sent again are two turns: the first began before the second', () => {
+    const live = at(turn('S:source:b', 'continue', { ended: false }), 20_000);
+    const first = at(turn('S:source:a', 'continue'), 5_000);
+    const second = at(turn('S:source:b', 'continue', { ended: false }), 20_400);
     expect(withRuntimeTurn([first, second], live).map((t) => t.id)).toEqual(['S:source:a', 'S:source:b']);
     expect(withRuntimeTurn([first, second], live).at(-1)).toBe(live);
   });
@@ -50,10 +59,10 @@ describe('a turn that only compacts', () => {
     id, seq: 0, initiator: 'user', ...extra,
     items: [{ kind: 'compaction', id: `${id}:compaction:${compactionId}`, seq: 0, compactionId, status: 'completed', summary: '', startedAt: 0 }],
   } as TranscriptTurn);
-  it('is the record turn that holds the same compaction, and not one holding another', () => {
+  it('covers the record turn that holds the same compaction, and not one holding another', () => {
     const live = { ...compaction('S:turn:1', 'cmp_1'), outcome: undefined } as TranscriptTurn;
-    expect(sameTurnAs(live)(compaction('rec-2', 'cmp_1', { outcome: { kind: 'done' } }))).toBe(true);
-    expect(sameTurnAs(live)(compaction('rec-3', 'cmp_2', { outcome: { kind: 'done' } }))).toBe(false);
+    expect(coveredBy(live)(compaction('rec-2', 'cmp_1', { outcome: { kind: 'done' } }))).toBe(true);
+    expect(coveredBy(live)(compaction('rec-3', 'cmp_2', { outcome: { kind: 'done' } }))).toBe(false);
   });
 });
 

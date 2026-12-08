@@ -2,7 +2,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordSource, TimelineInsert } from './contract';
-import { continues, InsertPlaces, placeInsert, withInserts } from './inserts';
+import { InsertPlaces, placeInsert, withInserts } from './inserts';
 import { withJournalTurns } from './journal-turns';
 import { withDrawnTurns } from './runtime-turn';
 import { createSessionTimeline } from './timeline';
@@ -117,29 +117,22 @@ describe('the timeline draws the inserts its host holds', () => {
 });
 
 // A harness that gets a message while it writes takes it as the prompt of a new turn in its record; its runtime goes on
-// in the turn it was in. The host drew that stretch once, in the running turn.
-describe('a record turn that is only more of a drawn turn', () => {
-  const named = (id: string, items: TranscriptItem[]): TranscriptTurn => ({ id, seq: 1, initiator: 'user', startedAt: 1000, referenceId: 'source:p', items });
-  const drawn = named('S:turn:1', [echo('p', 'write thirty lines'), says('answer', 'Half an '), echo('a', envelope('a')), says('answer~a', 'answer.'),
-    echo('b', envelope('b')), tool('send'), says('done', 'sent')]);
-  const first = named('rec-1', [echo('rec-p', 'write thirty lines'), says('rec-answer', 'Half an answer.')]);
+// in the turn it was in. The host drew that stretch once, in the running turn; the record's turn began while it ran.
+describe('a record turn that began while a drawn turn ran', () => {
+  const drawn: TranscriptTurn = { id: 'S:turn:1', seq: 1, initiator: 'user', startedAt: 1000, endedAt: 2500, outcome: { kind: 'done' },
+    items: [echo('p', 'write thirty lines'), says('answer', 'Half an '), echo('a', envelope('a')), says('answer~a', 'answer.'),
+      echo('b', envelope('b')), tool('send'), says('done', 'sent')] };
+  const first: TranscriptTurn = { id: 'rec-1', seq: 1, initiator: 'user', startedAt: 1010, items: [echo('rec-p', 'write thirty lines'), says('rec-answer', 'Half an answer.')] };
+  // The two messages as the harness wrote them: one message, worded its own way. Nothing in it is read.
   const next: TranscriptTurn = { id: 'rec-2', seq: 2, initiator: 'user', startedAt: 2000,
-    items: [echo('rec-a', envelope('a')), echo('rec-b', envelope('b')), tool('send'), says('rec-done', 'sent')] };
+    items: [echo('rec-ab', `${envelope('a')}\n\n${envelope('b')}`), says('rec-done', 'sent')] };
 
-  it('is recognised by the messages that open it, all of them drawn there below the opening one', () => {
-    expect(continues(next, drawn)).toBe(true);
-    // One of its opening messages was never drawn: it is a turn to draw.
-    expect(continues({ ...next, items: [echo('rec-a', envelope('a')), echo('rec-c', envelope('c')), tool('send')] }, drawn)).toBe(false);
-    // The opening message sent again is a turn of its own; so is a turn no message opens.
-    expect(continues({ ...next, items: [echo('rec-p2', 'write thirty lines')] }, drawn)).toBe(false);
-    expect(continues({ ...next, items: [tool('send')] }, drawn)).toBe(false);
-  });
-
-  it('steps aside with the copy while the turn runs, and is left out once the turn is journaled', () => {
-    expect(withDrawnTurns([first, next], [{ turn: drawn, before: new Set() }]).map((one) => one.id)).toEqual(['S:turn:1']);
-    expect(withJournalTurns([first, next], [], [drawn]).map((one) => one.id)).toEqual(['S:turn:1']);
-    // The turn after it, opened by a message of its own, stays.
+  it('steps aside while the turn runs, and is not drawn once the turn is journaled', () => {
+    const running = { ...drawn, endedAt: undefined, outcome: undefined } as TranscriptTurn;
+    expect(withDrawnTurns([first, next], [{ turn: running, before: new Set() }]).map((one) => one.id)).toEqual(['S:turn:1']);
+    expect(withJournalTurns([first, next], [drawn]).map((one) => one.id)).toEqual(['S:turn:1']);
+    // The turn after it began once it had ended: a turn to draw.
     const later: TranscriptTurn = { id: 'rec-3', seq: 3, initiator: 'user', startedAt: 3000, items: [echo('rec-q', 'and now?')] };
-    expect(withJournalTurns([first, next, later], [], [drawn]).map((one) => one.id)).toEqual(['S:turn:1', 'rec-3']);
+    expect(withJournalTurns([first, next, later], [drawn]).map((one) => one.id)).toEqual(['S:turn:1', 'rec-3']);
   });
 });

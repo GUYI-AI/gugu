@@ -1,6 +1,6 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { STORED_PICTURE_SIZES, type StoredPictureSize, upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
-import { HOST_PROMPT_HASH, RECORDED_PROMPT_DIGEST, indexNativePrompts, indexPromptTurns, ownMessageId, recordedPromptDigest, sameHostPrompt, sentPromptDigest, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
+import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, ownMessageId, recordedPromptDigest, sameHostPrompt, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
 
 /** The host's own receipts of what a person sent (`native-prompt-receipts`), by digest: undefined = none kept. */
 export type HostPromptReceipts = (digest: string) => HostPrompt | null | undefined;
@@ -88,12 +88,12 @@ export class HostPrompts {
       if (cached && (cached.complete || cached.keys.every(key => (this.changedAt.get(key) ?? 0) <= cached.version))) return cached.turn;
       let complete = true;
       const keys: string[] = [];
-      const items = turn.items.flatMap((item) => this.asSent(item, keys).map((part) => {
-        const one = this.restoreItem(part);
+      const items = turn.items.map((item) => {
+        const one = this.restoreItem(item);
         if (one.unknown) { complete = false; keys.push(`d:${one.digest}`); }
         return one.item;
-      }));
-      const restored = items.length === turn.items.length && items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
+      });
+      const restored = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
       const found = this.nameOf(restored, keys);
       // A turn not named yet can still be: by a receipt kept later, or by an id the agent gives at the end of the turn.
       if ('miss' in found && found.miss !== 'not-a-prompt') complete = false;
@@ -161,42 +161,6 @@ export class HostPrompts {
     const kept = this.turns?.byNativeId(native);
     if (!kept) this.unnamed.add(native);
     return kept;
-  }
-
-  /**
-   * A recorded user message as the prompts it was sent as. An agent that gets several prompts while it is writing takes
-   * them together and records one message with the blocks of all of them, whose receipt is none of theirs. Where its
-   * blocks fall into runs that each have a receipt, it reads as those prompts, one message each; else as it is.
-   */
-  private asSent(item: TranscriptItem, keys: string[]): TranscriptItem[] {
-    if (item.kind !== 'message' || item.role !== 'user' || typeof item._meta?.[HOST_PROMPT_HASH] === 'string'
-      || typeof item._meta?.[RECORDED_PROMPT_DIGEST] === 'string') return [item];
-    const blocks = item.content?.filter(block => block.type === 'text') ?? [];
-    if (blocks.length < 2 || blocks.length !== item.content?.length || this.lookup(recordedPromptDigest(item)) !== undefined) return [item];
-    // Claude ends each prompt it took but the last with a line break of its own: a run is looked up as sent, without it.
-    const run = (start: number, end: number) => {
-      const part = blocks.slice(start, end);
-      const last = part.at(-1)!;
-      return end < blocks.length && typeof last.text === 'string' && last.text.endsWith('\n')
-        ? [...part.slice(0, -1), { ...last, text: last.text.slice(0, -1) }] : part;
-    };
-    const runs: number[] = [];
-    for (let start = 0; start < blocks.length;) {
-      let end = start + 1;
-      while (end <= blocks.length && !this.lookup(sentPromptDigest(run(start, end)))) end += 1;
-      if (end > blocks.length) {
-        // No receipt yet for what starts here: looked at again when one of these is kept (`@@@named-by-keys`).
-        for (let last = start + 1; last <= blocks.length; last += 1) keys.push(`d:${sentPromptDigest(run(start, last))}`);
-        return [item];
-      }
-      runs.push(end);
-      start = end;
-    }
-    if (runs.length < 2) return [item];
-    return runs.map((end, index) => {
-      const content = run(index === 0 ? 0 : runs[index - 1]!, end);
-      return { ...item, id: index === 0 ? item.id : `${item.id}~${index}`, content, text: content.map(block => block.text).join('\n') } as TranscriptItem;
-    });
   }
 
   private restoreItem(item: TranscriptItem): { item: TranscriptItem; unknown: false } | { item: TranscriptItem; unknown: true; digest: string } {

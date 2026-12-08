@@ -1,32 +1,47 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
 import { ownMessageId } from '../acp/native-prompt';
-import { continues } from './inserts';
 
 /**
  * The turn a running agent is in, as its runtime holds it, shown in place of the record's copy of that turn.
  *
  * A record gets a turn line by line, after the agent wrote it; the runtime has the whole turn as it happens (calls in
  * flight, the message being written). So while the runtime has a turn in progress, the timeline shows the runtime's,
- * and the record's turns at the tail that are that same turn step aside. Which ones are: the turns at the tail with its
- * name, which the record's copy takes from the receipt of the prompt that opened it (`@@@turn-identity`, `host-prompts.ts`);
- * for a turn no prompt opened, the ones that share an id the agent numbered with it (a tool call, an agent message,
- * the person's message, its receipt). Being still open says nothing: a
- * record without turn ends keeps its last turn open until the next prompt is written. The first turn from the end
- * that is neither stays, and so does everything before it. A turn the runtime ended stays drawn the same way until
- * the journal has it as drawn (`withJournalTurns`).
+ * and the turns at the tail that it covers (`coveredBy`) step aside. The first turn from the end that it does not cover
+ * stays, and so does everything before it. A turn the runtime ended stays drawn the same way until the journal has it
+ * as drawn (`withJournalTurns`).
  */
 
 /**
- * `turns` without their tail turns that are `turn` as another source holds it (`sameTurnAs`), for whoever draws `turn`
- * itself. `before`: the turns that had ended when `turn` started (`endedTurnIds`, taken then). None of them is a copy
- * of it, whatever it shares: the same words sent again open a turn alike, and their receipt is the same too.
+ * Whether a turn is `turn`, or a part of it, as another source holds it: it goes by `turn`'s id; or it holds something
+ * the agent numbered in `turn` (`ownIds`); or it began while `turn` ran. The words in it are never read, and neither is
+ * how its source cuts turns: a record that writes a message sent into a running turn as a turn of its own began while
+ * that turn ran. Both starts are the clock of the device the agent runs on (`ranFrom`): no other clock is compared.
+ */
+export function coveredBy(turn: TranscriptTurn): (other: TranscriptTurn) => boolean {
+  const ids = new Set(ownIds(turn));
+  return (other) => {
+    if (other.id === turn.id) return true;
+    if (ownIds(other).some((id) => ids.has(id))) return true;
+    const from = ranFrom(turn);
+    const began = ranFrom(other);
+    return from !== undefined && began !== undefined && began >= from && began <= (turn.endedAt ?? Infinity);
+  };
+}
+
+/** When a turn began on the device its agent runs on: by its runtime's clock, or its record's. */
+export function ranFrom(turn: TranscriptTurn): number | undefined {
+  return turn.openedAt ?? turn.startedAt;
+}
+
+/**
+ * `turns` without their tail turns that `turn` covers, for whoever draws `turn` itself. `before`: the turns that had
+ * ended when `turn` started (`endedTurnIds`, taken then). None of them is a part of it, whatever it holds.
  */
 export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: TranscriptTurn, before?: ReadonlySet<string>): TranscriptTurn[] {
-  const same = sameTurnAs(turn);
+  const covers = coveredBy(turn);
   let end = turns.length;
-  // A tail turn that is only more of `turn` (`continues`) steps aside with its copies.
-  while (end > 0 && !before?.has(turns[end - 1]!.id) && (same(turns[end - 1]!) || continues(turns[end - 1]!, turn))) end -= 1;
+  while (end > 0 && !before?.has(turns[end - 1]!.id) && covers(turns[end - 1]!)) end -= 1;
   return turns.slice(0, end);
 }
 
@@ -48,27 +63,6 @@ export function endedTurnIds(turns: readonly TranscriptTurn[]): Set<string> {
 }
 
 /**
- * Whether a turn is `turn` as another source holds it: the same name (`@@@turn-identity`); else they share an id the
- * agent numbered (a tool call, an agent message, the person's message) or the receipt of a prompt sent in it (records
- * that number their lines themselves share no ids with the runtime). The words alone say nothing: the same words sent
- * twice open two turns.
- */
-export function sameTurnAs(turn: TranscriptTurn): (other: TranscriptTurn) => boolean {
-  const keys = new Set(identityKeys(turn));
-  const anchor = turnAnchor(turn);
-  return (other) => {
-    // A turn the runtime named is the turn of that name and no other (`@@@turn-identity`).
-    if (other.id === turn.id) return true;
-    // By the name itself: a journal line goes by its own id (`journalLineId`).
-    if (other.referenceId !== undefined && turn.referenceId !== undefined) return other.referenceId === turn.referenceId;
-    // Both name their turn (`turnAnchor`): that alone says whether they are one turn, the same words or not.
-    const theirs = anchor === null ? null : turnAnchor(other);
-    if (anchor !== null && theirs !== null) return anchor === theirs;
-    return [...identityKeys(other)].some((key) => keys.has(key));
-  };
-}
-
-/**
  * The agent's own name for a turn, where its harness gives one to both the runtime and the record: the point a revert
  * steps back to, on the message that opened the turn (Codex: the turn id; Claude: that message's id). Null when the
  * turn carries none (a harness without one, or a runtime turn whose receipt has not come yet).
@@ -78,16 +72,29 @@ export function turnAnchor(turn: Pick<TranscriptTurn, 'items'>): string | null {
   return first?.revertAnchor ?? null;
 }
 
-const keysOf = new WeakMap<TranscriptTurn, readonly string[]>();
+const ownIdsOf = new WeakMap<TranscriptTurn, readonly string[]>();
 
-/** What makes two turns the same turn when neither is named (`sameTurnAs`): what the agent itself numbered in them. */
-export function sameTurnKeys(turn: TranscriptTurn): readonly string[] {
-  let keys = keysOf.get(turn);
-  if (!keys) {
-    keys = [...identityKeys(turn)];
-    keysOf.set(turn, keys);
+/**
+ * What happened in a turn, by the ids its agent gave: its tool calls, its messages and thinking, its context
+ * compactions, and the person's messages as the agent numbered them. Not the end of a background command: that names a
+ * call of the turn that started it. Not a receipt: that is a digest of words, and the same words open two turns.
+ */
+export function ownIds(turn: TranscriptTurn): readonly string[] {
+  let ids = ownIdsOf.get(turn);
+  if (!ids) {
+    const found = new Set<string>();
+    const visit = (item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown>; toolCallId?: string; compactionId?: string; children?: unknown[] }) => {
+      if (item.toolCallId && item.kind !== 'background-command-done-tool-call') found.add(`tool:${item.toolCallId}`);
+      if (item.kind === 'compaction' && item.compactionId) found.add(`compaction:${item.compactionId}`);
+      const own = ownMessageId(item);
+      if (own) found.add(`message:${own}`);
+      for (const child of item.children ?? []) visit(child as typeof item);
+    };
+    for (const item of turn.items) visit(item as Parameters<typeof visit>[0]);
+    ids = [...found];
+    ownIdsOf.set(turn, ids);
   }
-  return keys;
+  return ids;
 }
 
 /**

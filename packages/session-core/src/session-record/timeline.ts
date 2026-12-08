@@ -285,7 +285,7 @@ class RecordTimeline implements SessionTimeline {
   /** A drawn runtime turn as shown against one reading of the record (`withRecordedPictures`). */
   private picturedTurns = new WeakMap<TranscriptTurn, { recorded: readonly TranscriptTurn[]; value: TranscriptTurn }>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
-  private journalTurns = new Map<string, { turn: TranscriptTurn; recorded: boolean }>();
+  private journalTurns = new Map<string, TranscriptTurn>();
   private liveReplyDirty = false;
   private terminals: readonly TerminalState[] = [];
   private terminalsDirty = false;
@@ -338,7 +338,7 @@ class RecordTimeline implements SessionTimeline {
   private segmentCache = new Map<number, TimelineSegment>();
   /** Where turns no longer resident were seen (drained, paged): `getOlder` finds its turn by id without a scan. */
   private knownSeq = new Map<string, number>();
-  private journalPlacing: { key: readonly unknown[]; lines: { turn: TranscriptTurn; recorded: boolean }[]; places: number[] } | null = null;
+  private journalPlacing: { key: readonly unknown[]; lines: TranscriptTurn[]; places: number[] } | null = null;
 
   constructor(
     private readonly source: SessionRecordSource,
@@ -372,7 +372,7 @@ class RecordTimeline implements SessionTimeline {
         onEntries: (entries) => {
           // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
           this.journalTurns = new Map(this.journalTurns);
-          for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, { turn: entry.committed, recorded: entry.recorded === true });
+          for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, entry.committed);
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
@@ -1265,31 +1265,26 @@ class RecordTimeline implements SessionTimeline {
    */
   private assemble(rows: readonly TranscriptTurn[], lo: number, from: number, to: number): TranscriptTurn[] {
     const { lines, places } = this.journalPlaces();
-    const hi = lo + rows.length;
     const folded = this.recordTurns(rows.map((turn, index) => this.withSeq(turn, this.rowSeq(lo + index))));
-    const journal: TranscriptTurn[] = [];
-    const recorded: TranscriptTurn[] = [];
-    lines.forEach((line, index) => {
-      if (places[index]! < lo || places[index]! > hi) return;
-      (line.recorded ? recorded : journal).push(this.withSeq(line.turn, places[index]! + index));
-    });
-    return withJournalTurns(folded, journal, recorded).filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
+    // Every journal turn, resident or not: a record turn one of them covers is not drawn here, wherever that one is.
+    const journal = lines.map((line, index) => this.withSeq(line, places[index]! + index));
+    return withJournalTurns(folded, journal).filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
   }
 
   /** Where each journal turn goes among the record's turns, by start (`withJournalTurns`): before the turn at its place. */
-  private journalPlaces(): { lines: { turn: TranscriptTurn; recorded: boolean }[]; places: number[] } {
+  private journalPlaces(): { lines: TranscriptTurn[]; places: number[] } {
     const history = this.parser.history;
     const active = this.parser.activeTurn;
     const key = [this.journalTurns, this.stored, history, active];
     const kept = this.journalPlacing;
     if (kept && kept.key.every((part, index) => part === key[index])) return kept;
-    const lines = [...this.journalTurns.values()].sort((a, b) => (a.turn.startedAt ?? -Infinity) - (b.turn.startedAt ?? -Infinity));
+    const lines = [...this.journalTurns.values()].sort((a, b) => (a.startedAt ?? -Infinity) - (b.startedAt ?? -Infinity));
     const places: number[] = [];
     const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];
     for (let row = 0; row < starts.length && places.length < lines.length; row += 1) {
       const start = starts[row];
       if (start === null || start === undefined) continue;
-      while (places.length < lines.length && (lines[places.length]!.turn.startedAt ?? -Infinity) < start) places.push(row);
+      while (places.length < lines.length && (lines[places.length]!.startedAt ?? -Infinity) < start) places.push(row);
     }
     while (places.length < lines.length) places.push(starts.length);
     this.journalPlacing = { key, lines, places };
