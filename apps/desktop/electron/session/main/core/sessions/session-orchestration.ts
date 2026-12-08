@@ -115,14 +115,12 @@ async function listCallerHarnesses(caller: SessionRow) {
 }
 
 /**
- * model_type image or video: the account's generation models (account-wide, so the chat-only arguments are refused, not
- * ignored). Undefined for chat, which each caller lists as before.
+ * model_type image or video: the account's generation models. The tool refuses the chat-only arguments with them
+ * (gugu-session-tool). Undefined for chat, which each caller lists as before.
  */
 function listToolModels(action: Extract<SessionAction, { action: 'list_models' }>) {
   const modelType = action.model_type;
   if (modelType === undefined || modelType === 'chat') return undefined;
-  const chatOnly = (['harness', 'transport', 'force'] as const).filter((key) => action[key] !== undefined);
-  if (chatOnly.length) throw new Error(`session_list_models: ${chatOnly.join(', ')} apply to chat models only; leave them out with model_type ${modelType}`);
   const resolver = getAccountToolModelsResolver();
   if (!resolver) throw new Error(`session_list_models: ${modelType} models are not available on this host`);
   return resolver(modelType);
