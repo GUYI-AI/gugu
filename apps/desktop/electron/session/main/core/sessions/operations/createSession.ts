@@ -8,6 +8,7 @@ import {
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow } from '@main/core/sessions/build-session-row';
+import { admitBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
 import {
   checkLocalHarnessAvailable,
@@ -97,6 +98,20 @@ export async function prepareCreateSession(
     });
   }
 
+  const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
+  // Created in a chat: admitted there before anything is written; a refusal returns the chat's reason
+  // (session-birth-identity.ts). Same as the harness gate above: no row, nothing for the user to delete.
+  if (params.birthGroup) {
+    try {
+      await admitBirthIdentity({
+        sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
+        displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
+      });
+    } catch (error) {
+      return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
   // 会话是在 provisioning 之后才 spawn 的,这里落库足够早。
   // 载荷里没有这个字段(自动化建的会话)= 没有 composer 决策 → 什么都不记,沿用 agent 级默认。
@@ -112,7 +127,7 @@ export async function prepareCreateSession(
     workspaceId,
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
-    agentDisplayName: await sessionNameFor(ic.provider as AgentProviderId, ic.title),
+    agentDisplayName,
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
