@@ -1,4 +1,4 @@
-import type { FullConfig, FullResult, Reporter, Suite } from '@playwright/test/reporter'
+import type { FullConfig, FullResult, Reporter, Suite } from 'playwright/types/testReporter'
 
 export default class PlaywrightCollectionGuard implements Reporter {
   collectedTestCount: number | undefined = undefined

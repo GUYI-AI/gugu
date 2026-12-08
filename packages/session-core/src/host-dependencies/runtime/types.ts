@@ -634,13 +634,6 @@ export interface DependencyDescriptor {
   id: DependencyId;
   name: string;
   category: DependencyCategory;
-  /**
-   * 这一行是某个插件的**伴随程序**(`HostDependencyDescriptor.companions`,#6335)时,属主插件的 id。
-   *
-   * 凡是「拿依赖 id 去找插件」的地方都要先折到它上:探测环境、设置里的 env、agent home 都是
-   * 属主那一家的。缺席 = 这一行就是插件本身(或核心依赖)。
-   */
-  ownerId?: DependencyId;
   /** Binary names to try in order; first success wins. */
   commands: string[];
   /** Vendor install locations tried when no `commands` entry is on PATH (`HostDependencyDescriptor.knownPaths`). */

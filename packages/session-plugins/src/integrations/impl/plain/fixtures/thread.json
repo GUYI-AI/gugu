@@ -1,0 +1,15 @@
+{
+  "data": {
+    "thread": {
+      "id": "th_01HD44FHMCDSSWE38N14FSYV6K",
+      "ref": "T-512",
+      "title": "Refund for order 1042",
+      "description": "Hi, I was charged twice for my last order.",
+      "previewText": "Hi, I was charged twice for my last order.",
+      "priority": 2,
+      "status": "DONE",
+      "updatedAt": { "iso8601": "2026-12-03T09:00:00.000Z" },
+      "customer": { "fullName": "Grace Hopper", "identities": [] }
+    }
+  }
+}

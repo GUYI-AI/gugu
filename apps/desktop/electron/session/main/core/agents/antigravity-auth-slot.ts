@@ -19,10 +19,8 @@ export const ANTIGRAVITY_ACCOUNT_ENV = {
 export async function ensureAntigravityVault(root: string, managed: string): Promise<void> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   for (const relative of ['config', 'skills']) await share(relative);
-  for (const product of ['antigravity-cli', 'antigravity-acp']) {
-    await mkdir(join(root, product), { recursive: true, mode: 0o700 });
-    for (const entry of ['conversations', 'brain']) await share(`${product}/${entry}`);
-  }
+  await mkdir(join(root, 'antigravity-cli'), { recursive: true, mode: 0o700 });
+  for (const entry of ['conversations', 'brain']) await share(`antigravity-cli/${entry}`);
   // A new subscription account must not inherit an API-key provider selection.
   await writeFile(join(root, 'antigravity-cli/settings.json'), '{}\n', { flag: 'wx', mode: 0o600 })
     .catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });

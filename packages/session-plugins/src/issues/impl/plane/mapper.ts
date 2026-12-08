@@ -1,13 +1,14 @@
-import type { User, WorkItem, WorkItemSearchItem } from '@makeplane/plane-node-sdk';
 import {
   PLANE_CLOUD_API_BASE_URL,
   type PlaneCredentials,
+  type PlaneUser,
   type PlaneWorkItemDetail,
+  type PlaneWorkItemSearchItem,
 } from '../../../integrations/impl/plane/types';
 import type { IssueData, IssueDetail } from '../../types';
 
 export function toSearchIssueData(
-  item: WorkItemSearchItem,
+  item: PlaneWorkItemSearchItem,
   credentials: PlaneCredentials
 ): IssueData {
   const identifier = toIdentifier(item.project__identifier, item.sequence_id, item.id);
@@ -37,7 +38,7 @@ export function toIssueDetail(
 }
 
 type BaseWorkItemFields = Pick<
-  WorkItem,
+  PlaneWorkItemDetail,
   'name' | 'description_stripped' | 'description_html' | 'updated_at' | 'created_at'
 >;
 
@@ -51,11 +52,11 @@ function toBaseIssueData(
     title: item.name ?? identifier,
     url: buildWorkItemUrl(credentials, identifier),
     description: item.description_stripped ?? stripHtml(item.description_html) ?? undefined,
-    updatedAt: formatPlaneDate(item.updated_at ?? item.created_at),
+    updatedAt: item.updated_at ?? item.created_at,
   };
 }
 
-function toAssigneeNames(assignees: User[]): string[] | undefined {
+function toAssigneeNames(assignees: PlaneUser[]): string[] | undefined {
   const names = assignees
     .map(
       (assignee) =>
@@ -98,10 +99,4 @@ function buildWorkItemUrl(credentials: PlaneCredentials, identifier: string): st
       : `${apiBase.protocol}//${apiBase.host}${basePath}`;
 
   return `${browserBase}/${encodeURIComponent(credentials.workspaceSlug)}/browse/${encodeURIComponent(identifier)}`;
-}
-
-/** The SDK types timestamps as Date but does not revive them from JSON. */
-function formatPlaneDate(value: Date | string | undefined): string | undefined {
-  if (!value) return undefined;
-  return value instanceof Date ? value.toISOString() : value;
 }

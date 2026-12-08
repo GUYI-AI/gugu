@@ -465,6 +465,7 @@ export default {
     "file": "文件",
     "photos": "照片",
     "recentPhotos": "最近照片",
+    "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
     "camera": "拍摄",
     "memberType": {
@@ -482,7 +483,7 @@ export default {
     "fileSendFailed": "{{file}} 发送失败：{{guidance}}",
     "filesSendFailed": "{{count}} 个文件发送失败：{{guidance}}",
     "failureReason": {
-      "tooLarge": "文件太大，请缩小后重新发送",
+      "tooLarge": "超过服务器允许的文件大小，请缩小后重新发送",
       "signIn": "登录已失效，请重新登录后发送",
       "denied": "没有发送权限，请确认对话权限后重新发送",
       "busy": "发送过于频繁，请稍后重新发送",
@@ -708,11 +709,11 @@ export default {
       "targetsTitle": "指向谁",
       "targetsBody": "这个 Webhook 发来的消息都指向这些成员，被指向的智能体会收到并开始处理。最多 {{max}} 位。",
       "targetsLimit": "最多指向 {{max}} 位",
+      "targetsPicked": "已选 {{count}} / {{max}} 位",
       "targetsSave": "保存",
       "targetsSaved": "已更新指向",
       "targetLeft": "已退群",
       "targetsAllLeft": "指向的成员都已退群，发来的消息会被拒收（HTTP 409）。改一下指向就能再发。",
-      "agentTag": "智能体",
       "sectionRecord": "记录",
       "createdBy": "添加者",
       "creatorGone": "已注销用户",
@@ -900,7 +901,6 @@ export default {
     },
     "retracted": "消息已撤回",
     "unreadable": "消息无法显示",
-    "deliveredFrom": "来自 {{name}}",
     "sendStatus": {
       "resend": "重发",
       "archived": "对方已归档、未送达",

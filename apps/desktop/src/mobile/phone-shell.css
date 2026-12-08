@@ -81,18 +81,6 @@
   max-height: 100%;
   object-fit: contain;
 }
-.gg-phone-message-avatar { display: inline-flex; position: relative; }
-/* The same corner as Avatar's status mark (.av-status): bottom-right, 2px outside the edges, 14px at the phone's 48px. */
-.gg-phone-message-avatar-badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 14px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 [data-phone-shell] .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item {
   min-height: 56px;
@@ -124,17 +112,6 @@
   margin-top: var(--spacing-xs);
   font-size: var(--phone-font-caption);
   line-height: var(--lh-body);
-}
-
-[data-phone-shell] .gg-mobile-composer-row {
-  padding: var(--spacing-xs);
-  border-radius: var(--radius-thread);
-  background: var(--muted);
-}
-
-[data-phone-shell] .gg-mobile-composer-row:focus-within {
-  outline: 1px solid var(--border-strong);
-  outline-offset: 0;
 }
 
 [data-phone-shell] .ta-phone-chat {

@@ -65,13 +65,13 @@ describe('real mobile composer attachment grid', () => {
     }
   })
 
-  it('keeps full failure details/retry, cancellation, image thumbnails and quality controls usable', async () => {
+  it('keeps full failure details/retry, cancellation and image thumbnails usable', async () => {
     harness = createReactHarness()
-    const retry = vi.fn(), changed = vi.fn(), quality = vi.fn(), viewed = vi.fn()
+    const retry = vi.fn(), changed = vi.fn(), viewed = vi.fn()
     const image: ComposerAttachment = { id: 'image', name: 'image.png', kind: 'image', state: 'uploading', cancelable: true,
-      progress: 40, previewUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E', imageQuality: 'compressed' }
+      progress: 40, previewUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E' }
     await harness.render(<SessionLocalizationProvider><ChatComposer mobile attachments={[failed(0), image]}
-      onAttachmentsChange={changed} onRetryAttachment={retry} onAttachmentQualityChange={quality} onViewAttachment={viewed} onSubmit={() => {}} /></SessionLocalizationProvider>)
+      onAttachmentsChange={changed} onRetryAttachment={retry} onViewAttachment={viewed} onSubmit={() => {}} /></SessionLocalizationProvider>)
     const error = harness.container.querySelector<HTMLElement>('[data-slot="composer-attachment-error"]')!
     expect(error.getBoundingClientRect().height).toBeGreaterThan(0)
     expect(error.textContent).toContain(failed(0).meta)
@@ -80,14 +80,9 @@ describe('real mobile composer attachment grid', () => {
     const tile = harness.container.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')[1]!
     const imageBox = tile.querySelector('img')!.getBoundingClientRect()
     expect(imageBox.width).toBeCloseTo(tile.getBoundingClientRect().width, 1)
-    // Only the cancel × is on the picture; the quality action sits under the tile, where it cannot take a tap meant for the preview.
+    // Only the cancel × is on the picture.
     const buttons = [...tile.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.getBoundingClientRect().width > 0)
     expect(buttons).toHaveLength(1)
-    const qualityButton = tile.closest('[data-slot="composer-attachment-cell"]')!.querySelector<HTMLButtonElement>(':scope > button')!
-    expect(qualityButton.textContent).toBe('Send original')
-    expect(qualityButton.getBoundingClientRect().top).toBeGreaterThanOrEqual(tile.getBoundingClientRect().bottom)
-    await act(async () => qualityButton.click())
-    expect(quality).toHaveBeenCalledWith('image')
     await act(async () => buttons[0]!.click())
     expect(changed.mock.calls.at(-1)![0]).toEqual([failed(0)])
     expect(viewed).not.toHaveBeenCalled()

@@ -110,16 +110,6 @@
   font-size: var(--font-body);
 }
 
-.phone-market-device select {
-  width: min(100%, 16rem);
-  min-height: 36px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-control);
-  padding-inline: 8px;
-}
-
 .phone-market-install-sheet {
   display: flex;
   min-height: 0;

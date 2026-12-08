@@ -113,7 +113,7 @@ import {
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
 import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
-import { classifyProviderPermissionMode, type TurnAnnotation } from '@gugu/session-core/acp/client';
+import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
 import { fastModeHint } from '../session-config/fast-mode-hint';
@@ -391,7 +391,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSendQueuedPromptNow = useCallback(
     (id: string) => {
       requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.isWorking && !sendNowSteers,
+        cancelsTurn: store.affordances.canCancel && !sendNowSteers,
         send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
       });
     },
@@ -401,7 +401,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleCancelAndSendQueuedPrompt = useCallback(
     (id: string) => {
       requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.isWorking,
+        cancelsTurn: store.affordances.canCancel,
         send: () => store.sendQueuedPromptNow(id, { steers: false }),
       });
     },
@@ -459,7 +459,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * #5808 原样复发。理由全文在 @@@own-model-tier。
    */
   // #6264 会话在别的机器上:这条登录读数也问那台机器(一套工作台)。
-  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, undefined, {
+  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, {
     machine: machineRegistry.machineOf(store.projectId),
   });
   const costSource =
@@ -674,11 +674,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const [reloading, setReloading] = useState(false);
 
   /**
-   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了)回 `restart_required`
-   * 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。
-   * 其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
+   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档
+   * (`atLaunch`,agy 的完全访问)的家,回 `restart_required` 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:
+   * 说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
    */
-  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session';
+  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session'
+    || launchPermissionTier(providerPermissionModeMap) !== undefined;
   const handleModeChange = useCallback(
     (modeId: string) => {
       void store.setMode(modeId).then((outcome) => {
@@ -741,9 +742,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
   // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
   const applyReload = useCallback(async (target: RestartTarget) => {
-    // "A reply is running" is what the stop button reads (`affordances.isWorking`), less a stop already under way; the
+    // "A reply is running" is what the stop button reads (`affordances.canCancel`), less a stop already under way; the
     // reload interrupts that turn and continues it unless it had finished by then.
-    const reply = !store.isTransient && store.affordances.isWorking
+    const reply = !store.isTransient && store.affordances.canCancel
       && store.session?.sessionState.current().lifecycle !== 'cancelling' ? store.runningTurn : null;
     if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
@@ -1122,7 +1123,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
         onSubmitWhileWorking={handleSubmitWhileWorking}
-        onStop={a.isWorking ? handleStop : undefined}
+        onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
@@ -1216,7 +1217,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         }}
         onDirectoriesDropped={attachDirectories}
         onRetryAttachment={fileUploads.retry}
-        onAttachmentQualityChange={id => { if (!sendingRef.current) fileUploads.toggleQuality(id); }}
         dataDropTypes={dataDropTypes}
         onDataDropped={onDataDropped}
         onViewAttachment={(att, cell) => {

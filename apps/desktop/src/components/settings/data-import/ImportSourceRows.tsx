@@ -10,12 +10,13 @@ import { importSourceCounts } from './import-replicas'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
-import { SettingsGroup, SettingsNote, SettingsRow, type SettingsRowProps } from '../SettingsPrimitives'
-import { SettingsSelect } from '../SettingsSelect'
+import { SettingsGroup, SettingsRow, type SettingsRowProps } from '../SettingsPrimitives'
 import { Collapse } from '@/components/ui/Collapse'
 import { AppIcon } from '@renderer/lib/components/app-icon'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
-import type { ImportProvider } from './import-providers'
+import { importsAgents, type ImportProvider } from './import-providers'
+import type { BirthGroup } from '@shared/core/sessions/create-session'
+import { ImportGroupPrompt } from './ImportGroupPrompt'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
 import { TerminalConfigurationDetail, TerminalConfigurationReview } from './AgentConfigImport'
@@ -97,9 +98,8 @@ function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], gro
 
 type RowsProps = { providers: readonly ImportProvider[]; ownerId: string; jobs: readonly ImportJob[] }
 
-function SourceAction({ provider, reading, ownerId, deviceId, deviceName, job }: {
-  provider: ImportProvider; reading?: SourceReading; ownerId: string
-  deviceId: string | null; deviceName: string; job?: ImportJob
+function SourceAction({ provider, reading, job, onImport }: {
+  provider: ImportProvider; reading?: SourceReading; job?: ImportJob; onImport: (count: number) => void
 }) {
   const { t } = useTranslation('main')
   const count = sourceCount(reading)
@@ -107,7 +107,7 @@ function SourceAction({ provider, reading, ownerId, deviceId, deviceName, job }:
   if (job?.state === 'finished' && count === 0) return <ImportProgress job={job} label={provider.label} />
   return (
     <Button variant="secondary" size="sm" disabled={!count} aria-label={t('settings.dataImport.importSource', { source: provider.label })}
-      onClick={() => count && enqueueImport(ownerId, { devices: [{ deviceId, deviceName, count }], provider }, t)}>
+      onClick={() => count && onImport(count)}>
       {t('settings.dataImport.action')}
     </Button>
   )
@@ -181,7 +181,22 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
   }, [afterImports, jobs, modelImports, ownerId])
   const sources = useSources(providers, deviceId)
   const groups = groupImportProviders(providers)
-  return groups.map(group => {
+  // Agents are not imported before the person says which group they go into (ImportGroupPrompt).
+  const [asking, setAsking] = useState<{ source: string; count: number; run: (group: BirthGroup | null) => void } | null>(null)
+  const start = (source: string, targets: readonly { provider: ImportProvider; count: number }[], after?: () => void) => {
+    const run = (group: BirthGroup | null) => {
+      for (const { provider, count } of targets) enqueueImport(ownerId, {
+        devices: [{ deviceId, deviceName, count }], provider, ...(group && importsAgents(provider) && { group }),
+      }, t)
+      after?.()
+    }
+    const agents = targets.reduce((sum, { provider, count }) => sum + (importsAgents(provider) ? count : 0), 0)
+    if (agents) setAsking({ source, count: agents, run })
+    else run(null)
+  }
+  const picker = asking && <ImportGroupPrompt key="import-group-prompt" source={asking.source} count={asking.count}
+    onClose={() => setAsking(null)} onPick={(group) => { setAsking(null); asking.run(group) }} />
+  return [picker, ...groups.map(group => {
     const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
     const modelCount = modelImports?.count(group.id) ?? 0
     if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
@@ -203,17 +218,15 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
         onToggle={() => setOpen(open === group.id ? null : group.id)}
         control={
           <Button variant="secondary" size="sm" disabled={!ready || !total || active}
-            onClick={() => {
-              rows.forEach(({ provider, reading }) => {
-                const count = sourceCount(reading)
-                if (count) enqueueImport(ownerId, { devices: [{ deviceId, deviceName, count }], provider }, t)
-              })
-              if (modelCount) {
-                const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
-                if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
-                else modelImports?.open(group.id)
-              }
-            }}>{t('settings.dataImport.importAll')}</Button>}>
+            onClick={() => start(group.label, rows.flatMap(({ provider, reading }) => {
+              const count = sourceCount(reading)
+              return count ? [{ provider, count }] : []
+            }), () => {
+              if (!modelCount) return
+              const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
+              if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
+              else modelImports?.open(group.id)
+            })}>{t('settings.dataImport.importAll')}</Button>}>
         {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
         {groupCategories(group.providers).map(category => {
           const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
@@ -230,8 +243,8 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
                   {t('settings.dataImport.refresh')}
                 </Button>
               ) : <>{cli && <TerminalConfigurationReview cli={cli} providerId={source.provider.id} machine={deviceId} />}
-                <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={deviceId}
-                  deviceName={deviceName} job={job} /></>
+                <SourceAction provider={source.provider} reading={source.reading} job={job}
+                  onImport={(sourceTotal) => start(group.label, [{ provider: source.provider, count: sourceTotal }])} /></>
                 : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
           )
         })}
@@ -240,26 +253,15 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
             : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}
       </FoldingRow>
     )
-  })
+  })]
 }
 
-/** The Devices tab: pick a machine, then that machine's app rows, the same rows as This computer. */
-export function RemoteImportSources({ machines, selectedMachine, onMachineChange, ...props }: RowsProps & {
-  machines: readonly MachineChoice[]; selectedMachine?: string; onMachineChange?: (machine: string) => void
-}) {
+/** Another machine picked in the settings' machine picker: that machine's app rows, the same rows as This computer. */
+export function RemoteImportSources({ machine, ...props }: RowsProps & { machine: MachineChoice | undefined }) {
   const { t } = useTranslation('main')
-  const [selected, setSelected] = useState<string | null>(null)
-  const machine = selectedMachine === undefined ? machines.find(({ id }) => id === selected) ?? machines[0] : machines.find(({ id }) => id === selectedMachine)
-  if (!machine) return <SettingsNote>{t('settings.dataImport.noDevices')}</SettingsNote>
   return (
     <SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
-      <SettingsRow title={t('settings.dataImport.machineList')}
-        description={machine.isOnline ? t('settings.dataImport.onlineStatus') : t('settings.dataImport.offlineStatus')}
-        control={<SettingsSelect aria-label={t('settings.dataImport.machineList')} value={machine.id}
-          onChange={(event) => { setSelected(event.target.value); onMachineChange?.(event.target.value) }}>
-          {machines.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-        </SettingsSelect>} />
-      {machine.isOnline && !machine.cloudComputer
+      {machine?.isOnline && !machine.cloudComputer
         ? <AppImportRows key={machine.id} {...props} deviceId={machine.id} deviceName={machine.label} />
         : <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />}
     </SettingsGroup>

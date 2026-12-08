@@ -1348,15 +1348,6 @@ body.barcode-scanner-active #root {
   font-size: var(--font-title);
 }
 
-/* @@@1323-m5 加成员「+」按钮 hover（对标 SSOT `.gm-add:hover` L255）。inline 无法表达 :hover 故走类。 */
-.gg-gm-add {
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.gg-gm-add:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-
 /* @@@1787 触屏按压反馈：全 app 的行/按钮反馈原本只挂 :hover(onMouseEnter),触屏点按毫无响应。
    无 hover 能力的设备上按压给一档可感知底色；!important 压过内联 background。 */
 /* @@@state-ladder-mix (#2322) 2026-09-09:这条按压规则原本整个包在 `@media (hover: none)` 里,
@@ -1952,7 +1943,10 @@ body.barcode-scanner-active #root {
 /* Existing page snapshots keep the tab bar and live document interactive. */
 :root[data-mobile-direction] { view-transition-name: none; }
 /* 推进来的一层盖着时它是这一页,底下分页器的页都 inert(一页只能有一个 mobile-page,重名整次过场作废)。 */
-:root[data-mobile-direction] :is([data-mobile-tab-page]:not([inert]), [data-phone-layer][data-open]) { view-transition-name: mobile-page; }
+/* The named page is opaque itself, not only its group: Android's WebView shows the leaving page's capture laid over the live
+   page for a frame or two before the transition draws, and a transparent page let the tab bar underneath show through its
+   rows (owner 12-07). Same --bg the group paints behind the snapshots, so the transition itself looks the same. */
+:root[data-mobile-direction] :is([data-mobile-tab-page]:not([inert]), [data-phone-layer][data-open]) { view-transition-name: mobile-page; background: var(--bg); }
 :root[data-mobile-direction]::view-transition { pointer-events: none; }
 /* Opaque backing keeps retained tabs out of the translucent page snapshots. */
 ::view-transition-group(mobile-page) { background: var(--bg); }
@@ -1963,14 +1957,17 @@ body.barcode-scanner-active #root {
 }
 /* The phone tab bar sits outside the page: unnamed, the opaque page group above covered it until the transition ended,
    so it appeared late on every return to the list (owner 11-22). Its two glass capsules get their own groups, drawn above
-   the page and never animated: there from the first frame when they arrive, gone at once when they leave.
+   the page and never animated, there from the first frame where they arrive.
+   They are named only in the destination capture (data-mobile-arrived, navigateMobile): leaving for a page without the
+   bar, they are in no snapshot and go with the live DOM in the transition's first frame. Named on the old side too, their
+   groups outlived them for the whole transition, an empty glass pill over the new page (owner 12-07).
    A named element is its own backdrop root, so a capsule's backdrop-filter blurs nothing inside its snapshot and the rows
    behind showed through sharp for the whole transition (owner 12-06). The blur goes on the group instead, which is drawn
    over the page snapshots: 20px = --ta-glass-blur, written out because the transition pseudo-elements inherit from :root,
    where the phone shell's tokens do not reach. Under an open conversation the bar is inert and stays unnamed: named, it
    would be drawn over that conversation. */
-:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
-:root[data-mobile-direction] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
 ::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
   animation: none;
   border-radius: 999px;
@@ -1978,7 +1975,6 @@ body.barcode-scanner-active #root {
   backdrop-filter: blur(20px);
 }
 ::view-transition-new(phone-tabbar-destinations), ::view-transition-new(phone-tabbar-search) { animation: none; }
-::view-transition-old(phone-tabbar-destinations), ::view-transition-old(phone-tabbar-search) { display: none; }
 ::view-transition-old(mobile-page) { animation-name: gg-mobile-leave; }
 ::view-transition-new(mobile-page) { animation-name: gg-mobile-enter; }
 :root[data-mobile-direction='pop'] { --mobile-motion-distance: calc(-1 * var(--spacing-xl)); }

@@ -468,6 +468,7 @@ export default {
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
+    "originalPhotos": "Original",
     "recentPhotoReadFailed": "Could not read this photo",
     "camera": "Camera",
     "memberType": {
@@ -486,7 +487,7 @@ export default {
     "filesSendFailed_one": "{{count}} file was not sent: {{guidance}}",
     "filesSendFailed_other": "{{count}} files were not sent: {{guidance}}",
     "failureReason": {
-      "tooLarge": "The file is too large. Reduce its size and send it again.",
+      "tooLarge": "The file is larger than the server allows. Reduce its size and send it again.",
       "signIn": "Your sign-in expired. Sign in and send again.",
       "denied": "You do not have permission to send. Check the conversation permissions before sending again.",
       "busy": "Too many sends. Wait a moment and send again.",
@@ -712,11 +713,11 @@ export default {
       "targetsTitle": "Who it points at",
       "targetsBody": "Every message from this webhook points at these members; a targeted agent receives it and starts working. Up to {{max}}.",
       "targetsLimit": "Up to {{max}} members",
+      "targetsPicked": "{{count}} of {{max}} selected",
       "targetsSave": "Save",
       "targetsSaved": "Targets updated",
       "targetLeft": "Left the group",
       "targetsAllLeft": "Everyone it points at has left the group, so its posts are refused (HTTP 409). Change who it points at to post again.",
-      "agentTag": "Agent",
       "sectionRecord": "Record",
       "createdBy": "Added by",
       "creatorGone": "Deleted user",
@@ -904,7 +905,6 @@ export default {
     },
     "retracted": "Message retracted",
     "unreadable": "Message can't be shown",
-    "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
       "archived": "Recipient is archived. Not delivered.",

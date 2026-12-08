@@ -8,11 +8,6 @@ export function toIssueData(card: TrelloCard, boardName = card.board?.name): Iss
     url: card.url,
     description: card.desc || undefined,
     project: boardName,
-    updatedAt: formatTrelloDate(card.dateLastActivity),
+    updatedAt: card.dateLastActivity,
   };
-}
-
-export function formatTrelloDate(value: Date | string | undefined): string | undefined {
-  if (!value) return undefined;
-  return value instanceof Date ? value.toISOString() : value;
 }

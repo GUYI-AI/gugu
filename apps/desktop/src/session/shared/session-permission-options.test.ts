@@ -41,4 +41,9 @@ describe('one permission menu source', () => {
   it('does not invent a permission tier absent from the provider declaration', () => {
     expect(buildSessionPermissionOptions({ modeMap: { edit: { id: 'build' } } })?.available.map(choice => choice.id)).toEqual(['build']);
   });
+  it('offers a launch-argument tier the native list never reports', () => {
+    const agy: ProviderPermissionModeMap = { 'read-only': { id: 'default' }, edit: { id: 'accept-edits' }, 'full-access': { id: 'skip', atLaunch: true } };
+    const group = buildSessionPermissionOptions({ modeMap: agy, native: ['default', 'accept-edits', 'plan'].map(id => ({ id, name: id })) });
+    expect(group?.available.find(choice => choice.id === 'skip')).toEqual({ id: 'skip', name: 'skip' });
+  });
 });

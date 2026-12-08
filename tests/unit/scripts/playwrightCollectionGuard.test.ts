@@ -24,7 +24,7 @@ describe('Playwright collection guard', () => {
     mkdirSync(testsDir)
     configPath = join(fixtureRoot, 'playwright.config.ts')
     writeFileSync(configPath, `
-      import { defineConfig } from '@playwright/test'
+      import { defineConfig } from 'playwright/test'
       export default defineConfig({
         testDir: './tests',
         workers: 1,
@@ -33,7 +33,7 @@ describe('Playwright collection guard', () => {
       })
     `)
     writeFileSync(join(testsDir, 'guard.spec.ts'), `
-      import { expect, test } from '@playwright/test'
+      import { expect, test } from 'playwright/test'
       test('passing control', () => {})
       test('failing control', () => expect(1).toBe(2))
     `)

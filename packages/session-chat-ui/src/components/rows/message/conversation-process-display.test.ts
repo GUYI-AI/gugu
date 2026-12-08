@@ -78,6 +78,17 @@ describe('conversation process display', () => {
     expect(button.textContent).toContain('8s');
   });
 
+  it('a placeholder head (a sent input with nothing run yet) says what the single-column head says, with no clock', () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const { button } = mount({ id: 'pending', live: true, placeholder: true, startedAt: 5_000, empty: true });
+    const words = button.textContent ?? '';
+    vi.advanceTimersByTime(3_000);
+    expect(button.textContent).toBe(words);
+    expect(words).not.toMatch(/\d+s/);
+    expect(words).not.toContain('Thinking and working');
+    expect(words).toContain('Thinking…');
+  });
+
   it('reads a host notice on an empty completed process and omits its disclosure', () => {
     const { button } = mount(
       { id: 'complete', startedAt: Infinity, endedAt: 10_000, empty: true },

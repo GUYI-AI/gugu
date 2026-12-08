@@ -91,7 +91,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     [sendable, forwardTargetName, identitiesById, expanded, query])
   // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
   const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
-    .map((contact) => ({ row: personPickRow(contact), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
+    .map((contact) => ({ row: personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
   [contacts, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
 
   const content = (() => {

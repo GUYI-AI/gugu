@@ -60,7 +60,7 @@ import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/p
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { resolveLegLoginGate } from './vendor-login-prompt';
+import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
 import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
@@ -97,7 +97,7 @@ import { useHarnessModelCatalog, forceRefreshHarnessModelCatalog } from '@render
 import { useTargetModelCatalog } from '@renderer/lib/stores/use-target-model-catalog';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { useHarnessModelCredential } from '@renderer/lib/stores/use-harness-model-credential';
-import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
+import { resolveSignInMethod } from '@renderer/features/settings/agents-page/agent-account';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
@@ -107,7 +107,6 @@ import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { Field } from '@renderer/lib/ui/field';
 import {
   agentOffersSessionView,
-  agentReadingForLeg,
   agentSupportsAcp,
   agentSupportsAutoApprove,
   type AgentCapabilities,
@@ -126,6 +125,7 @@ import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { asMounted, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
+import { formatBytes } from '@renderer/utils/formatBytes';
 import { droppedDirectoryMention, pathMention } from '@renderer/lib/drag-files';
 import {
   createLocalSessionMentionProvider,
@@ -137,7 +137,7 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
 import type { FolderFileTarget } from '@/lib/attachmentsEndpoint';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
-import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { guguReasonInText, REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import {
@@ -337,6 +337,8 @@ export { resolvePlatformModel, terminalLegUnstartableForCreation } from './initi
 import { resolveComposerTargetEfforts, localizeEffortOptions } from './effort-options';
 import { useContextThresholds } from './use-context-thresholds';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
+import { sendsCompressed } from '@/lib/files/compressImage';
 export { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 
 function useInitialDraftAttachmentSelection(draft: InitialSessionStateOptions['draft']) {
@@ -659,14 +661,12 @@ function useInitialSessionCustomSelection({
 
 function useInitialSessionHarnessLogin({
   providerId,
-  sessionpageSurface,
   capabilities,
   agents,
   harnessCatalogState,
   resolvedDefaultModel,
 }: {
   providerId: AgentProviderId | null;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   capabilities: AgentCapabilities | null | undefined;
   agents: AgentPayload[] | undefined;
   harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
@@ -695,27 +695,10 @@ function useInitialSessionHarnessLogin({
    *    auth-required —— 用户其实能用，弹窗却拦着他。
    * ❌ 只看前者会烦人：已经登好的用户每切一次都要被打断一次。
    */
-  /**
-   * 这条腿的登录由哪个程序、哪个方法承担(#6335)—— 两条腿是两个不共享登录的程序时,编程模式问的是
-   * 终端那个程序的读数,通用模式问的是主程序的(目录探针)。判据本体在 `resolveLegLoginGate`。
-   * 只有伴随程序那一路才订阅它的读数;主程序那一路不起这一探(`providerId` 传 null)。
-   */
-  const signInTarget = resolveSignInTarget(
-    agents?.find((agent) => agent.id === providerId),
-    sessionpageSurface
-  );
-  const { auth: legProgramAuth } = useAgentAuthStatus(
-    signInTarget?.program !== undefined ? providerId : null,
-    signInTarget?.program
-  );
-  const legLoginGate = resolveLegLoginGate({
-    capabilities,
-    catalogState: harnessCatalogState,
-    target: signInTarget,
-    programStatus: legProgramAuth?.status,
-  });
-  const needsVendorLogin = legLoginGate.prompt;
-  return { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin };
+  const signInMethod = resolveSignInMethod(agents?.find((agent) => agent.id === providerId)?.capabilities);
+  const vendorLoginGate = resolveVendorLoginGate({ capabilities, catalogState: harnessCatalogState, signInMethod });
+  const needsVendorLogin = vendorLoginGate.prompt;
+  return { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin };
 }
 
 function initialSessionPlatformSelection({
@@ -874,7 +857,7 @@ function customModelsUsableBy(
 }
 
 function useInitialSessionAccountPanel(
-  signInTarget: ReturnType<typeof resolveSignInTarget>,
+  signInMethod: ReturnType<typeof resolveSignInMethod>,
   providerId: AgentProviderId | null,
   agents: AgentPayload[] | undefined,
   machine: InitialSessionState['machine'],
@@ -892,7 +875,7 @@ function useInitialSessionAccountPanel(
    *    (pi 等,payload 直通 `{kind:'none'}`)登录是用户自己终端里的事,这里恒为 null,
    *    于是解锁组、登录终端、弹窗的「去登录」对它们一概不出现。
    */
-  const cliLoginMethod = signInTarget?.method ?? null;
+  const cliLoginMethod = signInMethod;
   /**
    * 「去登录」= 打开这一家的连接面板(#2507,与订阅页、资源库详情同一块),留在当前草稿:完成或取消后回到这里,
    * 输入、附件、任务选择都在。一个连接都没有时面板直接是「添加连接」表单。登哪台机器由面板按 `machine` 定。
@@ -927,7 +910,7 @@ function useInitialSessionVendorLoginNotice({
   showHarnessLoginRequired: ReturnType<typeof useShowModal<'harnessLoginRequiredModal'>>;
   cliLoginMethod: ReturnType<typeof useInitialSessionAccountPanel>['cliLoginMethod'];
   openAgentAccount: ReturnType<typeof useInitialSessionAccountPanel>['openAgentAccount'];
-  vendorLoginMethods: ReturnType<typeof resolveLegLoginGate>['methodNames'];
+  vendorLoginMethods: ReturnType<typeof resolveVendorLoginGate>['methodNames'];
 }): void {
   // 上一家 —— 取消时回到它。用 ref 而不是 state:它只在切换发生时被读,不该驱动重渲染。
   const previousProviderRef = useRef<AgentProviderId | null>(null);
@@ -1446,7 +1429,7 @@ function useInitialSessionPermissions({
   lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
   permissionModeOverride: GuguPermissionMode | null;
 }) {
-  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, undefined, { machine });
+  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, { machine });
   const autoReviewCostSource: ReviewCostSource = platformModel ? 'platform' : selectedCustom ? 'api-key'
     : reviewAuth?.status.kind === 'authenticated' ? reviewAuth.status.credentialKind ?? 'unknown' : 'unknown';
   const permissionModeMap = capabilities?.autoApprove.modes;
@@ -1682,8 +1665,8 @@ export function useInitialSessionState(
     machine, providerId, lastStartedConfiguration, modelOverride, platformModelOverrides,
   });
   const platformCatalog = usePlatformModelCatalog(providerId, sessionpageSurface);
-  const { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
-    providerId, sessionpageSurface, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
+  const { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
+    providerId, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
   });
   const defaultCredential = providerId === 'codex' && !resolvedDefaultModel ? 'uncredentialed' : harnessDefaultCredential;
   const platformModel = initialSessionPlatformSelection({
@@ -1700,10 +1683,10 @@ export function useInitialSessionState(
 
   // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。
   // 判据本体在上面 `needsVendorLogin`。
-  const vendorLoginMethods = legLoginGate.methodNames;
+  const vendorLoginMethods = vendorLoginGate.methodNames;
   const showHarnessLoginRequired = useShowModal('harnessLoginRequiredModal');
   const { cliLoginMethod, connections, openAgentAccount } =
-    useInitialSessionAccountPanel(signInTarget, providerId, agents, machine);
+    useInitialSessionAccountPanel(signInMethod, providerId, agents, machine);
   useInitialSessionVendorLoginNotice({
     providerId, needsVendorLogin, agentDisplayName, agents, setProviderOverride,
     showHarnessLoginRequired, cliLoginMethod, openAgentAccount, vendorLoginMethods,
@@ -1724,8 +1707,8 @@ export function useInitialSessionState(
    * 四态里只有 `auth-required` 算「没登录」;「该去装」和「坏了可重试」各有各的去处,
    * ❌ 不共用这一条。
    */
-  // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
-  const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
+  // 「目录 auth-required 且声明了登录」(`resolveVendorLoginGate`)。
+  const harnessSignIn = vendorLoginGate.signIn ? openAgentAccount : null;
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
@@ -1921,9 +1904,7 @@ function useInitialSessionAgentOptions(
           // 会话形态按引擎定（见 `sessionpageLegFor` 抬头）：开关只在**两条腿都能跑**时择一，
           // 只有一条腿的引擎跟着自己那条走 —— ❌ 不因为开关拨在另一边就从选择器里消失。
           const leg = sessionpageLegFor(a.capabilities.sessionpage, state.providerSelectionSurface ?? 'tui');
-          // 读数问**要起的那条腿**的程序(#6335):Antigravity 只装了聊天面板那个程序时,
-          // 通用视角照样能选,编程视角提示去装 `agy`。
-          return leg === null ? [] : [{ ...a, reading: agentReadingForLeg(a, leg) }];
+          return leg === null ? [] : [a];
         })
       )
         .map((a) => ({
@@ -2097,8 +2078,9 @@ function useInitialSessionFileActions(
   state: Pick<InitialSessionState, 'acceptsImageAttachments' | 'enqueueAttachments'>,
   translate: InitialSessionTranslate,
 ) {
-  const handleFiles = useCallback((files: File[]) => {
+  const handleFiles = useCallback((files: File[], source?: 'paste' | 'drop') => {
     const accepted = state.acceptsImageAttachments === false ? files.filter((file) => !file.type.startsWith('image/')) : files;
+    if (sendsCompressed('agent', source)) accepted.forEach(registerPastedScreenshot);
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });
     if (accepted.length === 0) return;
     // ❌ 不写成裸 `void promise`:这条链里任何一步抛出都会变成一次没人看见的 unhandled rejection,
@@ -2157,7 +2139,7 @@ function useInitialSessionDirectoryDrop(
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
             ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
-              : 'composer.attachmentUploadFailed'), variant: 'destructive' });
+              : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
         });
         return;
       }

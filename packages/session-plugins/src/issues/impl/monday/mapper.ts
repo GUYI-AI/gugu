@@ -1,6 +1,5 @@
 import type { IssueData, IssueDetail } from '../../types';
 import type { MondayBoard, MondayColumnValue, MondayItem } from './queries';
-import { COLUMN_TYPE_LONG_TEXT, COLUMN_TYPE_TEXT } from './sdk-values';
 
 export function toIssueData(item: MondayItem, board: Pick<MondayBoard, 'url'>): IssueData {
   return {
@@ -27,7 +26,7 @@ export function toIssueDetail(
 
 export function extractDescription(columnValues: MondayColumnValue[]): string | undefined {
   const longText = columnValues.find(
-    (column) => column.type === COLUMN_TYPE_LONG_TEXT || column.type === COLUMN_TYPE_TEXT
+    (column) => column.type === 'long_text' || column.type === 'text'
   );
   return longText?.text || undefined;
 }

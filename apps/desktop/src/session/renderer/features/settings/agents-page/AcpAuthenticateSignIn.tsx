@@ -8,18 +8,16 @@ import {
   DialogContentArea,
   DialogFooter,
   DialogHeader,
+  DialogTitle,
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { acpLoginAttemptSucceeded, acpLoginView, type AcpLoginView } from './login-success';
 import { SignInLinkBody } from './SignInLinkBody';
-import { SignInTitle } from './SignInTitle';
 
 type Props = BaseModalProps<void> & {
   providerId: string;
   methodId: string;
-  program?: string;
   providerName: string;
-  stepLabel: string | null;
 };
 
 /**
@@ -37,9 +35,7 @@ type Props = BaseModalProps<void> & {
 export function AcpAuthenticateSignIn({
   providerId,
   methodId,
-  program,
   providerName,
-  stepLabel,
   onSuccess,
   onClose,
 }: Props) {
@@ -58,7 +54,7 @@ export function AcpAuthenticateSignIn({
     let stopReaction: (() => void) | null = null;
     setStartError(null);
     setView({ phase: 'starting', fallbackUrl: null });
-    void AcpAuthLoginBinding.create({ providerId, methodId, program }).then(
+    void AcpAuthLoginBinding.create({ providerId, methodId }).then(
       (binding) => {
         if (disposed) {
           binding.dispose(true);
@@ -88,7 +84,7 @@ export function AcpAuthenticateSignIn({
       bindingRef.current?.dispose(true);
       bindingRef.current = null;
     };
-  }, [attempt, methodId, program, providerId]);
+  }, [attempt, methodId, providerId]);
 
   const failure = startError ?? (view.phase === 'failed' ? view.message : null);
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
@@ -98,10 +94,7 @@ export function AcpAuthenticateSignIn({
   return (
     <>
       <DialogHeader>
-        <SignInTitle
-          title={translate('agentsPage.signInToProvider', { provider: providerName })}
-          stepLabel={stepLabel}
-        />
+        <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="pt-1" data-testid={failure ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
         <SignInLinkBody

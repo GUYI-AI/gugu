@@ -3,8 +3,6 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginRegistry } from '../../registry';
-import { buildAntigravityAcpSpawn } from './acp-routing';
-import { ANTIGRAVITY_CLI_PROGRAM } from './auth';
 
 /**
  * agy keeps a saved account's sign-in (the token file and `cache/acp-auth-state.json`) under the directory given by
@@ -24,16 +22,11 @@ describe('Antigravity sign-in and its readers name one --gemini-dir', () => {
     const env = { GEMINI_HOME: root, SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2', AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
     const cli = platform === 'win32' ? 'C:\\gugu\\agents\\mise-bin\\agy.exe' : '/gugu/agents/mise-bin/agy';
 
-    const login = agy().behavior.auth?.programs?.[ANTIGRAVITY_CLI_PROGRAM]?.buildLoginCommand?.({ cli, env }, 'google');
+    const login = agy().behavior.auth?.buildLoginCommand?.({ cli, env }, 'google');
     expect(login).toBeTruthy();
     expect(login!.args.slice(-4)).toEqual(['acp', '--login', '--gemini-dir', root]);
     // POSIX runs agy through the launcher (HOME is the vault's parent, so HOME-relative files land beside it); Windows runs it as is.
     expect(login!.command).toBe(platform === 'win32' ? cli : '/bin/sh');
-
-    // A sign-in through ACP (`authProgram` is set only there) writes the account's own dir.
-    const signIn = buildAntigravityAcpSpawn({ cwd: '/work/project', cli, env, authProgram: ANTIGRAVITY_CLI_PROGRAM });
-    expect(signIn).toEqual({ command: cli, args: ['acp', '--stdio', '--gemini-dir', root], env });
-    expect(geminiDir(signIn.args)).toBe(geminiDir(login!.args));
   });
 });
 

@@ -13,7 +13,7 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { personId } from '@/session/shared/extensions/app-runtime-protocol'
 import { useOwnedAgents } from '../settings/channels/channelAgents'
-import { sendableConversations, sendablePickRows } from './forwardMessageUtils'
+import { personPickRow, sendableConversations, sendablePickRows } from './forwardMessageUtils'
 import { useAuth } from '../../store/auth'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { ChatPickSheet, type ChatPickRow, type ChatPickSection } from './ChatPickSheet'
@@ -102,22 +102,14 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
     participantIds: chats.find((chat) => chat.id === asked.chat?.id)?.member_user_ids, activityMs, now: Date.now() })
   const memberRows = (kind: 'agent' | 'human'): ChatPickRow[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
-    .map((member) => ({
-      id: `member:${personId(member.id)}`,
-      name: member.name,
-      avatar: { name: member.name, avatarUrl: member.avatar, seed: personId(member.id), isAgent: member.kind === 'agent' },
-    }))
+    .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
   const agentRows = !offers.has('my-agent') ? [] : rank(owned
     .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const }))
     .filter((agent) => !asked.draft || !local || local.has(personId(agent.id))))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
-    .map((agent): ChatPickRow => ({
-      id: `agent:${personId(agent.id)}`,
-      name: agent.display_name,
-      avatar: { name: agent.display_name, avatarUrl: agent.avatar, seed: personId(agent.id), isAgent: true },
-    }))
+    .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
   const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, retiredAssistantId }),
     nameOf, identitiesById, { expanded, searching: needle !== '', idOf: (id) => `chat:${id}` })

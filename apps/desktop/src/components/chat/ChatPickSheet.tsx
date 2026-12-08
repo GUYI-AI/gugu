@@ -70,6 +70,9 @@ interface ChatPickSheetProps {
   onMoreTopics?: (id: string) => void
   /** Stacking order, as Sheet's: only a sheet mounted outside the surface it serves names its layer. */
   zIndex?: number | string
+  /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
+  open?: boolean
+  onClosed?: () => void
 }
 
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
@@ -128,6 +131,8 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
+      open={props.open}
+      onClosed={props.onClosed}
       onClose={props.onClose}
       desktopWidth="min(480px, 100%)"
       desktopHeight="min(640px, calc(100dvh - 32px))"

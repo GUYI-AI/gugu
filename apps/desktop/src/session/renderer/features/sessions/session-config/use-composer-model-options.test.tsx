@@ -48,7 +48,7 @@ it.each(['remote-device', null])('reads connection IDs and auth from the executi
     expect(JSON.parse(host.textContent!)).not.toContain(`custom:${machine ? 'local' : 'remote'}-connection:deepseek-chat`);
     expect(state.reads).toContainEqual(['customModels', machine]);
     expect(state.reads).toContainEqual(['agentsMetadata', machine]);
-    expect(state.auth).toHaveBeenCalledWith('dsh', undefined, { machine, probe: false });
+    expect(state.auth).toHaveBeenCalledWith('dsh', { machine, probe: false });
   } finally { await act(async () => root.unmount()); }
 });
 
