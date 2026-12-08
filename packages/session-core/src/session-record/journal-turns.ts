@@ -1,5 +1,6 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
+import { continues } from './inserts';
 import { sameTurnKeys, turnAnchor } from './runtime-turn';
 
 /**
@@ -10,19 +11,21 @@ import { sameTurnKeys, turnAnchor } from './runtime-turn';
  * `recorded`: turns the record holds too, journaled by the host as it drew them. Each stands in the place of the
  * record turn that is the same turn (`sameTurnAs`) and started nearest to it, the last of equals: a prompt sent again
  * after it failed opens two turns alike, and the retry must not take the failure. One the record does not have (yet)
- * is shown whole, by when it started.
+ * is shown whole, by when it started. A record turn that is only more of a journaled one is left out (`continues`).
  */
 export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[] = []): TranscriptTurn[] {
   if (recorded.length > 0) {
     const nearest = nearestSameTurns(turns, recorded);
     const patched = [...turns];
     const unmatched: TranscriptTurn[] = [];
+    const taken = new Set<number>();
     recorded.forEach((turn, at) => {
       const index = nearest[at]!;
       if (index < 0) unmatched.push(turn);
-      else patched[index] = drawnAs(patched[index]!, turn);
+      else { patched[index] = drawnAs(patched[index]!, turn); taken.add(index); }
     });
-    turns = patched;
+    // A record turn no journal turn stands for, that is only more of one of them (`continues`), was drawn there.
+    turns = patched.filter((turn, index) => taken.has(index) || !recorded.some((one) => continues(turn, one)));
     journal = unmatched.length === 0 ? journal : [...journal, ...unmatched].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
   }
   if (journal.length === 0) return [...turns];

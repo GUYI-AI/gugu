@@ -1,6 +1,7 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
 import { ownMessageId } from '../acp/native-prompt';
+import { continues } from './inserts';
 
 /**
  * The turn a running agent is in, as its runtime holds it, shown in place of the record's copy of that turn.
@@ -24,7 +25,8 @@ import { ownMessageId } from '../acp/native-prompt';
 export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: TranscriptTurn, before?: ReadonlySet<string>): TranscriptTurn[] {
   const same = sameTurnAs(turn);
   let end = turns.length;
-  while (end > 0 && !before?.has(turns[end - 1]!.id) && same(turns[end - 1]!)) end -= 1;
+  // A tail turn that is only more of `turn` (`continues`) steps aside with its copies.
+  while (end > 0 && !before?.has(turns[end - 1]!.id) && (same(turns[end - 1]!) || continues(turns[end - 1]!, turn))) end -= 1;
   return turns.slice(0, end);
 }
 

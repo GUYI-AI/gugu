@@ -1,4 +1,4 @@
-import { matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
+import { deliverySourceIds, matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { TimelineInsert } from './contract';
@@ -33,6 +33,27 @@ export function placeInsert(insert: TimelineInsert, turn: TranscriptTurn): Place
 export function echoOf(insert: TimelineInsert, items: readonly TranscriptItem[]): Message | undefined {
   return items.find((item): item is Message => item.kind === 'message' && item.role === 'user' && matchesDeliveryIdentity(insert, {
     id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null }));
+}
+
+/**
+ * Whether the record's `turn` is only more of `drawn`: the messages that open it are all messages `drawn` already shows
+ * below its own opening one. A harness that gets a message while it is writing takes it as the prompt of a turn of its
+ * own in its record; its runtime goes on in the turn it was in, where the host placed the message and drew what
+ * followed. The record's turn is then that same stretch written again, and is not a turn to draw.
+ */
+export function continues(turn: TranscriptTurn, drawn: TranscriptTurn): boolean {
+  const user = (item: TranscriptItem): item is Message => item.kind === 'message' && item.role === 'user';
+  const end = turn.items.findIndex((item) => !user(item));
+  const opening = (end < 0 ? turn.items : turn.items.slice(0, end)).filter(user);
+  const placed = leaves(drawn.items).filter(user).slice(1);
+  if (opening.length === 0 || placed.length === 0) return false;
+  const shown = new Set(placed.flatMap((item) => deliverySourceIds(item.text)));
+  return opening.every((message) => {
+    const wrote = { id: message.id, text: message.text,
+      clientMessageId: typeof message._meta?.guguClientMessageId === 'string' ? message._meta.guguClientMessageId : null };
+    // One written message can carry several deliveries: each of them must have been drawn.
+    return placed.some((item) => matchesDeliveryIdentity(item, wrote)) && deliverySourceIds(message.text).every((id) => shown.has(id));
+  });
 }
 
 export function insertItem({ id, text, sentAt, annotations }: TimelineInsert): Message {
