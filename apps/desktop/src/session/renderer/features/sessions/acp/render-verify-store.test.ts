@@ -33,7 +33,8 @@ vi.mock('@/lib/outbox/kinds/sessionInput', async (importOriginal) => ({
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
 await import('@renderer/lib/stores/app-state');
-const { FAMILIES, interleavings, judge, pageOf, stages, World } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
+const { provenance } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/provenance');
+const { approvals, FAMILIES, interleavings, judge, pageOf, sends, stages, World } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
 
 const settle = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 
@@ -78,7 +79,7 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   const page = (): Seen[] => {
     const t = store.chatState.transcript.state;
     const s = store.chatState.session.state;
-    return pageOf([...t.committedTurns] as never, (t.activeTurnSnapshot ?? null) as never, (s.pendingPrompt ?? null) as never, s.pendingMessages as never);
+    return pageOf([...t.committedTurns] as never, (t.activeTurnSnapshot ?? null) as never, (s.pendingPrompt ?? null) as never, s.pendingMessages as never, new WeakMap(), world.asking);
   };
   const steps: { letter: string; page: string[]; findings: string[] }[] = [];
   let before: Seen[] | null = page();
@@ -88,7 +89,9 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
     await push();
     const now = page();
     for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
-    const found = [...judge(before, now, insertedAt, step), ...stages(now, world.mine, world.receipted, world.mine_ids())];
+    const done = path.slice(0, step + 1);
+    const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted, world.mine_ids()), ...approvals(now, done), ...sends(now, done)]
+      .filter((f) => !(letter === 'B' && f.rule.startsWith('R7')));
     steps.push({ letter, page: now.map((s) => `${s.id}${s.stage ? `:${s.stage}` : ''}${s.paragraph ? `@${s.open ? 'open' : 'closed'}` : ''}`), findings: found.map((f) => `${f.rule}: ${f.detail}`) });
     before = now;
   }
@@ -98,30 +101,38 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   return { family: familyName, variant, string: path.join(' '), steps };
 }
 
+/** Findings are kept apart by the record's and the host's shape, as in the state layer. */
+const shapeOf = (v: Variant) => (v.hostDropsAcceptedOnFailure ? ' [host drops an accepted row when the turn fails]' : '')
+  + (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
+
 describe('render-verify: the session store between the host and the page', () => {
-  it('my message taken by the host, the turn fails before the agent reads it', { timeout: 300_000 }, async () => {
-    const family = FAMILIES.find((f) => f.name === 'my message taken by the host, the turn fails before the agent reads it')!;
-    const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
-    const out = [];
-    const byRule = new Map<string, { count: number; shortest: string; detail: string }>();
-    for (const variant of family.variants.filter((v) => v.recordNamesTurn)) {
-      for (const path of paths) {
-        const run = await play(family.name, variant, path);
-        out.push(run);
-        for (const [i, step] of run.steps.entries()) for (const f of step.findings) {
-          const key = `${f.split(':')[0]}${variant.hostDropsAcceptedOnFailure ? ' [host drops an accepted row when the turn fails]' : ''}`;
-          const string = path.slice(0, i + 1).join(' ');
-          const seen = byRule.get(key);
-          if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f });
-          else seen.count += 1;
+  console.warn(provenance().line);
+  for (const family of FAMILIES) {
+    it(family.name, { timeout: 900_000 }, async () => {
+      const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
+      // The record names the turn (a prompt with a receipt: every run in the product, dc28 12-08).
+      const variants = family.variants.filter((v) => v.recordNamesTurn);
+      const byRule = new Map<string, { count: number; shortest: string; detail: string }>();
+      const started = performance.now();
+      let runs = 0;
+      for (const variant of variants) {
+        for (const path of paths) {
+          const run = await play(family.name, variant, path);
+          runs += 1;
+          for (const [i, step] of run.steps.entries()) for (const f of step.findings) {
+            const key = `${f.slice(0, f.indexOf(':'))}${shapeOf(variant)}`;
+            const string = path.slice(0, i + 1).join(' ');
+            const seen = byRule.get(key);
+            if (!seen || string.length < seen.shortest.length) byRule.set(key, { count: (seen?.count ?? 0) + 1, shortest: string, detail: f });
+            else seen.count += 1;
+          }
         }
       }
-    }
-    mkdirSync('.report', { recursive: true });
-    writeFileSync('.report/store-insert-fails-unread.json', JSON.stringify({ byRule: Object.fromEntries(byRule), runs: out }, null, 2));
-    for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest}: ${v.detail}`);
-    const shortest = out.find((r) => r.string === 'T W w S I Z H');
-    if (shortest) for (const s of shortest.steps) console.warn(`[store] ${s.letter}: ${s.page.join(' < ')}`);
-    expect(out.length).toBeGreaterThan(0);
-  });
+      mkdirSync('.report', { recursive: true });
+      writeFileSync(`.report/store-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify({ family: family.name, runs, ms: Math.round(performance.now() - started), byRule: Object.fromEntries(byRule) }, null, 2));
+      console.warn(`[render-verify store] ${family.name}: ${runs} strings, ${Math.round(performance.now() - started)} ms`);
+      for (const [rule, v] of byRule) console.warn(`  ${rule}: ${v.count}× — shortest ${v.shortest}: ${v.detail}`);
+      expect(runs).toBeGreaterThan(0);
+    });
+  }
 });
