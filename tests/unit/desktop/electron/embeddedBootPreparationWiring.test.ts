@@ -21,13 +21,12 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const registerAppBridge = vi.fn(mark('extension-bridge'))
   const installAppBridgeRelay = vi.fn(mark('extension-relay'))
   const releaseSubscriptionsOf = vi.fn()
-  const endFolderTerminalsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
   const interrupt = vi.fn(async () => {})
   const readRuntime = vi.fn(async () => [{ runtime: 'acp' }])
   const warn = vi.fn()
   const globals = {
-    withDatabaseActivity, setHostIpc, releaseSubscriptionsOf, endFolderTerminalsOf,
+    withDatabaseActivity, setHostIpc, releaseSubscriptionsOf,
     app: { getPath: () => '/test/data' }, session: { defaultSession: {} },
     setWorkspaceRestorer: vi.fn(), markAgentAuthExpired: vi.fn(), clearAgentAuthExpired: vi.fn(),
     agentHookService: { setAuthExpiryWriter: vi.fn() }, setAcpRuntimePorts: vi.fn(), revertPointStartedAt: vi.fn(),
@@ -61,7 +60,7 @@ describe('embedded session host preparation', () => {
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
     expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
-    expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf], [f.endFolderTerminalsOf]])
+    expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf]])
     expect(f.order).toEqual([
       'host-ipc', 'capture-profile', 'first-run-profile', 'app-directory', 'clear-data-shim', 'webview-admission',
       'preview-protocol', 'extension-bridge', 'extension-relay', 'bundled-node',

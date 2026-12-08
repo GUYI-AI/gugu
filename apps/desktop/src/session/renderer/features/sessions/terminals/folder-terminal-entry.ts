@@ -5,7 +5,7 @@ import { directToolsUnavailableText, remoteWorkspaceTools } from '@renderer/feat
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { FolderTerminalOffer } from '@shared/extensions/host-actions';
-import { chatFolderTerminals, type FolderTerminalPlace } from './folder-terminals';
+import { terminalRegistry, type TerminalFolder } from '../stores/terminal-registry';
 
 /**
  * Whether the group folder page offers 「在此目录开终端」 for a folder on `deviceId` (null: this computer). Not at all while
@@ -22,10 +22,12 @@ export async function folderTerminalOffer(deviceId: string | null): Promise<Fold
   return { ok: true };
 }
 
-/** The folder page that asked (`tabId`, its slot): the terminal opens beside it, in that chat's strip. */
-export function openFolderTerminal(tabId: string, place: FolderTerminalPlace): void {
+/** The folder page that asked (`tabId`, its slot): the terminal opens beside it, in that chat's strip, named for the folder. */
+export function openFolderTerminal(tabId: string, folder: TerminalFolder, name: string): void {
   const source = chatPageOrigin(tabId);
   if (!source) throw new Error('This chat page is no longer open');
-  const terminalId = chatFolderTerminals(source.chatId).open(place);
-  source.pane.open('terminal', { terminalId }, { from: source.tabId, intent: 'newTab' });
+  const terminals = terminalRegistry.folder(folder);
+  const { id, created } = terminals.createTerminal({ id: crypto.randomUUID(), projectId: terminals.projectId, sessionId: terminals.sessionId, name });
+  source.pane.open('terminal', { terminalId: id, folder }, { from: source.tabId, intent: 'newTab' });
+  created.catch(() => undefined);
 }

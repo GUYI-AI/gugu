@@ -16,7 +16,6 @@ import { messageSessionDeliveryFrom } from '@main/core/sessions/session-orchestr
 import { setProgramSurfaceBridge } from './core/apps/app-program-surface'
 import { answerCall, registerAppBridge, stopPageWatches } from '@main/core/apps/app-bridge'
 import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
-import { endFolderTerminalsOf } from '@main/core/terminals/folder-terminals'
 import { captureAgentHomeUpgradeProfile } from './core/apps/first-run-record'
 import { migrateAppInstallDirectory } from './migrations/app-install-directory'
 import { firstRunAtBoot } from './core/apps/first-run-apps'
@@ -74,9 +73,8 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
   setAgentScheduleDelivery(messageSessionDeliveryFrom)
   setProgramSurfaceBridge({ answerCall, stopPageWatches })
-  // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅、文件夹终端,线断了一并拆:寿命跟着连接走,❌ 另设保活。
+  // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
-  options.hostIpc.onConnectionClosed?.(endFolderTerminalsOf)
   const { ipcMain } = options.hostIpc
   const { browserFeatures } = options
   const migrateAgentHomes = browserFeatures || HEADLESS_SERVER

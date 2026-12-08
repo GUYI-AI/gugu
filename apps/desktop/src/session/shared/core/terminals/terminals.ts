@@ -20,19 +20,21 @@ export type CreateTerminalParams = {
 };
 
 /**
- * A terminal in one of a group's folders on the machine that has it, opened from the group's folder page: no session, no
- * record — it lives as long as its tab. Its pty session id is `<the hidden task project>:folder-terminal:<id>`, so the
- * routing that carries a session's terminals to another machine carries these the same way (machine-routing.ts).
+ * A terminal opened in one of a group's folders (the group folder page) runs on the same terminal path as a session's, with
+ * this in place of the session id: the machine that has the folder finds it among the group's folders there by the hash
+ * (main resolveTerminalScope) — no path in it, so it stays a routable id (no `:`, `/`, spaces).
  */
-export const FOLDER_TERMINAL_SCOPE = 'folder-terminal';
+export function folderTerminalScope(chatId: string, path: string): string {
+  const key = path.replace(/[\\/]+$/, '') || path;
+  let hash = 0xcbf29ce484222325n;
+  for (const unit of new TextEncoder().encode(key)) hash = ((hash ^ BigInt(unit)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  return `folder_${chatId}_${hash.toString(16).padStart(16, '0')}`;
+}
 
-export type CreateFolderTerminalParams = {
-  id: string;
-  /** The group the folder is mounted on: the machine checks `path` is one of that group's folders there. */
-  chatId: string;
-  path: string;
-  initialSize?: { cols: number; rows: number };
-};
+/** The group a folder scope (folderTerminalScope) is in; null: a session's id. */
+export function folderTerminalChat(scope: string): string | null {
+  return /^folder_([^_]+)_[0-9a-f]{16}$/.exec(scope)?.[1] ?? null;
+}
 
 /** Prefix for the synthetic terminal ids of workspace lifecycle scripts. */
 const LIFECYCLE_SCRIPT_TERMINAL_ID_PREFIX = 'script-lifecycle-';

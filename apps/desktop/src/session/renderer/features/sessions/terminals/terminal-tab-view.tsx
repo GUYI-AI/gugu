@@ -8,14 +8,13 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { workspaceBackend } from '../workspace-backend/workspace-backend';
 import { TerminalPtyContent } from './terminal-pty-content';
-import { terminalsOf, type TerminalTabResourceView } from './terminal-tab-provider';
+import type { TerminalTabResourceView } from './terminal-tab-provider';
 
 export const TabContent = observer(function TerminalTabContent({ host, ctx }: TabContentProps) {
   const { translate } = useSessionMessages();
-  // In a chat's strip: a terminal opened in the group's folder, on this person's screen only (folder-terminals).
+  // In a chat's strip: a terminal opened in one of the group's folders, on this person's screen only.
   const chatId = ctx.place?.kind === 'chat' ? ctx.place.chatId : null;
   const sessionCtx = ctx as SessionTabContext;
-  const terminalManager = terminalsOf(ctx);
   const chrome = chatId ? undefined : workspaceBackend(sessionCtx.projectId).terminal.useChrome?.(sessionCtx);
   const terminalTabs = host.resolvedTabs.filter(
     (tab): tab is ResolvedTab<TerminalTabResourceView> => tab.kind === 'terminal'
@@ -56,7 +55,7 @@ export const TabContent = observer(function TerminalTabContent({ host, ctx }: Ta
               </Button>
             }
           />
-        ) : terminalManager?.isLoaded && !activeTerminal?.terminal ? (
+        ) : activeTerminal?.isLoaded && !activeTerminal.terminal ? (
           <EmptyState
             icon={<Terminal className="text-foreground-muted h-5 w-5" />}
             label={translate('workspace.terminalUnavailable')}

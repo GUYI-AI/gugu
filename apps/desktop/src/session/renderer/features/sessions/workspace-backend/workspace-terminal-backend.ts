@@ -1,7 +1,7 @@
 // 终端页签背后按机器不同的那一半(界面只有一个:terminal-tab-provider + TerminalPtyContent + PtyPane)。
 // 这台电脑:本机 pty(按任务存下来的几条终端,重启后接着用)。别的机器(照 VS Code 远程终端:
 // https://code.visualstudio.com/docs/remote/ssh 的「Terminal」一节 —— 终端跑在那台机器上,画面还是同一个终端视图):
-// 同一套 `rpc.terminals` / `rpc.pty`,按机器路由到那台机器上的 pty(machine-workspace-backend.ts);只经咕咕云连着的机器没有终端。
+// 同一套 `rpc.terminals` / `rpc.pty`,按机器路由到那台机器上的 pty(machine-workspace-backend.ts)。
 import type { ReactNode } from 'react';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import type { PtySession } from '@renderer/lib/pty/pty-session';
@@ -18,13 +18,11 @@ export type WorkspaceTerminalChrome = {
   overlay?: (session: PtySession, focusTerminal: () => void) => ReactNode;
 };
 
-/** 一个页签条的那几条终端:一条会话的(TerminalManagerStore,别的机器上的经 rpc 路由过去),或对话里在群文件夹开的(folder-terminals)。 */
+/** 一条会话(或群的一个文件夹)的那几条终端:TerminalManagerStore,别的机器上的经 rpc 路由过去。 */
 export interface WorkspaceTerminals {
   readonly isLoaded: boolean;
   readonly terminals: { get(id: string): WorkspaceTerminalRecord | undefined; has(id: string): boolean };
   readonly sessions: { get(id: string): PtySession | undefined };
-  /** 这条终端的视图没了(那头 exit、页签关掉、应用退出):没有记录的终端(群文件夹里开的)活不过视图,shell 就此结束。 */
-  closeTerminal?(id: string): void;
   /** 页签关掉了:本机这条连同 shell 和记录一起结束。 */
   deleteTerminal?(id: string): Promise<void>;
   /** 这一条开不出来时的那一句(可观察);开着 / 在开 = null。 */

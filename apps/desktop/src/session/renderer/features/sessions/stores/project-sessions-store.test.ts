@@ -282,7 +282,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
 
     await manager.provisionSession('session-0');
     expect(manager.sessions.get('session-0')?.state).toBe('provisioned');
-    expect(mocks.getTerminalsForSession).toHaveBeenCalledExactlyOnceWith('session-0');
+    expect(mocks.getTerminalsForSession).toHaveBeenCalledExactlyOnceWith('session-0', 'project-1');
 
     for (const terminals of terminalManagers) terminals.dispose();
     manager.dispose();

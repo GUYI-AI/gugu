@@ -1188,8 +1188,10 @@ async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
     const here = state.entries.find((entry) => entry.id === state.folder)
     const openIn = !onThisComputer() ? [] : here ? openInActions(here) : folderOpenIn(copyOf().id)
-    const make = canWriteHere() ? makeHereItems() : []
-    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn]
+    const make = canWriteHere() ? [{ text: state.t.new, children: makeHereItems() }] : []
+    // A group's folder itself (not one inside it): 更多 › 在此文件夹开终端.
+    const terminal = here || !copyOf() || state.ctx?.workspace ? [] : terminalItems(copyOf().id)
+    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn, ...terminal]
     return items.length ? void toggleMenu($('new-doc'), items, { point: { x, y } }) : undefined
   }
   if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
@@ -1680,8 +1682,6 @@ function renderCrumbs() {
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
   })
   if (copy?.thisMachine === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
-  const terminal = copy && !state.ctx?.workspace ? terminalButton(copy.id, 'crumb-terminal') : null
-  if (terminal) parts.push(terminal)
   if (inTaskHome() && !state.folder && state.entries.length) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: t.taskHomeNote }))
   nav.replaceChildren(...parts)
   nav.hidden = false
@@ -1771,20 +1771,15 @@ function renderFolderChoice() {
     const title = Object.assign(document.createElement('span'), { className: 'file-title' })
     title.append(Object.assign(document.createElement('span'), { className: 'file-name', textContent: folder.path.split(/[\\/]/).filter(Boolean).pop() ?? folder.path }))
     const meta = Object.assign(document.createElement('span'), { className: 'file-meta' })
-    if (!folder.thisMachine) meta.append(Object.assign(document.createElement('span'), { className: 'folder-machine', textContent: `${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`}` }), ' ')
+    if (!folder.thisMachine) meta.append(`${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`} `)
     // A long path gives way at its start: its end is what tells two folders apart.
     const where = Object.assign(document.createElement('span'), { className: 'folder-path' })
     where.append(Object.assign(document.createElement('bdi'), { textContent: folder.path }))
     meta.append(where)
     open.append(title, meta)
     li.append(open)
-    const terminal = terminalButton(folder.workspace, 'folder-terminal')
-    if (terminal) {
-      li.append(terminal)
-      li.classList.add('with-terminal')
-    }
-    if (folder.thisMachine) li.addEventListener('contextmenu', (event) => {
-      const items = folderOpenIn(folder.workspace)
+    li.addEventListener('contextmenu', (event) => {
+      const items = [...(folder.thisMachine ? folderOpenIn(folder.workspace) : []), ...terminalItems(folder.workspace)]
       if (!items.length) return
       event.preventDefault()
       toggleMenu(open, items, { point: { x: event.clientX, y: event.clientY } })
@@ -2515,7 +2510,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
     ...(copiesToChange(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
-    ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
+    ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
     ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
@@ -2575,27 +2570,14 @@ function hearTerminalOffers() {
   const folders = ask && !ctx?.workspace && !touchPane?.matches ? chatFolders(ctx) : []
   if (!folders.length && !state.terminalOffers.size) return
   Promise.all(folders.map((folder) => ask({ workspace: folder.workspace }).then((offer) => [folder.workspace, offer])))
-    .then((offers) => {
-      if (state.ctx !== ctx) return
-      state.terminalOffers = new Map(offers.filter(([, offer]) => offer))
-      if (!inWorkspace() || ctx?.file) return
-      if (copyOf()) renderCrumbs()
-      else renderFolderChoice()
-    }, (error) => showBanner(failureText(error), 'error', false, error))
+    .then((offers) => { if (state.ctx === ctx) state.terminalOffers = new Map(offers.filter(([, offer]) => offer)) },
+      (error) => showBanner(failureText(error), 'error', false, error))
 }
-// The button for one folder: greyed with the reason its machine gives when it cannot open now.
-function terminalButton(workspace, className) {
+// Its row in a folder's menu, under 更多: greyed with the reason its machine gives when it cannot open now.
+function terminalItems(workspace) {
   const offer = state.terminalOffers.get(workspace)
-  if (!offer) return null
-  const button = Object.assign(document.createElement('button'), { type: 'button', className, textContent: state.t.openTerminal })
-  button.dataset.testid = 'folder-open-terminal'
-  button.disabled = !offer.ok
-  button.title = offer.ok ? state.t.openTerminal : offer.reason
-  button.onclick = (event) => {
-    event.stopPropagation()
-    gugu.files.openTerminal({ workspace }).catch((error) => showBanner(failureText(error), 'error', false, error))
-  }
-  return button
+  if (!offer) return []
+  return [{ text: state.t.openTerminal, fold: true, ...(offer.ok ? {} : { disabled: true, title: offer.reason }), run: () => gugu.files.openTerminal({ workspace }) }]
 }
 
 const COPY_CONTENT_MAX_BYTES = 10 * 1024 * 1024

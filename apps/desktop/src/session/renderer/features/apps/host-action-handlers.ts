@@ -172,7 +172,7 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       return performOpenBrowserTab(sessionId, tabId, action);
     case 'openFolderTerminal':
       return import('@renderer/features/sessions/terminals/folder-terminal-entry').then(({ openFolderTerminal }) => {
-        openFolderTerminal(tabId, { chatId: action.chatId, deviceId: action.deviceId, path: action.path, name: action.name });
+        openFolderTerminal(tabId, { chatId: action.chatId, deviceId: action.deviceId, path: action.path }, action.name);
       });
     case 'compose':
       return performCompose(action);

@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { terminals } from '@main/db/schema';
-import { resolveSession } from '../projects/utils';
 import { mapTerminalRowToTerminal } from './core';
+import { resolveTerminalScope } from './terminal-scope';
 
 export async function hydrateTerminal({
   projectId,
@@ -13,8 +13,12 @@ export async function hydrateTerminal({
   sessionId: string;
   terminalId: string;
 }): Promise<void> {
-  const session = resolveSession(projectId, sessionId);
-  if (!session) throw new Error('Session not mounted');
+  const scope = await resolveTerminalScope(sessionId);
+  if (scope.open) {
+    const open = scope.open.get(terminalId);
+    if (!open) throw new Error('Terminal not found');
+    return scope.provider.spawnTerminal(open);
+  }
 
   const [row] = await db
     .select()
@@ -29,5 +33,5 @@ export async function hydrateTerminal({
     .limit(1);
   if (!row) throw new Error('Terminal not found');
 
-  await session.terminals.spawnTerminal(mapTerminalRowToTerminal(row));
+  await scope.provider.spawnTerminal(mapTerminalRowToTerminal(row));
 }
