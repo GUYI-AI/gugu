@@ -10,11 +10,11 @@ import { Field } from '../ui/Field'
 import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
 import { WebhookAvatar } from './MessageSenderAvatar'
-import { WebhookTargetChecklist, WebhookTargetsSummary } from './WebhookTargets'
+import { WebhookTargetSheet, WebhookTargetsSummary } from './WebhookTargets'
 import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
+import { GROUP_WEBHOOK_NAME_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import type { GroupWebhooksState } from './useGroupWebhooks'
 
 // #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
@@ -109,7 +109,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
   const hook = webhooks.hooks?.find((entry) => entry.id === webhookId) ?? null
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
-  const [targetDraft, setTargetDraft] = useState<string[] | null>(null)
+  const [editingTargets, setEditingTargets] = useState(false)
   const [busy, setBusy] = useState(false)
   if (!hook) {
     return <>{head(t('group.webhooks.title'))}<div style={bodyStyle}>
@@ -133,13 +133,12 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
     toast(t(confirming === 'reset' ? 'group.webhooks.resetDone' : 'group.webhooks.deleted'), 'success')
     if (confirming === 'delete') onDeleted()
   }
-  const saveTargets = async () => {
-    if (!targetDraft) return
+  const saveTargets = async (targetUserIds: string[]) => {
     setBusy(true)
-    const row = await webhooks.update(hook, { targetUserIds: targetDraft })
+    const row = await webhooks.update(hook, { targetUserIds })
     setBusy(false)
     if (!row) return
-    setTargetDraft(null)
+    setEditingTargets(false)
     toast(t('group.webhooks.targetsSaved'), 'success')
   }
   return (
@@ -172,7 +171,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 
         <div style={settingsSectionLabelStyle}>{t('agentName' in destination ? 'group.webhooks.destination' : 'group.webhooks.targets')}</div>
         {'agentName' in destination ? <p>{t('group.webhooks.dmDestination', { name: destination.agentName })}</p>
-          : <WebhookTargetsSummary hook={hook} members={destination.members} onEdit={() => setTargetDraft(pickableTargets(hook, destination.members))} />}
+          : <WebhookTargetsSummary ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionRecord')}</div>
         <div style={recordStyle}>
@@ -197,17 +196,9 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
             <Button variant="danger" disabled={busy} data-testid="group-webhook-confirm" onClick={() => { void confirm() }}>{t(confirming === 'reset' ? 'group.webhooks.resetConfirm' : 'group.webhooks.deleteConfirm')}</Button>
           </>} />
       ) : null}
-      {targetDraft && 'members' in destination ? (
-        <WebhookDialog testId="group-webhook-targets-dialog" onClose={() => setTargetDraft(null)} title={t('group.webhooks.targetsTitle')}
-          description={t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}
-          body={<>
-            <WebhookTargetChecklist members={destination.members} selected={targetDraft} onChange={setTargetDraft} />
-            {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
-          </>}
-          actions={<>
-            <Button variant="secondary" disabled={busy} onClick={() => setTargetDraft(null)}>{t('common.cancel')}</Button>
-            <Button variant="primary" disabled={busy} data-testid="group-webhook-targets-save" onClick={() => { void saveTargets() }}>{t('group.webhooks.targetsSave')}</Button>
-          </>} />
+      {editingTargets && 'members' in destination ? (
+        <WebhookTargetSheet members={destination.members} initial={pickableTargets(hook, destination.members)} actionLabel={t('group.webhooks.targetsSave')}
+          busy={busy} error={webhooks.error} onSave={(ids) => { void saveTargets(ids) }} onClose={() => setEditingTargets(false)} />
       ) : null}
     </>
   )
@@ -223,6 +214,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   const { toast } = useToast()
   const [name, setName] = useState('')
   const [targets, setTargets] = useState<string[]>([])
+  const [pickingTargets, setPickingTargets] = useState(false)
   const [busy, setBusy] = useState(false)
   const create = async () => {
     if (!name.trim() || busy) return
@@ -244,8 +236,9 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
         {'members' in destination ? <>
           <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
-          <WebhookTargetChecklist members={destination.members} selected={targets} onChange={setTargets} />
-          <div style={hintStyle}>{t('group.webhooks.targetsHint')}</div>
+          <WebhookTargetsSummary ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
+          {pickingTargets ? <WebhookTargetSheet members={destination.members} initial={targets} actionLabel={t('common.done')}
+            onSave={(ids) => { setTargets(ids); setPickingTargets(false) }} onClose={() => setPickingTargets(false)} /> : null}
         </> : null}
         {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
       </>}
