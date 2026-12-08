@@ -9,9 +9,13 @@ import { useMobileShell } from '../hooks/useMobileShell'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
 import { useTranslation } from 'react-i18next'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { readRequiredDisplayIdentities } from '../lib/identityReadAdapter'
+import { rendererLogger } from '../lib/log'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 import { isDom } from '@shared/dom-realm'
+
+const profileLog = rendererLogger('people/profile-card')
 
 const adjacentSettingsSelector = '[data-testid="sidebar-profile-button"], [data-testid="sidebar-profile-menu"], [data-testid="sidebar-settings-nav"], [data-testid="settings-panel"]'
 
@@ -88,7 +92,17 @@ export function MemberProfilePopover({
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
+  const { identitiesById, profilesById, getImRepository } = useChatStore('identitiesById', 'profilesById', 'getImRepository')
+  const memberId = profile.member.id
+  const profileHeld = Object.hasOwn(profilesById, memberId)
+  useEffect(() => {
+    if (profileHeld) return
+    // @@@profile-cell — a profile is read where it is shown: a card for someone whose profile cell is not held reads
+    // their full row once (it fills both cells); list and roster reads bring only the identity.
+    void getImRepository()
+      .then(async (repository) => repository.putIdentities(await readRequiredDisplayIdentities([memberId], 'profile-card')))
+      .catch((error: unknown) => profileLog.error({ memberId, error }, 'profile card read failed'))
+  }, [getImRepository, memberId, profileHeld])
   const width = 284
   const gap = 10
   const { contacts, updateContactAlias } = useContactsStore()

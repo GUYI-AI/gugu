@@ -24,12 +24,12 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           const rows = (rowsByKey.get(key) ?? []) as Array<Record<string, unknown>>
           if (key === 'rpc:list_rosters') {
             const seats = (rowsByKey.get('active_members') ?? []) as Array<Record<string, unknown>>
-            return Promise.resolve({ data: listRostersAnswer(seats, call.ids, VIEWER, id => id.startsWith('g-')), error: null }).then(onFulfilled, onRejected)
+            return servedPeople(listRostersAnswer(seats, call.ids, VIEWER, id => id.startsWith('g-'))).then(data => ({ data, error: null })).then(onFulfilled, onRejected)
           }
           if (key === 'rpc:my_list') {
             const error = errorsByKey.get(key) ?? null
             const data = error ? null : myListAnswer(rows as never, call.ids, (rowsByKey.get('active_members') ?? []) as Array<Record<string, unknown>>, VIEWER)
-            return Promise.resolve({ data, error }).then(onFulfilled, onRejected)
+            return (data ? servedPeople(data) : Promise.resolve(data)).then(data => ({ data, error })).then(onFulfilled, onRejected)
           }
           const scoped = call.ids && key === 'chats' ? rows.filter(row => call.ids!.includes(String(row.id)))
             : call.ids && key === 'active_members' ? rows.filter(row => call.ids!.includes(String(row.chat_id)))
@@ -42,6 +42,11 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
     apply: () => chain,
   })
   return chain
+}
+// A read's people are the server's identities, the same ones a by-id read answers.
+async function servedPeople<T extends { people: Array<{ id: string }> }>(data: T): Promise<T> {
+  const served = await delayedIdentities
+  return served ? { ...data, people: data.people.map(person => served.find(one => one.id === person.id) ?? person) } : data
 }
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   chatDb: { from: (table: string) => builder(table), rpc: (fn: string, args: { p_chat_ids?: readonly string[] }) => builder(`rpc:${fn}`, args) },

@@ -33,5 +33,7 @@ export function listRostersAnswer(seats: ReadonlyArray<Record<string, unknown>>,
     chat_id, complete: true, roster_v: seats.filter(seat => seat.chat_id === chat_id).length,
     seats: seats.filter(seat => seat.chat_id === chat_id).map(seat => [seat.user_id, seat.role ?? 'member', 'human', null]),
   }))
-  return { rooms, people: [], complete: true }
+  const people = [...new Set(rooms.flatMap(room => room.seats.map(([userId]) => String(userId))))].sort()
+    .map(id => ({ id, display_name: `name-${id}`, type: 'human' }))
+  return { rooms, people, complete: true }
 }

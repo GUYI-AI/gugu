@@ -424,8 +424,8 @@ export function foldBatch(open: ProjectionBatch | null, arrival: ProjectionBatch
 // ── 闭包:assemble 要用而缓存里没有的键(深度 ≤ 1,spec I5) ────────────────
 
 /**
- * 缺失依赖 = 已在缓存里的会话所需、而缓存尚无的键。
- * 只会问「已知会话的成员」与「已知成员的身份」,不会引入新会话 ⇒ 闭包深度 ≤ 1,
+ * 缺失依赖 = 已在缓存里的会话所需、而缓存尚无的键。人(身份格)随列表与名册的读一起来(@@@identity-cell),这里只问
+ * 「我的身份」、会话的行与备注;不会引入新会话 ⇒ 闭包深度 ≤ 1,
  * 因此第二波之后必然为空;不为空就响亮失败,❌ 不循环补拉。
  */
 export function missingDependencies(
@@ -446,13 +446,9 @@ export function missingDependencies(
       // 会话要它的列表行(预览与未读);群还要群备注。
       need(entityKey('line', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
+      // The peer's identity comes with the list read (@@@identity-cell); its alias is an override cell.
       const peer = (cell.value as ChatValue).peer_user_id
-      if (peer) {
-        need(entityKey('identity', peer))
-        need(entityKey('override', peer))
-      }
-    } else if (family === 'roster') {
-      for (const seat of (cell.value as RosterValue).seats) need(entityKey('identity', seat.user_id))
+      if (peer) need(entityKey('override', peer))
     } else if (family === 'membership') {
       const { chatId, userId } = splitMembershipId(id)
       // 我的成员行**蕴含**它的会话:成员行在、chat 行不在,就是那条会话刚被发布进收件箱。
