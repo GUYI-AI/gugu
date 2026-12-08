@@ -47,7 +47,7 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { AppHostActionResult } from '@shared/extensions/host-actions';
+import { APP_FOLDER_TERMINAL_OFFER_METHOD, type AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -2179,6 +2179,17 @@ async function dispatchFilePresentation(
   return undefined;
 }
 
+// API 80: a folder the page's context lists; the machine that has it then checks it is that group's folder there.
+function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
+  const page = thePage(caller);
+  const chatId = page.resourceChat;
+  const folder = chatId ? chatsDrawnIn.get(chatId)?.chat?.folders?.find((one) => one.workspace === args.workspace) : undefined;
+  const at = folder ? workspaceFolder(folder) : null;
+  if (!chatId || !folder || !at) throw Object.assign(new Error("Say one of this chat's folders, as getContext().chat.folders lists it"), { code: 'invalid' });
+  const base = at.path.split(/[\\/]/).filter(Boolean).pop() ?? at.path;
+  return { page, chatId, deviceId: folder.thisMachine ? null : at.deviceId, path: at.path, name: folder.thisMachine ? base : `${folder.machine}: ${base}` };
+}
+
 const fileDispatchHandlers = {
   async filesSelectionAction(caller, args) {
     // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
@@ -2220,6 +2231,15 @@ const fileDispatchHandlers = {
   filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },
   filesOpenIn(caller, args) { return dispatchFileOperation(caller, 'filesOpenIn', args); },
   filesOpenInApps(caller, args) { return dispatchFileOperation(caller, 'filesOpenInApps', args); },
+  async filesTerminalOffer(caller, args) {
+    const folder = pageGroupFolder(caller, args);
+    const { invokeInEmbedder } = await import('@main/core/apps/app-bridge-relay');
+    return await invokeInEmbedder(folder.page.embedderId, APP_FOLDER_TERMINAL_OFFER_METHOD, { deviceId: folder.deviceId });
+  },
+  async filesOpenTerminal(caller, args) {
+    const { page, ...place } = pageGroupFolder(caller, args);
+    await deliver(page, { kind: 'openFolderTerminal', ...place });
+  },
   filesDownloadStop(caller, args) { return dispatchFileOperation(caller, 'filesDownloadStop', args); },
   async filesWatch(caller, args) {
     if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
