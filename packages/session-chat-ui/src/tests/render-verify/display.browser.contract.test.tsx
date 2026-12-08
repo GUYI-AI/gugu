@@ -87,8 +87,9 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
     // 「继续」 / 「丢弃」.
     if (path.slice(0, Math.max(0, stepAt)).includes('X')) {
       for (const row of host.querySelectorAll<HTMLElement>('[data-slot="turn-outcome"][data-outcome="cancelled"]')) {
-        const buttons = [...row.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter(Boolean);
-        if (buttons.length) report('stop: only the line 「你已停止」', `the stopped turn draws ${buttons.map((b) => `「${b}」`).join(' ')}`);
+        // Anything but the one line: the stopped badge (drawn whether or not the turn is the latest), 「继续」, 「丢弃」.
+        const drawnThere = [...row.querySelectorAll<HTMLElement>('[data-slot="turn-outcome-badge"], button')].map((b) => b.textContent?.trim() || b.dataset.slot).filter(Boolean);
+        if (drawnThere.length || !row.querySelector('[data-slot="turn-outcome-stopped"]')) report('stop: only the line 「你已停止」', `the stopped turn draws ${drawnThere.map((b) => `「${b}」`).join(' ') || 'no stopped line'}`);
       }
     }
     for (const d of now) {
