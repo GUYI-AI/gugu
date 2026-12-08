@@ -207,12 +207,14 @@ function PickHeader(props: PartProps) {
   )
 }
 
-/** What is picked, one capsule each; tapping one unpicks it. */
+/** What is picked, one capsule each, read out as 「移除 X」; tapping one unpicks it. */
 function PickChips({ chips, inset, onToggle }: { chips: readonly ChatPickRow[]; inset: string; onToggle: (id: string) => void }) {
+  const { t } = useTranslation('contacts')
   return (
     <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', inset)}>
       {chips.map((row) => (
-        <Button key={row.id} variant="secondary" size="sm" onClick={() => onToggle(row.id)} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
+        <Button key={row.id} variant="secondary" size="sm" onClick={() => onToggle(row.id)} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1"
+          aria-label={typeof row.name === 'string' ? t('createGroup.removeMember', { name: row.name }) : undefined}>
           {row.avatar ? <Avatar {...row.avatar} size="xs" /> : TOPIC_MARK}
           <span className="max-w-[160px] truncate">{row.name}</span><X size={12} />
         </Button>
