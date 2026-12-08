@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   showModal: vi.fn(),
-  revealLiveWindow: vi.fn(),
   openWithDefaults: {} as Record<string, string>,
   activePaneOpen: vi.fn(),
   fileExists: vi.fn(),
@@ -35,7 +34,6 @@ const mocks = vi.hoisted(() => ({
     contributes: { tabs: Array<{ name: string; title: string; opensFiles?: { session?: string[]; group?: string[] } }> };
   }>,
 }));
-vi.mock('../../live-window/reveal-live-window', () => ({ revealLiveWindow: mocks.revealLiveWindow }));
 
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({
   registerInstalledAppTabs: mocks.registerInstalledAppTabs,
@@ -144,7 +142,6 @@ describe('task file preview routing', () => {
     queryClient.clear();
     followRendererSession('SIGNED_IN', 'tester');
     mocks.showModal.mockReset();
-    mocks.revealLiveWindow.mockReset().mockResolvedValue(undefined);
     mocks.showPage.mockReset();
     mocks.installedManifests.length = 0;
     mocks.openWithDefaults = {};
@@ -659,12 +656,23 @@ describe('task file preview routing', () => {
     const onResult = vi.fn();
     const dispose = openHostRequestedBrowserInSessionWhenReady({
       projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
-      acquire: { browserId: 'original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
+      acquire: { tabId: 't-original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
     });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, browserId: 'original', created: false }));
     expect(mocks.showPage).not.toHaveBeenCalled();
     expect(mocks.ensurePage).toHaveBeenCalledWith({ browserId: 'original', partition: 'persist:original', url: original.currentUrl });
     dispose();
+
+    // A tab this session does not have (another conversation's) is refused, never replaced by one it does have.
+    mocks.ensurePage.mockClear();
+    const refused = vi.fn();
+    const disposeRefused = openHostRequestedBrowserInSessionWhenReady({
+      projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
+      acquire: { tabId: 't-elsewhere', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult: refused,
+    });
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('no browser tab t-elsewhere') }));
+    expect(mocks.ensurePage).not.toHaveBeenCalled();
+    disposeRefused();
   });
 
   it('#7323 a non-navigation reconnect with no persisted page fails without making a blank tab', async () => {
@@ -807,7 +815,7 @@ describe('task file preview routing', () => {
     dispose();
   });
 
-  it('routes an automatic Computer Use preview into its admitted live picture without a duplicate App pane', async () => {
+  it('#7317 opens a tab the host brings up on its own only where the task has none; one already there is left alone', async () => {
     mocks.registeredKinds.add('computer-use.preview');
     const open = (onResult: (result: { success: boolean }) => void) =>
       openHostRequestedAppInSessionWhenReady({
@@ -821,8 +829,8 @@ describe('task file preview routing', () => {
     const first = vi.fn();
     const disposeFirst = open(first);
     await vi.waitFor(() => expect(first).toHaveBeenCalledWith({ success: true }));
-    expect(mocks.revealLiveWindow).toHaveBeenCalledWith('project-1', 'session-1', 'computer');
-    expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
+    // Beside the conversation, and the tab the person is looking at stays in front.
+    expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('computer-use.preview', {}, { from: null, intent: 'beside', activate: false });
 
     mocks.paneLayoutOpen.mockClear();
     mocks.openKinds.push('computer-use.preview');
@@ -832,14 +840,6 @@ describe('task file preview routing', () => {
     expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
     disposeFirst();
     disposeAgain();
-  });
-  it('does not acknowledge or open a legacy preview when the live source is refused', async () => {
-    mocks.revealLiveWindow.mockRejectedValue(new Error('source refused'));
-    const onResult = vi.fn();
-    const dispose = openHostRequestedAppInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1',
-      tabKind: 'computer-use.preview', intent: 'newTab', ifAbsent: true, onResult });
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: 'source refused' }));
-    expect(mocks.paneLayoutOpen).not.toHaveBeenCalled(); dispose();
   });
 
   it('registers newly installed extension tabs before opening one', async () => {

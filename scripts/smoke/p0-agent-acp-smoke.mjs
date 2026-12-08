@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
-import { chromium } from '@playwright/test'
+import { chromium } from 'playwright/test'
 
 const DEFAULT_CDP_URL = 'http://127.0.0.1:9333'
 const DEFAULT_MAX_MS = 15_000

@@ -7,7 +7,7 @@ const EMPTY: LiveWindowSnapshot = Object.freeze({ context: null, presentation: n
 const ratio = (value: number) => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 const key = (context: LiveWindowContext) => JSON.stringify([context.conversationId, context.deviceId, context.sessionId, context.agentId]);
 const initial = (): LiveWindowPresentation => ({
-  mode: 'closed', selectedSourceId: null, selectedTab: 'chat', controlsRevealed: false, orientation: 'portrait',
+  mode: 'closed', selectedSourceId: null, controlsRevealed: false, orientation: 'portrait',
   small: { corner: 'bottom-right' }, dock: { edge: 'right', ratio: .34 }, dismissedSourceIds: [],
 });
 const sameSource = (a: LiveWindowSource, b: LiveWindowSource) => a.id === b.id && a.kind === b.kind
@@ -51,10 +51,9 @@ export class LiveWindowModel {
     const accepted = context.privateAgentChat ? incoming.filter(source => bound(context, source) && !!source.id) : [];
     const next = accepted.map(source => ({ ...source, size: source.size && { ...source.size } }))
       .sort((a, b) => Number(a.kind === 'computer') - Number(b.kind === 'computer'));
-    // Resource lifetime outlives a turn; desktop presentation ends with the turn, not the resource.
+    // The window outlives the turn: the person keeps the picture, and its input, after the agent stops.
     // Losing the device connection is not evidence that its run ended.
     const operating = next.some(source => source.status === 'operating');
-    const completed = this.platform === 'desktop' && context.connected !== false && entry.operating && !operating;
     if (context.connected !== false) entry.operating = operating;
     const newcomers = next.filter(source => source.status === 'operating' && !entry!.presentation.dismissedSourceIds.includes(source.id)
       && !entry!.sources.some(old => old.id === source.id && old.status === 'operating'));
@@ -72,8 +71,8 @@ export class LiveWindowModel {
     if (!next.some(source => source.id === entry!.presentation.selectedSourceId) && next.length) {
       entry.presentation = { ...entry.presentation, selectedSourceId: next[0]!.id };
     }
-    if ((completed || !next.length) && entry.presentation.mode !== 'closed') {
-      entry.presentation = { ...entry.presentation, mode: 'closed', selectedSourceId: null, selectedTab: 'chat', controlsRevealed: false };
+    if (!next.length && entry.presentation.mode !== 'closed') {
+      entry.presentation = { ...entry.presentation, mode: 'closed', selectedSourceId: null, controlsRevealed: false };
     }
     if (id === this.active) this.publish();
   }
@@ -86,8 +85,8 @@ export class LiveWindowModel {
     const select = (id: string) => available().some(source => source.id === id);
     switch (action.type) {
       case 'toggle-window': {
-        const open = state.mode !== 'closed' && !(state.mode === 'tabbed' && state.selectedTab === 'chat');
-        state.mode = open ? 'closed' : 'floating'; state.selectedTab = 'chat'; state.controlsRevealed = false;
+        const open = state.mode !== 'closed';
+        state.mode = open ? 'closed' : 'floating'; state.controlsRevealed = false;
         if (!open) {
           state.dismissedSourceIds = [];
           state.selectedSourceId = mostActive(entry.sources)?.id ?? null;
@@ -97,31 +96,10 @@ export class LiveWindowModel {
       }
       case 'reveal': state.controlsRevealed = action.shown; break;
       case 'set-orientation': if (this.platform === 'phone') state.orientation = action.orientation; break;
-      case 'enlarge': if (state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
+      // Desktop has no enlarged window: the source's own tab is where the person operates it.
+      case 'enlarge': if (this.platform === 'phone' && state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
       case 'minimize': if (state.mode !== 'closed') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      case 'composer-focus': if (state.mode === 'enlarged') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      case 'show-tab':
-        if (this.platform === 'desktop' && state.mode !== 'closed') { state.mode = 'tabbed'; state.selectedTab = 'screen'; }
-        break;
-      case 'select-tab':
-        if (this.platform !== 'desktop' || state.mode !== 'tabbed') break;
-        if (action.tab === 'screen' && action.sourceId && !select(action.sourceId)) break;
-        state.selectedTab = action.tab;
-        if (action.sourceId) state.selectedSourceId = action.sourceId;
-        break;
-      case 'close': case 'close-small':
-        if (action.type === 'close-small' && this.platform === 'desktop') { state.mode = 'tabbed'; state.selectedTab = 'chat'; state.controlsRevealed = false; }
-        else { state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); }
-        break;
-      case 'close-tab': {
-        if (this.platform !== 'desktop' || state.mode !== 'tabbed' || state.selectedTab === 'chat'
-          || !select(action.sourceId)) break;
-        state.dismissedSourceIds = [...state.dismissedSourceIds, action.sourceId];
-        const next = available()[0];
-        if (state.selectedSourceId === action.sourceId) state.selectedSourceId = next?.id ?? null;
-        if (!next) { state.mode = 'closed'; state.selectedTab = 'chat'; }
-        break;
-      }
+      case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
       case 'show-from-tool': {
         const source = entry.sources.find(source => !action.kind || source.kind === action.kind);
         if (!source) break;
@@ -131,7 +109,8 @@ export class LiveWindowModel {
       case 'select-source': if (select(action.sourceId)) state.selectedSourceId = action.sourceId; break;
       case 'position': state.small = { ...action.small,
         ...(action.small.x === undefined ? {} : { x: ratio(action.small.x) }),
-        ...(action.small.y === undefined ? {} : { y: ratio(action.small.y) }) }; break;
+        ...(action.small.y === undefined ? {} : { y: ratio(action.small.y) }),
+        ...(action.small.width === undefined || !(action.small.width > 0) ? {} : { width: action.small.width }) }; break;
       case 'dock': case 'move-dock':
         if (this.platform === 'phone') {
           state.dock = { edge: action.edge, ratio: ratio(action.ratio) };
@@ -157,8 +136,7 @@ export class LiveWindowModel {
       const headerSource = context.shown && context.privateAgentChat ? mostActive(entry.sources) ?? null : null;
       const sources = entry.sources.filter(source => !presentation.dismissedSourceIds.includes(source.id));
       const source = sources.find(candidate => candidate.id === presentation.selectedSourceId) ?? sources[0] ?? null;
-      const visible = context.shown && context.privateAgentChat && !!source && presentation.mode !== 'closed'
-        && !(presentation.mode === 'tabbed' && presentation.selectedTab === 'chat');
+      const visible = context.shown && context.privateAgentChat && !!source && presentation.mode !== 'closed';
       const next: LiveWindowSnapshot = { context, presentation, sources, source, visible, headerSource,
         connected: context.connected !== false, operating: context.connected !== false && headerSource?.status === 'operating' };
       if (JSON.stringify(next) === JSON.stringify(this.snapshot)) return;

@@ -6,7 +6,7 @@ import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-reg
 import { registeredTabView } from '@renderer/features/tabs/core/tab-views';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import { normalizeBrowserProfileSelection } from '@shared/browser';
-import type { BrowserSessionSnapshot } from '@shared/browser';
+import type { BrowserProfileSelection, BrowserSessionSnapshot } from '@shared/browser';
 import { BrowserTabBarItem, BrowserTabBarItemDragPreview } from './browser-tab-item';
 import { BrowserTabResource } from './browser-tab-resource';
 
@@ -25,6 +25,10 @@ export interface BrowserState {
 interface BrowserOpenArgs {
   initialUrl?: string;
   workspaceStart?: true;
+  /** A page main already holds (one a tab opened, @@@opened-page-tab): the tab takes it under this id. */
+  browserId?: string;
+  /** The opening tab's profile: the opened page already lives in its partition. */
+  profileId?: BrowserProfileSelection;
 }
 
 export const browserTabProvider: TabProvider<
@@ -51,7 +55,7 @@ export const browserTabProvider: TabProvider<
     const chatId = ctx.place?.kind === 'chat' ? ctx.place.chatId : undefined;
     const browserSettings = getAppSettingValueSnapshot('browser');
     const profileId = normalizeBrowserProfileSelection(
-      browserSettings?.defaultProfileId,
+      args.profileId ?? browserSettings?.defaultProfileId,
       browserSettings?.profiles
     );
     const session = browserSessionStore.createSession({
@@ -60,6 +64,7 @@ export const browserTabProvider: TabProvider<
       sessionId: chatId ? '' : sessionCtx.sessionId,
       profileId,
       initialUrl: args.initialUrl,
+      ...(args.browserId && { browserId: args.browserId }),
     });
     const persistent = !!chatId || workspaceBackend(sessionCtx.projectId).browser.persistent;
     return {

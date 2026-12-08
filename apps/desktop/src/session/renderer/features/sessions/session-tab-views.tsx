@@ -1,4 +1,5 @@
-import { use, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
+import { loadedView } from '@/lib/loadedView';
 import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { registerTabViews } from '@renderer/features/tabs/core/tab-views';
 import { getAcpChatResourceManager } from './acp/acp-chat-resource-manager';
@@ -30,27 +31,8 @@ const loaders: Record<string, () => Promise<TabViewModule>> = {
 
 export const SESSION_TAB_VIEW_KINDS = Object.keys(loaders);
 
-/**
- * @@@tab-view-sync-once-loaded - `React.lazy` suspends on its first render even when the module has already arrived, and React
- * then holds the content back for up to 300 ms after committing the fallback: a blank page on the first open of each kind, with
- * the main thread idle (mac1: 270 ms of the 400 ms to a first terminal). Once loaded this renders synchronously, so prewarming
- * removes the wait rather than only the download.
- */
-function tabView(load: () => Promise<TabViewModule>) {
-  let Loaded: ComponentType<TabContentProps> | null = null;
-  let loading: Promise<void> | null = null;
-  const ensure = () => (loading ??= load().then(
-    (module) => { Loaded = module.TabContent; },
-    (error: unknown) => { loading = null; throw error; },
-  ));
-  function TabView(props: TabContentProps) {
-    if (!Loaded) use(ensure());
-    return Loaded && <Loaded {...props} />;
-  }
-  return { View: TabView, ensure };
-}
-
-const views = Object.fromEntries(Object.entries(loaders).map(([kind, load]) => [kind, tabView(load)]));
+// Synchronous once loaded (@@@sync-once-loaded), so prewarming removes the first open's blank page, not only the download.
+const views = Object.fromEntries(Object.entries(loaders).map(([kind, load]) => [kind, loadedView(async () => (await load()).TabContent)]));
 
 export function installSessionTabViews(): void {
   installAcpChatResources(getAcpChatResourceManager);

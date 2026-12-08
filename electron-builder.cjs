@@ -332,11 +332,20 @@ module.exports = {
     // std::terminate kills the Electron main process. Hide implementation symbols at compile time while the
     // N-API module registration entry remains exported. MSVC does not consume this POSIX compiler flag.
     const nativeBuildEnv = createNativeAddonBuildEnv(context.electronPlatformName, process.env)
-    console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
-    execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
-      stdio: 'inherit',
-      cwd: __dirname,
-      env: nativeBuildEnv,
+    const { cachedNativeRebuild } = require('./scripts/build/rebuild-native.cjs')
+    cachedNativeRebuild({
+      root: __dirname,
+      platform: context.electronPlatformName,
+      arch,
+      env: process.env,
+      rebuild: () => {
+        console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
+        execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
+          stdio: 'inherit',
+          cwd: __dirname,
+          env: nativeBuildEnv,
+        })
+      },
     })
     // @@@conpty-payload — 与 scripts/build/rebuild-native.cjs 同一条:electron-rebuild 重建了整个
     // `build/Release`,node-pty 随包的 `conpty/`(自带 ConPTY,Windows 的 pty 靠它转发终端查询)
@@ -427,7 +436,7 @@ module.exports = {
   //  · engine-downloader 用 Electron 内嵌 node 跑的 npm CLI;
   //  · rollup 没能内联、产物里仍有运行时 require 的(@supabase/* drizzle-orm @modelcontextprotocol/sdk)。
   // 「运行时真要从磁盘加载」的判据不是猜的:把真包 dist-electron 全部 js 里残留的 require/import 裸包名
-  // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(@team-plain/graphql、
+  // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(
   // @octokit/*、pino、ssh2 …)一个都没出现,已全部挪走。ssh2 挪走连带它 optional 的
   // cpu-features 出包:那份本就没编译出 .node(ignoredBuiltDependencies),ssh2 早就在 try/catch 里降级。
   // ❌ 别回到「逐包写排除规则」:@@@2143 曾在这里排 mermaid/emoji-mart 本体,但排除一个包不会排除它的

@@ -989,8 +989,9 @@ describe('the first message keeps one place while its session starts', () => {
     expect(drawnNext(store)).toMatchObject({ starting: label, text: '说一句你好', sentAt: 5000 });
     expect(drawnNext(store)?.id).toBe('m-first');
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
-    expect(drawnNext(store)?.id).toBe('m-first');
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store), 'the host is up, this page has no lifecycle yet: still starting, on the start\'s last word (gugu-dev#2316)').toMatchObject({ id: 'm-first', starting: `${label}:session` });
+    expect(store.affordances.isWorking, 'the composer reads the same value').toBe(true);
   });
 
   it('a dispatching message in a restoring session still shows restoring', async () => {
@@ -1000,7 +1001,8 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     expect(drawnNext(store)).toMatchObject({ id: 'm-first', starting: 'restoring' });
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store)?.starting, 'restoring until its agent works, past the host\'s own phase, on its last word').toBe('restoring:session');
   });
 
   it('the transcript draws the queued head as its next turn from the start, not the tray above the composer', async () => {
@@ -1019,12 +1021,12 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
 
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
-    expect(drawnNext(store)?.sentAt, 'the same origin').toBe(5000);
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store), 'still starting until its agent works, never back to the first word').toMatchObject({ starting: 'starting:session', sentAt: 5000 });
 
     life.pend(store.sessionId, 'ready', [row('accepted')]);
     await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
-    expect(drawnNext(store), 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: undefined });
+    expect(drawnNext(store), 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: 'starting:session' });
     expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
 
@@ -1060,6 +1062,8 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
     expect(store.failedRowIds).toEqual(['m-first']);
     expect(drawnNext(store)).toBeNull();
+    expect(store.affordances.isWorking, 'a failed start leaves starting, for the composer').toBe(false);
+    expect(store.chatState.session.state.turnStarting, 'and for the live line (gugu-dev#2316)').toBeNull();
     const failed = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:failed');
     await vi.waitFor(() => expect(failed()).toHaveLength(1));
     expect(failed()[0]).toMatchObject({ startedAt: 5000, initiator: 'user', outcome: { kind: 'error', reason: 'send_failed' }, items: [{ id: 'm-first', text: '说一句你好' }] });

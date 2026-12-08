@@ -72,6 +72,7 @@ export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestr
 export {
   openSessionFileForApp,
   openSessionBrowserPane,
+  closeSessionBrowserPane,
   openSessionAppPagesOfApp,
   setRemotePaneOpener,
   setRemoteSessionViewers,

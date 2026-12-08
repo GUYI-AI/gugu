@@ -93,7 +93,8 @@ export const sessionOpenBrowserInPaneChannel = defineEvent<{
   linkTarget?: GuguLinkTarget;
   intent: 'preview' | 'pinned';
   /** Browser Use resolves a persisted tab before restoring its page; ordinary open_in_tab still opens a URL. */
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true };
+  /** `tabId`: the tab the App asked for (session_list_tabs' tab_id); absent = the tab the person looked at last. */
+  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
 }>('session:open-browser-in-pane');
 
 /** Renderer acknowledgement for a host-requested browser tab. */
@@ -112,6 +113,8 @@ export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: strin
 
 export const sessionManageTabsChannel = defineEvent<{
   requestId: string; projectId: string; sessionId: string; tabId?: string;
+  /** Close the browser tab holding this page (an App closing the page it was lent). */
+  browserId?: string;
 }>('session:manage-tabs');
 
 export const sessionManageTabsResultChannel = defineEvent<SessionPaneTabsResult & {

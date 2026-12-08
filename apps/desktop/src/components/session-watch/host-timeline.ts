@@ -24,7 +24,7 @@ export function hostTimeline(machine: string | null): TimelineStreamClient {
     pages: machine === null ? { first: 50, older: 100 } : { older: 100, lean: FOLDED },
     keeps: machine !== null,
     fetchSnapshot: (_device, conversationId, limit, lean) => value(host.sessionSnapshot({ conversationId, limit, ...wire, lean })),
-    fetchOlder: (_device, conversationId, beforeTurnId, limit, lean) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, ...wire, lean })),
+    fetchOlder: (_device, conversationId, beforeTurnId, limit, lean, until) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, ...wire, lean, until })),
     fetchAfter: (_device, conversationId, cursor, lean) => value(host.sessionAfter({ conversationId, cursor, ...wire, terminalPatch: true, lean })),
     subscribeSession: (_device, conversationId, subscriptionId, cursor, lean) =>
       value(host.sessionSubscribe({ conversationId, subscriptionId, cursor, ...wire, terminalPatch: true, lean })),

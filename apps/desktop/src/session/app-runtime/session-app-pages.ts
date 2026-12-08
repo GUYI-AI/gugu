@@ -37,7 +37,7 @@ export function taskPagesApi(host: SessionAppPageHost) {
     for (const listener of page.messages) listener(event.method, event.params, event.sessionId);
   });
   return Object.freeze({
-    async acquire(options: { url?: string } = {}) {
+    async acquire(options: { url?: string; tab?: string } = {}) {
       const watchId = crypto.randomUUID();
       const page: Lease = { messages: new Set(), closures: new Set(), presentations: new Set(), presentationVersion: 0 };
       pages.set(watchId, page);
@@ -88,10 +88,12 @@ export function taskPagesApi(host: SessionAppPageHost) {
             page.closures.add(listener);
             return () => { page.closures.delete(listener); };
           },
-          async close() {
+          /** `{ page: true }` also closes the page itself (its tab), inside a call of the task (API 78). */
+          async close(options: { page?: boolean } = {}) {
             if (page.closed) return;
-            try { await host.pages!.release({ id: leased.id }); }
-            finally { finish(watchId, 'Released by its App'); }
+            const closePage = options.page === true;
+            try { await host.pages!.release(closePage ? { id: leased.id, close: true } : { id: leased.id }); }
+            finally { finish(watchId, closePage ? 'Closed by its App' : 'Released by its App'); }
           },
         });
       } catch (error) {

@@ -7,6 +7,7 @@ import { setCloudHostProjects } from '@renderer/features/projects/cloud-host-pro
 // 机器离线时,它的会话照样列在侧栏里(照会话目录的底稿)、标离线,❌ 从侧栏消失;连上之后原地换成此刻的。
 // 项目只在用到时挂(projectManager.ensureMounted),列出 ❌ 挂。
 import { comparer, computed, makeAutoObservable, observable, reaction, runInAction } from 'mobx';
+import { serverNow } from '@gugu/core/shared/serverClock';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import type { EventDefinition } from '@shared/lib/ipc/events';
@@ -488,7 +489,7 @@ export class RemoteHostsStore {
   connectionState(deviceId: string): HostConnectionState | null {
     const state = this.hosts.get(deviceId);
     if (!state) return null;
-    return machineConnectionState(state, this.wakes.get(deviceId)?.status ?? null);
+    return machineConnectionState(state, this.wakes.get(deviceId)?.status ?? null, serverNow());
   }
 
   /**

@@ -9,9 +9,8 @@ export { execInProcessGroup, type ProcessGroupExecOptions } from './process-grou
 export { spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
 export {
   diskFileStamp,
+  cmdShimArgs,
   diskWindowsShimReader,
-  escapeCmdCommand,
-  escapeCmdShimArgument,
   findWindowsCommandPaths,
   planDirectSpawn,
   planShellLine,

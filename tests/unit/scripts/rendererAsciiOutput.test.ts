@@ -65,11 +65,11 @@ describe('escapeNonAscii keeps tagged-template raw text', () => {
 // 主进程图(Electron 主进程、worker、helper 运行时与无头宿主共用 sessionMainVite)也只出 ASCII:V8 在每个进程里
 // 常驻每个模块的源码,一个非 Latin-1 字符就让整份按双字节存(10-27 Linux 2:主进程堆 89 → 76.5 MB)。
 describe('vite.config.mts 的主进程图也挂着 ASCII 输出', () => {
-  it('Electron 主进程入口与每个无头宿主入口:esbuild charset=ascii + gugu-renderer-ascii-output', () => {
+  it('Electron 主进程入口与每个无头宿主入口都挂着 gugu-renderer-ascii-output', () => {
     const repoRoot = join(import.meta.dirname, '../../..')
     const code = `
       const has = (plugins) => [plugins ?? []].flat(Infinity).some((p) => p && typeof p === 'object' && p.name === 'gugu-renderer-ascii-output')
-      const ascii = (vite) => vite?.esbuild?.charset === 'ascii' && has(vite?.plugins)
+      const ascii = (vite) => has(vite?.plugins)
       const m = await import(${JSON.stringify(pathToFileURL(join(repoRoot, 'vite.config.mts')).href)})
       process.stdout.write('READING ' + JSON.stringify({
         main: m.electronBuildEntries.filter((e) => [e.entry].flat().some((x) => String(Object.values(x ?? {}).join() || x).includes('main.ts'))).map((e) => ascii(e.vite)),

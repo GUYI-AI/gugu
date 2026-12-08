@@ -468,6 +468,7 @@ export default {
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
+    "originalPhotos": "Original",
     "recentPhotoReadFailed": "Could not read this photo",
     "camera": "Camera",
     "memberType": {
@@ -879,6 +880,9 @@ export default {
       "forward": "Forward",
       "more": "More",
       "openTopic": "Open a topic",
+      "star": "Star",
+      "starFailed": "Could not change the star",
+      "unstar": "Unstar",
       "react": "React",
       "reply": "Reply",
       "comment": "Comment",

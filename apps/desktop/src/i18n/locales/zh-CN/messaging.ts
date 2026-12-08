@@ -465,6 +465,7 @@ export default {
     "file": "文件",
     "photos": "照片",
     "recentPhotos": "最近照片",
+    "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
     "camera": "拍摄",
     "memberType": {
@@ -875,6 +876,9 @@ export default {
       "forward": "转发",
       "more": "更多",
       "openTopic": "开话题",
+      "star": "收藏",
+      "starFailed": "收藏没改成",
+      "unstar": "取消收藏",
       "react": "表情回应",
       "reply": "回复",
       "comment": "评论",

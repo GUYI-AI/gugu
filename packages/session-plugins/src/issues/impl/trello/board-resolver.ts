@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from '../../../integrations/helpers/map-with-concurrency';
-import type { TrelloBoard, TrelloClient } from '../../../integrations/impl/trello/types';
+import { trelloGet } from '../../../integrations/impl/trello/client';
+import type { TrelloBoard, TrelloCredentials } from '../../../integrations/impl/trello/types';
 
 const TRELLO_BOARD_FIELDS = 'name,closed,dateLastActivity';
 const MAX_TRELLO_BOARDS = 20;
@@ -7,18 +8,16 @@ const MAX_TRELLO_BOARDS = 20;
 const TRELLO_REQUEST_CONCURRENCY = 5;
 
 export async function resolveTrelloBoards(
-  client: TrelloClient
+  credentials: TrelloCredentials
 ): Promise<Pick<TrelloBoard, 'id' | 'name'>[]> {
   const [memberBoards, organizations] = await Promise.all([
-    client.members.getMemberBoards({
-      id: 'me',
-      fields: TRELLO_BOARD_FIELDS,
+    trelloGet<TrelloBoard[]>(credentials, '/members/me/boards', {
       filter: 'open',
+      fields: TRELLO_BOARD_FIELDS,
     }),
-    client.members.getMemberOrganizations({
-      id: 'me',
-      fields: ['id'],
+    trelloGet<Array<{ id: string }>>(credentials, '/members/me/organizations', {
       filter: 'members',
+      fields: 'id',
     }),
   ]);
 
@@ -26,10 +25,9 @@ export async function resolveTrelloBoards(
     organizations,
     TRELLO_REQUEST_CONCURRENCY,
     (organization) =>
-      client.organizations.getOrganizationBoards({
-        id: organization.id,
-        fields: TRELLO_BOARD_FIELDS,
+      trelloGet<TrelloBoard[]>(credentials, `/organizations/${encodeURIComponent(organization.id)}/boards`, {
         filter: 'open',
+        fields: TRELLO_BOARD_FIELDS,
       })
   );
 

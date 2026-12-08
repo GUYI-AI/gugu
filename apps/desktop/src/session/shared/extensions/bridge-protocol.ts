@@ -219,9 +219,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // link, with `stamp` (when it was read) its own field for a replacement; a place is `folder`, a path from the top.
 // download_file and file_put answer `file` and `stamp`; workspace__edit / delete take `file` / `files` and `folder`;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
-// 77: `getContext().layout.cover`, the edges of the page the host draws its own controls over (a chat workspace's full
-// view: its exit in the top-right corner, the conversation's composer along the bottom). An older host sends none.
-export const EXTENSION_API_VERSION = 77;
+// 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
+// on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
+// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
+// tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
+export const EXTENSION_API_VERSION = 79;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -408,8 +410,6 @@ export interface ExtensionLayoutState {
   fullscreen: boolean;
   width: number;
   height: number;
-  /** API 77: see `ExtensionSurfaceMetrics.cover`. */
-  cover?: ExtensionSurfaceCover;
 }
 
 /**
@@ -433,14 +433,7 @@ export interface ExtensionSurfaceMetrics {
    * but a native view drawn above the host would cover that layer, so native views hide while this is set.
    */
   occluded?: boolean;
-  /**
-   * What of the page the host draws its own controls over, in px: the `top` × `right` corner and a band along the `bottom`.
-   * The page stays under them and keeps what must be read or pressed clear of them. Absent: nothing covers it.
-   */
-  cover?: ExtensionSurfaceCover;
 }
-
-export type ExtensionSurfaceCover = { top: number; right: number; bottom: number };
 
 /**
  * What the app itself is showing right now.

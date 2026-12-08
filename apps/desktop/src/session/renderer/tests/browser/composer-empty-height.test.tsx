@@ -115,17 +115,18 @@ describe('the session composer\'s box', () => {
     const editorApiRef: { current: PromptEditorRef | null } = { current: null }
     root!.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} editorApiRef={editorApiRef} onSubmit={() => {}} /></SessionLocalizationProvider>)
     const area = () => container!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-    await until('editor at its minimum', () => !!editorApiRef.current && area()?.clientHeight === minimum)
+    // Its height is the border box: the phone capsule insets its text with a border, not padding (it scrolls its own text).
+    await until('editor at its minimum', () => !!editorApiRef.current && area()?.offsetHeight === minimum)
     editorApiRef.current!.setText('One\nTwo\nThree\nFour')
-    await until('four lines grow the input', () => area().clientHeight > minimum)
-    expect(area().clientHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx)
+    await until('four lines grow the input', () => area().offsetHeight > minimum)
+    expect(area().offsetHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx)
     expect(area().scrollHeight).toBe(area().clientHeight)
     editorApiRef.current!.setText(Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n'))
-    await until('long text reaches the cap', () => area().clientHeight === maximum)
+    await until('long text reaches the cap', () => area().offsetHeight === maximum)
     expect(area().scrollHeight).toBeGreaterThan(area().clientHeight)
     expect(getComputedStyle(area()).overflowY).toBe('auto')
     editorApiRef.current!.clear()
-    await until('clearing shrinks to its minimum', () => area().clientHeight === minimum)
+    await until('clearing shrinks to its minimum', () => area().offsetHeight === minimum)
   })
 
   it('is the box the group box in a block draws: its height, where the words start, where the bottom row sits', async () => {

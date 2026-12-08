@@ -38,7 +38,7 @@ export class McpReauthorizationRequiredError extends Error {
   }
 }
 
-export class McpAuthorizationServerChangedError extends Error {
+class McpAuthorizationServerChangedError extends Error {
   constructor(boundIssuer: string, discoveredIssuer: string) {
     super(
       `This MCP server now names a different authorization server (${discoveredIssuer}, was ${boundIssuer}). ` +

@@ -40,7 +40,6 @@ import {
   forwardedUrl,
   presentForwardedUrl,
   remoteLoopbackPort,
-  remoteToolReach,
   remoteWorkspaceTools,
 } from './remote-workspace-routing';
 
@@ -320,11 +319,11 @@ export function ensureMachineWorkspaceBackend(): void {
     });
     if (versionNotice) return versionNotice;
     if (state === 'connected' || state === 'connecting') return null;
-    // Older desktops report their protocol when opening the link, without heartbeat notices.
-    if (state && (device?.sshLink || state === 'outdated' || state === 'updating' || state === 'update-failed')) {
-      return hostStatusLabel(state, deviceLabel(deviceId), device?.lastSeenAt, Date.now(), translateSessionMessage, device?.signInExpiredAt);
-    }
-    const reach = remoteToolReach(device, Date.now(), translateSessionMessage);
-    return reach.ok ? translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) }) : reach.label;
+    if (!device || !state) return translateSessionMessage('remoteWorkspace.machineGone');
+    // Its row says online but its line through Gugu does not answer (an SSH link says why itself).
+    if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) });
+    // Every other state is the sentence of the header's own reading (offline, updating, signed out, asleep…),
+    // ❌ a second reading of `isOnline` that calls a machine switching versions "offline".
+    return hostStatusLabel(state, deviceLabel(deviceId), device.lastSeenAt, Date.now(), translateSessionMessage, device.signInExpiredAt);
   });
 }

@@ -2145,7 +2145,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(search).toEqual([expect.objectContaining({ seq: 7 })])
     expect(rpcs).toEqual([
       ['message_history_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_thread_root_id: 'thread-1', p_before_seq: 42, p_limit: 12 }],
-      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13 }],
+      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13, p_from: null, p_starred: false, p_kinds: null }],
     ])
     // 主线历史:thread 为 null(= 只看主线),不是「不限 thread」。
     await client.callTool({ name: 'message_history', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
@@ -2158,6 +2158,28 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     }
     // message_search without chat_id searches every chat the agent is in.
     expect(toolRequiresChatId(tools.find((tool) => tool.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
+    await client.close()
+  })
+  test('message_search filters by sender and by the owner\'s stars; message_history reads around a message and after a seq', async () => {
+    const h = harness()
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const rpcs: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'message_history_as' || name === 'message_search_as') { rpcs.push([name, body]); return [] }
+      if (name === 'messages_by_id_as') { rpcs.push([name, body]); return [{ id: 'target-1', chat_id: chat, seq: 77 }] }
+      return restRpc(name, body, profile)
+    }
+    const client = await connect(h.deps)
+    await client.callTool({ name: 'message_search', arguments: { query: '', from_user_ids: ['user:u-9'], starred: true, kinds: ['link'] } })
+    await client.callTool({ name: 'message_history', arguments: { chat_id: chat, around: 'msg:target-1', limit: 10 } })
+    await client.callTool({ name: 'message_history', arguments: { chat_id: chat, after_seq: 77 } })
+    expect(rpcs).toEqual([
+      ['message_search_as', { p_chat_id: null, p_query: '', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 20, p_from: ['u-9'], p_starred: true, p_kinds: ['link'] }],
+      ['messages_by_id_as', { p_as: 'agent-1', p_id: 'target-1', p_chat_id: chat }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 10, p_around_seq: 77 }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 20, p_after_seq: 77 }],
+    ])
     await client.close()
   })
   test('message_search without chat_id searches every chat the agent itself is in, read as the agent', async () => {
@@ -2175,7 +2197,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
     expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
     // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
-    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5 }]])
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false, p_kinds: null }]])
     // before_seq pages one chat's sequence: across chats it is refused before any read.
     const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
     expect(paged.isError).toBe(true)
@@ -2755,6 +2777,28 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
     const sha = createHash('sha256').update(bytes).digest('hex')
     expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
+  })
+
+  // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement
+  // named by the topic's id is a replacement in that folder; a file of an unrelated chat is still refused, saying why.
+  test('file_put with file: a topic replaces a file of its source chat\'s folder; another chat\'s file is refused', async () => {
+    const h = harness()
+    const group = '00000000-0000-4000-8000-000000000001'
+    const topic = '00000000-0000-4000-8000-0000000000a1'
+    const rpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) =>
+      name === 'chat_facts' && body.p_chat_id === topic ? [{ id: topic, kind: 'topic', source_chat_id: group }] : rpc(name, body, profile)
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const plan = join(dir, 'brief.md')
+    writeFileSync(plan, '# brief, changed')
+    const read = '2026-12-02T07:00:00.000001+00:00'
+    const next = JSON.parse(await callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_DOC}`, stamp: read }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_updated_at: read, as_user_id: 'agent-1' }))
+    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}`, stamp: PUT_AT })
+    const placed = h.placeBodies.length
+    await expect(callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_OTHER}`, stamp: read }, h.deps))
+      .rejects.toThrow(`file_put: gugu-file://${W_OTHER} is in the folder of another chat`)
+    expect(h.placeBodies).toHaveLength(placed)
   })
 
   // owner 12-02 msg:06035eb5: read_only is fixed when a file is made. A read-only new file has no file link to change it from.
