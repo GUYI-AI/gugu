@@ -54,7 +54,9 @@ import {
   type ProjectionOperation,
   type LineValue,
   type PreviewValue,
+  aliasKey,
 } from '../chatProjectionAlgebra'
+import { readAliasChange } from '../accountRevisionOperations'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from '../accountRevisionRuntime'
 import {
   readMemberRosterRevision,
@@ -194,12 +196,14 @@ export function toProjectionOperations(operations: readonly AccountRevisionOpera
   return operations.map(({ revision, event, payload }) => {
     if (CHAT_SCOPED.has(event)) {
       const own = event === 'chat_members_changed' && readMemberRosterRevision(payload).own
-      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}) }
+      const alias = readAliasChange(payload)
+      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}), ...(alias ? { alias } : {}) }
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${event} revision payload is malformed`)
     const raw = payload as Record<string, unknown>
     const field = ENTITY_ID_FIELDS.find((name) => typeof raw[name] === 'string' && raw[name])
-    return { revision, event, chatId: null, entityId: field ? String(raw[field]) : null }
+    const alias = readAliasChange(payload)
+    return { revision, event, chatId: null, entityId: field ? String(raw[field]) : null, ...(alias ? { alias } : {}) }
   })
 }
 
@@ -719,6 +723,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     async advance(operations, cursor, signal) {
       assertRevision(cursor, 'projection cursor')
       adoptDurable(cursor)
+      // An alias edit is its own value, as of its revision (no read).
+      merge(operations.flatMap((operation): Array<readonly [EntityKey, Cell]> => operation.alias
+        ? [[aliasKey(operation), { value: { alias: operation.alias.alias } as unknown as Cell['value'], stamp: operation.revision }]] : []))
       // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
       planner = observe(planner, cache, operations)
       const arrival: ProjectionBatch = {
@@ -770,6 +777,19 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             if (seat && shown && event.seq <= seat.last_read_seq && shown.seq != null && shown.seq !== event.seq) continue
           }
           for (const id of event.chat_ids) reread.add(id)
+          continue
+        }
+        if (event.kind === 'gone') {
+          // Out of my list (left, removed, archived): my seat and its line are gone as of now, no read (SPEC §2.1).
+          for (const key of [entityKey('line', event.chat_id), entityKey('membership', membershipId(event.chat_id, viewerId))]) {
+            const current = cache.get(key)
+            if (current?.value === null) continue
+            cache.set(key, { value: null, stamp: current?.stamp ?? cursor })
+            unpublished.add(key)
+          }
+          reread.delete(event.chat_id)
+          // #2548 a dissolved group: say so for whoever lists it from another source, as a read of its row does.
+          if (event.archived && kindOf(event.chat_id) === 'group') noteGroupArchived(event.chat_id, true)
           continue
         }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); topicListsBehind.add(event.group_id); continue }

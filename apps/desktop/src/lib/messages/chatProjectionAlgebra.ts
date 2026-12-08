@@ -234,6 +234,15 @@ export type ProjectionOperation = {
   entityId: string | null
   /** chat_members_changed kind 'own':我自己那一席的私有状态(读位等)变了。 */
   own?: boolean
+  /** An alias edit carries its value: the override cell is written from it, nothing is read (readAliasChange). */
+  alias?: { alias: string | null }
+}
+
+/** The override cell an alias edit writes: a contact's, or my name for a group. */
+export function aliasKey(operation: ProjectionOperation): EntityKey {
+  if (operation.event === 'chat_meta_changed') return entityKey('override', `group/${operation.chatId ?? ''}`)
+  if (!operation.entityId) throw new Error(`${operation.event} alias change requires its contact`)
+  return entityKey('override', operation.entityId)
 }
 
 /**
@@ -242,6 +251,7 @@ export type ProjectionOperation = {
  * 未知 event 响亮失败 —— 静默忽略会让收敛证明的前提悄悄失效。
  */
 function operationKeys(operation: ProjectionOperation): EntityKey[] {
+  if (operation.alias) return []
   const { event, chatId, entityId } = operation
   switch (event) {
     // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own

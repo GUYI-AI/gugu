@@ -24,6 +24,17 @@ export const ACCOUNT_REVISION_EVENTS = [
 
 export type AccountRevisionEvent = typeof ACCOUNT_REVISION_EVENTS[number]
 
+/**
+ * An alias edit (friendship_changed for a contact, chat_meta_changed for a group) says so and carries the new alias
+ * (null: removed): the event writes the alias, it is not a hint to read it. Null: not an alias edit.
+ */
+export function readAliasChange(payload: unknown): { alias: string | null } | null {
+  const raw = payload as { change?: unknown; alias?: unknown } | null
+  if (raw?.change !== 'alias') return null
+  if (raw.alias !== null && typeof raw.alias !== 'string') throw new Error('an alias change requires its alias')
+  return { alias: raw.alias }
+}
+
 export function readRevisionResourceKey(
   payload: unknown,
   event: AccountRevisionEvent,

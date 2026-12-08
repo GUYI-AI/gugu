@@ -19,6 +19,7 @@ import { useIdentityLifecycle } from '../hooks/useIdentityLifecycle'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
 import { retiredAssistant } from '../lib/retiredAssistant'
+import { readAliasChange, type AccountRevisionOperation } from '../lib/accountRevisionOperations'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 
@@ -114,6 +115,17 @@ export function ContactsProvider({ children, active = true }: { children: React.
       refreshStrictly(contactGroups),
       refreshStrictly(contactRequests),
     ]).then(() => undefined)
+    // An alias edit carries its value: the contact's alias is written from it; any other friendship change reads again.
+    const handleFriendshipChange = (operations: readonly AccountRevisionOperation[]) => {
+      const aliases = new Map<string, string | null>()
+      for (const operation of operations) {
+        const change = readAliasChange(operation.payload)
+        const contactId = (operation.payload as { contact_user_id?: unknown } | null)?.contact_user_id
+        if (!change || typeof contactId !== 'string') return refreshFriendshipSurfaces()
+        aliases.set(contactId, change.alias)
+      }
+      contactRelations.at().set((current) => current?.map((contact) => aliases.has(contact.id) ? { ...contact, alias: aliases.get(contact.id)! } : contact))
+    }
 
     // @@@owned-agents-realtime (#671) - reload the owned-agent list when an agent is created/changed,
     // including from another device. 那条新 agent 私聊由投影按键补齐,不再靠整表重拉。
@@ -127,7 +139,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       // Each of these reads its surfaces whole, so a skipped stretch of revisions (resync) is the same read.
       subscribeAccountRevision('friend_requests_changed', handleRequestChange, handleRequestChange),
       subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests), () => refreshStrictly(contactRequests)),
-      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces, refreshFriendshipSurfaces),
+      subscribeAccountRevision('friendship_changed', handleFriendshipChange, refreshFriendshipSurfaces),
       subscribeAccountRevision('agent_changed', refreshAgentSurfaces, refreshAgentSurfaces),
     ]
 

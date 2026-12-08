@@ -108,6 +108,11 @@ describe('channel payloads → list-line events', () => {
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 3 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 3, notification_level: 'none' }])
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
+    // Left, removed, archived: the row left my list, nothing to read (an archived group says so).
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'left' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'removed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'archived' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: true }])
+    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'vanished' }, ME)).toThrow('unknown kind')
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     // aa5b596 channel samples, step 20: activity carries its revision.
     expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41 }, ME))
@@ -304,6 +309,22 @@ describe('list lines from channel events', () => {
     rowsByKey.set('rpc:my_list', (rowsByKey.get('rpc:my_list') ?? []).filter(listed => (listed.chat as { id: string }).id !== 'g-1'))
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
+  })
+
+  it('a conversation that left my list on my channel is dropped as it says, with no read', async () => {
+    const projection = await started()
+    calls.length = 0
+    const rows = await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false }], '5', signal())
+    expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it('an alias edit writes my name for the group from the event, with no read', async () => {
+    const projection = await started()
+    calls.length = 0
+    const rows = await projection.advance([{ revision: '6', event: 'chat_meta_changed', chatId: 'g-1', entityId: null, alias: { alias: 'Mine' } }], '6', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ alias: 'Mine' })
+    expect(calls).toEqual([])
   })
 
   it('an answer with no body is a failed read, not an empty list: the row stays and waits on its clock', async () => {

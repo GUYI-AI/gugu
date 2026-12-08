@@ -42,6 +42,8 @@ export type LineEvent =
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
   | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string }
+  /** This conversation left my list (I left, was removed, or it was archived): drop its row, nothing to read. */
+  | { kind: 'gone'; chat_id: string; archived: boolean }
   /** A group's roster changed (to version `v`): read it again. */
   | { kind: 'roster'; chat_id: string; v: number }
   /** Re-read a group's line and its topics' (its head channel was subscribed again). */
@@ -162,8 +164,13 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
         return [{ kind: 'seat', chat_id: chatId, version: null, activity: { at: raw.value, revision } }]
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
-    case 'list':
-      return [{ kind: 'reread', chat_ids: [chatId] }]
+    case 'list': {
+      // joined: the row is new to me, read it; the others say it left my list.
+      const kind = text(raw, 'kind', what)
+      if (kind === 'joined') return [{ kind: 'reread', chat_ids: [chatId] }]
+      if (kind === 'left' || kind === 'removed' || kind === 'archived') return [{ kind: 'gone', chat_id: chatId, archived: kind === 'archived' }]
+      throw new Error(`${what} has an unknown kind: ${kind}`)
+    }
     case 'row':
       return [{ kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]
     default:
