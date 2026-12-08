@@ -14,7 +14,9 @@ const DB_NAME = 'gugu.localSync.v2'
 // Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
 // count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
 // the empty store as current), so the account snapshot builds them again. Everything else stays.
-const DB_VERSION = 2
+// Version 3: the `presence` store is gone. Only the account snapshot wrote it and nothing read it; agent presence lives in
+// agentPresenceStore, read while someone looks at it.
+const DB_VERSION = 3
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
 // v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
@@ -33,7 +35,6 @@ export const IM_STORE_NAMES = [
   'identity',
   'chat',
   'membership',
-  'presence',
   'outbox',
   'view',
   'sync_state',
@@ -62,7 +63,6 @@ const KEY_PATHS: Record<ImStoreName, string[]> = {
   identity: ['accountId', 'id'],
   chat: ['accountId', 'id'],
   membership: ['accountId', 'chatId', 'identityId'],
-  presence: ['accountId', 'identityId'],
   outbox: ['accountId', 'id'],
   view: ['accountId', 'key'],
   sync_state: ['accountId', 'key'],
@@ -118,9 +118,12 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
       const { oldVersion } = event as IDBVersionChangeEvent
-      if (oldVersion === 1) {
-        transaction.objectStore('chat').clear()
-        transaction.objectStore('sync_state').clear()
+      if (oldVersion === 1 || oldVersion === 2) {
+        if (oldVersion === 1) {
+          transaction.objectStore('chat').clear()
+          transaction.objectStore('sync_state').clear()
+        }
+        if (request.result.objectStoreNames.contains('presence')) request.result.deleteObjectStore('presence')
         return
       }
       if (oldVersion !== 0) {
@@ -631,8 +634,6 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
       const identity = displayIdentityFromRow(raw.value)
       if (identity.id !== raw.id) throw new Error('identity relation')
       return { ...raw, value: identity } as unknown as LocalImRow
-    } else if (store === 'presence') {
-      if (!isRecord(raw.value)) throw new Error('value')
     } else if (store === 'chat') {
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id
