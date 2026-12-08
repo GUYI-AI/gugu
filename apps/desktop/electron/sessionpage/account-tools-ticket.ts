@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { requireRuntimeAuth, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
+import { loginSessionIdFromSupabaseAccessToken, requireRuntimeAuth, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
 import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-access'
 
@@ -9,12 +9,14 @@ import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-acces
  * session's own; nothing here depends on a session.
  *
  * Issued on the first tool call, renewed on a later call once past `renew_at`, issued again when the login changed or
- * the service ended it. The service binds it to the login and revokes it at logout, so the client keeps no timer.
+ * the service ended it. The service binds it to the login (the access token's auth session) and revokes it at logout,
+ * so a ticket held from an earlier login, even of the same person, is never used again.
  */
 export type AccountToolsTicket = {
   /** The ticket id: model-access calls that act on this ticket's gateway token (a video job) name it as session_id. */
   id: string
-  owner: string
+  /** The login it was issued to: the access token's auth session id. */
+  login: string
   token: string
   relayUrl: string
   /** Route → the models this ticket may call on it. */
@@ -39,15 +41,17 @@ export function accountToolsAvailable(): boolean {
 
 /** The live ticket for this login, issued or renewed as needed. Concurrent callers share one request. */
 export async function accountToolsTicket(auth: RuntimeAuth, signal: AbortSignal): Promise<AccountToolsTicket> {
+  const login = loginSessionIdFromSupabaseAccessToken(auth.accessToken)
+  if (!login) throw new Error('the 咕咕 sign-in names no login session')
   const now = Date.now()
-  if (held && held.owner === auth.userId && now < held.renewAt) return held
-  pending ??= obtain(auth, signal).finally(() => { pending = null })
+  if (held && held.login === login && now < held.renewAt) return held
+  pending ??= obtain(auth, login, signal).finally(() => { pending = null })
   return pending
 }
 
-async function obtain(auth: RuntimeAuth, signal: AbortSignal): Promise<AccountToolsTicket> {
+async function obtain(auth: RuntimeAuth, login: string, signal: AbortSignal): Promise<AccountToolsTicket> {
   const current = held
-  if (current && current.owner === auth.userId && Date.now() < current.expiresAt) {
+  if (current && current.login === login && Date.now() < current.expiresAt) {
     try {
       held = read(await invokeAccountToolsTicket(auth, { action: 'renew', session_id: current.id }, signal), current)
       return held
@@ -57,11 +61,11 @@ async function obtain(auth: RuntimeAuth, signal: AbortSignal): Promise<AccountTo
   }
   held = null
   const id = randomUUID()
-  held = read(await invokeAccountToolsTicket(auth, { action: 'issue', session_id: id }, signal), { id, owner: auth.userId })
+  held = read(await invokeAccountToolsTicket(auth, { action: 'issue', session_id: id }, signal), { id, login })
   return held
 }
 
-function read(result: Record<string, unknown>, base: Pick<AccountToolsTicket, 'id' | 'owner'> & Partial<AccountToolsTicket>): AccountToolsTicket {
+function read(result: Record<string, unknown>, base: Pick<AccountToolsTicket, 'id' | 'login'> & Partial<AccountToolsTicket>): AccountToolsTicket {
   const expiresAt = Date.parse(String(result.expires_at))
   const renewAt = Date.parse(String(result.renew_at))
   const token = typeof result.token === 'string' && result.token ? result.token : base.token
@@ -74,7 +78,7 @@ function read(result: Record<string, unknown>, base: Pick<AccountToolsTicket, 'i
   const search = result.search as { model?: unknown; price_cny?: unknown } | null | undefined
   const blocked = result.spend_blocked as { message?: unknown } | undefined
   return {
-    id: base.id, owner: base.owner, token, relayUrl: relayUrl.replace(/\/$/, ''),
+    id: base.id, login: base.login, token, relayUrl: relayUrl.replace(/\/$/, ''),
     callableRoutes: routes as Record<string, string[]>,
     search: typeof search?.model === 'string'
       ? { model: search.model, price_cny: typeof search.price_cny === 'number' ? search.price_cny : null } : null,

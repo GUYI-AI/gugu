@@ -9,8 +9,10 @@ vi.mock('@gugu/core/cloud/optionalServices', () => ({ platformModelsEnabled: () 
 
 import { accountToolsTicket, listAccountToolModels, resetAccountToolsTicketForTest } from '../../../../apps/desktop/electron/sessionpage/account-tools-ticket'
 
-const owner = { userId: 'owner', accessToken: 'a' } as never
-const other = { userId: 'other', accessToken: 'b' } as never
+// An access token as GoTrue signs it: `sub` is the person, `session_id` the login.
+const token = (sub: string, login: string) => `h.${Buffer.from(JSON.stringify({ sub, session_id: login })).toString('base64url')}.s`
+const owner = { userId: 'owner', accessToken: token('owner', 'login-1') } as never
+const other = { userId: 'other', accessToken: token('other', 'login-2') } as never
 const signal = () => new AbortController().signal
 const HOUR = 3_600_000
 const answer = (body: { session_id: string }, fields: Record<string, unknown> = {}) => ({
@@ -32,7 +34,7 @@ describe('account tools ticket', () => {
     expect(a).toBe(b)
     expect(invoke).toHaveBeenCalledOnce()
     expect(invoke.mock.calls[0]![1].action).toBe('issue')
-    expect(a).toMatchObject({ owner: 'owner', token: 'tok-1', relayUrl: 'https://relay.example.test', search: { model: 's', price_cny: 0.03 } })
+    expect(a).toMatchObject({ login: 'login-1', token: 'tok-1', relayUrl: 'https://relay.example.test', search: { model: 's', price_cny: 0.03 } })
     await accountToolsTicket(owner, signal())
     expect(invoke).toHaveBeenCalledOnce()
   })
@@ -62,9 +64,24 @@ describe('account tools ticket', () => {
     invoke.mockImplementation(async (_auth, body) => answer(body))
     const mine = await accountToolsTicket(owner, signal())
     const theirs = await accountToolsTicket(other, signal())
-    expect(theirs.owner).toBe('other')
+    expect(theirs.login).toBe('login-2')
     expect(theirs.id).not.toBe(mine.id)
     expect(invoke.mock.calls.map(([, body]) => body.action)).toEqual(['issue', 'issue'])
+  })
+
+  test('signing in again, even as the same person, gets a new ticket: the old one was revoked with its login', async () => {
+    invoke.mockImplementation(async (_auth, body) => answer(body))
+    const before = await accountToolsTicket(owner, signal())
+    const again = { userId: 'owner', accessToken: token('owner', 'login-3') } as never
+    const after = await accountToolsTicket(again, signal())
+    expect(after.id).not.toBe(before.id)
+    expect(after.login).toBe('login-3')
+    expect(invoke.mock.calls.map(([, body]) => body.action)).toEqual(['issue', 'issue'])
+  })
+
+  test('a sign-in whose token names no login session is refused, not given a ticket', async () => {
+    await expect(accountToolsTicket({ userId: 'owner', accessToken: 'not-a-jwt' } as never, signal())).rejects.toThrow('no login session')
+    expect(invoke).not.toHaveBeenCalled()
   })
 
   test('a malformed answer is refused', async () => {
