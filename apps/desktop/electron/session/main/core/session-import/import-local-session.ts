@@ -194,6 +194,7 @@ export async function bindLocalSession(
         },
       },
       workspaceConfig: buildWorkspaceConfigFromPreset('repo-root', { repositoryWorkspaceId }),
+      ...(params.birthGroup && { birthGroup: params.birthGroup }),
     });
     if (!created.success) {
       // ❌ 别在这里再写一次「导入失败：」——界面已经带了这个前缀，重复一遍只是噪音。

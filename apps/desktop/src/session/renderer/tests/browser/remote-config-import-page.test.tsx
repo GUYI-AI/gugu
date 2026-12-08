@@ -54,7 +54,7 @@ vi.mock('@/components/settings/data-import/import-queue', () => { const none: ne
 // The page registers its providers; import counts find them here.
 vi.mock('@/components/settings/data-import/import-providers', () => {
   const registered = new Map<string, { id: string }>()
-  return { importProviders: [], locateImportProvider: (id: string) => registered.get(id),
+  return { importProviders: [], importsAgents: () => false, locateImportProvider: (id: string) => registered.get(id),
     registerExtraImportProviders: (providers: readonly { id: string }[]) => {
       providers.forEach(provider => registered.set(provider.id, provider))
       return () => providers.forEach(provider => registered.delete(provider.id))

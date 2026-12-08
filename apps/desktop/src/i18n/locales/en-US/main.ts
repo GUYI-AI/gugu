@@ -835,6 +835,16 @@ export default {
       "sessions": "Sessions",
       "remoteDescription": "Import from other computers on your account. Sessions stay on their original computer.",
       "deviceUnavailable": "This device is offline. Its import sources are unavailable.",
+      "groupPick": {
+        "title": "Where should the {{count}} {{source}} agents go?",
+        "body": "In a group you can see them together and hand them work.",
+        "new": "New group (recommended)",
+        "newName": "{{source}} imports",
+        "existing": "Add to an existing group…",
+        "existingTitle": "Pick a group",
+        "alone": "Keep each in the sidebar",
+        "failed": "Couldn't create the group. Try again."
+      },
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
