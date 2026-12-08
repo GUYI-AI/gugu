@@ -15,6 +15,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import type { LifeView } from '@/session/shared/core/sessions/session-life';
 import type { SessionInput } from '@/lib/session/sessionInput';
 import { host, installAcpChatStoreHost } from './acp-chat-store.test-host';
+import type { Letter, Seen, Variant } from '../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world';
 
 const doors = vi.hoisted(() => ({ life: null as null | { get(): unknown; set(v: unknown): void }, sender: [] as unknown[], listeners: new Set<() => void>() }));
 vi.mock('@renderer/lib/acp/runtime-client', () => ({ getAcpRuntimeClient: async () => ({}) }));
@@ -32,7 +33,7 @@ vi.mock('@/lib/outbox/kinds/sessionInput', async (importOriginal) => ({
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
 await import('@renderer/lib/stores/app-state');
-const { FAMILIES, interleavings, judge, pageOf, stages, World, type Letter, type Seen, type Variant } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
+const { FAMILIES, interleavings, judge, pageOf, stages, World } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
 
 const settle = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 
