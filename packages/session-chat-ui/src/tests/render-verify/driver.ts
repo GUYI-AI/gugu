@@ -6,6 +6,7 @@
  */
 import { page } from 'vitest/browser';
 import { createChatContext } from '@session-chat/chat-context';
+import type { ChatTranslator } from '@session-chat/localization';
 import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
 import type { ChatCommands } from '@session-chat/commands';
@@ -54,6 +55,8 @@ export type Scenario = {
   /** How many of the newest promised messages must stay on screen (older ones may be virtualised). Default all. */
   tail?: number;
   steps: Step[];
+  /** The host's translator (the replay draws the page in Chinese, as the person sees it); default: the fallback table. */
+  translator?: ChatTranslator;
 };
 
 export type Finding = Omit<Violation, 'focus'> & { frame: number; frames: number; ms: number; step: number; stepNote: string; screenshot?: string; focusShot?: string };
@@ -95,7 +98,7 @@ export async function runScenario(scenario: Scenario, shotDir: string, watch?: F
   assertFonts();
   const height = scenario.height ?? 850;
   await page.viewport(scenario.width ?? 640, height);
-  const context = createChatContext({ locale: () => 'zh-CN' });
+  const context = createChatContext({ locale: () => 'zh-CN', ...(scenario.translator ? { translator: scenario.translator } : {}) });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');

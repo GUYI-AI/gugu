@@ -114,7 +114,9 @@ export type Variant = { recordKeepsCutAnswer: boolean; recordNamesTurn: boolean;
    * 12-08 juma3 ST2, FY; the entry layer's record side). */
   recordInsertsNextTurn?: boolean;
   /** The answer is long enough to be folded (「展开全文」): for the reader's fold across the hand-over. */
-  longAnswer?: boolean };
+  longAnswer?: boolean;
+  /** Replay only: the answer to an approval drawn as my message (the spec's look, with the message component dev has). */
+  approvalReplyAsMessage?: boolean };
 const PICTURE = [{ id: 'att-1', name: 'ci-red.png', mimeType: 'image/png' as const }];
 
 export class World {
@@ -220,7 +222,9 @@ export class World {
         this.asking = false;
         this.timeline.syncPendingRequests([]);
         const title = this.variant.planApproval ? 'ExitPlanMode' : 'Bash';
-        return this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [], outputText: 'ok' });
+        this.live({ kind: 'tool_call', toolCallId: 't2', title, toolName: title, toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [], outputText: 'ok' });
+        if (this.variant.approvalReplyAsMessage) this.live({ kind: 'message', role: 'user', messageId: 'q1', text: this.variant.planApproval ? '批准这个计划' : '允许', steering: true });
+        return;
       }
       case 'X': case 'Z': {
         this.clock += 1_000;

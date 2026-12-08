@@ -55,6 +55,10 @@ const html = `<!doctype html>
   .frame.bad { border-color: var(--bad); box-shadow: 0 0 0 2px #fecdca; }
   .rv-box { position: absolute; z-index: 5; border: 3px solid var(--rv-mark); border-radius: 8px; pointer-events: none; }
   .rv-tag { position: absolute; right: -3px; top: -22px; background: var(--rv-mark); color: #fff; font: 600 12px/18px sans-serif; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+  .rv-box.ghost { border-style: dashed; background: rgba(217,45,32,.06); }
+  .ghost-text { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--bad); font: 600 13px/18px sans-serif; }
+  .frame.measure { position: absolute; visibility: hidden; left: 0; top: 0; }
+  .col { position: relative; }
   .verdict { margin-top: 6px; min-height: 40px; font-size: 13px; }
   .verdict .bad { color: var(--bad); font-weight: 600; }
   .verdict .good { color: var(--good); font-weight: 600; }
@@ -89,7 +93,7 @@ const html = `<!doctype html>
     <div class="events" id="events"></div>
     <div class="now-note" id="nowNote"></div>
     <div class="cols">
-      <div class="col"><h2>dev 实际 <small>浏览器层在真实页面里逐步捕获的 DOM 与 CSS</small></h2><div class="frame" id="devFrame"></div><div class="verdict" id="devVerdict"></div></div>
+      <div class="col"><h2>dev 实际 <small>浏览器层在真实页面里逐步捕获的 DOM 与 CSS</small></h2><div class="frame" id="devFrame"></div><div class="frame measure" id="measure"></div><div class="verdict" id="devVerdict"></div></div>
       <div class="col"><h2>规格应为 <small>按建模定稿推出的结果</small></h2><div class="frame" id="specFrame"></div><div class="verdict" id="specVerdict"></div></div>
     </div>
     <div class="note" id="note"></div>
@@ -144,22 +148,34 @@ function mount(frame, html, scroll, opts) {
   if (scroller) scroller.scrollTop = scroll;
   // The mark is a box drawn over the frame around what the element paints (its rows are absolutely placed, so the
   // element's own box may be empty): the union of its painted descendants.
-  const marked = [];
-  if (opts.mark) for (const sel of opts.focus) for (const el of host.querySelectorAll(sel)) {
+  const marked = opts.focus ? found(host, opts.focus) : [];
+  if (opts.mark) marked.forEach((r, i) => drawBox(frame, r, opts.mark, i === 0 ? opts.tag : ''));
+  return marked;
+}
+
+/** What the focus selectors paint: per element, the union of its painted descendants (its rows are absolutely placed, so
+ * its own box may be empty), and its text. */
+function found(host, focus) {
+  const out = [];
+  for (const sel of focus) for (const el of host.querySelectorAll(sel)) {
     if (el.parentElement && el.parentElement.closest(sel)) continue;
     const rects = [el, ...el.querySelectorAll('*')].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
     if (!rects.length) continue;
-    marked.push({ left: Math.min(...rects.map((r) => r.left)), top: Math.min(...rects.map((r) => r.top)), right: Math.max(...rects.map((r) => r.right)), bottom: Math.max(...rects.map((r) => r.bottom)) });
+    const bubble = el.querySelector('[aria-label]');
+    out.push({ left: Math.min(...rects.map((r) => r.left)), top: Math.min(...rects.map((r) => r.top)), right: Math.max(...rects.map((r) => r.right)),
+      bottom: Math.max(...rects.map((r) => r.bottom)), text: (bubble && bubble.getAttribute('aria-label')) || el.textContent.trim().slice(0, 80) });
   }
+  return out;
+}
+
+function drawBox(frame, r, color, tag, ghost) {
   const at = frame.getBoundingClientRect();
-  marked.forEach((r, i) => {
-    const box = document.createElement('div');
-    box.className = 'rv-box';
-    box.style.cssText = 'left:' + (r.left - at.left - 4) + 'px;top:' + (r.top - at.top - 4) + 'px;width:' + (r.right - r.left + 8) + 'px;height:' + (r.bottom - r.top + 8) + 'px;--rv-mark:' + opts.mark;
-    if (i === 0 && opts.tag) { const tag = document.createElement('span'); tag.className = 'rv-tag'; tag.textContent = opts.tag; box.append(tag); }
-    frame.append(box);
-  });
-  return marked.length;
+  const box = document.createElement('div');
+  box.className = 'rv-box' + (ghost ? ' ghost' : '');
+  box.style.cssText = 'left:' + (r.left - at.left - 4) + 'px;top:' + (r.top - at.top - 4) + 'px;width:' + (r.right - r.left + 8) + 'px;height:' + (r.bottom - r.top + 8) + 'px;--rv-mark:' + color;
+  if (ghost) { const t = document.createElement('div'); t.className = 'ghost-text'; t.textContent = ghost; box.append(t); }
+  if (tag) { const t = document.createElement('span'); t.className = 'rv-tag'; t.textContent = tag; box.append(t); }
+  frame.append(box);
 }
 
 function render() {
@@ -182,13 +198,22 @@ function render() {
     $('events').append(b);
   });
   $('nowNote').textContent = '第 ' + si + ' 步：' + (DATA.letters[s.letter] || s.letter) + (violation ? '　← 违反在这一步' : '');
-  const devMarked = mount($('devFrame'), s.html, s.scroll, { focus: c.focus, mark: violation ? '#d92d20' : '', tag: violation ? c.rule.split('：')[0] : '' });
+  const devMarked = mount($('devFrame'), s.html, s.scroll, { focus: c.focus, mark: violation ? '#d92d20' : '', tag: violation ? c.rule.split('：')[0] : '' }).length;
+  // Gone at the violation: where it stood a step before, drawn as a ghost with what it said.
+  if (violation && !devMarked && si > 0) {
+    const before = mount($('measure'), c.steps[si - 1].html, c.steps[si - 1].scroll, { focus: c.focus });
+    const shift = $('measure').getBoundingClientRect().top - $('devFrame').getBoundingClientRect().top;
+    const left = $('measure').getBoundingClientRect().left - $('devFrame').getBoundingClientRect().left;
+    before.forEach((r, i) => drawBox($('devFrame'), { left: r.left - left, right: r.right - left, top: r.top - shift, bottom: r.bottom - shift }, '#d92d20',
+      i === 0 ? c.rule.split('：')[0] : '', '原来在这里：' + r.text));
+    $('measure').innerHTML = '';
+  }
   const e = c.expected[String(si)];
   // The spec's page is marked only where it is drawn as the spec owes (a capture of its own, or the dots).
   const drawable = !!e || c.dots;
-  const specMarked = mount($('specFrame'), e ? e.html : s.html, e ? e.scroll : s.scroll, { dots: true, focus: c.specFocus || c.focus, mark: violation && drawable ? '#079455' : '', tag: violation && drawable ? '应为' : '' });
+  mount($('specFrame'), e ? e.html : s.html, e ? e.scroll : s.scroll, { dots: true, focus: c.specFocus || c.focus, mark: violation && drawable ? '#079455' : '', tag: violation && drawable ? '应为' : '' });
   $('devFrame').classList.toggle('bad', violation);
-  $('devVerdict').innerHTML = violation ? '<span class="bad">✗ ' + c.rule + '</span>' + (devMarked ? '' : '（出错的元素在这一步已经不在页面上）')
+  $('devVerdict').innerHTML = violation ? '<span class="bad">✗ ' + c.rule + '</span>' + (devMarked ? '' : '（出错的元素在这一步已经不在页面上：虚线框是它上一步的位置）')
     + (s.findings.length ? '<br>浏览器层同时记下：' + s.findings.map((f) => f.replace(/</g, '&lt;')).join('；') : '') : '';
   $('specVerdict').innerHTML = !violation ? (e ? '这一步右栏用的是规格的结果' : '')
     : drawable ? '<span class="good">✓ 规格应为</span>' + (e ? '（真实页面按规格的事件串 / 记录形状捕获）' : '（三点组件替换了圈，其余照 dev）')

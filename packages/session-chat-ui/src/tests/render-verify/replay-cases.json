@@ -87,7 +87,21 @@
       "[data-item-id*='tool:t2']"
     ],
     "status": "规格 §五 已列",
-    "note": "右栏画不出来：现在没有组件能把审批请求画成一条独立的消息。按规格，第 3 步应该是这一段闭合，审批请求作为一条消息画在它下面，后来的输出另起一段。"
+    "note": "左栏把运行轨迹展开了：权限请求是过程里的一步（框红）。右栏第 3 步用 dev 里已经是独立消息的计划审批组件来画（planConversationSegments，真实页面捕获）：审批请求单独成一条消息，上面那一段到此闭合。内容是计划而不是 Bash 权限，借的是它的画法。",
+    "openTraces": true,
+    "expect": {
+      "3": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true
+        }
+      }
+    },
+    "specFocus": [
+      "[data-item-id*='t2']"
+    ]
   },
   {
     "name": "审批回复不画",
@@ -100,7 +114,32 @@
       "[data-item-id*='tool:t2']"
     ],
     "status": "规格 §五 已列",
-    "note": "右栏画不出来：现在没有组件画审批回复。按规格，第 4 步应该在审批请求下面多出一条我的消息（如「允许」）。"
+    "note": "左栏：点了允许以后，过程里那一步只是变成完成，对话里没有我的回答。右栏：审批请求用计划审批的独立消息组件画；第 4 步我的回答用我的消息组件画成一条消息（「批准这个计划」），都是真实页面捕获。",
+    "openTraces": true,
+    "expect": {
+      "3": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true
+        }
+      },
+      "4": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true,
+          "approvalReplyAsMessage": true
+        }
+      }
+    },
+    "specFocus": [
+      "[data-item-id*='t2']",
+      "[data-item-id*='q1']",
+      "[data-rv-id='q1']"
+    ]
   },
   {
     "name": "「已在群里回复」让段落重开",
@@ -113,7 +152,8 @@
       "[data-item-id*='tool:s1']"
     ],
     "status": "规格 §五 已列",
-    "note": "右栏画不出来：现在发群是一次工具调用，画在过程里。按规格，第 2 步发群那一刻这一段闭合，发出的消息作为一条消息画在下面；第 4 步发送完成时，只有这条消息的状态变，上面那一段不变。"
+    "note": "右栏画不出来：dev 里发群是过程里的一次工具调用，没有把它画成独立消息的组件。按规格，第 2 步（N）发群那一刻上面那一段闭合，发出的这条作为一条独立消息画在下面，后来的输出另起一段；第 4 步（D）发送完成，只有这条消息的状态变，上面那一段不变。左栏把轨迹展开了，能看到它在过程里。",
+    "openTraces": true
   },
   {
     "name": "等待接收画成圈",

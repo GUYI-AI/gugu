@@ -10,12 +10,13 @@
  * The state layer judges order, inserts and hand-over over every interleaving; this one measures what only pixels show.
  * Output: .report/display-browser.json. Report-only until the unified fix.
  */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { batch } from 'solid-js';
 import { applyTranscriptSnapshot, planHistorySync } from '../../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
 import type { TranscriptTurn } from '@session-chat/model';
+import { zhCNMessages } from '../../../../../apps/desktop/src/session/renderer/localization/messages';
 import { runScenario, type Scenario, type Step } from './driver';
 import { FAMILIES, interleavings, World, type Letter, type Variant } from './exhaustive-world';
 
@@ -124,26 +125,47 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
  */
 /** A case: its string in one family and record shape; `expect` gives, for a step whose spec result dev does not draw,
  * the string and record shape whose page dev draws as the spec owes it (the builder shows that page beside dev's). */
-type ReplayCase = { name: string; family: string; variant: number; string: string; expect?: Record<string, { string?: string; variant?: number }> };
+type Shape = { family: string; variant: number | Variant; string: string; openTraces?: boolean };
+type ReplayCase = Shape & { name: string; expect?: Record<string, Partial<Shape>> };
+/** The desktop's Chinese strings: the replay shows the page as the person sees it. */
+const zh = (key: string, values: Record<string, string | number> = {}) => {
+  const template = (zhCNMessages as Record<string, string>)[key];
+  if (!template) throw new Error(`replay: no zh-CN string for ${key}`);
+  return template.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (_m, name: string) => String(values[name] ?? ''));
+};
 type Painted = { letter: string; html: string; scroll: number; findings: Finding[] };
 
 /** Plays one string in the real page and keeps the page as painted at the end of every step. */
-async function capture(familyName: string, variantIndex: number, string: string): Promise<Painted[]> {
+async function capture({ family: familyName, variant: chosen, string, openTraces }: Shape): Promise<Painted[]> {
   const family = FAMILIES.find((f) => f.name === familyName);
   if (!family) throw new Error(`replay: no family ${familyName}`);
-  const variant = family.variants[variantIndex];
-  if (!variant) throw new Error(`replay: ${familyName} has no variant ${variantIndex}`);
+  const variant = typeof chosen === 'number' ? family.variants[chosen] : chosen;
+  if (!variant) throw new Error(`replay: ${familyName} has no variant ${String(chosen)}`);
   const world = new World(variant);
   await world.start();
   const findings: Finding[] = [];
   const path = string.split(' ').filter(Boolean) as Letter[];
   const { scenario, watch } = scenarioOf(family, path, variant, world, findings);
+  scenario.translator = zh;
+  // The page reads the clock for a running turn's time: it is the event string's clock, a second an event.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(world.clock + 800);
+  for (const step of scenario.steps) {
+    const apply = step.apply;
+    step.apply = (m) => { apply(m); vi.setSystemTime(world.clock + 800); };
+  }
+  const opened = new Set<string>();
   const steps: Painted[] = [];
   let last: Omit<Painted, 'findings'> | undefined;
   let at = -1;
   const close = () => { if (last) steps.push({ ...last, findings: findings.filter((f) => f.step === at) }); };
   await runScenario(scenario, '.report/shots-replay', (host, step, frame, state) => {
     watch(host, step, frame, state);
+    // The trace drawn open, as a reader who opened it sees it (what it holds is the point of the case).
+    if (openTraces) for (const row of host.querySelectorAll<HTMLElement>('[data-conversation-process][aria-expanded="false"]')) {
+      const id = row.dataset.conversationProcess!;
+      if (!opened.has(id)) { opened.add(id); row.click(); }
+    }
     const index = step ? scenario.steps.indexOf(step) : -1;
     if (index !== at) close();
     at = index;
@@ -151,6 +173,7 @@ async function capture(familyName: string, variantIndex: number, string: string)
     last = { letter: step?.note ?? 'mount', html: host.outerHTML, scroll: scroller?.scrollTop ?? 0 };
   });
   close();
+  vi.useRealTimers();
   world.timeline.dispose();
   return steps;
 }
@@ -178,10 +201,10 @@ it.runIf(import.meta.env.VITE_RV_REPLAY)('replay capture: each case\'s string, t
   const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
   const out: unknown[] = [];
   for (const c of cases) {
-    const dev = await capture(c.family, c.variant, c.string);
+    const dev = await capture(c);
     const expected: Record<string, Painted> = {};
     for (const [step, e] of Object.entries(c.expect ?? {})) {
-      const painted = await capture(c.family, e.variant ?? c.variant, e.string ?? c.string);
+      const painted = await capture({ ...c, ...e });
       expected[step] = painted.at(-1)!;
     }
     out.push({ ...c, steps: dev, expected });
