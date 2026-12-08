@@ -654,7 +654,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       const committed = await chatService.setChatPinned(chatId, userId, pinned)
       setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
     } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: previousPinned, settings_version: previousVersion } : c))
+      // Undone only while the row still holds this write: a newer row (another device) has the last word.
+      setChats((prev) => prev.map((c) => c.id === chatId && c.settings_version === previousVersion + 1 ? { ...c, is_pinned: previousPinned, settings_version: previousVersion } : c))
       throw err
     }
   }, [chatsRef, setChats, userId])
@@ -696,7 +697,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       const committed = await chatService.setChatNotificationLevel(chatId, userId, level)
       setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
     } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId
+      setChats((prev) => prev.map((c) => c.id === chatId && c.settings_version === previousVersion + 1
         ? { ...c, notification_level: previousLevel, is_muted: previousMuted, settings_version: previousVersion }
         : c))
       throw err
