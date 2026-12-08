@@ -45,3 +45,18 @@ it('holds a creation turn that arrives after the stop pressed on it', () => {
   // A message sent after the stop still starts the session.
   expect(step(stopped, { k: 'deliver', seq: 1 as Seq }, pending([1]), { next })[0]).toMatchObject({ kind: 'starting' })
 })
+
+it('a stop still settling keeps a delivery for its held rows; a start lets the stop go once it has stopped', () => {
+  const q = pending([5, 10])
+  // A first message stopped while its session starts: the stop holds every row so far.
+  const [starting] = step(hydrateLife({ archived: false, hold: null }), { k: 'deliver', seq: 5 as Seq }, q, { next })
+  const [stopping] = step(starting, { k: 'interrupt', reason: 'user-stop' }, q, { next })
+  expect(stopping).toMatchObject({ kind: 'stopping', destination: { kind: 'held', hold: { reason: 'user-stop', barrier: 10 } } })
+
+  expect(step(stopping, { k: 'deliver', seq: 5 as Seq }, q, { next })[0]).toBe(stopping)
+  const [restart] = step(stopping, { k: 'start', origin: 'user-open' }, q, { next })
+  expect(restart).toMatchObject({ kind: 'stopping', destination: { kind: 'rest', wakeAfter: true } })
+  const [after, effects] = step(restart, { k: 'settled', gen: next }, q, { next })
+  expect(after.kind).toBe('starting')
+  expect(effects).toContainEqual({ e: 'write-hold', hold: null })
+})

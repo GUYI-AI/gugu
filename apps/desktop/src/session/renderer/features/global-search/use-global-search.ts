@@ -20,7 +20,7 @@ import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
-import { subscribeStarChange } from '@/lib/messages/messageStar'
+import { subscribeStarChange, watchMessageStars } from '@/lib/messages/messageStar'
 
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
@@ -66,6 +66,7 @@ const messageSearch = replica({
   },
   fresh: 5_000,
   keep: 30_000,
+  watch: watchMessageStars(() => { void messageSearch.refresh() }),
 })
 
 // A star set or removed changes what a search for stars finds, and every row's starred.

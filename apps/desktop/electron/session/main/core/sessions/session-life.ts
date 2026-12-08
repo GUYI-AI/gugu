@@ -613,7 +613,9 @@ export class SessionLife {
     if (!store.reviseQueued(sessionId, revision)) return false;
     const entry = this.entry(sessionId);
     const before = entry.version;
-    if (revision.kind === 'insert' || entry.life.kind === 'ready') this.send(sessionId, { k: 'deliver', seq: rows[0]!.seq });
+    // While a stop is still settling a delivery is kept, not sent: insert asks it to start again once stopped instead.
+    if (revision.kind === 'insert' && entry.life.kind === 'stopping') this.send(sessionId, { k: 'start', origin: 'user-open' });
+    else if (revision.kind === 'insert' || entry.life.kind === 'ready') this.send(sessionId, { k: 'deliver', seq: rows[0]!.seq });
     if (entry.version === before) this.publish(sessionId, entry);
     return true;
   }

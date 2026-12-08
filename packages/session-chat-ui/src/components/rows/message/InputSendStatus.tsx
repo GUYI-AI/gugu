@@ -9,8 +9,13 @@ import { inputSendLook } from '@session-chat/state/pending-prompt';
 export const INPUT_SEND_FAILURE_HEIGHT = 22;
 export const inputSendStatusHeight = (item: ChatMessage): number => item.publicationFailed || inputSendLook(item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
-/** Three looks (`inputSendLook`): sending is a ring beside the unchanged bubble, its reason in the tooltip; delivered
- * draws nothing; failed adds one measured line with its resend. */
+/** The three dots, and where on the sending ring (r 5.5 around 7.5, 7.5) each one starts as the ring unfolds into them. */
+const RECEIVE_UNFOLD_MS = 320;
+const RECEIVE_DOTS = [{ x: 3, fromX: -1, fromY: 0 }, { x: 7.5, fromX: 0, fromY: -5.5 }, { x: 12, fromX: 1, fromY: 0 }];
+
+/** The looks of a message's delivery (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二): on its way to
+ * the host a ring beside the unchanged bubble, its reason in the tooltip; the host has it and the agent has not taken it
+ * in (`receiving`) three dots, which the ring unfolds into; delivered nothing; failed one measured line with its resend. */
 export function InputSendStatus(props: { item: ChatMessage; right: number; top: number }) {
   const t = useChatTranslator();
   const commands = useCommands();
@@ -29,12 +34,20 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
     if (cleanup) onCleanup(cleanup);
   });
   return <>
-    <Show when={inputSendLook(status()) === 'sending'}>
+    <Show when={inputSendLook(status()) === 'sending' && status()?.state !== 'receiving'}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" class="gg-ring-march" role="img"
         aria-label={t('transcript.sending')} data-send-state={status()?.state}
         style={{ position: 'absolute', right: `${props.right}px`, top: `${props.top}px`, opacity: .56, color: vars.fgMuted }}>
         <title>{status()?.reason ? `${t('transcript.sending')}: ${status()?.reason}` : t('transcript.sending')}</title>
         <circle cx="7.5" cy="7.5" r="5.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 3.2" stroke-linecap="round" />
+      </svg>
+    </Show>
+    <Show when={status()?.state === 'receiving'}>
+      <svg width="15" height="15" viewBox="0 0 15 15" role="img" aria-label={t('transcript.waitingToReceive')}
+        data-send-state="receiving" style={{ position: 'absolute', right: `${props.right}px`, top: `${props.top}px`, opacity: .56, color: vars.fgMuted }}>
+        <circle cx="7.5" cy="7.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 3.2" stroke-linecap="round" class="gg-receive-ring" />
+        {RECEIVE_DOTS.map((dot, index) => <circle cx={dot.x} cy="7.5" r="1.3" fill="currentColor" class="gg-receive-dot"
+          style={{ '--gg-unfold-x': `${dot.fromX}px`, '--gg-unfold-y': `${dot.fromY}px`, 'animation-delay': `0ms, ${RECEIVE_UNFOLD_MS + index * 140}ms` }} />)}
       </svg>
     </Show>
     <Show when={ended()}>

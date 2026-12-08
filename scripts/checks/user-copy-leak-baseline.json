@@ -62,12 +62,12 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages.ts",
-    "count": 8
+    "count": 6
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "packages/session-chat-ui/src/localization.tsx",
-    "count": 4
+    "count": 3
   },
   {
     "rule": "copy-leaks-raw-error-field",

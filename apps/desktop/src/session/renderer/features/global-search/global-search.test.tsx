@@ -30,6 +30,11 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
+const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
+vi.mock('@/lib/realtimeChannel', () => ({
+  subscribePrivateUserEventBus: starBus,
+  unsubscribePrivateUserEventBus: vi.fn(),
+}))
 vi.mock('@/lib/guguLinks', () => ({
   followLink: (target: unknown) => { remote.opened.push(target); return true },
   openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
@@ -88,6 +93,7 @@ beforeEach(() => {
   closed = 0
   remote.turns.mockReset().mockResolvedValue([turn])
   remote.indexStatus.mockReset().mockResolvedValue({ state: 'ready' })
+  starBus.mockClear()
   focusManager.setFocused(true)
   onlineManager.setOnline(true)
   remote.messages.mockReset().mockResolvedValue({ data: rows, error: null })
@@ -285,6 +291,23 @@ describe('global search panel', () => {
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('小林')
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
+  })
+
+  it('refreshes an open starred search on another device’s change and after reconnecting', async () => {
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] }))
+    await render('')
+    const bus = starBus.mock.calls.find(([owner, event]) => owner === 'me-1' && event === 'star_changed')!
+    expect(options()).toHaveLength(0)
+    await act(async () => bus[3]?.onSubscribed?.())
+    remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }], error: null })
+    await act(async () => bus[2]({}))
+    await settle()
+    expect(options()).toHaveLength(1)
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => bus[3]?.onSubscribed?.())
+    await settle()
+    expect(options()).toHaveLength(0)
   })
 
   it('a filter with no words that finds nothing says so: no stars yet, or nothing matching; ❌ "type words"', async () => {
