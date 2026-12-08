@@ -15,9 +15,13 @@ const entries: ReadEntry[] = []
 
 /** A signal that carries `reader` and follows `signal` (when given). Pass it to the read's `.abortSignal()`. */
 export function readerSignal(reader: string, signal?: AbortSignal): AbortSignal {
-  const tagged = signal ? AbortSignal.any([signal]) : new AbortController().signal
-  readers.set(tagged, reader)
-  return tagged
+  // A signal of its own (the label must not land on the caller's signal, which other reads share) that follows `signal`.
+  // Not AbortSignal.any: Android WebView before 116 has none.
+  const controller = new AbortController()
+  if (signal?.aborted) controller.abort(signal.reason)
+  else signal?.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  readers.set(controller.signal, reader)
+  return controller.signal
 }
 
 function target(url: string): string {
@@ -41,4 +45,5 @@ export function readLedger(): readonly ReadEntry[] {
 }
 
 // The product-side dump: a test rig reads it over CDP.
-;(globalThis as { __guguReadLedger?: () => readonly ReadEntry[] }).__guguReadLedger = readLedger
+const dumpHost = globalThis as { __guguReadLedger?: () => readonly ReadEntry[] }
+dumpHost.__guguReadLedger = readLedger

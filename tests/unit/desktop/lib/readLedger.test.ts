@@ -20,4 +20,12 @@ describe('read ledger', () => {
     parent.abort()
     expect(tagged.aborted).toBe(true)
   })
+
+  it('labels a signal of its own, never the one it follows (other reads share that one)', () => {
+    const parent = new AbortController()
+    const tagged = readerSignal('presence', parent.signal)
+    expect(tagged).not.toBe(parent.signal)
+    noteRead('https://db.example/rest/v1/rpc/get_agent_presence_batch', 'POST', parent.signal)
+    expect(readLedger().at(-1)?.reader).toBe('unlabeled')
+  })
 })
