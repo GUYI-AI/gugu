@@ -1,10 +1,12 @@
 // @@@connection-owner — the one owner of "is this process connected" in the renderer (sync refactor SPEC §2.2).
 //
 // Responsibility: link (does this process have a network: OS online/offline, the realtime socket open/closed, a heartbeat
-// that went unanswered), and each realtime topic's join state. It is the only module on the sync path that listens to
-// those raw signals; everyone else asks it (`linkUp()`, `channelState()`) or subscribes to its events (`onLink`,
-// `onChannel`). The channel registry reports each join answer here (`noteChannel`); Phoenix's own rejoin timer and join
-// timeout are the one channel clock.
+// that went unanswered), and each realtime topic's join state. It knows no client, window or platform: the connection
+// side (`connectionSignals.ts`, the one place that listens to those raw signals) feeds them in (`noteOs`, `noteSocket`,
+// `noteHeartbeat`, `noteForeground`) and binds the probe (`bindProbe`); everyone else asks the owner (`linkUp()`,
+// `channelState()`) or subscribes to its events (`onLink`, `onChannel`). The channel registry reports each join answer
+// here (`noteChannel`); Phoenix's own rejoin timer and join timeout are the one channel clock. So the owner and the read
+// clocks built on it load anywhere, with no renderer client behind them.
 //
 // States: link `up` | `down`.
 //   down = the OS says offline, or the socket closed / a heartbeat timed out, and neither `online` nor the socket opening
@@ -19,17 +21,14 @@
 //
 // Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall.
 //
-// What it does on a signal: `online` or app foreground → probe the socket now instead of at its next backoff tick
-// (an open socket gets a heartbeat, so a dead one is found at once; a closed one reconnects at once, unless the token it
-// would join with has expired — then the refreshed token's push opens it, @@@realtime-fresh-token).
+// What it does on a signal: `online` or app foreground → run the bound probe now instead of waiting for the socket's next
+// backoff tick (connectionSignals: an open socket gets a heartbeat, so a dead one is found at once; a closed one reconnects
+// at once, unless the token it would join with has expired — then the refreshed token's push opens it, @@@realtime-fresh-token).
 //
 // Not its job: reading data, deciding what is viewed or which cells a channel feeds, choosing which topics exist,
 // refreshing the token (the session coordinator), retrying failed reads (the fetch layer's clocks). An HTTP read failing
 // while the link is up is a read failure, not link-down.
-import { dataClient } from '../supabase'
-import { platform } from '../../platform'
 import { rendererLogger } from '../log'
-import { restartRealtimeSocket, realtimeTokenExpired } from '../account/realtimeSessionManager'
 
 const log = rendererLogger('connection/owner')
 
@@ -40,56 +39,58 @@ type ChannelListener = (topic: string, state: ChannelState) => void
 const channels = new Map<string, ChannelState>()
 const channelListeners = new Set<ChannelListener>()
 
+let osOnline = true
 let socketDown = false
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
-let installed = false
+let probe: () => void = () => {}
 
 function settle(): void {
-  const next: Link = typeof navigator !== 'undefined' && navigator.onLine === false ? 'down' : socketDown ? 'down' : 'up'
+  const next: Link = !osOnline || socketDown ? 'down' : 'up'
   if (next === link) return
   link = next
   log.info({ link }, 'link changed')
   listeners.forEach((listener) => listener(link))
 }
 
-/** Probe the socket now: a heartbeat over an open one (finds a dead link at once), a reconnect of a closed one. */
-function probe(): void {
-  const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0) return // nothing subscribed (signed out): nothing to bring back
-  if (realtime.isConnected()) { void realtime.sendHeartbeat(); return }
-  if (realtime.isConnecting() || realtimeTokenExpired()) return
-  restartRealtimeSocket()
+/** The connection side binds the socket probe (heartbeat over an open socket, reconnect of a closed one). */
+export function bindProbe(next: () => void): void {
+  probe = next
 }
 
-function install(): void {
-  if (installed || typeof window === 'undefined') return
-  installed = true
-  link = navigator.onLine === false ? 'down' : 'up'
-  window.addEventListener('online', () => { socketDown = false; settle(); probe() })
-  window.addEventListener('offline', settle)
-  platform.subscribeAppForeground(probe, (error) => log.error({ error }, 'app foreground subscription failed'))
-  const callbacks = dataClient.realtime.stateChangeCallbacks
-  callbacks.open.push(['gugu-connection-owner', () => { socketDown = false; settle() }])
-  callbacks.close.push(['gugu-connection-owner', () => {
-    socketDown = true
-    for (const [topic, state] of channels) if (state === 'stood') noteChannel(topic, 'fell')
-    settle()
-  }])
-  dataClient.realtime.onHeartbeat((status) => {
-    if (status === 'timeout' || status === 'disconnected') { socketDown = true; settle() }
-  })
+/** The OS network state: its first reading at install, then each `online` / `offline`. `online` also probes the socket. */
+export function noteOs(online: boolean, { initial = false } = {}): void {
+  osOnline = online
+  if (online && !initial) socketDown = false
+  settle()
+  if (online && !initial) probe()
+}
+
+/** The app came to the foreground: probe the socket now. */
+export function noteForeground(): void {
+  probe()
+}
+
+/** The realtime socket opened or closed; a close fells every channel that stood on it. */
+export function noteSocket(state: 'open' | 'close'): void {
+  if (state === 'open') { socketDown = false; settle(); return }
+  socketDown = true
+  for (const [topic, channel] of channels) if (channel === 'stood') noteChannel(topic, 'fell')
+  settle()
+}
+
+/** A heartbeat answer; an unanswered one (or a disconnected socket) means the link is down. */
+export function noteHeartbeat(status: string): void {
+  if (status === 'timeout' || status === 'disconnected') { socketDown = true; settle() }
 }
 
 /** The owner's link fact. */
 export function linkUp(): boolean {
-  install()
   return link === 'up'
 }
 
 /** Called with the new link state on each change. */
 export function onLink(listener: LinkListener): () => void {
-  install()
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
@@ -115,6 +116,7 @@ export function _resetConnectionOwnerForTesting(): void {
   listeners.clear()
   channels.clear()
   channelListeners.clear()
+  osOnline = true
   socketDown = false
-  link = 'up' // the raw-signal hooks stay installed: they are once per process
+  link = 'up' // the bound probe stays: the connection side binds it once per document
 }
