@@ -904,7 +904,6 @@ export default {
     },
     "retracted": "Message retracted",
     "unreadable": "Message can't be shown",
-    "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
       "archived": "Recipient is archived. Not delivered.",

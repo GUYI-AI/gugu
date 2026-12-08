@@ -26,20 +26,6 @@
 }
 
 /* ── toolbar: underline tabs · search · one quiet button ─────────────────── */
-.xp-toolbar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--xp-hairline);
-}
-.xp-segment {
-  display: flex;
-  align-items: stretch;
-  gap: 20px;
-  margin-bottom: -1px;
-}
 .xp-segment-btn {
   display: inline-flex;
   align-items: center;
@@ -69,61 +55,8 @@
   outline-offset: -1px;
   border-radius: var(--radius-control, 8px);
 }
-.xp-segment-count {
-  color: var(--foreground-passive);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-.xp-toolbar-end {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 220px;
-  justify-content: flex-end;
-  padding-bottom: 6px;
-}
-.xp-search-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 1 240px;
-}
-.xp-search-wrap > svg {
-  position: absolute;
-  left: 9px;
-  color: var(--foreground-passive);
-  pointer-events: none;
-}
-.xp-search {
-  width: 100%;
-  height: 32px;
-  border: 1px solid var(--xp-hairline);
-  border-radius: var(--xp-radius);
-  background: transparent;
-  color: var(--foreground);
-  padding: 0 10px 0 28px;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  outline: none;
-  transition: border-color var(--xp-fast);
-}
-.xp-search::placeholder {
-  color: var(--foreground-muted);
-}
-.xp-search:hover {
-  border-color: var(--border-1);
-}
-.xp-search:focus-visible:not([data-pointer-focus]) {
-  border-color: var(--border-primary);
-}
 
 /* ── panels and groups: space does the grouping, not rules ───────────────── */
-.xp-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  min-width: 0;
-}
 .xp-group {
   display: flex;
   flex-direction: column;
@@ -138,10 +71,6 @@
   margin: 0 0 4px;
   color: var(--foreground-muted);
   font-size: var(--font-size-sm);
-}
-.xp-group-count {
-  color: var(--foreground-passive);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── the glyph: an icon tile like 智能体's, or the App's icon. The detail dialog is portaled outside .xp: no --xp-* here. */
@@ -240,38 +169,6 @@
   flex: 1;
   min-width: 0;
 }
-.xp-name {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  color: var(--foreground);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-}
-.xp-name > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.xp-name.is-deprecated > span:first-child {
-  color: var(--foreground-muted);
-  text-decoration: line-through;
-}
-.xp-version {
-  flex: 0 0 auto;
-  color: var(--foreground-passive);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-}
-.xp-desc {
-  color: var(--foreground-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .xp-desc.is-empty {
   color: var(--foreground-passive);
 }
@@ -314,40 +211,6 @@
   text-align: right;
   white-space: nowrap;
 }
-/* The one long word on the right (需要更新咕咕 ≥ x.y.z) may take two lines, not ten. */
-.xp-state.is-long {
-  max-width: 9em;
-  white-space: normal;
-  line-height: 1.4;
-}
-.xp-card-action {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-}
-.xp-card.is-incompatible {
-  opacity: 0.55;
-}
-.xp-card.is-incompatible:hover {
-  background-image: none;
-}
-
-/* 翻页那一行:已显示多少 + 一个安静的按钮;取下一页时换成两张骨架卡。 */
-.xp-more {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 0;
-}
-.xp-more > .xp-card-grid {
-  width: 100%;
-}
-.xp-more-count {
-  color: var(--foreground-passive);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
 
 .xp-row-details {
   margin-top: 2px;
@@ -387,45 +250,6 @@
 }
 
 /* ── sentences: empty state, alerts, notes ───────────────────────────────── */
-.xp-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 28px 0 8px;
-}
-.xp-empty-title {
-  margin: 0;
-  color: var(--foreground-muted);
-  font-size: var(--font-size-sm);
-}
-.xp-empty-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.xp-alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--foreground-destructive);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-}
-.xp-alert > button {
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-.xp-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  color: var(--foreground-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-}
 .xp-note-list {
   margin: 0;
   padding: 0;

@@ -19,9 +19,4 @@
 @keyframes gg-phone-room-sheet-in { from { translate: 0 16px; } to { translate: 0 0; } }
 @keyframes gg-phone-room-sheet-out { from { translate: 0 0; } to { translate: 0 16px; } }
 
-.gg-phone-room-model { margin-left: auto; min-width: 0; flex: 0 1 auto; }
-.gg-phone-room-model [data-slot="composer-model"] > button { max-width: 100%; min-width: 0; }
-
-.gg-phone-existing-model { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px; }
-
 .gg-phone-existing-readonly { color: var(--text-secondary); }
