@@ -195,3 +195,37 @@ describe('a long record on each live update', () => {
     } finally { restore.mockRestore(); timeline.dispose(); }
   });
 });
+
+// An agent that gets several prompts while it is writing records them as one message, in a turn of its own; its
+// runtime had each of them in the turn that ran.
+describe('prompts the agent took together', () => {
+  const text = (words: string) => [{ type: 'text' as const, text: words }];
+  const said = (id: string, words: string, blocks = text(words)) =>
+    ({ kind: 'message', id, seq: 0, role: 'user', text: blocks.map(block => block.text).join('\n'), content: blocks });
+  const sentAs = (id: string, words: string) => ({ ...said(id, words), _meta: nativePromptMeta(text(words)) });
+  const answer = (id: string, words: string) => ({ kind: 'message', id, seq: 1, role: 'assistant', text: words });
+  const runtime = { id: 'S:turn:1', seq: 1, initiator: 'user', referenceId: 'source:x', startedAt: 1000,
+    items: [sentAs('m0', 'write thirty lines'), answer('S:turn:1:a0', 'Half an '), sentAs('m1', 'only say a'), sentAs('m2', 'only say b'), answer('S:turn:1:a1', 'a b')] } as unknown as TranscriptTurn;
+  const record = [
+    { id: 'rec-1', seq: 1, initiator: 'user', startedAt: 1000, items: [said('r1', 'write thirty lines'), answer('ra0', 'Half an answer.')] },
+    { id: 'rec-2', seq: 2, initiator: 'user', startedAt: 2000,
+      // As Claude writes it: each prompt but the last ends with a line break of its own.
+      items: [said('r2', '', [...text('only say a\n'), ...text('only say b')]), answer('ra1', 'a b')] },
+  ] as unknown as TranscriptTurn[];
+
+  it('read as the prompts sent, in the turn they were sent into; as recorded until their receipts are known', () => {
+    const prompts = new HostPrompts();
+    expect(prompts.restore(record).map(turn => turn.id)).toEqual(['rec-1', 'rec-2']);
+    prompts.learn(runtime);
+    const restored = prompts.restore(record);
+    expect(restored.map(turn => turn.id)).toEqual(['S:turn:1']);
+    expect(users(restored).map(one => one.text)).toEqual(['write thirty lines', 'only say a', 'only say b']);
+    expect(new Set(restored[0]!.items.map(item => item.id)).size).toBe(restored[0]!.items.length);
+  });
+
+  it('a message whose blocks have no receipts of their own stays one message', () => {
+    const prompts = new HostPrompts();
+    prompts.learn({ ...runtime, items: runtime.items.filter(item => item.id !== 'm2') } as TranscriptTurn);
+    expect(users(prompts.restore(record)).map(one => one.text)).toEqual(['write thirty lines', 'only say a\n\nonly say b']);
+  });
+});
