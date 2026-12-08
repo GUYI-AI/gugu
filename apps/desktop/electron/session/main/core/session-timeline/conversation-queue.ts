@@ -4,8 +4,10 @@ import type { SessionpageQueueAction } from '@gugu/session-core/session-record/c
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
+import { waitingMessage } from '@shared/core/sessions/session-life';
 
-/** The person's waiting messages the host holds: changed in place; send now inserts one (it goes next). */
+/** The person's waiting messages the host holds (`waitingMessage`): changed in place; send now inserts one (it goes next;
+ * one the person's stop held lets the stop go: session-life starts for it). */
 async function changeHostQueue(sessionId: string, action: SessionpageQueueAction, hosted: ReadonlyMap<string, string>): Promise<boolean> {
   const life = sessionLife();
   if (action.kind === 'reorder') return life.reviseQueued(sessionId, { kind: 'order', messageIds: action.ids });
@@ -49,7 +51,8 @@ export async function changeConversationQueue(sessionId: string, action: Session
 
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
-  const hosted = new Map(sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued').map(item => [item.messageId, item.text]));
+  const view = sessionLife().read(sessionId);
+  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item, view.hold)).map(item => [item.messageId, item.text]));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');

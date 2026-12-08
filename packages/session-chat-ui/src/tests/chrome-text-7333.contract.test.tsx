@@ -20,7 +20,6 @@ import { makeContractCtx, renderAndMeasureUnit } from './contract'
 
 
 const COMPACT = { size: 14, leading: 20 } as const
-const CAPTION = { size: 12, leading: 18 } as const
 // 代码档是等宽那一面自己的档。写成具名常量:视觉守卫按源码文本数旧字阶的字面量。
 const CODE = { size: 13, leading: 20 } as const
 const px = (value: string) => Number.parseFloat(value) || 0
@@ -49,14 +48,13 @@ const outcome = (detail?: string): TurnOutcomeItem => ({
   prompt: '把这段东西读一遍',
 })
 const cancelled: TurnOutcomeItem = { kind: 'turn-outcome', turnId: TURN, id: `${TURN}:cancelled`, outcome: { kind: 'cancelled', reason: 'cancelled' }, prompt: '再来一次' }
-const actions = { onRestorePrompt: () => {}, onContinueTurn: () => {} }
+const actions = { onRestorePrompt: () => {} }
 const open = (width = 640) => makeContractCtx({ width, isCollapsed: (id) => id === turnOutcomeDetailId(TURN) })
 
 describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
   it.each([
     { label: 'failed, with a detail to open', item: outcome('exit code=1'), slots: ['turn-outcome-badge'] },
-    { label: 'stopped, with continue and discard', item: cancelled, slots: ['turn-outcome-badge', 'turn-outcome-continue', 'turn-outcome-discard'] },
-  ])('$label: the failure text uses compact type and the stopped badge keeps its caption tier', async ({ item, slots }) => {
+  ])('$label: the failure text uses compact type', async ({ item, slots }) => {
     const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, item, makeContractCtx({ width: 640 }), (host) => {
       const lane = host.querySelector<HTMLElement>('[data-slot="turn-outcome-lane"]')
       const read: Record<string, number> = { lane: lane ? 1 : 0 }
@@ -73,13 +71,32 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     expect(reading.dom).toBe(reading.computed)
     expect(read.laneHeight).toBe(ROW_H)
     expectTier(read, 'lane', COMPACT)
-    expectTier(read, 'turn-outcome-badge', item === cancelled ? CAPTION : COMPACT)
-    expect(read['turn-outcome-badge:height'], 'badge height').toBe(item === cancelled ? 24 : 20)
+    expectTier(read, 'turn-outcome-badge', COMPACT)
+    expect(read['turn-outcome-badge:height'], 'badge height').toBe(20)
     for (const slot of slots.filter((s) => s !== 'turn-outcome-badge')) {
       expectTier(read, slot, COMPACT)
       expect(read[`${slot}:height`], `${slot} is no longer 28 high`).toBe(28)
     }
     expect(reading.spill).toBeLessThanOrEqual(0.5)
+  })
+
+  it('stopped: one line, 「你已停止」, in chrome type over its hairline, with no actions (spec agent-dm-rendering §二, #224)', async () => {
+    const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, cancelled, makeContractCtx({ width: 640 }), (host) => {
+      const row = host.querySelector<HTMLElement>('[data-slot="turn-outcome"]')
+      const line = host.querySelector<HTMLElement>('[data-slot="turn-outcome-stopped"]')
+      const read: Record<string, number> = { line: line ? 1 : 0, buttons: host.querySelectorAll('button').length, badge: host.querySelectorAll('[data-slot="turn-outcome-badge"]').length }
+      if (row && line) readSlot(read, 'line', line, row.getBoundingClientRect())
+      read.rule = line ? px(getComputedStyle(line).borderBottomWidth) : 0
+      return read
+    }, actions)
+    const read = reading.inspected
+    expect(read.line, 'the stopped line is not in the DOM').toBe(1)
+    expect(read.buttons, 'a stopped turn offers no action').toBe(0)
+    expect(read.badge, 'no stopped badge').toBe(0)
+    expect(read.rule, 'the hairline under the words').toBe(1)
+    expect({ size: read['line:size'], leading: read['line:leading'] }).toEqual(COMPACT)
+    expect(reading.dom).toBe(reading.computed)
+    expect(read['line:out']).toBeLessThanOrEqual(0.5)
   })
 
   // The band's height counts the source's lines (capped at 6) × DETAIL_LINE_H: one line, two, and nine (capped, scrolls).
