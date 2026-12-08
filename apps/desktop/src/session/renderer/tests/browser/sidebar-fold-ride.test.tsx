@@ -9,6 +9,8 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { followBelowRailRow, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
+import { SidebarConversationFilters } from '@renderer/features/sidebar/sidebar-conversation-filters';
+import { useSidebarFilters } from '@/lib/sidebarChatsBridge';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
@@ -133,4 +135,41 @@ it('the fold button, the 「+」 and the bell ride a fold from the first frame, 
       expect(frames.findIndex((frame) => Math.abs(frame.controls[name]!.x - before.controls[name]!.x) > 0.5), `${direction} ${name}: moves in the first frames`).toBeLessThan(3);
     }
   }
+});
+
+function FilterProbe() {
+  const filters = useSidebarFilters();
+  return <output data-testid="sidebar-filter-state">{JSON.stringify(filters)}</output>;
+}
+
+it('opens the Messages menu and restores its default label when all filters are cleared', async () => {
+  harness = createReactHarness();
+  await harness.render(<SessionLocalizationProvider><SidebarConversationFilters /><FilterProbe /></SessionLocalizationProvider>);
+  const state = () => JSON.parse(page.getByTestId('sidebar-filter-state').element().textContent!);
+  const messages = page.getByRole('button', { name: /^(Messages|消息)$/ });
+  const trigger = page.getByRole('button', { name: /^(Conversation filters|会话筛选)$/ });
+  const option = (name: RegExp) => page.getByRole('menuitemcheckbox', { name });
+  const remove = (name: string) => page.getByRole('button', { name: new RegExp(`(?:Remove|取消).*(?:${name})`) });
+  expect(state()).toEqual([]);
+  expect(page.getByRole('button').elements()).toHaveLength(1);
+  await messages.getByText(/^(Messages|消息)$/).hover();
+  await option(/@Me|@我/).click();
+  await expect.element(messages).not.toBeInTheDocument();
+  await expect.element(trigger).toBeVisible();
+  await expect.element(remove('@Me|@我')).toBeVisible();
+  await option(/Unread|未读/).click();
+  await expect.element(remove('Unread|未读')).toBeVisible();
+  await option(/Group chats|群聊/).click();
+  await option(/Agent chats|Agent 单聊/).click();
+  expect(state()).toEqual(['mentions', 'unread', 'group', 'agent']);
+  await userEvent.keyboard('{Escape}');
+  await remove('Group chats|群聊').click();
+  await remove('Agent chats|Agent 单聊').click();
+  await remove('Unread|未读').click();
+  await remove('@Me|@我').click();
+  expect(state()).toEqual([]);
+  expect(page.getByRole('button').elements()).toHaveLength(1);
+  await expect.element(messages).toBeVisible();
+  await messages.getByText(/^(Messages|消息)$/).click();
+  await expect.element(option(/Unread|未读/)).toBeVisible();
 });

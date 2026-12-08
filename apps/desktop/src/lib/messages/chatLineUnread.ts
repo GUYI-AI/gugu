@@ -52,3 +52,13 @@ export function latestLineCalls(chats: readonly ChatItem[]) {
 export function chatLineIsUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
   return calls > 0 || chatLineNews(chat, calls)
 }
+
+/** Explicit calls exclude ordinary incoming direct messages, including when rolling up a topic onto its room. */
+export function chatLinesWithExplicitCalls(chats: readonly ChatItem[]): ReadonlySet<string> {
+  const lines = new Set<string>()
+  for (const chat of chats) {
+    const line = chat.kind === 'topic' ? chat.source_chat_id : chat.id
+    if (line && !chat.hidden && chat.first_call) lines.add(line)
+  }
+  return lines
+}

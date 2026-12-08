@@ -69,7 +69,7 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
     ...mainWindowSize(display.workArea, winState),
     // @@@desktop-never-mobile (#3566): a small work area still uses the desktop shell.
     show: false,
-    // @@@822 frameless: macOS 保留原生交通灯并对齐 68px 导航栏，Windows/Linux 由 renderer 画窗口按钮。
+    // @@@822 frameless: macOS 保留原生交通灯并使用等距的左上留白，Windows/Linux 由 renderer 画窗口按钮。
     ...(isMac
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
       : { frame: false }),

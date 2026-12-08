@@ -157,6 +157,7 @@ function Chrome() {
   return (
     <div data-region="left-sidebar">
       <SidebarOneListHead />
+      <SidebarOneListTop collapsed={!state.open} onCreateAgent={() => {}} />
       <SidebarOneListFoot />
     </div>
   );
@@ -262,11 +263,11 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     // the expanded layout (the 「+」 slides by a transform of the laid-out row, which jsdom has none of).
     expect(top.style.paddingInline).toBe('12px');
     expect(top.style.gap).toBe('4px');
-    expect(q('sidebar-create-agent')!.style.opacity).toBe('1');
+    expect(q('sidebar-create-agent')!.parentElement!.style.opacity).toBe('1');
     await change(() => (state.progress = 0.5));
     expect(top.style.paddingInline).toBe('12px');
     expect(top.style.gap).toBe('4px');
-    expect(q('sidebar-create-agent')!.style.opacity).toBe('0');
+    expect(q('sidebar-create-agent')!.parentElement!.style.opacity).toBe('0');
     expect(top.className).not.toMatch(/\b(px-3|pl-5|gap-1)\b/);
     const button = q('sidebar-create-agent')!;
     expect(button.className).toMatch(/\bflex-1\b/);
@@ -282,7 +283,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
   it('collapsed (the rail): the 「+」 stays, 创建智能体 is inert (its width already 0) and leads the 「+」 menu instead', async () => {
     const create = vi.fn();
     await render(<SidebarOneListTop collapsed onCreateAgent={create} />);
-    expect(q('sidebar-create-agent')!.hasAttribute('inert')).toBe(true);
+    expect(q('sidebar-create-agent')!.closest('[inert]')).not.toBeNull();
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact']);
@@ -311,16 +312,17 @@ describe('the sidebar head', () => {
     expect(state.toggleLeft).toHaveBeenCalledTimes(1);
   });
 
-  it('open: 「«」 ends the search field\'s row, 已安排 · 会话历史 · the bell are in the foot after my avatar', async () => {
+  it('puts search before the independent create agent action, with collapse in the shared head band', async () => {
     await render(<Chrome />);
     const head = document.querySelector<HTMLElement>('[data-sidebar-head]')!;
-    // The window's drag band, as tall as the window's controls need (--sidebar-head-height); it holds no control.
-    expect(head.hasAttribute('data-sidebar-space')).toBe(true);
-    expect(head.className).toMatch(/!h-\(--sidebar-head-height\)/);
-    expect(head.children).toHaveLength(0);
-    const row = document.querySelector('[data-sidebar-rail-row]')!;
-    expect(row.contains(q('sidebar-search-trigger'))).toBe(true);
-    expect(row.contains(q('sidebar-fold'))).toBe(true);
+    const fold = q('sidebar-fold')!;
+    expect(head.contains(fold)).toBe(true);
+    expect(fold.closest('[data-sidebar-fold-position]')?.className).toContain('top-(--block-toggle-top)');
+    const actions = document.querySelector('[data-sidebar-one-list-top]')!;
+    const search = q('sidebar-search-trigger')!;
+    const create = q('sidebar-create-agent')!;
+    expect(actions.contains(search)).toBe(true);
+    expect(search.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
     const order = [foot.querySelector('[data-me-slot]')!, q('sidebar-scheduled')!, q('sidebar-session-history')!, foot.querySelector('[data-notification-slot="toggle"]')!];
     const all = [...foot.querySelectorAll('*')];
@@ -347,8 +349,7 @@ describe('the sidebar head', () => {
     state.progress = 0;
     await render(<Chrome />);
     const head = document.querySelector<HTMLElement>('[data-sidebar-head]')!;
-    expect(head.children).toHaveLength(0);
-    expect(document.querySelector('[data-sidebar-rail-row]')!.contains(q('sidebar-fold'))).toBe(true);
+    expect(head.contains(q('sidebar-fold'))).toBe(true);
     expect(q('sidebar-fold')!.closest<HTMLElement>('[data-hint]')!.dataset.hint).toBe('sidebar.expandSidebar ([Mod+Shift+S])');
     for (const testId of ['sidebar-search-trigger', 'sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;

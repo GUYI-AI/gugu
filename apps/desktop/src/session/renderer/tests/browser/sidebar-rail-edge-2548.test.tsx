@@ -1,7 +1,7 @@
 // GUYI-AI/gugu#2548: the one-list sidebar collapsed to its rail (界面减法: the window's leftmost column, no icon rail beside
 // it): the rail is painted over its whole occupied width in one colour, the reading surface starts right at its edge, and
-// that edge is the same one the expanded sidebar has. The fold button is in the row under the top band: expanded at the end of
-// the search field, on the rail on the avatars' axis, clear of the macOS traffic lights. The foot holds my avatar, 已安排, 会话历史 and the bell.
+// that edge is the same one the expanded sidebar has. The fold button is in the top band when expanded,
+// and on the avatars' axis under the macOS traffic lights when collapsed.
 import { afterEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -103,13 +103,13 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   expect(lights, 'the mac tokens must be present').toBeGreaterThan(0);
   const inset = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--desktop-surface-inset'));
   expect(inset, 'the desktop shell tokens must be present').toBeGreaterThan(0);
-  // Expanded: the fold button ends the search row (no row of its own), 12 from the list's right edge, under the top band (one surface
-  // inset down, as tall as the traffic lights need); 已安排 · 会话历史 sit 4 apart in the foot, under the list.
+  // Expanded: the fold button aligns with the other columns above the action row.
   const panel = aside.getBoundingClientRect();
   const middle = (element: HTMLElement) => element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2;
   expect(fold.getBoundingClientRect().right).toBe(panel.right - 12);
-  expect(middle(fold)).toBeCloseTo(middle(search));
-  expect(fold.getBoundingClientRect().left).toBeGreaterThanOrEqual(search.getBoundingClientRect().right);
+  const bandHeight = Number.parseFloat(getComputedStyle(fold).getPropertyValue('--block-head-band'));
+  expect(middle(fold) - panel.top).toBeCloseTo(inset + bandHeight / 2);
+  expect(fold.getBoundingClientRect().bottom).toBeLessThan(search.getBoundingClientRect().top);
   // The traffic lights end at 28 (top 14 + 14 tall, TRAFFIC_LIGHT_POSITION): the field starts just under them, ❌ under an empty strip.
   const lightsBottom = 28;
   expect(search.getBoundingClientRect().top - panel.top).toBeGreaterThanOrEqual(lightsBottom + 4);
@@ -120,10 +120,9 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   expect(document.querySelector('[data-region="sidebar-scroll"]')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.getBoundingClientRect().top);
 
   fold.click();
-  // The width lands in the frame loop; the row takes the rail's layout (the fold button alone, no search) with the rows' re-render after
-  // it (useLeftRailLayout), so the wait is for that commit, ❌ the width alone (a slow frame left the faded fold button beside search).
+  // Wait for the rail's animation to land as well as its expanded-only controls to leave.
+  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(68);
   await expect.poll(() => document.querySelector('[data-testid="sidebar-search-trigger"]'), { timeout: 3000 }).toBeNull();
-  expect(aside.getBoundingClientRect().width).toBe(68);
   // The rail: the fold button under the traffic lights, on the avatars' axis (x = 34); no search, 已安排 or 会话历史.
   const railFold = document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!;
   const box = railFold.getBoundingClientRect();

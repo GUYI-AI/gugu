@@ -1,3 +1,5 @@
+import { IconButton } from '@/components/ui/IconButton';
+import { Hint } from '@/components/ui/Tooltip';
 import { Search } from '@/lib/icons';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
@@ -15,23 +17,17 @@ function searchScope(): { chips: [{ kind: 'in'; chatId: string; contentOnly: tru
   return anchor?.kind === 'group' ? { chips: [{ kind: 'in', chatId: anchor.chatId, contentOnly: true }] } : undefined;
 }
 
-/** The search field at the top of the open sidebar (界面减法 #46): 搜索 and its shortcut in a box. */
+/** Opens the existing global search from the desktop sidebar. */
 export function SidebarSearchTrigger() {
   const { translate } = useSessionMessages();
   const hotkey = getEffectiveHotkey('app.globalSearch', useShortcutOverrides());
-  const label = translate('common.search');
+  const label = translate('sidebar.searchConversations');
   const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
   return (
-    <button
-      type="button"
-      className="window-no-drag-region flex h-8 w-full items-center gap-2 rounded-[9px] bg-background/55 px-[10px] text-sm text-foreground-tertiary-muted shadow-[inset_0_0_0_0.5px_var(--border)] hover:bg-background/80"
-      aria-label={translate('sidebar.searchConversations')}
-      data-testid="sidebar-search-trigger"
-      onClick={() => openGlobalSearch(searchScope())}
-    >
-      <Search className="size-[15px] shrink-0" />
-      <span className="truncate">{label}</span>
-      {shortcut && <span className="ml-auto shrink-0 text-xs opacity-80">{shortcut}</span>}
-    </button>
+    <Hint label={shortcut ? `${label} (${shortcut})` : label} side="bottom">
+      <IconButton aria-label={label} data-testid="sidebar-search-trigger" onClick={() => openGlobalSearch(searchScope())}>
+        <Search className="size-4" />
+      </IconButton>
+    </Hint>
   );
 }

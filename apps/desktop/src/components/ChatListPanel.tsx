@@ -17,7 +17,7 @@ import { IconButton } from './ui/IconButton'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
-import { chatLineCalls, chatLineIsUnread, latestLineCalls } from '@/lib/chatLineUnread'
+import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLineCalls } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
@@ -26,7 +26,7 @@ import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { oneListAgentRows, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
-import { installOneListNeighbour, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -43,7 +43,7 @@ import { deepActiveElement } from '@renderer/features/sidebar/session-navigation
 import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
-import { chatIsAgent } from './chat/chatList/chatListRowModel'
+import { chatIsAgent, matchesSidebarFilters } from './chat/chatList/chatListRowModel'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -154,6 +154,16 @@ export function ChatListPanel({
   const sidebarPins = useSidebarPinnedAgents()
   const freshAgents = useSidebarFreshAgents()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
+  const filters = useSidebarFilters()
+  const filtering = oneList && filters.length > 0
+  const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
+  const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
+  const matchesFilters = (chat: ChatItem) => {
+    if (!filtering) return true
+    const identity = identitiesById[chat.peer_user_id ?? '']
+    const type = chat.kind === 'group' ? 'group' : identity?.type
+    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
+  }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
@@ -228,17 +238,18 @@ export function ChatListPanel({
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)
   const normalChats = useHeldOrder(chats.filter((c) => !c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime), chatIdOf, pointer.held)
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
-  const pinnedRows = joinRows(pinnedChats, (chat) => blockKey.chat(chat.id), joinedGroups)
-  const normalLines = joinRows(normalChats, (chat) => blockKey.chat(chat.id), joinedGroups)
+  const pinnedRows = joinRows(pinnedChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
+  const normalLines = joinRows(normalChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
   // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
   // these by time, where that conversation will land, so it stays put when the conversation takes its place.
-  const normalAndFresh: SidebarLine[] = oneList && freshAgents.length > 0
+  const showFresh = matchesSidebarFilters(filters, 'agent', false, false)
+  const normalAndFresh: SidebarLine[] = oneList && showFresh && freshAgents.length > 0
     ? sidebarFreshLines(freshAgents, normalLines, ({ row }) => activityOf(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
     : normalLines
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), identitiesById) : null)
+  usePublishOneListAgentRows(oneList ? oneListAgentRows([...pinnedChats, ...normalChats], new Map([...pinOf].filter(([, pin]) => pin.home)), identitiesById) : null)
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
 
@@ -261,7 +272,6 @@ export function ChatListPanel({
 
   // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
   const latestCalls = useMemo(() => latestLineCalls(chats), [chats])
-  const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
   // A conversation in a window of its own; an agent of mine opens its task's window (only offered where windows exist).
@@ -527,7 +537,7 @@ export function ChatListPanel({
           />
         </div>
       )}
-      {!loadingChats && hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0 && (
+      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (filtering && !hasSidebarLines)) && (
         <div style={NO_RESULTS_STYLE}>
           {t('chatList.noResults')}
         </div>

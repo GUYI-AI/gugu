@@ -1,3 +1,4 @@
+import { SidebarConversationFilters } from './sidebar-conversation-filters';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
@@ -108,7 +109,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // starts (or only on release, for a drag), the progress is what is on screen.
   const listRef = useSidebarProgressFollow<HTMLDivElement>(followRail);
   const scrollRef = useSidebarProgressFollow<HTMLDivElement>(followNamesMask);
-  // The rows move with the fold, ❌ jump where the layout flips (followBelowRailRow, followListOffset).
+  // The rows move with the fold, ❌ jump where the layout flips (followListOffset).
   const belowRailRowRef = useSidebarProgressFollow<HTMLDivElement>(followBelowRailRow);
   const listOffsetRef = useSidebarProgressFollow<HTMLDivElement>(followListOffset);
 
@@ -170,6 +171,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
       <SidebarContainer ref={belowRailRowRef} className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
+          {!railed && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
               flex column the content layer is shrunk to the container's height, scrollHeight collapses with it and the

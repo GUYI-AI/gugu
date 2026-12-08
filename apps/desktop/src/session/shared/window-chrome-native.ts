@@ -3,12 +3,5 @@
  * 渲染层那份(`src/lib/window-chrome.ts`)管的是网页内要让出多少;这份管的是系统在窗口上画什么。
  */
 
-/**
- * @@@traffic-lights — macOS 原生交通灯在窗口里的位置,**全 app 一个数**。
- *
- * 从前三个窗口各写各的:主窗 `{x:5,y:14}`、会话页那份(已删)`{x:10,y:10}`、
- * widget 窗 `{x:8,y:14}` —— 而标题栏给它们让位用的是单一常量。三套坐标对一套让位,
- * 哪个对谁都说不清。三颗灯共用同一坐标,保持与 68px rail 的中线对齐。
- * x=4 将原先偏右 1px 的控件组左移,不改按钮大小、间距或纵坐标。
- */
-export const TRAFFIC_LIGHT_POSITION = { x: 4, y: 14 } as const;
+/** macOS 原生交通灯与窗口左边、上边留相同的距离。 */
+export const TRAFFIC_LIGHT_POSITION = { x: 14, y: 14 } as const;
