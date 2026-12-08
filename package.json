@@ -299,7 +299,6 @@
     "unified": "^11.0.5",
     "vite": "^8.4.1",
     "vite-plugin-electron": "^0.28.4",
-    "vite-plugin-electron-renderer": "^0.14.5",
     "vite-plugin-solid": "2.11.12",
     "vitest": "^4.1.10",
     "y-codemirror.next": "0.3.6",

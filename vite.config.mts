@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
-import renderer from 'vite-plugin-electron-renderer'
 import { fileURLToPath } from 'node:url'
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -21,7 +20,7 @@ import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-n
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
 import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
-import { rendererNodeShimGuard } from './scripts/build/renderer-node-shim-guard.mts'
+import { rendererNodeBuiltinGuard } from './scripts/build/renderer-node-builtin-guard.mts'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import solid from 'vite-plugin-solid'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
@@ -712,8 +711,8 @@ export default defineConfig(({ command }) => ({
     // 并入本体后它们不再各自 tsdown 出 dist,而是由这一次构建直接编 .css.ts —— 少一套构建。
     vanillaExtractPlugin(),
     rendererChunkCycleGuard(),
-    // #1931 A Node built-in imported by renderer code becomes a shim calling `require`, which the renderer lacks: no build.
-    rendererNodeShimGuard(fileURLToPath(new URL('.', import.meta.url))),
+    // #1931 The renderer has no Node: our own source importing a Node built-in fails the build (both targets).
+    rendererNodeBuiltinGuard(fileURLToPath(new URL('.', import.meta.url))),
     // ⚠️ 必须在 rendererAsciiOutput() 之前:ASCII 转义要最后收尾(#6484),顺序由 obfuscateOwnChunks7195 测试钉住。
     ...(obfuscateRenderer ? [obfuscateOwnChunks({ version: appVersion })] : []),
     rendererAsciiOutput(),
@@ -726,10 +725,7 @@ export default defineConfig(({ command }) => ({
     // The phone serves the App runtime and the preinstalled Apps from this bundle (phoneAppsPlugin).
     ...(isElectronTarget || command !== 'build' ? [] : [phoneAppsPlugin(fileURLToPath(new URL('./dist/', import.meta.url)))]),
     ...(isElectronTarget
-      ? [
-          ...(separateElectronBuild ? [] : [electron(electronBuildEntries)]),
-          renderer(),
-        ]
+      ? separateElectronBuild ? [] : [electron(electronBuildEntries)]
       : // 网页版:同一套主进程图以无头宿主入口构建;dev 下由插件拉起并热重启(见 sessionHostBuildEntries)。
         // build 走 scripts/build/build-electron-app.mts 的两阶段(理由同 electronBuildEntries 的注释:渲染层
         // 与会话页主进程图共用一个 node 进程会 OOM,CI 的 build:renderer 实撞 4GB 顶爆)。

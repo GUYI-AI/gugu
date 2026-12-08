@@ -3,16 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, type Rollup } from 'vite'
-import renderer from 'vite-plugin-electron-renderer'
 import { afterAll, describe, expect, it } from 'vitest'
-import { nodeShimsIn, rendererNodeShimGuard } from '../../../scripts/build/renderer-node-shim-guard.mts'
+import { ownBuiltinImportsIn, rendererNodeBuiltinGuard } from '../../../scripts/build/renderer-node-builtin-guard.mts'
 
-// #1931 The desktop window stayed on the splash screen: the release contract's `node:crypto` became a shim calling
-// `require`, which the renderer does not have. The guard refuses such a build; here it runs with the real Electron
-// renderer plugin, minified, as the renderer build does.
+// #1931 The desktop window stayed on the splash screen: the release contract's `node:crypto` has no implementation in
+// the renderer. The guard refuses such a build; here it runs on a real minified vite build, as the renderer build does.
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
-const work = mkdtempSync(join(tmpdir(), 'renderer-node-shim-'))
-// The plugin writes its shims under the nearest node_modules: this one, removed with `work`.
+const work = mkdtempSync(join(tmpdir(), 'renderer-node-builtin-'))
 mkdirSync(join(work, 'node_modules'))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
 
@@ -28,32 +25,34 @@ async function rendererBuild(name: string, source: string): Promise<string[]> {
       '@renderer': join(repo, 'apps/desktop/src/session/renderer'),
     } },
     build: { outDir: join(work, 'out', name), write: false, minify: true, rolldownOptions: { input: entry, preserveEntrySignatures: 'strict' } },
-    plugins: [renderer(), rendererNodeShimGuard(repo)],
+    plugins: [rendererNodeBuiltinGuard(repo)],
   }) as Rollup.RollupOutput
   return output.output.flatMap((chunk) => (chunk.type === 'chunk' ? chunk.moduleIds : []))
 }
 
 describe('the renderer build refuses Node built-ins', () => {
-  it('names the shimmed built-ins and who imported them; leaves the guarded electron shim alone', () => {
-    const importers = (id: string) => (id.endsWith('crypto.mjs') ? ['src/contract.mjs'] : [])
-    expect(nodeShimsIn([
+  it('names the built-ins our own source imports and who imported them; leaves dependencies alone', () => {
+    const importers = (id: string) => ({
+      '__vite-browser-external:node:crypto': ['/r/src/contract.mjs', '/r/node_modules/libsodium/dist/libsodium.mjs'],
+      '__vite-browser-external:fs/promises': ['/r/node_modules/some-dep/index.js'],
+    } as Record<string, string[]>)[id] ?? []
+    expect(ownBuiltinImportsIn([
       '/r/apps/desktop/src/main.tsx',
-      '/r/apps/desktop/node_modules/.vite-electron-renderer/crypto.mjs',
-      '/r/apps/desktop/node_modules/.vite-electron-renderer/electron.mjs',
-      '/r/apps/desktop/node_modules/.vite-electron-renderer/fs/promises.mjs',
-    ], importers)).toEqual([{ module: 'crypto', importers: ['src/contract.mjs'] }, { module: 'fs/promises', importers: [] }])
+      '__vite-browser-external:node:crypto',
+      '__vite-browser-external:fs/promises',
+    ], importers)).toEqual([{ module: 'crypto', importers: ['/r/src/contract.mjs'] }])
   })
 
   it('fails a real renderer build that imports node:crypto', async () => {
     await expect(rendererBuild('node-crypto', "import { createHash } from 'node:crypto'\nexport const h = (s: string) => createHash('sha256').update(s).digest('hex')\n"))
-      .rejects.toThrow(/\[renderer-node-shim\].*crypto \(imported by .*node-crypto\.ts\)/)
+      .rejects.toThrow(/\[renderer-node-builtin\].*crypto \(imported by .*node-crypto\.ts\)/)
   })
 
-  it('builds the page\'s release check: the contract\'s web copy, not the mirror and no shim', async () => {
+  it('builds the page\'s release check: the contract\'s web copy, not the mirror and no built-in', async () => {
     const web = join(repo, 'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts')
     const modules = await rendererBuild('release', `export { verifyMarketRelease } from '${web}'\n`)
     expect(modules.some((id) => id.endsWith('/release-contract-web.mjs'))).toBe(true)
     expect(modules.some((id) => id.endsWith('/release-crypto-web.ts'))).toBe(true)
-    expect(modules.filter((id) => id.endsWith('/release-contract.mjs') || id.includes('.vite-electron-renderer'))).toEqual([])
+    expect(modules.filter((id) => id.endsWith('/release-contract.mjs') || id.startsWith('__vite-browser-external'))).toEqual([])
   })
 })
