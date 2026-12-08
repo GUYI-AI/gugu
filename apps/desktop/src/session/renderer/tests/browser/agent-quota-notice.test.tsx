@@ -1,4 +1,4 @@
-import { agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import { agentFailureIsQuota, agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
 import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -19,7 +19,7 @@ afterEach(() => harness?.cleanup())
 
 it.each([
   ['zh-CN', '额度用完', '额度重置时间', '限流'],
-  ['en-US', 'run out of quota', 'Quota resets at', 'rate limited'],
+  ['en-US', '5-hour limit', 'Quota resets at', 'rate limited'],
 ] as const)('%s group messages distinguish the Claude quota window from a plain 429', async (locale, quota, reset, throttle) => {
   await page.viewport(740, 310)
   setLocalePreference(locale)
@@ -40,7 +40,7 @@ it.each([
       id, sender_user_id: agent.id, content_type: 'system', is_mine: false,
       client_message_id: turnFailureMarker(id, reason), reply_to_message_id: 'source',
       reply_to_content: locale === 'zh-CN' ? '帮我检查这条消息。' : 'Please check this message.',
-      content: reason === 'quota'
+      content: agentFailureIsQuota(reason)
         ? 'This model account has reached its usage limit.\nQuota resets at 2026-12-02T17:50:00.000Z'
         : 'Too many requests to this model. Please try again shortly.',
     })
