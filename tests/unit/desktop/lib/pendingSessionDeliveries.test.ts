@@ -200,6 +200,16 @@ describe('incoming delivery custody', () => {
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
   })
 
+  it('input held for the person\'s choice (the engine lost the session) waits, the person\'s own first message included', () => {
+    const own = { ...row('first', 1), kind: 'ordinary' as const, text: 'my first words' }
+    const held = { ...view([own, row('b', 2), row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
+    const drawn = projectSessionPendingDeliveries([], held, [])
+    expect(drawn.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice'], ['done', 'accepted']])
+    // Any other failed start is still a failure, and leaves the person's own message to its failed turn.
+    const failed = projectSessionPendingDeliveries([], { ...held, awaitsPerson: undefined }, [])
+    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['b', 'failed'], ['done', 'accepted']])
+  })
+
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {
     const failed = { ...row('f', 1, 'failed'), failure: 'declined', resendable: true, discardable: true }
     const life = view([failed, { ...row('g', 2, 'failed'), failure: 'declined', resendable: false, discardable: false }, { ...row('q', 3), discardable: true }])

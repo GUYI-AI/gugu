@@ -9,7 +9,7 @@ import { log } from '@main/lib/logger';
 import {
   dropTimelineArchive,
 } from './archive-store';
-import { ensureJournal, journalLocator } from '../sessions/session-journal';
+import { ensureJournal, journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -96,8 +96,11 @@ function knownRecordPath(row: SessionRow): string | undefined {
 
 // Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
 // file when the row's file is not one it reads.
-function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
-  return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
+function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
+  if (cached.recordPath !== knownRecordPath(row)) return true;
+  if (cached.standIn || cached.providerSessionId === (row.providerSessionId?.trim() || null)) return false;
+  const location = locateRow(row);
+  return cached.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
 }
 
 export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
@@ -106,8 +109,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   let cached = entries.get(conversationId);
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
-  const providerSessionId = row.providerSessionId?.trim();
-  if (cached && recordMoved(cached, providerSessionId, knownRecordPath(row))) {
+  if (cached && recordMoved(cached, row)) {
     evict(cached);
     cached = undefined;
   }
@@ -120,7 +122,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
 
   const location = locateRow(row);
   // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads.
-  const journal = summaryRuntime(row.runtime) === 'acp' ? journalLocator(conversationId) : null;
+  const journal = summaryRuntime(row.runtime) === 'acp' || journalHasTurns(conversationId) ? journalLocator(conversationId) : null;
   if (!location.supported && !(journal && journalOnly(row))) {
     // 没有记录可读也要打得开(spec session-always-openable):给一个只含第一句话的替身,
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。

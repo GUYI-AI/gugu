@@ -1027,7 +1027,7 @@ export class AcpChatStore {
   }
 
   private _queuedTurnRows(stopped: { id: string } | null, view: LifeView | null) {
-    const failed = view && lifeHoldIsFailure(view.hold)
+    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold)
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = [
       ...(stopped ? [{ rowId: stopped.id, turnId: stoppedTurnId(stopped.id), outcome: { kind: 'cancelled', reason: 'cancelled' } as const }] : []),
@@ -1213,7 +1213,11 @@ export class AcpChatStore {
   }
 
   retry(): void {
-    this._retry(this._reopenOnRetry ? 'open' : 'start');
+    if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
+  }
+
+  startAfterRestart(): void {
+    this._retry('start');
   }
 
   /**
@@ -1221,7 +1225,7 @@ export class AcpChatStore {
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
   private _retry(mode: 'open' | 'start'): void {
-    if (this.historyLoading || !this.loadError) return;
+    if (this.historyLoading) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;

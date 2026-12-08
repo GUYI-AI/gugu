@@ -1028,6 +1028,7 @@ export class SessionLife {
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
         items: rows.map(row => pendingItem(row, life)) },
       hold: hold?.reason ?? null,
+      ...(hold?.reason === 'start-failed' && hold.awaitsPerson ? { awaitsPerson: true as const } : {}),
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
         step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
         message: life.hold.cause.message, cause: life.hold.cause } : null,

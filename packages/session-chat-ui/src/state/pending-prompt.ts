@@ -127,8 +127,9 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
  * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
  * its own, and draws one ring whatever the reason.
  */
-export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
+export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | 'awaiting-choice' | null {
   if (!status) return null;
+  if (status.state === 'awaiting-choice') return 'awaiting-choice';
   if (status.state === 'failed' || status.state === 'unknown') return 'failed';
   return status.state === 'accepted' ? 'delivered' : 'sending';
 }

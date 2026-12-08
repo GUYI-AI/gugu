@@ -144,6 +144,44 @@ async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise
   await rename(tmp, file);
 }
 
+/** Keep the old timeline under its original turn IDs before the session row moves to a new engine record. */
+export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<void> {
+  return queued(sessionId, async () => {
+    await ensureJournal(sessionId);
+    const file = fileOf(sessionId);
+    const tmp = `${file}.restart.tmp`;
+    const boundaryId = `restart@${providerSessionId}`;
+    const output = await open(tmp, 'w');
+    try {
+      let hasTurns = false;
+      let hasBoundary = false;
+      try {
+        for await (const turns of pages) {
+          for (const turn of turns) {
+            hasTurns = true;
+            hasBoundary ||= turn.id === boundaryId;
+            const line: JournalLine = { id: turn.id, at: turn.startedAt ?? 0, turn };
+            await output.writeFile(JSON.stringify(line) + '\n');
+          }
+        }
+        if (!hasTurns) return;
+        if (!hasBoundary) {
+          const at = Date.now();
+          const turn: TranscriptTurn = { id: boundaryId, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+            items: [{ kind: 'context-reset', id: `${boundaryId}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }] };
+          await output.writeFile(JSON.stringify({ id: boundaryId, at, turn } satisfies JournalLine) + '\n');
+        }
+      } finally {
+        await output.close();
+      }
+      await rename(tmp, file);
+      lastLines.delete(file);
+    } finally {
+      await rm(tmp, { force: true });
+    }
+  });
+}
+
 /** The journal's turns, in order (the last line of each id). */
 export async function journalTurns(sessionId: string): Promise<TranscriptTurn[]> {
   return [...(await readLines(sessionId)).values()].map((line) => line.turn);

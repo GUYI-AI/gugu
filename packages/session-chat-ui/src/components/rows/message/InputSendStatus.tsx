@@ -7,7 +7,7 @@ import { vars } from '@session-chat/styles/theme.css';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 
 export const INPUT_SEND_FAILURE_HEIGHT = 22;
-export const inputSendStatusHeight = (item: ChatMessage): number => item.publicationFailed || inputSendLook(item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
+export const inputSendStatusHeight = (item: ChatMessage): number => item.publicationFailed || item.sendStatus?.state === 'awaiting-choice' || inputSendLook(item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
 /** Three looks (`inputSendLook`): sending is a ring beside the unchanged bubble, its reason in the tooltip; delivered
  * draws nothing; failed adds one measured line with its resend. */
@@ -36,6 +36,12 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
         <title>{status()?.reason ? `${t('transcript.sending')}: ${status()?.reason}` : t('transcript.sending')}</title>
         <circle cx="7.5" cy="7.5" r="5.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 3.2" stroke-linecap="round" />
       </svg>
+    </Show>
+    <Show when={status()?.state === 'awaiting-choice'}>
+      <div data-send-state="awaiting-choice" role="status"
+        style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, 'text-align': 'right', 'font-size': '12px', color: vars.fgMuted }}>
+        {t('transcript.waitingForEngineChoice')}
+      </div>
     </Show>
     <Show when={ended()}>
       <div data-send-state={status()?.state} role="alert" title={props.item.publicationFailed ? undefined : status()?.error}

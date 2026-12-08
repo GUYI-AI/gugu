@@ -27,7 +27,7 @@ import type { TranscriptionOutput } from '@session-chat/state/transcription-outp
  * Where an input stands on its way to the agent. These are facts other code tells apart (the process row, landing);
  * a person sees only three of them (`inputSendLook`).
  */
-export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
 
 export type {
   AcpPermissionRequest,

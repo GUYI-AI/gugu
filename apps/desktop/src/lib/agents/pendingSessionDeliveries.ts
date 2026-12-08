@@ -15,6 +15,7 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   if (row?.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
     error: row.failure ? messageForUser(row.failure) : undefined }
   const failedStart = lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
+  if (failedStart && view.awaitsPerson) return { state: 'awaiting-choice' }
   if (row?.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row.resendable === true,
     error: messageForUser(row.failure ?? view.failure?.message ?? '') }
   // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
