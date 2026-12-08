@@ -253,16 +253,16 @@ describe('openTaskBrowserPane', () => {
     await expect(openSessionBrowserPane(target, 'https://example.com/page')).resolves.toBe('browser-1');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, {
       requestId: expect.any(String), projectId: 'project-1', sessionId: 'target', url: 'https://example.com/page', intent: 'pinned',
-      acquire: { browserId: undefined, createIfMissing: true, deadline: expect.any(Number) },
+      acquire: { tabId: undefined, createIfMissing: true, deadline: expect.any(Number) },
     });
     expect(await sessionOutputs('target')).toEqual([{ kind: 'page', url: 'https://example.com/page' }]);
   });
 
-  it('with no url restores a blank tab without creating one, and never records the blank page', async () => {
+  it('a named tab is restored, never created, and a blank page is never recorded', async () => {
     mocks.nextResult = { success: true, browserId: 'browser-2', created: true };
-    await expect(openSessionBrowserPane(target, undefined, undefined, 'browser-2')).resolves.toBe('browser-2');
+    await expect(openSessionBrowserPane(target, undefined, undefined, 'tab-2')).resolves.toBe('browser-2');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, expect.objectContaining({
-      url: 'about:blank', acquire: expect.objectContaining({ browserId: 'browser-2', createIfMissing: false }),
+      url: 'about:blank', acquire: expect.objectContaining({ tabId: 'tab-2', createIfMissing: false }),
     }));
     expect(await sessionOutputs('target')).toEqual([]);
   });

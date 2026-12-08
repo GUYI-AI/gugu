@@ -656,12 +656,23 @@ describe('task file preview routing', () => {
     const onResult = vi.fn();
     const dispose = openHostRequestedBrowserInSessionWhenReady({
       projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
-      acquire: { browserId: 'original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
+      acquire: { tabId: 't-original', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
     });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true, browserId: 'original', created: false }));
     expect(mocks.showPage).not.toHaveBeenCalled();
     expect(mocks.ensurePage).toHaveBeenCalledWith({ browserId: 'original', partition: 'persist:original', url: original.currentUrl });
     dispose();
+
+    // A tab this session does not have (another conversation's) is refused, never replaced by one it does have.
+    mocks.ensurePage.mockClear();
+    const refused = vi.fn();
+    const disposeRefused = openHostRequestedBrowserInSessionWhenReady({
+      projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
+      acquire: { tabId: 't-elsewhere', createIfMissing: false, deadline: Date.now() + 9_000 }, onResult: refused,
+    });
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('no browser tab t-elsewhere') }));
+    expect(mocks.ensurePage).not.toHaveBeenCalled();
+    disposeRefused();
   });
 
   it('#7323 a non-navigation reconnect with no persisted page fails without making a blank tab', async () => {
