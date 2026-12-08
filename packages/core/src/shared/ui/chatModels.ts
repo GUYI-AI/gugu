@@ -312,6 +312,11 @@ function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, act
     }
   }
 
+  // A pin or mute I set is held until the server's row shows the settings version my write committed.
+  if (local && (local.settings_version ?? 0) > (fetched.settings_version ?? 0)) {
+    next = { ...next, is_pinned: local.is_pinned, notification_level: local.notification_level, is_muted: local.is_muted,
+      settings_version: local.settings_version }
+  }
   return mergeFetchedReadState(next, fetched, local, activeChatId)
 }
 

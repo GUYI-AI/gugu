@@ -104,8 +104,10 @@ describe('channel payloads → list-line events', () => {
   })
   it('my channel: a whisper I sent and a pin change no line; read, list and row do', () => {
     expect(readUserChannelEvent('sent', { chat_id: 'd-1', ev: 3, row: { id: 'm', seq: 3, is_whisper: true } }, ME)).toEqual([])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 3 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 3, notification_level: 'none' }])
+    // Pin and mute are as of the seat's settings version (its read version rides along, unchanged).
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2, settings_version: 4 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', settings_version: 4, is_pinned: true }])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 2, settings_version: 5 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', settings_version: 5, notification_level: 'none' }])
+    expect(() => readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toThrow('settings_version')
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
     // Left, removed, archived: the row left my list, nothing to read (an archived group says so).
@@ -116,7 +118,7 @@ describe('channel payloads → list-line events', () => {
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     // aa5b596 channel samples, step 20: activity carries its revision.
     expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41 }, ME))
-      .toEqual([{ kind: 'seat', chat_id: 'n-1', version: null, activity: { at: '2026-11-29T10:30:00Z', revision: '41' } }])
+      .toEqual([{ kind: 'seat', chat_id: 'n-1', activity: { at: '2026-11-29T10:30:00Z', revision: '41' } }])
     expect(() => readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: null }, ME)).toThrow('revision')
     // Sample step 18: my agent's message carries only its layer; my own whisper's copy carries its row.
     expect(readUserChannelEvent('sent', { seq: 4, chat_id: 'd-1', preview: { content_type: 'text', preview: 'sent by my agent' },
@@ -374,18 +376,18 @@ describe('list lines from channel events', () => {
 
   it('pin and mute from another device land in my seat with no request; an older version does not undo them', async () => {
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', version: 2, is_pinned: true }, { kind: 'seat', chat_id: 'g-1', version: 3, notification_level: 'none' }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', settings_version: 2, is_pinned: true }, { kind: 'seat', chat_id: 'g-1', settings_version: 3, notification_level: 'none' }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ is_pinned: true, notification_level: 'none', is_muted: true })
-    expect(await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', version: 2, is_pinned: false }], '5', signal())).toBeNull()
+    expect(await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', settings_version: 2, is_pinned: false }], '5', signal())).toBeNull()
     expect(row(projection.current(), 'g-1')).toMatchObject({ is_pinned: true })
     expect(calls).toEqual([])
   })
 
   it('my activity from another device lands in my seat with no request; an older activity does not undo a newer one', async () => {
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
     expect(row(rows, 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })
-    await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: null, activity: { at: '2026-11-29T09:00:00Z', revision: '40' } }], '5', signal())
+    await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', activity: { at: '2026-11-29T09:00:00Z', revision: '40' } }], '5', signal())
     expect(row(projection.current(), 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })
     expect(calls).toEqual([])
   })

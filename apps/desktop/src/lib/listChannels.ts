@@ -33,10 +33,10 @@ export type LineEvent =
   /** My read position in this conversation. */
   | { kind: 'read'; chat_id: string; last_read_seq: number; version: number }
   /**
-   * My seat changed (from any of my devices): pin or mute at the seat's `version`; my activity in a native
-   * conversation (at its own revision) carries no seat version.
+   * My seat changed (from any of my devices): pin or mute at the seat's `settings_version` (a read moves only its
+   * `version`); my activity in a native conversation at its own revision.
    */
-  | { kind: 'seat'; chat_id: string; version: number | null; is_pinned?: boolean; notification_level?: string
+  | { kind: 'seat'; chat_id: string; settings_version?: number; is_pinned?: boolean; notification_level?: string
     activity?: { at: string | null; revision: string } }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
@@ -153,15 +153,15 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what), version: count(raw, 'version', what) }]
       if (raw.kind === 'pin') {
         if (typeof raw.value !== 'boolean') throw new Error(`${what} pin requires a boolean value`)
-        return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), is_pinned: raw.value }]
+        return [{ kind: 'seat', chat_id: chatId, settings_version: count(raw, 'settings_version', what), is_pinned: raw.value }]
       }
-      if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), notification_level: text(raw, 'value', what) }]
+      if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, settings_version: count(raw, 'settings_version', what), notification_level: text(raw, 'value', what) }]
       if (raw.kind === 'activity') {
         if (raw.value !== null && typeof raw.value !== 'string') throw new Error(`${what} activity requires a time or null`)
         const revision = typeof raw.version === 'number' && Number.isSafeInteger(raw.version) ? String(raw.version)
           : typeof raw.version === 'string' && /^(0|[1-9]\d*)$/.test(raw.version) ? raw.version : null
         if (revision === null) throw new Error(`${what} activity requires its revision`)
-        return [{ kind: 'seat', chat_id: chatId, version: null, activity: { at: raw.value, revision } }]
+        return [{ kind: 'seat', chat_id: chatId, activity: { at: raw.value, revision } }]
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
     case 'list': {

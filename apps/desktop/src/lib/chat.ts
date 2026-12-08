@@ -271,6 +271,16 @@ export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; identities: Displ
  */
 export class GroupCollabEmptyError extends Error { constructor() { super('Group collab roster is empty for this viewer') } }
 
+/** My seat's pin or mute, read back as the settings version it committed (the server moves it). */
+async function writeSeatSettings(chatId: string, userId: string, values: { is_pinned: boolean } | { notification_level: NotificationLevel }): Promise<number> {
+  const { data, error } = await chatDb.from('chat_members').update(dbPayload(values))
+    .eq('chat_id', chatId).eq('user_id', userId).select('settings_version').single()
+  if (error) throw new Error(error.message)
+  const version = (data as { settings_version?: unknown } | null)?.settings_version
+  if (typeof version !== 'number') throw new Error('a seat settings write answered without its settings version')
+  return version
+}
+
 export const chatService = {
   /** Per-source counter for getMessages — instrumentation hook for SWR smoke tests.
    *  Incremented on every getMessages call, indexed by required `source` argument. */
@@ -432,22 +442,14 @@ export const chatService = {
     await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }], revisions: [] })
   },
 
-  async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ is_pinned: pinned }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
+  /** Pin or unpin; resolves to the seat's settings version this write committed. */
+  setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<number> {
+    return writeSeatSettings(chatId, userId, { is_pinned: pinned })
   },
 
-  async setChatNotificationLevel(chatId: string, userId: string, level: NotificationLevel): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ notification_level: level }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
+  /** Resolves to the seat's settings version this write committed. */
+  setChatNotificationLevel(chatId: string, userId: string, level: NotificationLevel): Promise<number> {
+    return writeSeatSettings(chatId, userId, { notification_level: level })
   },
 
   async getMessageById(messageId: string, userId: string): Promise<MessageItem | null> {

@@ -794,16 +794,17 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); topicListsBehind.add(event.group_id); continue }
         if (event.kind === 'seat') {
-          // My seat as of the event's version: written in place, no read.
+          // My seat as of the event: written in place, no read.
           const key = entityKey('membership', membershipId(event.chat_id, viewerId))
           const current = cache.get(key)
           const seat = current?.value as MembershipValue | null | undefined
           if (!current || !seat) { reread.add(event.chat_id); continue }
-          if (event.version !== null && event.version < seat.version) continue
+          // Pin and mute are as of the seat's settings version: an older one changes nothing.
+          if (event.settings_version !== undefined && event.settings_version < seat.settings_version) continue
           // My activity has its own revision; an older one than the seat holds changes nothing.
           const activity = event.activity && (seat.native_personal_activity_revision === undefined
             || BigInt(event.activity.revision) > BigInt(seat.native_personal_activity_revision)) ? event.activity : null
-          const next: MembershipValue = { ...seat, ...(event.version === null ? {} : { version: event.version }),
+          const next: MembershipValue = { ...seat, ...(event.settings_version === undefined ? {} : { settings_version: event.settings_version }),
             ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
             ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
             ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
@@ -1149,6 +1150,7 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
     user_id: String(row.user_id),
     last_read_seq: Number(row.last_read_seq ?? 0),
     version: Number(row.version ?? 0),
+    settings_version: Number(row.settings_version ?? 0),
     notification_level: (row.notification_level ?? 'all') as NotificationLevel,
     is_pinned: row.is_pinned === true,
     updated_at: String(row.updated_at ?? ''),

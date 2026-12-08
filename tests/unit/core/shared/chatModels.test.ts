@@ -24,6 +24,17 @@ describe('mergeFetchedChatsPreservingActiveLocal', () => {
     expect(merged?.first_unread).toBe(unread)
   })
 
+  it('holds a pin and mute I set until the server row reaches their settings version; a read does not undo them', () => {
+    const local = chat({ is_pinned: true, notification_level: 'none', is_muted: true, settings_version: 4, last_read_seq: 3, read_state_version: 1 })
+    // A read landed first (its version moved, the settings version did not): the pin and mute stay mine.
+    const behind = chat({ is_pinned: false, notification_level: 'all', is_muted: false, settings_version: 3, last_read_seq: 5, read_state_version: 2 })
+    expect(mergeFetchedChatsPreservingActiveLocal([behind], [local], null)[0]).toMatchObject({
+      is_pinned: true, notification_level: 'none', is_muted: true, settings_version: 4, last_read_seq: 5 })
+    // The server's row at that version (or past it, another device unpinned since): the server's values.
+    const after = chat({ is_pinned: false, notification_level: 'all', is_muted: false, settings_version: 5 })
+    expect(mergeFetchedChatsPreservingActiveLocal([after], [local], null)[0]).toMatchObject({ is_pinned: false, settings_version: 5 })
+  })
+
   it('uses the server unread tuple when its cursor has caught up', () => {
     const serverPosition = { message_id: 'server-next', seq: 13 }
     const fetched = chat({

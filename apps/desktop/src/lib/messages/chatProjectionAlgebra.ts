@@ -113,6 +113,8 @@ export type MembershipValue = {
   user_id: string
   last_read_seq: number
   version: number
+  /** Moved by pin and mute only (`version` by reads): what a local pin or mute is held against. */
+  settings_version: number
   notification_level: NotificationLevel
   is_pinned: boolean
   updated_at: string
@@ -553,6 +555,7 @@ function assembleChatRow(
     // A channel event moves the line past what the chat row was read at.
     next_message_seq: Math.max(chat.next_message_seq, (line?.latest_seq ?? 0) + 1),
     is_pinned: own.is_pinned,
+    settings_version: own.settings_version,
     notification_level: notificationLevel,
     is_muted: notificationLevel === 'none',
     my_role: isRoomChat(chat.kind) ? own.role : undefined,

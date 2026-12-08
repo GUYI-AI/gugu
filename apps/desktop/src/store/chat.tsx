@@ -646,12 +646,15 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const pinChat = useCallback(async (chatId: string, pinned: boolean) => {
     if (!userId) throw new Error('Not authenticated')
-    const previousPinned = chatsRef.current.find((chat) => chat.id === chatId)?.is_pinned ?? false
-    setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: pinned } : c))
+    const previous = chatsRef.current.find((chat) => chat.id === chatId)
+    const previousPinned = previous?.is_pinned ?? false, previousVersion = previous?.settings_version ?? 0
+    // Held over older rows until the server's row reaches the version this write commits (@@@seat-settings-hold).
+    setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: pinned, settings_version: previousVersion + 1 } : c))
     try {
-      await chatService.setChatPinned(chatId, userId, pinned)
+      const committed = await chatService.setChatPinned(chatId, userId, pinned)
+      setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
     } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: previousPinned } : c))
+      setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: previousPinned, settings_version: previousVersion } : c))
       throw err
     }
   }, [chatsRef, setChats, userId])
@@ -684,14 +687,17 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const previousChat = chatsRef.current.find((chat) => chat.id === chatId)
     const previousLevel = previousChat?.notification_level ?? 'all'
     const previousMuted = previousChat?.is_muted ?? (previousLevel === 'none')
+    const previousVersion = previousChat?.settings_version ?? 0
+    // Held over older rows until the server's row reaches the version this write commits (@@@seat-settings-hold).
     setChats((prev) => prev.map((c) => c.id === chatId
-      ? { ...c, notification_level: level, is_muted: level === 'none' }
+      ? { ...c, notification_level: level, is_muted: level === 'none', settings_version: previousVersion + 1 }
       : c))
     try {
-      await chatService.setChatNotificationLevel(chatId, userId, level)
+      const committed = await chatService.setChatNotificationLevel(chatId, userId, level)
+      setChats((prev) => prev.map((c) => c.id === chatId && (c.settings_version ?? 0) < committed ? { ...c, settings_version: committed } : c))
     } catch (err) {
       setChats((prev) => prev.map((c) => c.id === chatId
-        ? { ...c, notification_level: previousLevel, is_muted: previousMuted }
+        ? { ...c, notification_level: previousLevel, is_muted: previousMuted, settings_version: previousVersion }
         : c))
       throw err
     }

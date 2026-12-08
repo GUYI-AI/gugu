@@ -319,7 +319,7 @@ describe('identity publication ordering', () => {
       rowsByKey.set('rpc:my_list', lines.map(line => line.chat.id === 'd-1'
         ? { ...line, membership: { ...line.membership, is_pinned: true, version: 2 } } : line))
       rowsByKey.set('active_members', [seat('d-1', PEER), { ...seat('d-1', VIEWER), is_pinned: true, version: 2 }])
-      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }], '10', signal())
+      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', settings_version: 2, is_pinned: true }], '10', signal())
       await f.publish(rows!)
       expect(f.label()).toBe('hello')
       expect(f.held()[PEER]!.avatar).toBe('/new.png')

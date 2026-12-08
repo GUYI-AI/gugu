@@ -69,6 +69,8 @@ export interface ChatItem {
   member_updated_at?: string | null
   next_message_seq: number
   is_pinned?: boolean
+  /** My seat's settings version: pin and mute are as of it; a local pin or mute is held until a row reaches it. */
+  settings_version?: number
   is_muted?: boolean
   notification_level?: NotificationLevel
   /** 我在这条线里的角色(chat_members.role);只有投影装配的群 / 话题行带它。 */
