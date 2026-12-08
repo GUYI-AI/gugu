@@ -12,6 +12,7 @@ import { inputSendLook } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { forgetSentFiles, sentFileOf, sentFilePreview } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
+import { linkedPictureSizes } from '@/components/markdown/pictureBox'
 import { knownPictureSize } from '../../../../apps/desktop/src/lib/files/pictureSizes'
 import { createAttachmentFileSelection } from '../../../../apps/desktop/src/lib/files/attachmentFileSelection'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
@@ -390,6 +391,8 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
       await settle()
       expect(sent.map(each => each.text)).toEqual([`![Image 1](${groupFileLink('folder-picture')}) look`])
       expect(heldSize('folder-picture')).toEqual({ known: size, copy: size })
+      // The size goes to the host with the words (the send request's `pictureSizes`), for every other reader.
+      expect(linkedPictureSizes(sent[0]!.text)).toEqual({ 'folder-picture': size })
       expect(createImageBitmap).toHaveBeenCalledOnce()
     } finally { vi.unstubAllGlobals() }
   })
@@ -406,6 +409,7 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
       await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `![Image 1](${groupFileLink(held.itemId)})`, queued: false })
       await settle()
       expect(sent.map(each => each.text)).toEqual([`![Image 1](${groupFileLink('folder-broken')})`])
+      expect(linkedPictureSizes(sent[0]!.text)).toBeUndefined()
       expect(rows()).toEqual([])
     } finally { vi.unstubAllGlobals() }
   })

@@ -1329,6 +1329,8 @@ export type SessionpageSessionSendRequest = {
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The linked folder pictures' sizes, as the sender measured them (`PromptInput.pictureSizes`); an older host ignores it. */
+  pictureSizes?: import('../acp/models/prompt').PromptInput['pictureSizes'];
 };
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =

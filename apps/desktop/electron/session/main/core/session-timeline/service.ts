@@ -806,14 +806,14 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
 }
 
 function sendToRuntimeFork(
-  { conversationId, text, clientMessageId, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  { conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
 ): InputAdmissionResult {
   try {
     admissionFence?.();
     sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
       delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
-        ...(annotations?.length ? { annotations } : {}) } });
+        ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) } });
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',

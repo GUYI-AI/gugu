@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
@@ -52,7 +53,8 @@ export function recordedPromptDigest(message: { text: string; content?: readonly
 }
 
 /** What the person sent with a prompt: their own words (the files they attached are linked in them) and the comments they left. */
-export type HostPrompt = { text: string; annotations?: TurnAnnotation[] };
+/** `pictureSizes`: the linked pictures' sizes the live message carried (`STORED_PICTURE_SIZES`), restored with the words. */
+export type HostPrompt = { text: string; annotations?: TurnAnnotation[]; pictureSizes?: Record<string, { width: number; height: number }> };
 export type NativePromptIndex = ReadonlyMap<string, HostPrompt | null>;
 
 /** Only host-persisted user rows supply a boundary; a provider row or a tag name cannot supply one. */
@@ -61,7 +63,9 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
   for (const item of messages) {
     const digest = item._meta?.[HOST_PROMPT_HASH];
     if (item.kind !== 'message' || item.role !== 'user' || typeof item.text !== 'string' || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) continue;
-    const prompt: HostPrompt = { text: item.text, ...(item.annotations?.length ? { annotations: item.annotations } : {}) };
+    const sizes = item._meta?.[STORED_PICTURE_SIZES];
+    const prompt: HostPrompt = { text: item.text, ...(item.annotations?.length ? { annotations: item.annotations } : {}),
+      ...(sizes && typeof sizes === 'object' ? { pictureSizes: sizes as NonNullable<HostPrompt['pictureSizes']> } : {}) };
     // Identical flattened bytes can have two original block boundaries. Do not guess in that case.
     if (index.has(digest) && !sameHostPrompt(index.get(digest), prompt)) index.set(digest, null);
     else index.set(digest, prompt);

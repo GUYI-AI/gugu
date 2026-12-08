@@ -81,6 +81,20 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     } finally { timeline.dispose(); }
   });
 
+  it('the picture sizes the live message carried come back with the words, for every reader of the record', async () => {
+    const itemId = '83f78a54-dd2e-464e-a3f2-63830653f64c';
+    const words = `look at this\n\n[shot.png](gugu-file://${itemId})`;
+    const root = await record(harness, [words]);
+    const [digest, prompt] = receipt(words);
+    const pictureSizes = { [itemId]: { width: 1600, height: 1000 } };
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
+      { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, pictureSizes } : undefined });
+    try {
+      const picture = timeline.getSnapshot({ limit: 100 }).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
+      expect(picture).toMatchObject({ text: words, _meta: { guguFilePictureSizes: pictureSizes } });
+    } finally { timeline.dispose(); }
+  });
+
   it('the comments the person sent beside their words, as cards, never the text the agent got for them', async () => {
     const root = await record(harness, ['apply each comment']);
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: '# All comments\n\nComment:\nMake it red' }];
