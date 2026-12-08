@@ -89,6 +89,8 @@ export type RenderUnit<D = unknown> = {
   conversationUtterance?: string;
   /** Agent conversation block ownership; process steps and reply keep one chronological owner. */
   conversationProcessOwner?: string;
+  /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
+  rvParagraph?: { id: string; open: boolean };
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */

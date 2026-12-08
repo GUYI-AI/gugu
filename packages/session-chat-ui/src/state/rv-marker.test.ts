@@ -14,9 +14,9 @@ const recorded = (text: string, sendStatus?: InputSendStatus) => ({ id: 'rec:1',
 describe('rv marker: a person\'s message says what it is, in the states the page draws', () => {
   it('keeps one id from the optimistic row to the record\'s copy: the delivery\'s source id', () => {
     const text = delivery('m1', 'human');
-    expect(saidMarker(optimistic('row-1', text, { state: 'receiving' }))).toEqual({ kind: 'said', id: 'm1', state: 'sending' });
-    expect(saidMarker(optimistic('row-1', text, { state: 'accepted' }))).toEqual({ kind: 'said', id: 'm1', state: 'taken' });
-    expect(saidMarker(recorded(text))).toEqual({ kind: 'said', id: 'm1', state: 'echoed' });
+    expect(saidMarker(optimistic('row-1', text, { state: 'receiving' }))).toEqual({ kind: 'said', id: 'm1', state: 'sending', stage: 'waiting' });
+    expect(saidMarker(optimistic('row-1', text, { state: 'accepted' }))).toEqual({ kind: 'said', id: 'm1', state: 'taken', stage: 'delivered' });
+    expect(saidMarker(recorded(text))).toEqual({ kind: 'said', id: 'm1', state: 'echoed', stage: 'delivered' });
     expect(saidMarker(recorded(text, { state: 'unknown' }))?.state).toBe('echoed-unknown');
     expect(saidMarker(optimistic('row-1', text, { state: 'unknown' }))?.state).toBe('failed');
     expect(saidMarker(optimistic('row-1', text, { state: 'failed' }))?.state).toBe('failed');
@@ -25,7 +25,7 @@ describe('rv marker: a person\'s message says what it is, in the states the page
   it('marks only what a person sent: not an agent\'s delivery, not the agent\'s own words', () => {
     expect(saidMarker(recorded(delivery('m2', 'agent')))).toBeNull();
     expect(saidMarker({ ...recorded('hi'), role: 'assistant' })).toBeNull();
-    expect(saidMarker(optimistic('client-1', 'typed words'))).toEqual({ kind: 'said', id: 'client-1', state: 'held' });
+    expect(saidMarker(optimistic('client-1', 'typed words'))).toEqual({ kind: 'said', id: 'client-1', state: 'held', stage: 'sending' });
   });
 
   it('draws the same look as before for every receipt (#4915: sending, delivered, failed)', () => {

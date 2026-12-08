@@ -21,7 +21,13 @@ import type { ChatMessage } from '@session-chat/model';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 
 export type SaidState = 'held' | 'sending' | 'taken' | 'echoed' | 'echoed-unknown' | 'failed';
-export type RvMarker = { kind: 'said'; id: string; state: SaidState };
+/**
+ * The four states a message the person sees has (render-verify/建模定稿.md §二, 12-08): sending (on its way to the host),
+ * waiting (the host has it, the agent has not taken it in: only a host receipt says so, ACP only), delivered, failed.
+ * `state` keeps the finer reading the receipts give; `stage` is what the page says the person is shown.
+ */
+export type MessageStage = 'sending' | 'waiting' | 'delivered' | 'failed';
+export type RvMarker = { kind: 'said'; id: string; state: SaidState; stage: MessageStage };
 
 /** The look a state is drawn with (#4915). */
 export const SAID_LOOK: Record<SaidState, 'sending' | 'delivered' | 'failed' | null> = {
@@ -52,10 +58,24 @@ export function saidMarker(item: Pick<ChatMessage, 'id' | 'role' | 'text' | 'sen
       : inFlight ? 'sending'
         : recorded ? 'echoed'
           : receipt === 'accepted' ? 'taken' : 'held';
-  return { kind: 'said', id, state };
+  const stage: MessageStage = state === 'failed' || state === 'echoed-unknown' ? 'failed'
+    : receipt === 'receiving' ? 'waiting'
+      : state === 'sending' || state === 'held' ? 'sending' : 'delivered';
+  return { kind: 'said', id, state, stage };
 }
 
 /** The marker printed on the element that draws it. */
 export function rvAttributes(marker: RvMarker | null): Record<string, string | undefined> {
-  return marker ? { 'data-rv-kind': marker.kind, 'data-rv-id': marker.id, 'data-rv-state': marker.state } : {};
+  return marker ? { 'data-rv-kind': marker.kind, 'data-rv-id': marker.id, 'data-rv-state': marker.state, 'data-rv-stage': marker.stage } : {};
+}
+
+/**
+ * A paragraph (段落): one stretch of the agent's output between two inserts (建模定稿.md §一). Open while it may still
+ * change, closed for good once it ran out, was inserted into, stopped or failed. Every row the paragraph draws (its head,
+ * its run trace's steps, its outputs, its bubble) carries it, so render-verify reads which paragraph a row belongs to.
+ */
+export type ParagraphMarker = { id: string; open: boolean };
+
+export function paragraphAttributes(paragraph: ParagraphMarker | undefined): Record<string, string | undefined> {
+  return paragraph ? { 'data-rv-paragraph': paragraph.id, 'data-rv-paragraph-state': paragraph.open ? 'open' : 'closed' } : {};
 }
