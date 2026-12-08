@@ -91,7 +91,6 @@ const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: GEMINI_PERMISSION_MODES,
-      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
       modesExhaustive: true,
     },
     // ── auth：❌ 这一家不声明（#6100）─────────────────────────────────────────

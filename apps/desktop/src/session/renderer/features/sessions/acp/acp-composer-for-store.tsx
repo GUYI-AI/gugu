@@ -113,7 +113,8 @@ import {
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
 import { GUGU_CLIENT_COMMAND_MCP, GUGU_CLIENT_COMMAND_PLAN, isGuguClientCommand } from '@gugu/session-core/acp/commands';
-import { PlanModeChip } from './plan-mode-chip';
+import { X } from '@/lib/icons';
+import { Button } from '@renderer/lib/ui/button';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -1205,7 +1206,13 @@ export const ComposerForStore = observer(function ComposerForStore({
           providerPermissionModeMap
         )}
         onPermissionModeChange={handleModeChange}
-        toolbarExtra={planning ? <PlanModeChip label={translate('composer.planMode')} exitLabel={translate('composer.exitPlanMode')} disabled={!tierModeId} onExit={leavePlan} /> : undefined}
+        toolbarExtra={planning ? (
+          // Orca's plan chip, beside the tier: its × leaves plan for the tier the session keeps.
+          <Button data-slot="plan-mode-chip" variant="secondary" size="xs" disabled={!tierModeId} title={translate('composer.exitPlanMode')}
+            aria-label={translate('composer.exitPlanMode')} onClick={leavePlan}>
+            {translate('composer.planMode')}<X data-icon="inline-end" aria-hidden />
+          </Button>
+        ) : undefined}
         agentOptions={agentOptions}
         agentOptionsLoading={agentsReading.state === 'unknown'}
         selectedAgent={providerId ?? undefined}

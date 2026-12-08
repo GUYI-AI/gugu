@@ -28,7 +28,7 @@ function clip(text: string): string {
  * 光有 title（"Write"、"Bash"）不够让人在手机上判断该不该批 —— 要批的是**哪个文件**、
  * **哪条命令**。按 kind 取那一个决定性的字段，取不到就退回 provider 自己的 `inputSummary`。
  */
-function describeToolCall(toolCall: ToolCallItem): string | undefined {
+export function describeToolCall(toolCall: ToolCallItem): string | undefined {
   switch (toolCall.kind) {
     case 'execute-tool-call':
       return toolCall.command ?? toolCall.inputSummary;

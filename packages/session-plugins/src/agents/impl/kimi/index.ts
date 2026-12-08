@@ -168,7 +168,6 @@ const plugin = definePlugin(
       // 四档里咕咕只摆它真有的三格 —— 它没有「只读」（`plan` 是规划不是只读）。
       // 证据与那条静默 no-op 的 argv 陷阱见 `./permission-modes.ts`。
       modes: KIMI_PERMISSION_MODES,
-      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
       modesExhaustive: true,
     },
     // 写进咕咕托管的独立配置根(`injectionMode: 'managed-config-root'`),不是用户的 `~/.kimi`。

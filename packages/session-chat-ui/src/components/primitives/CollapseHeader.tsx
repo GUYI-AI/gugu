@@ -58,8 +58,6 @@ type CollapseHeaderProps = {
   error?: boolean;
   /** Native tooltip shown when hovering the error icon. */
   errorTitle?: string;
-  /** When true, renders the awaiting-permission icon pinned to the far right. */
-  awaitingPermission?: boolean;
   /** Explicit pixel height for the header row. */
   height: number;
   /** Wrapped summaries use off-screen line breaks and an explicitly measured height. */
@@ -113,14 +111,10 @@ export function CollapseHeader(props: CollapseHeaderProps) {
         </span>
       </Show>
       <Show when={props.error}>
-            <span
-              class={collapseStatusError}
-              title={props.errorTitle ?? translate('transcript.failed')}
-              aria-label={translate('transcript.error')}
-            >
-              <IconError />
-            </span>
-          </Show>
+        <span class={collapseStatusError} title={props.errorTitle ?? translate('transcript.failed')} aria-label={translate('transcript.error')}>
+          <IconError />
+        </span>
+      </Show>
     </div>
   );
 }

@@ -44,14 +44,6 @@ const fallbackMessages = {
   'transcript.retryPhoneTaskFailed': 'Could not retry',
   'transcript.error': 'error',
   'transcript.awaitingPermission': 'Awaiting permission',
-  // 审批回答以后留下的那一行(approval-record):照 Orca 的句子。
-  'transcript.approvalAllowed': 'You allowed {tool}',
-  'transcript.approvalAllowedSession': 'You allowed {tool} for this session',
-  'transcript.approvalDenied': 'You denied {tool}',
-  'transcript.approvalAnswered': 'You answered {tool}: {answer}',
-  'transcript.approvalCancelled': 'Request for {tool} cancelled',
-  'transcript.approvalShowDetail': 'Show details',
-  'transcript.approvalHideDetail': 'Hide details',
   // 计划审批卡（#7139）：头的状态词与 Claude 那几种开始方式。
   'transcript.planReview': 'Plan',
   'transcript.planApproved': 'Approved',

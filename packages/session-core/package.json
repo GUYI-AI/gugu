@@ -38,7 +38,6 @@
     "./session-record/tool-input-summary": "./src/session-record/tool-input-summary.ts",
     "./session-record/message-preview": "./src/session-record/message-preview.ts",
     "./session-record/live-requests": "./src/session-record/live-requests.ts",
-    "./session-record/approval-record": "./src/session-record/approval-record.ts",
     "./session-record/reply-process": "./src/session-record/reply-process.ts",
     "./session-record/turn-reply": "./src/session-record/turn-reply.ts",
     "./session-record/send-addresses": "./src/session-record/send-addresses.ts",

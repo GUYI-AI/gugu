@@ -294,7 +294,7 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
-  /** The requesting tool's name (`Bash`, `Edit`), for the answered record line. Absent on older hosts. */
+  /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
@@ -326,26 +326,6 @@ export type Settlement = {
   /** The words the person sent with a denial (「拒绝并发送」); absent when none. */
   note?: string;
 };
-
-/**
- * One answered tool approval, as the timeline draws it where the request appeared (「你允许了 Bash」).
- * Plain JSON: the timeline writes it into the host log with the turn and reads it back from there.
- */
-export type ApprovalRecord = {
-  /** = `Settlement.itemId`. */
-  requestId: string;
-  tool: string;
-  /** The command or change, shown when the line is expanded. */
-  detail?: string;
-  outcome: 'allowed' | 'allowed-session' | 'denied' | 'answered' | 'cancelled';
-  /** The chosen option's label, for `answered` (an option that is neither allow nor deny). */
-  answer?: string;
-  /** Opaque answering end (`Settlement.resolvedBy`); absent for cancelled. */
-  answeredBy?: string;
-  note?: string;
-  at: number;
-};
-
 
 export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
 

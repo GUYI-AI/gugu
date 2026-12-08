@@ -141,7 +141,6 @@ export const plugin = definePlugin(
       //        (session-bundle.ts + helpers/opencode-family-permission-config.ts)。
       //    ⇒ 「ACP 那条路给不了完全访问」这个曾登记在案的缺口已经关闭。
       modes: OPENCODE_PERMISSION_MODES,
-      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
       modesExhaustive: true,
     },
     auth: {

@@ -158,7 +158,6 @@ export function FileOpRow(props: FileOpRowProps) {
         active={props.item.status === 'running' && !props.item.awaitingPermission}
         error={props.item.status === 'error'}
         errorTitle={props.item.error}
-        awaitingPermission={props.item.awaitingPermission}
         height={props.rowH}
         trailing={
           <Show when={props.item.ops[0]}>
@@ -202,7 +201,6 @@ export function FileOpHeader(props: FileOpHeaderProps) {
       active={props.item.status === 'running' && !props.item.awaitingPermission}
       error={props.item.status === 'error'}
       errorTitle={props.item.error}
-      awaitingPermission={props.item.awaitingPermission}
       height={props.rowH}
     >
       {translate(VERB_KEY[props.item.op])}{' '}

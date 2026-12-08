@@ -154,7 +154,6 @@ const plugin = definePlugin(
       // codex 0.146.0 `permissionProfile/list` 真机上报的内置档(冒号前缀=内置)。
       // 实测:自造档名 + `-c permissions.<档>.sandbox_mode=…` 注册出来的是空档,一律落回只读。
       modes: CODEX_PERMISSION_MODES,
-      // Two tiers (Codex three), as Orca: a recorded tier outside the table resolves down to Ask.
       modesExhaustive: true,
     },
     auth: {
