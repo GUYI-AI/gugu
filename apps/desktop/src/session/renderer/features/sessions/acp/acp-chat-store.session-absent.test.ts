@@ -263,7 +263,7 @@ describe('#5636 mid-turn permission mode feedback', () => {
     return { store, state };
   }
 
-  it('shows the selected mode immediately and labels it for the next turn', async () => {
+  it('shows the selected mode immediately, with no notice about which reply it reaches', async () => {
     const { store, state } = makeWorkingStore(async () => ({
       success: true,
       data: { status: 'applied' },
@@ -272,17 +272,12 @@ describe('#5636 mid-turn permission mode feedback', () => {
     store.setMode('read-only');
 
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toMatchObject({
-      variant: 'info',
-      title: 'Permission mode queued',
-    });
     await Promise.resolve();
     expect(store.permissionMode).toBe('read-only');
 
     state.isGenerating = false;
     state.activeTurnId = null;
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toBeNull();
   });
 
   it('rolls the optimistic mode back and reports a failed update', async () => {
@@ -297,7 +292,6 @@ describe('#5636 mid-turn permission mode feedback', () => {
     await Promise.resolve();
 
     expect(store.permissionMode).toBe('full-access');
-    expect(store.permissionModeChangeNotice).toBeNull();
     expect(toasts.some((entry) => entry.title === translateSessionMessage('acpFailure.changeSetting'))).toBe(true);
   });
 });

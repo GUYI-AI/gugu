@@ -15,7 +15,7 @@ import { appCheckTargetError } from '../../src/session/shared/extensions/app-too
 import { APP_TOOL_DEFS, isAppCheckAvailable } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
-import { claimTakes } from '../../src/session/shared/extensions/file-openers'
+import { appDataFolder, claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
@@ -304,7 +304,14 @@ type InstallAnswer = {
   next?: string
   /** F52 the window has not taken the install in yet (`INSTALLED_NOT_SHOWN_NOTE` opens `next`). */
   window?: 'not-confirmed'
-  tabs?: { tab_kind: string; chat_files?: string[] }[]
+  tabs?: { tab_kind: string; chat_files?: string[]; chat_file?: string }[]
+}
+
+/** An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name, in its
+ * `.appdata/<id>` folder. */
+const chatFileOf = (tabs: NonNullable<InstallAnswer['tabs']>, appId: string | undefined) => {
+  const name = tabs.find((candidate) => candidate.chat_file)?.chat_file
+  return name ? { name, folder: appId ? appDataFolder(appId) : undefined } : undefined
 }
 
 /** F40 A local file to publish or F102 an existing chat file. */
@@ -361,7 +368,8 @@ async function groupDataFile(
     tab = claiming
   } else {
     // Its name is its format, the App's claim included: the file on this computer is named for it (poll.vote.json).
-    const name = data.file_name?.trim() || basename(data.file_path)
+    const named = chatFileOf(tabs, installed.id)
+    const name = named?.name ?? (data.file_name?.trim() || basename(data.file_path))
     const claiming = tabs.find((candidate) => candidate.chat_files!.some((claim) => claimTakes(claim, name)))
     if (!claiming) {
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
@@ -369,7 +377,7 @@ async function groupDataFile(
     }
     tab = claiming
     try {
-      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: data.file_name })
+      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named?.name ?? data.file_name, folder: named?.folder })
     } catch (error) {
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }

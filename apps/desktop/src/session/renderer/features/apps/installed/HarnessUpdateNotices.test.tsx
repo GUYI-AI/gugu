@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../../../../../../tests/support/testHarness'
 
 // A Gugu-installed agent program in use with a newer version: a notice in the bell whose 「更新」 runs the installed list's
-// update; one notice per version; taken back once that update is no longer offered. A copy the person installed: none.
+// update; one notice per agent that follows the operation (updating, failed); taken back once that update is no longer
+// offered. A copy the person installed: none.
 const h = vi.hoisted(() => ({
   rows: [] as { agent: unknown; reading: unknown }[],
-  notices: [] as { key: string; ongoing?: boolean; title: () => string; action?: { label: () => string; onClick: () => void } }[],
+  notices: [] as { key: string; ongoing?: boolean; tier?: string; waiting?: boolean; description?: string; title: () => string; action?: { label: () => string; onClick: () => void } }[],
+  busy: new Set<string>(),
+  failures: new Map<string, { message: string }>(),
   dismissed: [] as string[],
   updateAsync: vi.fn(async () => ({ success: true, data: null })),
   installAsync: vi.fn(async () => ({ success: true, data: null })),
@@ -24,8 +27,12 @@ vi.mock('@renderer/features/apps/panel/installed-agent-rows', () => ({
   useInstalledAgentRows: () => ({
     rows: h.rows,
     operations: { updateAsync: h.updateAsync, installAsync: h.installAsync },
-    busy: new Set<string>(),
+    busy: h.busy,
   }),
+}))
+vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
+  agentOperationNoticeKey: (id: string) => `agent-operation:${id}`,
+  useAgentOperationFailures: () => h.failures,
 }))
 
 const { HarnessUpdateNotices } = await import('./HarnessUpdateNotices')
@@ -53,6 +60,8 @@ beforeEach(() => {
   h.dismissed.length = 0
   h.updateAsync.mockClear()
   h.installAsync.mockClear()
+  h.busy = new Set()
+  h.failures = new Map()
 })
 afterEach(() => harness.cleanup())
 
@@ -63,25 +72,50 @@ describe('harness update notices', () => {
     h.rows = [row(id, [installation({})])]
     await render()
     expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title: title() }))).toEqual([
-      { key: `harness-update:${id}@1.1.0`, ongoing: true, title: `agentsPage.updateNotice {"name":"${id.toUpperCase()}","version":"1.1.0"}` },
+      { key: `agent-operation:${id}`, ongoing: true, title: `agentsPage.updateNotice {"name":"${id.toUpperCase()}","version":"1.1.0"}` },
     ])
     expect(h.notices[0]!.action!.label()).toBe('agentsPage.updateAction')
     await act(async () => { h.notices[0]!.action!.onClick() })
     expect(h.updateAsync).toHaveBeenCalledWith({ id, method: 'mise', registry: undefined })
   })
 
-  it('one notice per version: re-renders keep it, a newer version replaces it, the update done takes it back', async () => {
+  it('one notice per agent: re-renders keep it, a newer version re-words it, the update done takes it back', async () => {
     h.rows = [row('pi', [installation({})])]
     await render()
     await render()
-    expect(h.notices.map((notice) => notice.key)).toEqual(['harness-update:pi@1.1.0'])
+    expect(h.notices.map((notice) => notice.key)).toEqual(['agent-operation:pi'])
     h.rows = [row('pi', [installation({ latestVersion: '1.2.0' })])]
     await render()
-    expect(h.dismissed).toEqual(['harness-update:pi@1.1.0'])
-    expect(h.notices.map((notice) => notice.key)).toEqual(['harness-update:pi@1.1.0', 'harness-update:pi@1.2.0'])
+    expect(h.dismissed).toEqual([])
+    expect(h.notices.map((notice) => [notice.key, notice.title()])).toEqual([
+      ['agent-operation:pi', 'agentsPage.updateNotice {"name":"PI","version":"1.1.0"}'],
+      ['agent-operation:pi', 'agentsPage.updateNotice {"name":"PI","version":"1.2.0"}'],
+    ])
     h.rows = [row('pi', [installation({ version: '1.2.0', latestVersion: '1.2.0', updateAvailable: false })])]
     await render()
-    expect(h.dismissed).toEqual(['harness-update:pi@1.1.0', 'harness-update:pi@1.2.0'])
+    expect(h.dismissed).toEqual(['agent-operation:pi'])
+  })
+
+  it('while it updates the notice says so at once, with no button; a failure takes its place with 「更新」 to retry', async () => {
+    h.rows = [row('codex', [installation({})]), row('copilot', [installation({})])]
+    await render()
+    h.busy = new Set(['codex', 'copilot'])
+    await render()
+    const updating = h.notices.slice(2)
+    expect(updating.map(({ key, waiting, action, title }) => ({ key, waiting, action, title: title() }))).toEqual([
+      { key: 'agent-operation:codex', waiting: true, action: undefined, title: 'agentsPage.updatingNotice {"name":"CODEX","version":"1.1.0"}' },
+      { key: 'agent-operation:copilot', waiting: true, action: undefined, title: 'agentsPage.updatingNotice {"name":"COPILOT","version":"1.1.0"}' },
+    ])
+    h.busy = new Set(['copilot'])
+    h.failures = new Map([['codex', { message: 'npm exited with 1' }]])
+    await render()
+    const failed = h.notices.at(-1)!
+    expect({ key: failed.key, tier: failed.tier, description: failed.description, title: failed.title() }).toEqual({
+      key: 'agent-operation:codex', tier: 'error', description: 'npm exited with 1', title: 'agentsPage.updateFailedTitle {"name":"CODEX"}',
+    })
+    await act(async () => { failed.action!.onClick() })
+    expect(h.updateAsync).toHaveBeenCalledWith({ id: 'codex', method: 'mise', registry: undefined })
+    expect(h.notices).toHaveLength(5)
   })
 
   it('a companion program’s version (the agy CLI beside agy_acp_server) is part of the notice', async () => {
@@ -91,7 +125,7 @@ describe('harness update notices', () => {
     ])]
     await render()
     expect(h.notices.map(({ key, title }) => ({ key, title: title() }))).toEqual([
-      { key: 'harness-update:antigravity@1.5.25', title: 'agentsPage.updateNotice {"name":"ANTIGRAVITY","version":"1.5.25"}' },
+      { key: 'agent-operation:antigravity', title: 'agentsPage.updateNotice {"name":"ANTIGRAVITY","version":"1.5.25"}' },
     ])
     await act(async () => { h.notices[0]!.action!.onClick() })
     expect(h.updateAsync).toHaveBeenCalledWith({ id: 'antigravity', method: 'mise', registry: undefined })

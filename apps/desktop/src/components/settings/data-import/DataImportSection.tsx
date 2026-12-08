@@ -85,14 +85,8 @@ export const DataImportSection = observer(function DataImportSection({
   const categoryHistory = categoryHistoryReading(completedCategories, importSettings.state === 'value'
     ? { state: 'value', value: importSettings.value.value } : importSettings, user?.id)
   useEffect(() => { remoteHostsStore.start() }, [])
-  useLayoutEffect(() => {
-    const unregister = registerExtraImportProviders(extraProviders)
-    for (const { id } of extraProviders) {
-      void importSourceCounts.refresh(id)
-      void importedSourceHistory.refresh(id)
-    }
-    return unregister
-  }, [extraProviders])
+  // Registered before the rows below read them: a read of an unregistered source would keep its null.
+  useLayoutEffect(() => registerExtraImportProviders(extraProviders), [extraProviders])
   const machines = importDeviceChoices(t('settings.dataImport.thisComputer'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => device)).filter((machine) => !machine.isLocal)
   const providers = [...importProviders, ...extraProviders]
@@ -129,8 +123,9 @@ export const DataImportSection = observer(function DataImportSection({
           { value: 'apps', label: t('settings.dataImport.thisComputer'), panelId },
           { value: 'devices', label: t('settings.dataImport.machineList'), panelId },
         ]} />
-        {local && <Button variant="ghost" size="sm" onClick={() => { void importSourceCounts.refresh(); modelImports?.refresh?.() }}>
-          <RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>}
+        <Button variant="ghost" size="sm" onClick={() => {
+          void importSourceCounts.refresh(); void importedSourceHistory.refresh(); modelImports?.refresh?.()
+        }}><RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>
       </div>
       <div id={panelId} className="gg-settings-page" role="tabpanel"
         aria-label={t(local ? 'settings.dataImport.appTab' : 'settings.dataImport.deviceTab')}>

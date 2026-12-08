@@ -270,6 +270,10 @@ export function comparePinnedFirst(a: Pick<ChatItem, 'is_pinned'>, b: Pick<ChatI
   return Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned))
 }
 
+/** 叫到你的话题排前面,同档保持调用方的次序(owner N30「叫我的排最前」);没有 chat 行的话题算不叫你。 */
+export const compareAskingYouFirst = (a?: Parameters<typeof chatAttention>[0], b?: Parameters<typeof chatAttention>[0]) =>
+  Number(!!b && chatAttention(b).askingYou > 0) - Number(!!a && chatAttention(a).askingYou > 0)
+
 export function upsertChatRow(chats: ChatItem[], chat: ChatItem): ChatItem[] {
   const exists = chats.some((item) => item.id === chat.id)
   return exists

@@ -8,10 +8,10 @@ import { makesPaneCurrent } from '@renderer/features/tabs/pane-activation'
 
 const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 
-/** Input belongs to the React tree that draws it, including content portaled into a pane's empty DOM slot. */
+/** Input inside this content makes its tab current, including when the content is portaled into a pane's empty DOM slot. */
 export const ChatPaneContent = observer(function ChatPaneContent({ chatId, tabId, inPane = false, ...props }: ComponentProps<'div'> & { chatId: string; tabId?: string; inPane?: boolean }) {
-  const focus = (event: { target: EventTarget }) => {
-    if (!makesPaneCurrent(event.target)) return
+  const focus = (event: { target: EventTarget; currentTarget: EventTarget }) => {
+    if (!makesPaneCurrent(event)) return
     const layout = chatLayoutOf(chatId)
     const id = tabId ?? chatTabOf(layout)
     if (layout.focusedPane.resolvedActiveTabId === id) return

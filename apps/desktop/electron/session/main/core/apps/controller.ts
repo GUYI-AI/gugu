@@ -34,9 +34,11 @@ import {
 } from '@main/core/apps/apps-root';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
+import type { ExtensionSurfaceCover } from '@shared/extensions/bridge-protocol';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
+import { bridgeFailure } from '@shared/extensions/bridge-protocol';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
 import { firstSentence } from '../../../../foundation/first-sentence';
@@ -308,7 +310,9 @@ export const appsController = createRPCController({
       return { success: true as const, data: await files.appInChat(String(args?.chatId ?? ''), String(args?.extensionId ?? '')) };
     } catch (error) {
       log.warn('Failed to open an App in a chat:', error);
-      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
+      // Its detail goes along (a folder rule's line and words), as an App is told it.
+      const { message, detail } = bridgeFailure(error);
+      return { success: false as const, error: message, ...(detail ? { detail } : {}) };
     }
   },
 
@@ -527,6 +531,7 @@ export const appsController = createRPCController({
     y?: number;
     clip?: { x: number; y: number; width: number; height: number };
     occluded?: boolean;
+    cover?: ExtensionSurfaceCover;
   }) => {
     updateAppSurfaceLayout(args.webContentsId, {
       visible: args.visible,
@@ -536,6 +541,7 @@ export const appsController = createRPCController({
       x: args.x,
       y: args.y,
       clip: args.clip,
+      ...(args.cover ? { cover: args.cover } : {}),
     });
     return { success: true };
   },
