@@ -8,7 +8,7 @@ import type { SessionTabContext } from '../tabs/core/session-tab-context';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings';
 import { desktopLiveWindowTransport, desktopSourceTab } from './desktop-transport';
-import { useLiveWindowConversation } from './use-live-window-conversation';
+import { liveWindowConversationKey, useLiveWindowConversation } from './use-live-window-conversation';
 import type { LiveWindowAction, LiveWindowContext } from './types';
 import { DesktopLiveWindow } from './DesktopLiveWindow';
 import { bindDesktopLiveWindowActivity } from './desktop-context';
@@ -43,10 +43,11 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   const connected = !machine || remoteHostsStore.connectionState(machine) === 'connected';
   const live = useLiveWindowConversation({ context, platform: 'desktop', connected, transport });
   useEffect(() => { bindDesktopLiveWindowActivity(live.conversation); }, [live.conversation]);
+  const key = liveWindowConversationKey(context);
   const dispatch = (action: LiveWindowAction) => {
     const kind = live.source?.kind;
     live.dispatch(action);
-    if ((action.type === 'show-tab' || action.type === 'close-small') && kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind));
+    if ((action.type === 'show-tab' || action.type === 'close-small') && kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind, key));
   };
   useEffect(() => {
     const root = surface.current;
@@ -71,9 +72,11 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
     return () => { root.removeEventListener('focusin', focus); root.removeEventListener('session-tool-activation', tool); };
   }, [surface, shown, live.conversation]);
   // The page's own tab on screen already shows it: a small window over the chat would show the same page twice.
-  const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind) : null;
+  const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind, key) : null;
   const tabShown = !!sourceTab && sourceTabShown(layout, sourceTab.kind);
-  useEffect(() => { live.conversation.setSourceTabShown(tabShown); }, [live.conversation, tabShown]);
+  // A page tab shows the page itself; the picture tab shows this same picture, so it keeps streaming there.
+  const shownIn = !tabShown ? null : sourceTab.kind === 'live-window' ? 'picture' : 'page';
+  useEffect(() => { live.conversation.setSourceTab(shownIn); }, [live.conversation, shownIn]);
   return <div data-live-window-chat={chatTabId} className="contents">
     {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow
       source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}

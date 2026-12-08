@@ -111,15 +111,27 @@ describe('live conversation picture lifetime', () => {
     expect(s.unwatch).not.toHaveBeenCalled();
     expect(s.report).not.toHaveBeenCalled();
   });
-  it('streams no picture while the source tab is on screen, and resumes once it leaves', async () => {
+  it('streams no picture while a page tab is on screen, and resumes once it leaves', async () => {
     const s = setup();
     s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
-    s.current.setSourceTabShown(true);
+    s.current.setSourceTab('page');
     await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
     expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, presentation: { mode: 'floating' } });
-    s.current.setSourceTabShown(false);
+    s.current.setSourceTab(null);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
+    expect(s.report).not.toHaveBeenCalled();
+  });
+  it('keeps streaming the same picture into the picture tab (a computer on another machine)', async () => {
+    const s = setup({ ...source, id: 'computer', type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1' });
+    s.current.setOperating(true); s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    const picture = s.current.picture('computer');
+    s.current.setSourceTab('picture'); s.current.setVisible('tab', true); s.current.setVisible('chat', false);
+    await s.paint(1);
+    expect(s.current.picture('computer')).toBe(picture);
+    expect(s.unwatch).not.toHaveBeenCalled();
+    expect(s.watched).toHaveBeenCalledTimes(1);
     expect(s.report).not.toHaveBeenCalled();
   });
   it('reconciles a closed browser stream before the surrounding agent turn ends', async () => {

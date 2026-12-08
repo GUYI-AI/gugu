@@ -25,6 +25,7 @@ const loaders: Record<string, () => Promise<TabViewModule>> = {
   terminal: () => import('./terminals/terminal-tab-view'),
   'remote-ports': () => import('../remote-hosts/workspace/remote-ports-tab-view'),
   'task-page': () => import('../browser/session-app-page-tab-view'),
+  'live-window': () => import('../live-window/live-window-tab-view'),
   'session-details': () => import('./session-details-tab-view'),
 };
 
