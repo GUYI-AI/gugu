@@ -91,7 +91,7 @@ function predictOutcome(href: string): string {
   const cls = classifyFileLink(href)
   if (cls.kind === 'external') {
     if (/^https?:/i.test(href)) return 'external→默认浏览器打开(实测 mac/win ✅)'
-    if (/^file:/i.test(href)) return 'external→Chromium 拒本地导航,静默(实测 ❌)'
+    if (/^file:/i.test(href)) return 'external(别的电脑上的 file://)→toast 打不开'
     return 'external→默认导航'
   }
   if (cls.kind === 'group-file') return 'group-file→onOpenGroupFile,在它的群里打开(摩擦单 F10)'
@@ -146,6 +146,10 @@ const MATRIX: Row[] = [
   { id: 'win-dot-escape', md: '[win dot](C:\\Users\\Jeffry\\.hidden\\a.md)' },
   { id: 'tilde-file', md: '[tilde b.md](~/gugu-linktest/b.md)' },
   { id: 'file-url', md: '[file url](file:///Users/mac1/gugu-linktest-home/b.md)' },
+  // render-verify #172: an agent's `file://` link to a path with Chinese, percent-encoded. Dropped by the sanitizer
+  // before (the link drew with no href and clicked to nothing); now it opens the way the same path without a scheme does.
+  { id: 'file-url-cjk', md: '[原型-v7.8-逐条回放.html](file:///Users/apple/Documents/gugu/A2A%E6%8A%98%E5%8F%A0-%E5%8E%9F%E5%9E%8B-20261106/%E5%8E%9F%E5%9E%8B-v7.8-%E9%80%90%E6%9D%A1%E5%9B%9E%E6%94%BE.html)' },
+  { id: 'file-url-other-host', md: '[share](file://nas/share/a.md)' },
   { id: 'https', md: '[http ctrl](https://example.com)' },
   { id: 'rel-dotdot-escape', md: '[escape](../outside/a.md)' },
   // 裸文本(没有 [label](target) 语法)— 是否根本不渲染为锚点?
@@ -229,6 +233,27 @@ describe('link-sim', () => {
     }
     // href 经 remark-rehype 百分号编码(与 React 面同一条出口);点开的路径必须还原出空格与中文
     expect(opened.map((o) => o.path)).toContainEqual(expect.stringContaining('咕咕 Beta'))
+    // A `file://` URL on this computer is a path: an anchor, a file link, opened at the decoded path.
+    for (const id of ['file-url', 'file-url-cjk']) {
+      expect(byId.get(id)?.anchors, `${id} should be an anchor`).toBe(1)
+      expect(byId.get(id)?.classification, `${id} must classify as a file path`).toBe('workspace-file')
+    }
+    expect(opened.map((o) => o.path)).toContain('/Users/mac1/gugu-linktest-home/b.md')
+    expect(opened.map((o) => o.path)).toContain('/Users/apple/Documents/gugu/A2A折叠-原型-20261106/原型-v7.8-逐条回放.html')
+    // One naming another computer is not a path here.
+    expect(byId.get('file-url-other-host')?.classification).toBe('external')
+  })
+
+  it('says a link whose address the sanitizer removed cannot be opened, instead of dropping its click', async () => {
+    let unopenable = 0
+    const commands: ChatCommands = { classifyLink: (href: string) => classifyFileLink(href), onUnopenableLink: () => { unopenable++ } }
+    const block = parseMarkdownToBlocks('sim', '[editor](vscode://file/a.md)').find((b): b is HtmlBlock => b.kind === 'html')!
+    await mountHtmlAndInspect(block, commands, (host) => {
+      const anchor = host.querySelector<HTMLAnchorElement>('a[data-pane-opener]')!
+      expect(anchor.hasAttribute('href')).toBe(false)
+      anchor.click()
+    })
+    expect(unopenable).toBe(1)
   })
 
   it('hands a prose link\'s place to onOpenFile: `path#k=v&…` opens the path, the place beside it', async () => {
