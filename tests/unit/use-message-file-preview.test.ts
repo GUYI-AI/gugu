@@ -31,10 +31,11 @@ vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }))
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
 vi.mock('@/lib/download', () => downloadMocks)
 vi.mock('@/components/chat/MessageFilePreviewPanel', () => ({
-  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void; unreadableAction?: React.ReactNode }) =>
+  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction, onOpenImage }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void; unreadableAction?: React.ReactNode; onOpenImage?: () => void }) =>
     React.createElement('div', { 'data-kind': kind },
       React.createElement('output', { 'data-testid': 'preview-content' }, typeof content === 'string' ? content : ''),
       unreadableAction,
+      onOpenImage ? React.createElement('button', { 'data-testid': 'preview-open-image', onClick: onOpenImage }) : null,
       ...actions.map((item) => React.createElement('button', { key: item.key, 'data-testid': `preview-${item.key}`, disabled: item.disabled, onClick: item.onSelect })),
       React.createElement('button', { 'data-testid': 'preview-close', onClick: onClose }),
       React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal })),
@@ -279,8 +280,9 @@ describe('useMessageFilePreview', () => {
     bytesMocks.attachmentBytes.mockResolvedValue({ status: 'ready', blob: new Blob(['png']) })
     const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'url', url: 'https://files.test/photo.png' } }
     await act(async () => { root.render(React.createElement(MessageFilePreview, { file: image, onClose() {} })) })
-    await vi.waitFor(() => expect(container.querySelector<HTMLImageElement>('[data-testid="message-file-preview-image"]')?.getAttribute('src')).toBe('blob:photo'))
-    act(() => container.querySelector<HTMLImageElement>('[data-testid="message-file-preview-image"]')!.click())
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('blob:photo'))
+    expect(container.querySelector('[data-kind]')?.getAttribute('data-kind')).toBe('image')
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="preview-open-image"]')!.click())
     expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, 'photo.png', undefined)
     createObjectURL.mockRestore()
   })
