@@ -172,3 +172,32 @@ describe('desktop MCP tool registration', () => {
     }
   })
 })
+
+describe('media tools: tools/list and the catalog say the same', () => {
+  it.each([false, true])('generate_image is native in catalog_list exactly when tools/list serves it (available %s)', async (available) => {
+    const fixture = bridgeFixture()
+    const image = { available: () => available, models: vi.fn(), run: vi.fn() }
+    await fixture.build({ generateImage: image as unknown as BuildSocialBridgeDeps['generateImage'] })
+    const host = createDesktopGuguMcpHost()
+    const client = new Client({ name: 'fixture', version: '1.0.0' })
+    try {
+      await host.start()
+      const grant = await host.grant('media-key', fixture.socialContext())
+      await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+        requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+      }))
+      const listed = (await client.listTools()).tools.map(({ name }) => name).includes('generate_image')
+      const found = await client.callTool({ name: 'catalog_list', arguments: { name: 'generate_image picture' } })
+      const native = JSON.stringify(found.content).includes('generate_image(')
+      const called = await client.callTool({ name: 'catalog_call', arguments: { tool: 'generate_image', args: { prompt: 'x' } } })
+      const callDirectly = JSON.stringify(called.content).includes('call it directly')
+
+      expect(listed).toBe(available)
+      expect(native).toBe(available)
+      expect(callDirectly).toBe(available)
+    } finally {
+      await client.close()
+      await host.dispose()
+    }
+  })
+})
