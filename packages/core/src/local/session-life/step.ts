@@ -208,10 +208,6 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
   }
 }
 
-function holdAt(state: Extract<Life, { kind: 'dormant' }>, hold: Extract<Hold, { reason: 'user-stop' | 'sign-out' }>): Transition {
-  return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
-}
-
 function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, event: InterruptEvent, q: PendingView): Transition {
   const teardown = () => state.kind === 'failed' ? residueTeardown(state) : []
   switch (event.reason) {
@@ -219,11 +215,13 @@ function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, eve
       if (state.kind === 'failed') return unchanged(state)
       if (state.hold?.reason === 'sign-out') return protocol(state, event)
       if (state.hold) return unchanged(state)
-      return holdAt(state, { reason: 'user-stop', barrier: maxSeq(q) })
+      const hold: Hold = { reason: 'user-stop', barrier: maxSeq(q) }
+      return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
     }
     case 'sign-out': {
       if (state.kind === 'failed' || state.hold?.reason === 'sign-out') return unchanged(state)
-      return holdAt(state, { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: state.hold })
+      const hold: Hold = { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: state.hold }
+      return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
     }
     case 'archive': return [seal({ kind: 'archived' }), [...teardown(), ...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
     case 'delete': return [seal({ kind: 'archived' }), [...teardown(), { e: 'end-dependents' }, { e: 'remove' }]]
@@ -246,17 +244,11 @@ function resumeDormantOwner(state: Extract<Life, { kind: 'dormant' }>, event: Ex
     : [restored, [{ e: 'write-hold', hold: hold.prior }]]
 }
 
-/** A dormant session given a turn, or told to start. */
-function wakeDormant(state: Extract<Life, { kind: 'dormant' }>, event: Extract<RowlessEvent, { k: 'deliver' | 'start' }>, q: PendingView, ctx: StepContext): Transition {
-  if (state.hold?.reason === 'sign-out') return event.k === 'deliver' ? unchanged(state) : protocol(state, event)
-  // A stop that reached the host before the creation turn it was pressed on holds that turn too.
-  if (event.k === 'deliver' && event.creation && state.hold?.reason === 'user-stop') return holdAt(state, { reason: 'user-stop', barrier: maxSeq(q) })
-  return start(ctx, event.k === 'start' || state.hold !== null)
-}
-
 function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
-    case 'deliver': case 'start': return wakeDormant(state, event, q, ctx)
+    case 'deliver': case 'start':
+      if (state.hold?.reason === 'sign-out') return event.k === 'deliver' ? unchanged(state) : protocol(state, event)
+      return start(ctx, event.k === 'start' || state.hold !== null)
     case 'interrupt': return interruptIdle(state, event, q)
     case 'signed-in': return resumeDormantOwner(state, event, q, ctx)
     case 'fault': return faulted(state, event, q)

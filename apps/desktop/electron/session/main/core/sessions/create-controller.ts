@@ -5,14 +5,16 @@ import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
 import { admitFirstMessages } from './session-life-creation';
 
-/** Prepares the workspace, then admits the creation turns: the first message is queued now. */
+/**
+ * Admits the creation turns, then mounts the workspace for the page. The first message is queued before any wait, as a
+ * spawn's is: session-life starts it and mounts the workspace in its own stage, and a stop pressed meanwhile holds it.
+ */
 async function provisionWorkspace(sessionId: string) {
-  const result = await sessionService.provisionWorkspace(sessionId);
-  if (result.success) await admitFirstMessages(sessionId);
-  return result;
+  await admitFirstMessages(sessionId);
+  return sessionService.provisionWorkspace(sessionId);
 }
 
-/** One device crossing for creation, workspace preparation and admission of the first turn. */
+/** One device crossing for creation, admission of the first turn and workspace preparation. */
 export async function createAndProvision(params: CreateSessionParams) {
   const created = await sessionService.createSession(params);
   if (!created.success) return { stage: 'create' as const, result: created };
@@ -33,7 +35,7 @@ export const sessionCreateController = createRPCController({
   async getProjectWorkspaces(projectId: string) {
     return getProjectWorkspaces(projectId);
   },
-  // The desktop task page's launch of the session it just created: workspace first, then its creation turns.
+  // The desktop task page's launch of the session it just created: its creation turns first, then the workspace.
   provisionWorkspace: (sessionId: string) => provisionWorkspace(sessionId),
   generateSessionName,
 });

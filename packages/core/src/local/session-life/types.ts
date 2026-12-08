@@ -117,8 +117,7 @@ export type ReceiptEvent = Readonly<{ k: 'receipt'; gen: Gen; seq: Seq }> & (
   | Readonly<{ result: 'agent-busy'; nativeReceiptId: null }>
 )
 export type Event =
-  /** creation: a session's creation turn, sent before anyone could stop that session. */
-  | Readonly<{ k: 'deliver'; seq: Seq; creation?: true }>
+  | Readonly<{ k: 'deliver'; seq: Seq }>
   | Readonly<{ k: 'start'; origin: 'user-open' | 'retry' | 'reconfigure' }>
   | Readonly<{ k: 'stage-ok'; gen: Gen; out: StageResult }>
   | Readonly<{ k: 'stage-fail'; gen: Gen; at: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true }>

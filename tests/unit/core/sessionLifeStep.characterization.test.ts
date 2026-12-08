@@ -33,19 +33,6 @@ it('tears down the failed generation before clearing the hold for a new configur
   ])
 })
 
-it('holds a creation turn that arrives after the stop pressed on it', () => {
-  // The stop reached the host while the workspace was still being prepared: nothing was queued yet.
-  const [stopped] = step(hydrateLife({ archived: false, hold: null }), { k: 'interrupt', reason: 'user-stop' }, pending([]), { next })
-  expect(stopped).toEqual({ kind: 'dormant', hold: { reason: 'user-stop', barrier: null }, lastExit: null })
-
-  const held = { reason: 'user-stop' as const, barrier: 1 as Seq }
-  expect(step(stopped, { k: 'deliver', seq: 1 as Seq, creation: true }, pending([1]), { next })).toEqual([
-    { kind: 'dormant', hold: held, lastExit: null }, [{ e: 'write-hold', hold: held }],
-  ])
-  // A message sent after the stop still starts the session.
-  expect(step(stopped, { k: 'deliver', seq: 1 as Seq }, pending([1]), { next })[0]).toMatchObject({ kind: 'starting' })
-})
-
 it('a stop still settling keeps a delivery for its held rows; a start lets the stop go once it has stopped', () => {
   const q = pending([5, 10])
   // A first message stopped while its session starts: the stop holds every row so far.

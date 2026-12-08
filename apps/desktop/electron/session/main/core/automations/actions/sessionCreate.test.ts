@@ -27,7 +27,7 @@ import { automationInitialSession, executeSessionCreate } from './sessionCreate'
 const { mockAcpStartSession, life } = vi.hoisted(() => ({
   mockAcpStartSession: vi.fn(),
   // session-life (owner of ACP sessions): the launcher admits the creation turns as its first pending rows.
-  life: { enqueue: vi.fn((_input: Record<string, unknown>, _creation?: boolean) => ({ seq: 1, state: 'queued' })), start: vi.fn() },
+  life: { enqueue: vi.fn((_input: Record<string, unknown>) => ({ seq: 1, state: 'queued' })), start: vi.fn() },
 }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => life }));
 
@@ -396,7 +396,7 @@ describe('executeSessionCreate', () => {
     expect(life.enqueue).toHaveBeenCalledExactlyOnceWith({
       sessionId: session?.id, messageId: `${session?.id}:creation:0`, text: 'Check things', kind: 'ordinary',
       turn: { kind: 'prompt', origin: 'manual' },
-    }, true);
+    });
     expect(life.start).not.toHaveBeenCalled();
     expect(mockAcpStartSession).not.toHaveBeenCalled();
     expect(hydrateSession).not.toHaveBeenCalled();

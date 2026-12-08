@@ -55,7 +55,7 @@ export function enqueueCreationTurns(session: CreationTurns, context: NativePubl
       ...(context && !landsFirst && !turn.kind && (!turn.origin || turn.origin === 'manual') ? { personalPublication: context } : {}),
       turn: index === 0 && landsFirst ? { kind: 'chat-page-first-turn' }
         : { kind: 'prompt', origin: turn.origin, ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}) },
-    }, true);
+    });
   });
   return queue.length;
 }
