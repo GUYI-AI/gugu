@@ -1771,7 +1771,7 @@ function renderFolderChoice() {
     const title = Object.assign(document.createElement('span'), { className: 'file-title' })
     title.append(Object.assign(document.createElement('span'), { className: 'file-name', textContent: folder.path.split(/[\\/]/).filter(Boolean).pop() ?? folder.path }))
     const meta = Object.assign(document.createElement('span'), { className: 'file-meta' })
-    if (!folder.thisMachine) meta.append(`${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`} `)
+    if (!folder.thisMachine) meta.append(Object.assign(document.createElement('span'), { className: 'folder-machine', textContent: `${folder.machine}${folder.online ? '' : ` (${t.machineOffline})`}` }))
     // A long path gives way at its start: its end is what tells two folders apart.
     const where = Object.assign(document.createElement('span'), { className: 'folder-path' })
     where.append(Object.assign(document.createElement('bdi'), { textContent: folder.path }))
