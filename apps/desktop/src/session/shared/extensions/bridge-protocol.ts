@@ -223,7 +223,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // view: its exit in the top-right corner, the conversation's composer along the bottom). An older host sends none.
 // 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
 // on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
-export const EXTENSION_API_VERSION = 78;
+// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
+// tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
+export const EXTENSION_API_VERSION = 79;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

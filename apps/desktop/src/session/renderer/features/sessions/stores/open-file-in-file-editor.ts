@@ -509,7 +509,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
+  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -557,7 +557,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number },
+  request: { tabId?: string; createIfMissing: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -568,7 +568,11 @@ async function acquireBrowserPage(
     .flatMap(({ pane }) => pane.resolvedTabs.filter((tab) => tab.kind === 'browser').map((tab) => ({ pane, tab })));
   checkDeadline();
   const existing = tabs();
-  let chosen = existing.find(({ tab }) => (tab.resource as BrowserTabResource).browserId === request.browserId)
+  // A named tab is that browser tab of this session, or nothing: never another one in its place.
+  if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
+    throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
+  }
+  let chosen = existing.find(({ tab }) => tab.tabId === request.tabId)
     ?? existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];

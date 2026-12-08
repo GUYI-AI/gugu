@@ -50,7 +50,7 @@ export class SessionAppPages {
   private readonly closing = new Map<number, Set<Promise<void>>>();
 
   constructor(private readonly authorize: (appId: string) => void,
-    private readonly select: (input: { sessionId: string; url?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
+    private readonly select: (input: { sessionId: string; url?: string; tab?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
     private readonly report: (error: unknown) => void = error => log.error('App task page cleanup failed', { error: error instanceof Error ? error.message : String(error) }),
     private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<SessionAppPageFilePayload[]>) {}
 
@@ -97,7 +97,8 @@ export class SessionAppPages {
   async acquire(caller: BridgeCaller, args: Record<string, unknown>) {
     const from = this.caller(caller);
     if (typeof args.watchId !== 'string' || !args.watchId || args.watchId.length > 128
-      || args.url !== undefined && (typeof args.url !== 'string' || !isSupportedBrowserNavigationUrl(args.url))) {
+      || args.url !== undefined && (typeof args.url !== 'string' || !isSupportedBrowserNavigationUrl(args.url))
+      || args.tab !== undefined && (typeof args.tab !== 'string' || !args.tab || args.tab.length > 128 || args.url !== undefined)) {
       throw new Error('Invalid task page request');
     }
     let owner = this.owners.get(caller.pageId);
@@ -123,7 +124,8 @@ export class SessionAppPages {
     let admitted: RecordOfPage | undefined;
     try {
       signal.throwIfAborted();
-      native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }), signal, lifetime: access.signal });
+      native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }),
+        ...(args.tab === undefined ? {} : { tab: args.tab as string }), signal, lifetime: access.signal });
       signal.throwIfAborted();
       if (!owner.live || epoch !== (this.sessionEpochs.get(from.sessionId) ?? 0) || this.deletedProjects.has(native.projectId)) {
         throw new Error('The task page owner changed while acquiring the page');
