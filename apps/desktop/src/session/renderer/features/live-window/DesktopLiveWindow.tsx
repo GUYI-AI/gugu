@@ -73,7 +73,7 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
         {sources.map(item => <button key={item.id} type="button" role="tab" aria-selected={item.id === source.id}
           className="cursor-pointer aria-selected:text-foreground" onClick={() => dispatch({ type: 'select-source', sourceId: item.id })}>{t(item.kind === 'browser' ? 'web' : 'computer')}</button>)}
       </div>}
-      <div data-live-window-picture className="relative" style={{ width, height, pointerEvents: connected && enlarged && source.status === 'operating' ? 'auto' : 'none' }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
+      <div data-live-window-picture className="relative" style={{ width, height, pointerEvents: connected && enlarged ? 'auto' : 'none' }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
       {!enlarged && <div className="pointer-events-none invisible absolute inset-0 opacity-0 group-hover:visible group-hover:opacity-100">
         <IconButton size="sm" aria-label={t('closeSmall')} className="pointer-events-auto absolute right-1 top-1 bg-background-1/70" onClick={() => dispatch({ type: 'close-small' })}><X /></IconButton>
         <IconButton size="lg" shape="pill" aria-label={t('enlarge')} className="pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-background-1/80 shadow-sm" onClick={() => dispatch({ type: 'enlarge' })}><Maximize2 /></IconButton>

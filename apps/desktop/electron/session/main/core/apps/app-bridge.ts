@@ -2348,7 +2348,7 @@ const surfaceDispatchHandlers = {
   },
   async taskPageRelease(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
-    return appTaskPages.release(caller, args.id);
+    return appTaskPages.release(caller, args.id, args.close ?? false);
   },
   async taskPageMount(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');

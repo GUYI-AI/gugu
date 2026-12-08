@@ -50,7 +50,9 @@ API 36 shared task resources (desktop, `agents:tools`):
   Commands need a live call of that task. Protocol methods, navigation and child sessions remain host-restricted.
   Local file inputs (DOM.setFileInputFiles) are unavailable.
   Call cancellation ends its acquisition/commands, not the shared connection or other calls.
-  Closing releases this lease's held keys/buttons and control, not the person's page or login. Task stop closes its old leases. A host without a desktop says unavailable.
+  `lease.close()` releases this lease's held keys/buttons and control, not the person's page or login.
+  `lease.close({ page: true })` (API 78), inside a call of the task, also closes that page's tab — the agent closing its page.
+  Task stop closes its old leases. A host without a desktop says unavailable.
 - Protocol events carry no tool-call authority. `lease.maintain(method, params?, cdpSessionId?)` is App/program/task-owned initialization:
   Page.enable/getFrameTree, Log/Runtime/Network.enable, Runtime.runIfWaitingForDebugger, lifecycle enabled:true,
   empty-source named worlds (frame checked natively), fixed autoAttach/waitForDebuggerOnStart/flatten:true, screen media preferences, known-child detach.
