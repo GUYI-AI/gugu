@@ -86,7 +86,7 @@ export const LETTER_NOTE: Record<Letter, string> = { T: 'a tool call starts', K:
   g: 'a second group delivery reaches the host', a: 'the agent takes the second delivery in', E: 'the turn ends', H: 'the record writes the turn (handover)',
   U: 'I queue a message while the agent works (waiting to be sent: not sent yet)', V: 'I queue a second one',
   S: 'I send a message (on its way to the host)', R: 'the host has my message (its receipt: receiving)', M: 'the agent takes my message in',
-  I: 'the host takes my inserted message in at once (accepted); the agent has not read it yet (Claude reads it at its next step)',
+  I: 'the host takes my inserted message in at once (accepted) and the runtime injects it into the running turn; the agent has not read it yet, so the record does not have it',
   F: 'my message fails', Y: 'I resend it in place (the host has it again)', P: 'the agent asks for approval', Q: 'I answer the approval',
   X: 'I stop the turn', Z: 'the turn fails with an error', B: 'I rewind to before my message',
   N: 'the agent sends a message to the group (an A2A message)', D: 'the send is done (the server gave its id)' };
@@ -192,9 +192,14 @@ export class World {
       // Queued ones are sent by the host once the agent stops (it holds them already); else the page sends it.
       case 'S': this.mine = this.queue.length ? 'host' : 'sending'; if (this.queue.length) this.receipted = true; return;
       case 'R': this.mine = 'host'; this.receipted = true; return;
-      // The host takes it in at once (dc28 12-08 IF1-IF3, Claude): its row settles accepted; nothing reaches the runtime or
-      // the record until the agent reads it.
-      case 'I': this.mine = 'accepted'; this.receipted = true; return;
+      // The host takes it in at once and the runtime injects it (dc28 12-08 IF1-IF4, Claude: receipt accepted, admission
+      // injected; the raw log has the `prompt` and no echo): the running turn draws it, under its host id. The record has it
+      // only once the agent reads it, which this agent never does here.
+      case 'I': {
+        this.mine = 'accepted';
+        this.receipted = true;
+        return this.live({ kind: 'message', role: 'user', messageId: 'm1', text: WORDS.m1!, steering: true, _meta: { guguClientMessageId: 'm1' } as never }, false);
+      }
       case 'F': this.mine = 'failed'; return;
       case 'Y': this.mine = 'host'; return;
       case 'M': {
