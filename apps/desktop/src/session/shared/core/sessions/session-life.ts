@@ -48,11 +48,20 @@ export interface LifeView {
 }
 
 /**
- * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
- * still waiting in the queue above the composer, which are not sent yet.
+ * A message waiting in the queue above the composer: the person's own, still queued, sent while the agent worked
+ * (`waits`) or held by their stop (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi #224:
+ * what a stop holds stays in the pending area). The one rule for the host's queue actions, its queue feed and the page.
  */
-export function lifeInserts(view: Pick<LifeView, 'pending'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
-  return view.pending.items.filter(row => !(row.waits && row.state === 'queued')).sort((a, b) => a.seq - b.seq)
+export function waitingMessage(row: LifeView['pending']['items'][number], hold: LifeView['hold']): boolean {
+  return row.state === 'queued' && (row.waits === true || (hold === 'user-stop' && row.discardable === true));
+}
+
+/**
+ * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
+ * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
+ */
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
+  return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
       ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
 }

@@ -1,21 +1,48 @@
+import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../realtimeChannel'
 import { chatDb } from '../supabase'
-import { readSignal, replica } from '../replica'
+import { readSignal, replica, useReplica } from '../replica'
 
-/**
- * Stars are private: a person writes them through chat.message_star_set and reads them only through message_search_as.
- * Whether one message is starred is that search: my starred messages of its chat at or below its seq, the newest one.
- */
-export const messageStarred = replica({
-  name: 'messageStarred',
+export type StarMessage = { chat_id: string; seq: number; id: string }
+const PAGE = 100
+const beforeSeq = (seq: number) => Math.ceil(seq / PAGE) * PAGE + 1
+
+// One listener per account and model. A resubscription repairs hints missed while disconnected.
+export function watchMessageStars(refresh: () => void) {
+  return {
+    start(owner: string) {
+      let subscribed = false
+      const handle = subscribePrivateUserEventBus(owner, 'star_changed', refresh, {
+        onSubscribed() {
+          if (subscribed) refresh()
+          subscribed = true
+        },
+      })
+      return () => unsubscribePrivateUserEventBus(handle)
+    },
+  }
+}
+
+// At most PAGE messages have sequence numbers in this range. One read therefore covers every bubble in it,
+// even if every message is starred. Keep recently viewed ranges when scrolling or switching chats.
+const starRange = replica({
+  name: 'messageStarRange',
   scope: 'account',
+  fresh: Infinity,
   keep: 5 * 60_000,
-  read: async (_owner, chatId: string, seq: number, messageId: string): Promise<boolean> => {
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: seq + 1,
-      p_limit: 1, p_starred: true, p_with_topics: false }).abortSignal(readSignal())
+  watch: watchMessageStars(() => { void starRange.refresh() }),
+  refreshOnFocus: true,
+  read: async (_owner, chatId: string, before: number): Promise<string[]> => {
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: before,
+      p_limit: PAGE, p_starred: true, p_with_topics: false }).select('id,seq').gt('seq', before - PAGE - 1).abortSignal(readSignal())
     if (error) throw new Error(error.message)
-    return (data as { id: string }[]).some(row => row.id === messageId)
+    return (data as { id: string }[]).map(row => row.id)
   },
 })
+
+export function useMessageStarred(message?: StarMessage): boolean | null {
+  const reading = useReplica(starRange, message && message.seq > 0 ? [message.chat_id, beforeSeq(message.seq)] : null)
+  return message && reading.state === 'value' ? reading.value.includes(message.id) : null
+}
 
 const listeners = new Set<() => void>()
 
@@ -25,10 +52,10 @@ export function subscribeStarChange(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-export async function setMessageStar(message: { chat_id: string; seq: number; id: string }, starred: boolean): Promise<void> {
-  const entry = messageStarred.at(message.chat_id, message.seq, message.id)
+export async function setMessageStar(message: StarMessage, starred: boolean): Promise<void> {
+  const entry = starRange.at(message.chat_id, beforeSeq(message.seq))
   const { error } = await chatDb.rpc('message_star_set', { p_message_id: message.id, p_starred: starred })
   if (error) throw new Error(error.message)
-  entry.set(starred)
+  entry.set(ids => ids && (starred ? [...new Set([...ids, message.id])] : ids.filter(id => id !== message.id)))
   for (const listener of listeners) listener()
 }

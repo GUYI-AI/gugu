@@ -27,11 +27,12 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
-// Every computer has a folder: a new Agent is born with one (owner 12-04, no 「不用文件夹」).
-vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
-  ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
-  myMounts: (await import('../../../apps/desktop/src/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
-    read: async () => ['creation-device', 'second-device'].map((deviceId) => ({ chatId: 'any-chat', deviceId, path: '/work/notes', createdAt: '2026-12-04T10:00:00.000Z' })) }),
+// Each computer has a folder available to a standalone task on it.
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async original => ({
+  ...await original<object>(),
+  useAgentCreationMounts: () => ({ state: 'value', value: ['creation-device', 'second-device'].map(deviceId => ({
+    chatId: 'task-dm', deviceId, path: '/work/notes', createdAt: '2026-12-04T10:00:00.000Z',
+  })) }),
 }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),

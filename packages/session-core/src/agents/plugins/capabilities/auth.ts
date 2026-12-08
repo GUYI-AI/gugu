@@ -30,6 +30,11 @@ const cliLoginMethodSchema = z.object({
   unsupportedFrom: z.string().optional(),
   /** 版本在 `unsupportedFrom` 及以上时，让人自己在终端里敲的那条命令的参数(相对这家 CLI)。 */
   manualArgs: z.array(z.string()).optional(),
+  /**
+   * The CLI's own sign-out (relative to the CLI), run where `args` signs in. Removing the CLI's own sign-in in Gugu
+   * runs it, so the terminal is signed out too. Absent: that sign-in cannot be removed here.
+   */
+  logoutArgs: z.array(z.string()).optional(),
 });
 
 const apiKeyEnvVarSchema = z.object({

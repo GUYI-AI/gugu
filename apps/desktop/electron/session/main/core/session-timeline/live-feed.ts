@@ -4,6 +4,7 @@ import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/age
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
+import { waitingMessage } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
@@ -75,7 +76,8 @@ function attachPendingRequests(entry: TimelineEntry): void {
 
 function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
   if (!isLifeSession(sessionId)) return [];
-  return sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued')
+  const view = sessionLife().read(sessionId);
+  return view.pending.items.filter(item => waitingMessage(item, view.hold))
     .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
 }
 

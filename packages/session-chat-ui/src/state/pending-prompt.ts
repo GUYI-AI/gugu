@@ -33,6 +33,7 @@ export type PendingPrompt = {
   hostSequence?: number;
   /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
   senderRejected?: boolean;
+  /** The person's stop holds it on the host: nothing runs for it until the stop lets go (no process row). */
   stopped?: boolean;
 };
 
@@ -74,7 +75,8 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
 /**
  * What a person sees of an input's delivery: only whether they must act now (owner: sending, delivered, failed).
  * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
- * its own, and draws one ring whatever the reason.
+ * its own. The bubble draws that as a ring, except `receiving` (the host has it, the agent has not taken it in): three
+ * dots (`InputSendStatus`).
  */
 export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
   if (!status) return null;
@@ -89,7 +91,7 @@ export function endedDelivery(input: PendingPrompt): boolean {
 
 /** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
 function takenDelivery(input: PendingPrompt): boolean {
-  return input.delivery?.state === 'accepted' && !input.stopped;
+  return input.delivery?.state === 'accepted';
 }
 
 /** Settled either way, it waits for nothing. */
@@ -197,7 +199,6 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
     id: `pending:${prompt.id}:turn`,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
-    ...(prompt.stopped ? { outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } } : {}),
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),
     items: [{
       kind: 'message',

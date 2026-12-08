@@ -2769,6 +2769,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
+    const picture = join(dir, 'chart.png'), bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    writeFileSync(picture, bytes)
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
+  })
+
   // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement
   // named by the topic's id is a replacement in that folder; a file of an unrelated chat is still refused, saying why.
   test('file_put with file: a topic replaces a file of its source chat\'s folder; another chat\'s file is refused', async () => {

@@ -51,7 +51,7 @@ export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['ty
  * gugu-dev#181 Agent 卡 / 已安排卡:是什么(右上时刻)、原话、文件名(有附件时)、交给谁(行尾状态与侧栏同一套读数)。
  * 量值照聊天里的兄弟卡(App 安装包卡:12px 圆角、1px 边、12px 内边距、行距 8px);❌ 上下两截、❌ 另起状态条。
  */
-export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, senderName, time, memberProfiles, onOpenTopic, onOpenFile }: {
+export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, senderName, time, star, memberProfiles, onOpenTopic, onOpenFile }: {
   card: Exclude<ComposerCard, QuestionCard>
   /** The card's message: a card this device just sent plays its arrival (`CardArrival`). */
   messageId?: string
@@ -63,6 +63,7 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   memberProfiles?: Record<string, MemberProfileCardModel>
   /** 发出的时刻(卡头右上;群里自己发的那条没有名字时刻那一行)。 */
   time: ReactNode
+  star?: ReactNode
   /**
    * 手机:点 Agent 卡 = 切到它那枚页签(它开在这张卡上的话题;owner 10-26「任务那枚页签 = 话题,从 Agent 卡 开」)。
    * 谁的卡都能点 —— 话题跟着群,群里的人都看得见;过程在派它的那台电脑上,话题里是它每一轮说的话。
@@ -87,9 +88,10 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
       mark={agentCardMark(session)}
       title={agentCardTitle(card, t)}
       time={time}
+      star={star}
       text={words.text}
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
-      links={!!onOpenFile}
+      links={!!onOpenFile && !!session && words.lines.some(line => line.itemId !== null)}
       arrivalId={messageId}
     >
       {agentCardFiles(session ? words.lines : [], t, onOpenFile)}
@@ -178,11 +180,12 @@ function agentCardRecipient(
  * Agent 卡 / 已安排卡的那一面:卡头(记号、是什么、时刻)、原话,底下一行由调用方给。只管长相,❌ 读任何数据 ——
  * 群里的卡(ComposerCardView)和示例项目(#709)里那张预先写好的卡画的是同一面。
  */
-export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, tour, links = false, arrivalId, children }: {
+export function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
   cardType: ComposerCard['type']
   mark: ReactNode
   title: string
   time: ReactNode
+  star?: ReactNode
   text: string
   /** 给了 = 整张卡可点(打开它的会话、话题或详情)。 */
   onOpen?: () => void
@@ -197,9 +200,9 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
   const { t } = useTranslation('messaging')
   const interactiveTime = typeof time !== 'string' || links
   const Root = onOpen && !interactiveTime ? 'button' : 'div'
-  return (
+  const frame = (
     <Root
-      type={onOpen ? 'button' : undefined}
+      type={Root === 'button' ? 'button' : undefined}
       role={onOpen && interactiveTime ? 'button' : undefined}
       tabIndex={onOpen && interactiveTime ? 0 : undefined}
       onKeyDown={onOpen && interactiveTime ? event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen() } } : undefined}
@@ -216,13 +219,15 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
           {mark}
         </span>
         <span className="min-w-0 truncate text-[length:var(--font-body)] font-semibold">{title}</span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
+        <span className="msg-composer-card-time ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
       <span className="line-clamp-4 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{text}</span>
       {children}
       <CardArrival id={arrivalId} />
     </Root>
   )
+  // The full card keeps its native topic button. The timestamp action is its sibling.
+  return star ? <div className="msg-card-with-star">{frame}{star}</div> : frame
 }
 
 /** Agent 卡 最后一行「交给 谁 · 在哪 …… 状态」。 */
