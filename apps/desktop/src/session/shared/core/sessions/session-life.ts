@@ -104,7 +104,11 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.
-    case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
+    // Working with no process yet is a session born with its first turn that has not started: it is starting, as its
+    // live line says (boot settles a working reading whose engine is gone). ❌ Working, then back to starting (gd#2493).
+    case 'dormant':
+      if (life.processExited === true && activity !== 'error') return 'offline';
+      return activity === 'working' ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
 }
