@@ -34,7 +34,11 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     if (cells.has(key)) throw new Error(`account snapshot duplicated ${key}`)
     cells.set(key, { stamp: snapshot.revision, value: value as EntityValue | null })
   }
-  for (const chat of snapshot.chats) put('chat', chat.id, { ...chat, last_message_at: null, last_message_preview: null })
+  // A direct conversation's peer is the other seat (my_list names it; this decoder goes with sync_snapshot).
+  const peerOf = (chatId: unknown) => snapshot.memberships.find(member => member.chat_id === chatId && member.user_id !== accountId)?.user_id ?? null
+  for (const chat of snapshot.chats) {
+    put('chat', chat.id, { ...chat, last_message_at: null, last_message_preview: null, peer_user_id: chat.kind === 'dm' ? peerOf(chat.id) : null })
+  }
   for (const member of snapshot.memberships) {
     if (typeof member.chat_id !== 'string' || typeof member.user_id !== 'string') throw new Error('invalid snapshot membership')
     put('membership', membershipId(member.chat_id, member.user_id), membershipValue(member))

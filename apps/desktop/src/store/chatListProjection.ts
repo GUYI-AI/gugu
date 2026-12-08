@@ -308,7 +308,7 @@ export function useChatProjectionBinding(deps: {
   deps.conversations.readSeqsOf = (chatId) => ownerRef.current?.owner.memberReadSeqs(chatId)
 
   /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
-   * the same list_rows re-read a channel `row` event makes. */
+   * the same my_list re-read a channel `row` event makes. */
   const readRows = useCallback(async (accountId: string, chatIds: readonly string[]) => {
     const binding = ownerRef.current
     if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')

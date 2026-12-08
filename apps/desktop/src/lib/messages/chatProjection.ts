@@ -27,6 +27,7 @@ import {
   touchedChats,
   type AssembleSource,
   type EntityValue,
+  type ChatValue,
   type MembershipValue,
   assertRevision,
   compareStamp,
@@ -91,7 +92,7 @@ const STORED_VALUE_STAMP = '0'
  * 所以这里 ❌ 不再自己分批 —— 请求形状的上界只有一个属主,读函数只管把一批发出去。
  * 批间与族间都并行 ⇒ 波数仍是串行深度,发数是 `Σ ⌈键/K⌉`。
  */
-/** `alongside`: a value of another family the same response carried (list_rows' conversation and my seat); it settles
+/** `alongside`: a value of another family the same response carried (my_list' conversation and my seat); it settles
  * in this wave as if read, so the same row is not read twice. */
 type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
@@ -126,7 +127,7 @@ export type ChatProjection = {
   advance: (operations: readonly ProjectionOperation[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   /**
    * Channel events for list lines (listChannels): each is applied to the line it names in place, or names that line
-   * for a list_rows re-read (no line read yet, a read that does not reach the tail, a head_seq gap, `row`). Runs in
+   * for a my_list re-read (no line read yet, a read that does not reach the tail, a head_seq gap, `row`). Runs in
    * the same scheduler as `advance`; returns that run's rows (null when nothing changed).
    */
   applyChannel: (events: readonly LineEvent[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
@@ -343,17 +344,41 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
   }
 
-  /** Conversations a settled key re-assembles whose own cells were never read: read whichever of their chat, my seat,
-   * preview and unread is missing — each on its own, so an operation that read the chat and my seat does not leave the
-   * row without its preview. */
+  /** Conversations a settled key re-assembles whose line was never read: read the line, the whole row (an operation
+   * that read the chat and my seat does not leave the row without its preview). */
   const incompleteTouched = (settled: readonly EntityKey[]): EntityKey[] => {
     const missing: EntityKey[] = []
     for (const chatId of touchedChats(settled, userId => chatsByUser.get(userId) ?? [])) {
-      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('line', chatId)]) {
-        if (!cache.has(key)) missing.push(key)
-      }
+      // The line read is the whole row: its conversation and my seat come with it (@@@list-line).
+      if (!cache.has(entityKey('line', chatId))) missing.push(entityKey('line', chatId))
     }
     return missing
+  }
+
+  /**
+   * @@@list-line — my_list reads exactly these conversations' rows (≤ 200, the line family's batch): each row is the
+   * conversation, my seat in it, its line (preview, latest seq, my unread, the channel number it is as of) and the
+   * peer's and the group's alias; the line cells are the answer, the others settle alongside. A conversation the answer
+   * does not list is not in my list ⇒ tombstone (SPEC §2.1). people[] (the peers' lean identity) is not taken yet: the
+   * identity cell holds the whole DisplayIdentity, so a peer is still read by the identity reader.
+   */
+  const readListRows = async (
+    ids: readonly string[], signal: AbortSignal, onReferenceRead: Parameters<FamilyReader>[2], alongside: Parameters<FamilyReader>[3],
+  ): Promise<Map<string, unknown>> => {
+    const answer = await readMyList(ids, signal)
+    const previews = await previewValues(answer.rows.map(row => row.preview ? { ...row.preview, chat_id: row.id } : null), signal, () => onReferenceRead())
+    const byChat = new Map<string, unknown>()
+    for (const [index, row] of answer.rows.entries()) {
+      byChat.set(row.id, lineValue(lineRowOf(row), previews[index]!))
+      alongside('chat', row.id, chatValueOfRow(row))
+      alongside('membership', membershipId(row.id, viewerId), membershipValue({
+        ...row, chat_id: row.id, user_id: viewerId, inbox_published_at: row.created_at,
+        personal_state_observed_revision: answer.personal_state_observed_revision,
+      }))
+      if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
+      if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
+    }
+    return indexExact(ids, byChat)
   }
 
   const readers: Record<EntityFamily, FamilyReader> = {
@@ -362,8 +387,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         .select('id, public_id, kind, status, name, avatar_url, created_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
         .in('id', [...ids]).abortSignal(readerSignal('list', signal))
       if (error) throw new Error(error.message)
+      // @@@dm-peer-fixed — the table does not name a direct conversation's peer; the list read does, and a direct
+      // conversation's two seats never change, so the peer the cell already holds stays.
+      const peerOf = (id: string) => (cache.get(entityKey('chat', id))?.value as ChatValue | null | undefined)?.peer_user_id ?? null
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
-      return indexBy(ids, found, (row) => row.id)
+      return indexBy(ids, found.map(row => ({ ...row, peer_user_id: peerOf(row.id) })), (row) => row.id)
     },
     membership: async (ids, signal, onExtraRead) => {
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
@@ -390,27 +418,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       return indexExact(ids, byId)
     },
-    line: async (ids, signal, onReferenceRead, alongside) => {
-      // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
-      // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
-      // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(readerSignal('list', signal))
-      if (error) throw new Error(error.message)
-      // @@@no-body-is-not-gone — every id missing from the answer becomes a tombstone (SPEC §2.1), so only a real answer
-      // may say "not listed": a 200 with no body is a failed read, not an empty list.
-      if (!Array.isArray(data)) throw new Error('list_rows answered without rows')
-      const found = data as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
-      const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
-      const byChat = new Map<string, unknown>()
-      for (const [index, row] of found.entries()) {
-        const value = lineValue({ ...row, chat_id: row.chat?.id }, previews[index]!)
-        byChat.set(value.chat_id, value)
-        // The same row's conversation and my seat in it: one read for the whole row.
-        alongside('chat', value.chat_id, row.chat)
-        if (row.membership) alongside('membership', membershipId(value.chat_id, viewerId), membershipValue(row.membership as Record<string, unknown>))
-      }
-      return indexExact(ids, byChat)
-    },
+    line: (ids, signal, onReferenceRead, alongside) => readListRows(ids, signal, onReferenceRead, alongside),
     override: async (ids, signal) => {
       const { data, error } = await identityDb.from('contact_overrides')
         .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(readerSignal('list', signal))
@@ -540,7 +548,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const key of claimed) listClock.answered(key)
       planner = settleCarriedReads(planner, carried, cursor)
 
-      const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
+      const missing = [...missingDependencies(cache, viewerId, settled), ...incompleteTouched(settled)]
       if (missing.length === 0) continue
       const dirty = new Map(planner.dirty)
       for (const key of missing) dirty.set(key, cursor)
@@ -581,12 +589,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     if (error) throw new Error(error.message)
     const chatIds = [...new Set((data ?? []).map((row) => String((row as { chat_id: unknown }).chat_id)))]
     const keys: EntityKey[] = []
-    for (const chatId of chatIds) {
-      // 我的成员行 + 那条会话本身 + 它的预览与未读。同伴成员行由 membership 那一发顺带带回,
-      // 缺失的身份由闭包补 ⇒ 一共 2 波(spec「输入 1」)。
-      keys.push(entityKey('membership', membershipId(chatId, viewerId)))
-      for (const family of ['chat', 'line'] as const) keys.push(entityKey(family, chatId))
-    }
+    // The line read carries the conversation, my seat, the aliases and the peer (@@@list-line).
+    for (const chatId of chatIds) keys.push(entityKey('line', chatId))
     // ❌ 不在这里点名 identity(viewerId):闭包本来就会补它,那时它与对端身份**合成同一发**。
     // 提前点名只会让 identity 族被读两次(两波各一次)—— 波数没变,发数白多一个。
     planner = observeKeys(planner, cache, keys, cursor)
@@ -773,7 +777,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
         if (event.kind === 'read') {
           // Read to the newest message I can see ⇒ nothing is unread; short of it the read decides what is left (one
-          // list_rows). latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is
+          // my_list). latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is
           // what the row shows (its preview is the newest visible message) or the last event it counted.
           const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
           if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
@@ -808,7 +812,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         write(event.chat_id, next)
       }
       if (reread.size > 0) {
-        // The row whole in one read: list_rows carries the line, the conversation (a rename, an archive, a pinned message)
+        // The row whole in one read: my_list carries the line, the conversation (a rename, an archive, a pinned message)
         // and my seat. A conversation with no seat known yet (joined on my channel) also reads its seats in the same wave:
         // the peer's seat is what makes it a direct conversation's row. Read a wave later, the peer and the alias fell in
         // waves three and four, past the budget.
@@ -1012,6 +1016,44 @@ function settleCarriedReads(planner: PlannerState, carried: readonly CarriedRead
   return { dirty, inflight: planner.inflight }
 }
 
+type MyListRow = Record<string, unknown> & {
+  id: string; kind: string; created_at: string; peer_user_id?: string; peer_alias?: string; alias?: string
+  preview?: Record<string, unknown>; latest_call?: Record<string, unknown>; latest_call_is_preview?: boolean
+}
+type MyListAnswer = { rows: MyListRow[]; people: Array<Record<string, unknown>>; personal_state_observed_revision: string }
+
+/** chat.my_list: the given conversations' rows (or, with no ids, my whole list). */
+async function readMyList(ids: readonly string[] | null, signal: AbortSignal): Promise<MyListAnswer> {
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})
+    .abortSignal(readerSignal('list', signal))
+  if (error) throw new Error(error.message)
+  // @@@no-body-is-not-gone — a conversation the answer does not list becomes a tombstone, so only a whole answer may say
+  // "not listed": anything else (a 200 with no body) is a failed read, not an empty list.
+  const answer = data as (Partial<MyListAnswer> & { complete?: unknown }) | null
+  if (answer?.complete !== true || !Array.isArray(answer.rows) || !Array.isArray(answer.people)) throw new Error('my_list answered without a whole list')
+  return answer as MyListAnswer
+}
+
+/** A my_list row's conversation. The server strips null fields: absent = null. */
+function chatValueOfRow(row: MyListRow): ChatValue {
+  const text = (value: unknown) => typeof value === 'string' ? value : null
+  return {
+    id: row.id, public_id: typeof row.public_id === 'number' ? row.public_id : null, kind: row.kind as ChatValue['kind'],
+    status: row.status as ChatValue['status'], name: text(row.name), avatar_url: text(row.avatar_url), created_at: row.created_at,
+    next_message_seq: Number(row.next_message_seq), pinned_message_id: text(row.pinned_message_id),
+    source_chat_id: text(row.source_chat_id), source_message_id: null, peer_user_id: row.peer_user_id ?? null,
+  }
+}
+
+/** A my_list row in lineValue's shape: absent = none; the newest call may be the preview message itself (a flag). */
+function lineRowOf(row: MyListRow): Record<string, unknown> {
+  const call = row.latest_call_is_preview && row.preview ? { ...row.preview, message_id: row.preview.id } : row.latest_call
+  return {
+    chat_id: row.id, latest_seq: row.latest_seq, head_seq: row.head_seq ?? null, calls: row.calls,
+    first_unread: row.first_unread ?? null, first_call: row.first_call ?? null, latest_call: call ? { ...call, chat_id: row.id } : null,
+  }
+}
+
 export function membershipValue(row: Record<string, unknown>): Record<string, unknown> {
   return {
     chat_id: String(row.chat_id),
@@ -1032,11 +1074,11 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-/** One conversation's list line, as list_rows (nested positions) and sync_snapshot's attention (flat columns) give it. */
+/** One conversation's list line, as my_list (nested positions) and sync_snapshot's attention (flat columns) give it. */
 export function lineValue(row: Record<string, unknown>, preview: PreviewValue | null): LineValue {
   const chatId = row.chat_id
   if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
-  // list_rows and sync_snapshot attention give a position the same way: {message_id, seq} or null.
+  // my_list and sync_snapshot attention give a position the same way: {message_id, seq} or null.
   const position = (value: unknown, field: string): ChatMessagePosition | null => {
     if (value === null) return null
     const at = value && typeof value === 'object' ? value as { message_id?: unknown; seq?: unknown } : {}
@@ -1065,7 +1107,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
 }
 
 /**
- * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
+ * The preview line of each list_chat_previews-shaped row (null = nothing visible): what my_list, sync_snapshot and the
  * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
  */
 async function previewValues(

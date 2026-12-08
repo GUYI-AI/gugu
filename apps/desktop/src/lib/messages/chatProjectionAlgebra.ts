@@ -41,7 +41,7 @@ const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   chat: IN_FILTER_CHUNK,
   membership: IN_FILTER_CHUNK,
   identity: IN_FILTER_CHUNK,
-  // list_rows reads at most 200 conversations at once.
+  // my_list reads at most 200 conversations at once.
   line: 200,
   override: Number.POSITIVE_INFINITY,
 }
@@ -101,6 +101,8 @@ export type ChatValue = {
   // @@@5856 话题的溯源指针(仅 kind==='topic' 非空)。
   source_chat_id: string | null
   source_message_id: string | null
+  // A direct conversation's peer, as the list read names it (the other seat I can see).
+  peer_user_id: string | null
 }
 
 export type MembershipValue = {
@@ -123,7 +125,7 @@ export type MembershipValue = {
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 type IdentityValue = { id: string } & Record<string, unknown>
 /**
- * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
+ * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by my_list and
  * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
  * §2: the first unread, how many call on me, the first explicit call). `order` is the channel number the value is as
  * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `seen_seq` is the
@@ -186,7 +188,7 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
     if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
     return right.order > left.order ? incoming : current
   }
-  // A list_rows read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
+  // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
   if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
@@ -418,7 +420,6 @@ export function missingDependencies(
   // @@@incremental-list: a wave only asks about the keys it just settled — the cells already in the cache had their
   // closure checked when they arrived. Default (snapshot / tests): every key in the cache.
   keys: Iterable<EntityKey> = cache.keys(),
-  membersOf: (chatId: string) => Iterable<MembershipValue> = () => [],
 ): EntityKey[] {
   const missing = new Set<EntityKey>()
   if (!cache.has(entityKey('identity', viewerId))) missing.add(entityKey('identity', viewerId))
@@ -431,11 +432,10 @@ export function missingDependencies(
       // 会话要它的列表行(预览与未读);群还要群备注。
       need(entityKey('line', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
-      if ((cell.value as ChatValue).kind === 'dm') {
-        for (const member of membersOf(id)) if (member.user_id !== viewerId) {
-          need(entityKey('identity', member.user_id))
-          need(entityKey('override', member.user_id))
-        }
+      const peer = (cell.value as ChatValue).peer_user_id
+      if (peer) {
+        need(entityKey('identity', peer))
+        need(entityKey('override', peer))
       }
     } else if (family === 'membership') {
       const { chatId, userId } = splitMembershipId(id)
@@ -506,11 +506,11 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
   // 没发布的会话不进列表。
   if (!own || !own.inbox_published || own.conversation_deleted_at) return null
   const isPeerChat = chat.kind === 'dm'
-  const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
+  const peerUserId = isPeerChat ? chat.peer_user_id : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
   const line = source.value<LineValue>('line', chat.id) ?? null
-  // list_rows read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
+  // my_list read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
   // seat hidden. Read, not unread: a line never read yet stays undecided.
   if (!line && source.stamp('line', chat.id) !== undefined) return null
   return assembleChatRow(source, chat, own, peerUserId, line)

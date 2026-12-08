@@ -176,7 +176,7 @@ type ListChannels = {
 /**
  * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines, and once a channel is
  * subscribed (first time and after every reconnect) one read of the rows it covers: the direct conversations for
- * `user:`, the group and its topics for a head (list_rows carries my seat in each). There is no read before: a read
+ * `user:`, the group and its topics for a head (my_list carries my seat in each). There is no read before: a read
  * then would miss what arrives until the subscription stands.
  */
 export function attachListChannels<Handle>(

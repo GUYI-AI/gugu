@@ -1,16 +1,17 @@
 // @vitest-environment node
 // @@@list-channels — list lines kept current by the chat channels: what each payload means, and what the projection
-// does with it (applied in place with no request, or one list_rows for that conversation).
+// does with it (applied in place with no request, or one my_list for that conversation).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { displayIdentity } from '../../../support/testHarness'
+import { myListAnswer } from '../../../support/myListAnswer'
 import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
 
 type Response = { data: unknown; error: { message: string } | null }
 const calls: Array<{ key: string; ids?: readonly string[] }> = []
 const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
-const failing = new Set<string>() // list_rows for any of these ids fails (a backend read error)
-const bodiless = new Set<string>() // list_rows for any of these ids answers 200 with an empty body (no rows, no error)
+const failing = new Set<string>() // my_list for any of these ids fails (a backend read error)
+const bodiless = new Set<string>() // my_list for any of these ids answers 200 with an empty body (no rows, no error)
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
   if (key === 'rpc:list_conversation_memberships') key = 'active_members'
   const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
@@ -20,10 +21,11 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
       if (prop === 'then') {
         return (onFulfilled: (value: Response) => unknown) => {
           calls.push(call)
-          if (key === 'rpc:list_rows' && call.ids?.some(id => failing.has(id))) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(onFulfilled)
-          if (key === 'rpc:list_rows' && call.ids?.some(id => bodiless.has(id))) return Promise.resolve({ data: null, error: null }).then(onFulfilled)
+          if (key === 'rpc:my_list' && call.ids?.some(id => failing.has(id))) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(onFulfilled)
+          if (key === 'rpc:my_list' && call.ids?.some(id => bodiless.has(id))) return Promise.resolve({ data: null, error: null }).then(onFulfilled)
           const rows = rowsByKey.get(key) ?? []
-          const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
+          if (key === 'rpc:my_list') return Promise.resolve({ data: myListAnswer(rows as never, call.ids, rowsByKey.get('active_members') ?? [], ME), error: null }).then(onFulfilled)
+          const id = (row: Record<string, unknown>) => String(key === 'rpc:my_list' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
           return Promise.resolve({ data: scoped, count: scoped.length, error: null }).then(onFulfilled)
         }
@@ -60,7 +62,7 @@ const preview = (chat_id: string, seq: number, text: string, sender = PEER) => (
   chat_id, id: `${chat_id}-m${seq}`, created_at: `2026-11-0${seq}T00:00:00Z`, preview: text, seq, content_type: 'text', sender_user_id: sender, client_message_id: `c${seq}`,
 })
 const kindOf = (id: string) => id.startsWith('d-') ? 'dm' : id.startsWith('t-') ? 'topic' : 'group'
-// What list_rows returns for a row: the conversation, my seat in it, and its line.
+// What my_list returns for a row: the conversation, my seat in it, and its line.
 const listRow = (id: string, latest: number, head: number | null, fields: Record<string, unknown> = {}) => ({
   chat: chatRow(id, kindOf(id), id.startsWith('t-') ? 'g-1' : null), membership: seat(id, ME),
   latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, preview: preview(id, latest, 'old'), ...fields,
@@ -72,10 +74,10 @@ beforeEach(() => {
   rowsByKey.clear()
   rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group'), chatRow('t-1', 'topic', 'g-1'), chatRow('d-1', 'dm')])
-  rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
+  rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
 })
 const signal = () => new AbortController().signal
-const lineReads = () => calls.filter(call => call.key === 'rpc:list_rows').map(call => [...(call.ids ?? [])].sort())
+const lineReads = () => calls.filter(call => call.key === 'rpc:my_list').map(call => [...(call.ids ?? [])].sort())
 
 async function started() {
   const projection = createChatProjection(ME)
@@ -177,7 +179,7 @@ describe('which channels the list is on', () => {
     await projection.hydrate('5', signal())
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
     rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('g-2', 'group')])
-    rowsByKey.set('rpc:list_rows', [...rowsByKey.get('rpc:list_rows')!, listRow('g-2', 1, 1)])
+    rowsByKey.set('rpc:my_list', [...rowsByKey.get('rpc:my_list')!, listRow('g-2', 1, 1)])
     await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-2'] }], '5', signal())
     expect([...heads].sort()).toEqual(['chat:g-1:head', 'chat:g-2:head'])
     detach()
@@ -226,14 +228,14 @@ describe('list lines from channel events', () => {
       .rejects.toThrow('requires its preview')
   })
 
-  it('a read: to the tail clears the row in place; short of it, one list_rows for that row', async () => {
+  it('a read: to the tail clears the row in place; short of it, one my_list for that row', async () => {
     const projection = await started()
     await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
     let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
     expect(calls).toEqual([])
     await projection.applyChannel([news('d-1', 2, 2, 'x'), news('d-1', 3, 3, 'y')], '5', signal())
-    rowsByKey.set('rpc:list_rows', [listRow('d-1', 3, null, { first_unread: { message_id: 'd-1-m3', seq: 3 } })])
+    rowsByKey.set('rpc:my_list', [listRow('d-1', 3, null, { first_unread: { message_id: 'd-1-m3', seq: 3 } })])
     rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2, version: 9 }], '5', signal())
     expect(lineReads()).toEqual([['d-1']])
     expect(row(rows, 'd-1')).toMatchObject({ first_unread: { message_id: 'd-1-m3', seq: 3 } })
@@ -253,8 +255,8 @@ describe('list lines from channel events', () => {
   })
 
   it('a read to the newest message I can see clears the row in place, though whispers I cannot see come after it', async () => {
-    // list_rows' latest_seq is an upper bound: seqs 4 and 5 are whispers between others. What I can see ends at 3.
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 5, 4, { preview: preview('g-1', 3, 'last I can see'),
+    // my_list' latest_seq is an upper bound: seqs 4 and 5 are whispers between others. What I can see ends at 3.
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 5, 4, { preview: preview('g-1', 3, 'last I can see'),
       first_unread: { message_id: 'g-1-m3', seq: 3 }, calls: 1 }), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
     const projection = await started()
     const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
@@ -264,7 +266,7 @@ describe('list lines from channel events', () => {
 
   it('a head_seq gap re-reads the group and its topics, and the event is not applied on top', async () => {
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 3, 7), listRow('t-1', 2, 7)])
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 3, 7), listRow('t-1', 2, 7)])
     const rows = await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 7 }, news('t-1', 7, 2, 'skipped ahead')], '5', signal())
     expect(lineReads()).toEqual([['g-1', 't-1']])
     expect(row(rows, 't-1')).toMatchObject({ last_message_preview: 'old', next_message_seq: 3 })
@@ -272,7 +274,7 @@ describe('list lines from channel events', () => {
 
   it('after a row event the next head is not a gap; a read and an event at one number: the read wins', async () => {
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed') })])
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed') })])
     await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
     calls.length = 0
     const rows = await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 6 }, news('g-1', 6, 2, 'next')], '5', signal())
@@ -282,9 +284,9 @@ describe('list lines from channel events', () => {
 
   it('a recall re-read replaces the read before it at the same number (a deletion does not move it)', async () => {
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', [listRow('d-1', 2, null, { preview: preview('d-1', 2, 'oops'), calls: 1, first_unread: { message_id: 'd-1-m2', seq: 2 } })])
+    rowsByKey.set('rpc:my_list', [listRow('d-1', 2, null, { preview: preview('d-1', 2, 'oops'), calls: 1, first_unread: { message_id: 'd-1-m2', seq: 2 } })])
     await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
-    rowsByKey.set('rpc:list_rows', [listRow('d-1', 2, null, { preview: preview('d-1', 1, 'before it') })])
+    rowsByKey.set('rpc:my_list', [listRow('d-1', 2, null, { preview: preview('d-1', 1, 'before it') })])
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
     expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'before it', calls: 0, first_unread: null })
   })
@@ -292,14 +294,14 @@ describe('list lines from channel events', () => {
   it('history cleared on another device: the row has no preview, not the conversation\'s shared last message', async () => {
     rowsByKey.set('chats', rowsByKey.get('chats')!.map(chat => chat.id === 'g-1' ? { ...chat, last_message_preview: 'shared last message' } : chat))
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: null })])
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 5, { preview: null })])
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: null, last_message_at: null, first_unread: null })
   })
 
-  it('a re-read row list_rows no longer lists leaves the list (my agent archived): the server lists none', async () => {
+  it('a re-read row my_list no longer lists leaves the list (my agent archived): the server lists none', async () => {
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', (rowsByKey.get('rpc:list_rows') ?? []).filter(listed => (listed.chat as { id: string }).id !== 'g-1'))
+    rowsByKey.set('rpc:my_list', (rowsByKey.get('rpc:my_list') ?? []).filter(listed => (listed.chat as { id: string }).id !== 'g-1'))
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
   })
@@ -307,18 +309,18 @@ describe('list lines from channel events', () => {
   it('an answer with no body is a failed read, not an empty list: the row stays and waits on its clock', async () => {
     const projection = await started()
     bodiless.add('g-1')
-    await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())).rejects.toThrow('list_rows answered without rows')
+    await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())).rejects.toThrow("my_list answered without a whole list")
     bodiless.clear()
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(true)
   })
 
-  it('re-reading a row is one request in one wave: list_rows carries its conversation and my seat', async () => {
+  it('re-reading a row is one request in one wave: my_list carries its conversation and my seat', async () => {
     const projection = await started()
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed meanwhile') })])
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed meanwhile') })])
     rowsByKey.set('chats', rowsByKey.get('chats')!.map(chat => chat.id === 'g-1' ? { ...chat, name: 'stale name' } : chat))
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
-    expect(calls.map(call => call.key)).toEqual(['rpc:list_rows'])
+    expect(calls.map(call => call.key)).toEqual(['rpc:my_list'])
     expect(projection.ledger().at(-1)).toMatchObject({ ok: true, trigger: ['channel'], requests: 1, waves: 1 })
     expect(row(rows, 'g-1')).toMatchObject({ name: 'g-1', last_message_preview: 'renamed meanwhile' })
   })
@@ -329,7 +331,7 @@ describe('list lines from channel events', () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('d-new', ME), seat('d-new', 'u-agent')])
     rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('d-new', 'dm')])
-    rowsByKey.set('rpc:list_rows', [listRow('d-new', 1, null, { preview: preview('d-new', 1, 'hello from the agent', 'u-agent') })])
+    rowsByKey.set('rpc:my_list', [listRow('d-new', 1, null, { preview: preview('d-new', 1, 'hello from the agent', 'u-agent') })])
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-new'] }], '5', signal())
     expect(row(rows, 'd-new')).toMatchObject({ peer_user_id: 'u-agent', last_message_preview: 'hello from the agent' })
     const entry = projection.ledger().at(-1)!
@@ -361,7 +363,7 @@ describe('list lines from channel events', () => {
     ['it is what the row shows: the row is read again', 4, 4, [['d-1']]],
     ['I had read it and the row shows another: nothing to read', 4, 2, []],
   ] as const)('a deletion by seq — %s', async (_name, latest, deleted, reads) => {
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), listRow('t-1', 1, 4),
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4), listRow('t-1', 1, 4),
       listRow('d-1', latest, null, { membership: seat('d-1', ME, 3) })])
     rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME, 3), seat('d-1', PEER)])
     const projection = await started()
@@ -381,7 +383,7 @@ describe('list lines from channel events', () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
     rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('g-2', 'group')])
-    rowsByKey.set('rpc:list_rows', [listRow('g-2', 4, 9)])
+    rowsByKey.set('rpc:my_list', [listRow('g-2', 4, 9)])
     await projection.applyChannel([news('g-2', 9, 4, 'first')], '5', signal())
     expect(lineReads()).toEqual([['g-2']])
   })
@@ -495,13 +497,13 @@ describe('the list after a reconnect', () => {
     detach()
   })
 
-  // SPEC §4: the recovery read is one wave; list_rows takes at most 200 conversations, so the wave is ceil(lines / 200)
+  // SPEC §4: the recovery read is one wave; my_list takes at most 200 conversations, so the wave is ceil(lines / 200)
   // calls whose keys are pairwise disjoint and together are exactly the lines the wave made dirty.
-  it('one wave of ceil(lines / 200) disjoint list_rows calls covering every dirty line', async () => {
+  it('one wave of ceil(lines / 200) disjoint my_list calls covering every dirty line', async () => {
     const topics = Array.from({ length: 250 }, (_, index) => `t-${String(index).padStart(3, '0')}`)
     rowsByKey.set('active_members', [seat('g-1', ME), ...topics.map(id => seat(id, ME)), seat('d-1', ME), seat('d-1', PEER)])
     rowsByKey.set('chats', [chatRow('g-1', 'group'), ...topics.map(id => chatRow(id, 'topic', 'g-1')), chatRow('d-1', 'dm')])
-    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), ...topics.map(id => listRow(id, 1, 4)), listRow('d-1', 1, null)])
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4), ...topics.map(id => listRow(id, 1, 4)), listRow('d-1', 1, null)])
     const projection = await started()
     const subscribed = new Map<string, () => void>()
     const detach = projection.attach({

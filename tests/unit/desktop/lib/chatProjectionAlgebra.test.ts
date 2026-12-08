@@ -11,7 +11,7 @@ const nativeAt = '2026-11-01T12:00:01.000Z'
 const chat: ChatValue = {
   id: chatId, public_id: null, kind: 'group', status: 'active', name: 'Room', avatar_url: null,
   created_at: '2026-11-01T10:00:00.000Z',
-  next_message_seq: 8, pinned_message_id: null, source_chat_id: null, source_message_id: null,
+  next_message_seq: 8, pinned_message_id: null, source_chat_id: null, source_message_id: null, peer_user_id: null,
 }
 const member: MembershipValue = {
   chat_id: chatId, user_id: viewer, last_read_seq: 4, version: 3, notification_level: 'all',
