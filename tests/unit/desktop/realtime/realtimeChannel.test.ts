@@ -277,6 +277,41 @@ describe('realtime channel registry', () => {
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
   })
 
+  // T19 (1640 leave/join pairs on one reconnect): reconnect joins = channels. Across a socket drop and return the app
+  // makes no second channel, sends no leave and no join of its own: each channel's one rejoin is Phoenix's (counted on the
+  // wire by the cells: joins after the reconnect = topics).
+  it('reconnect joins = channels: 50 channels across a socket drop and return, no new channel, no leave, no extra join', async () => {
+    vi.useFakeTimers()
+    const topics = Array.from({ length: 50 }, (_, i) => `chat:${i}:head`)
+    const made = new Map(topics.map((topic) => [topic, makeFakeChannel()]))
+    vi.mocked(dataClient.channel).mockClear()
+    vi.mocked(dataClient.removeChannel).mockClear()
+    vi.mocked(dataClient.channel).mockImplementation(((topic: string) => made.get(topic)) as never)
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
+    for (const topic of topics) subscribeAuthenticatedRealtimeChannel(() => dataClient.channel(topic), topic)
+    await flushAuthQueue()
+    for (const channel of made.values()) channel._subscribe('SUBSCRIBED')
+    expect(dataClient.channel).toHaveBeenCalledTimes(50)
+
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
+    for (const channel of made.values()) channel._subscribe('CHANNEL_ERROR')
+    for (let i = 0; i < 10; i++) { vi.advanceTimersByTime(30_000); await flushAuthQueue() }
+    linkBack()
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
+    for (const channel of made.values()) channel._subscribe('SUBSCRIBED')
+    vi.advanceTimersByTime(60_000)
+    await flushAuthQueue()
+
+    expect(dataClient.channel).toHaveBeenCalledTimes(50)
+    expect(dataClient.removeChannel).not.toHaveBeenCalled()
+    for (const channel of made.values()) {
+      expect(channel.subscribe).toHaveBeenCalledTimes(1)
+      expect(channel.unsubscribe).not.toHaveBeenCalled()
+    }
+    expect(listRealtimeChannelRegistry().filter((entry) => entry.status === 'subscribed')).toHaveLength(50)
+    vi.mocked(dataClient.channel).mockImplementation((() => fakeChannel) as never)
+  })
+
   it('tells the connection owner each join answer: stood, refused over an open socket, fell with the socket, timed out', async () => {
     vi.useFakeTimers()
     vi.mocked(noteChannel).mockClear()

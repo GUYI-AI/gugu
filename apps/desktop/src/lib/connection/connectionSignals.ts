@@ -47,6 +47,14 @@ export function installConnectionSignals(): void {
   platform.subscribeAppForeground(noteForeground, (error) => log.error({ error }, 'app foreground subscription failed'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
   callbacks.open.push(['gugu-connection-owner', () => { socketClock.answered('socket'); noteSocket('open') }])
-  callbacks.close.push(['gugu-connection-owner', () => { noteSocket('close'); socketClock.failed('socket') }])
+  // @@@one-join-per-channel — what was buffered for a socket that closed is dropped with it. A channel subscribed while
+  // the socket was down buffers its join; the socket closing errs the channel, and on the next open Phoenix rejoins it —
+  // the buffered join would go out too, a second join of the same topic that the server answers by closing the first
+  // (reconnect joins must equal channels). Every channel is joined afresh on open, so nothing buffered is lost.
+  callbacks.close.push(['gugu-connection-owner', () => {
+    dataClient.realtime.sendBuffer.length = 0
+    noteSocket('close')
+    socketClock.failed('socket')
+  }])
   dataClient.realtime.onHeartbeat(noteHeartbeat)
 }

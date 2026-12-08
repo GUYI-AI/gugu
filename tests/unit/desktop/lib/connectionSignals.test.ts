@@ -23,6 +23,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
       isConnecting: () => realtime.connecting,
       getChannels: () => Array.from({ length: realtime.channels }),
       sendHeartbeat: realtime.sendHeartbeat,
+      sendBuffer: [],
     },
   },
 }))
