@@ -52,21 +52,20 @@ describe('connection signals', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
   })
 
-  it('is down while the OS is offline or the socket is closed, and says so once per change', () => {
+  it('feeds the OS and the socket to the owner: offline is down, a fallen socket is unknown until a request says', () => {
     const seen: string[] = []
     onLink((link) => seen.push(link))
     expect(linkUp()).toBe(true)
     fire('close')
     setOnline(false)
     expect(linkUp()).toBe(false)
-    setOnline(true)
-    expect(linkUp()).toBe(true) // `online` says up; the probe then checks the socket
+    setOnline(true) // the socket has not stood since: unknown; the probe then reconnects it
     fire('open')
     expect(linkUp()).toBe(true)
     realtime.heartbeat?.('timeout')
     expect(linkUp()).toBe(false)
     fire('open')
-    expect(seen).toEqual(['down', 'up', 'down', 'up'])
+    expect(seen).toEqual(['unknown', 'down', 'unknown', 'up', 'unknown', 'up'])
   })
 
   it('probes the socket when the link may be back: a heartbeat over an open one, a restart of a closed one', () => {

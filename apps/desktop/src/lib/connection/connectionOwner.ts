@@ -8,12 +8,17 @@
 // here (`noteChannel`); Phoenix's own rejoin timer and join timeout are the one channel clock. So the owner and the read
 // clocks built on it load anywhere, with no renderer client behind them.
 //
-// States: link `up` | `down`.
-//   down = the OS says offline, or the socket closed / a heartbeat timed out, and neither `online` nor the socket opening
-//          has said otherwise since.
-//   up   = `online` fired or the socket opened since the last sign of down (the probe then checks the socket; a dead one
-//          times its heartbeat out and the link goes down again), or no socket has been asked for yet.
-//   While down nothing on the sync path acts; the socket's own reconnect timer is the one probe that keeps running.
+// States: link `up` | `down` | `unknown` (SPEC §2.2). The socket standing and the link are two facts, not one: the realtime
+// service can be down while reads still answer.
+//   down    = the OS says offline; or the socket is not standing and the last request since it fell failed in the network
+//             (no connection, timeout — not an HTTP answer).
+//   up      = the socket stands (or none was asked for yet); or it is not standing and a request since it fell got an HTTP
+//             answer (any status): realtime is down, reads are not.
+//   unknown = the socket is not standing and no request has said either since it fell (or since `online`).
+//   Up: everything reads. Unknown: no scheduled read and no retry clock, but a read a person asks for (opening a screen,
+//   returning to the app, opening a conversation) goes once, and its outcome decides. Down: nothing on the sync path acts;
+//   the socket's own reconnect timer and the OS `online` are what end it. No timer of the owner's own probes anything:
+//   the evidence is the reads that go anyway (`noteRequest`, fed by the fetch layer) and the library's reconnect.
 //
 //   channel (per topic): `stood` (joined on the current socket) | `fell` (errored or closed, or the socket under it went
 //   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no
@@ -29,13 +34,13 @@
 // at once, unless the token it would join with has expired — then the refreshed token's push opens it, @@@realtime-fresh-token).
 //
 // Not its job: reading data, deciding what is viewed or which cells a channel feeds, choosing which topics exist,
-// refreshing the token (the session coordinator), retrying failed reads (the fetch layer's clocks). An HTTP read failing
-// while the link is up is a read failure, not link-down.
+// refreshing the token (the session coordinator), retrying failed reads (the fetch layer's clocks). A request failing
+// while the socket stands is a read failure, not link-down.
 import { rendererLogger } from '../log'
 
 const log = rendererLogger('connection/owner')
 
-export type Link = 'up' | 'down'
+export type Link = 'up' | 'down' | 'unknown'
 type LinkListener = (link: Link) => void
 export type ChannelState = 'stood' | 'fell' | 'refused' | 'timed-out'
 type ChannelListener = (topic: string, state: ChannelState) => void
@@ -43,7 +48,9 @@ const channels = new Map<string, ChannelState>()
 const channelListeners = new Set<ChannelListener>()
 
 let osOnline = true
-let socketDown = false
+let socketStanding = true // no socket asked for yet: nothing says down
+// What requests said since the socket fell (or since `online`): nothing yet, an HTTP answer, a network failure.
+let evidence: 'none' | 'answered' | 'failed' = 'none'
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
 let probe: () => void = () => {}
@@ -53,7 +60,7 @@ let wave: Set<string> | null = null
 let waiting: Array<() => void> = []
 
 function settle(): void {
-  const next: Link = !osOnline || socketDown ? 'down' : 'up'
+  const next: Link = !osOnline ? 'down' : socketStanding || evidence === 'answered' ? 'up' : evidence === 'failed' ? 'down' : 'unknown'
   if (next === link) return
   link = next
   log.info({ link }, 'link changed')
@@ -68,7 +75,7 @@ export function bindProbe(next: () => void): void {
 /** The OS network state: its first reading at install, then each `online` / `offline`. `online` also probes the socket. */
 export function noteOs(online: boolean, { initial = false } = {}): void {
   osOnline = online
-  if (online && !initial) socketDown = false
+  if (online && !initial) evidence = 'none' // what failed before the OS came back says nothing now
   settle()
   if (online && !initial) probe()
 }
@@ -81,25 +88,42 @@ export function noteForeground(): void {
 /** The realtime socket opened or closed; a close fells every channel that stood on it. */
 export function noteSocket(state: 'open' | 'close'): void {
   if (state === 'open') {
-    socketDown = false
+    socketStanding = true
+    evidence = 'none'
     settle()
     wave = new Set(held) // Phoenix joins every channel of the socket again on open
     if (wave.size === 0) answerWave()
     return
   }
-  socketDown = true
+  // A reconnect attempt that fails closes again: the evidence gathered since the socket fell still holds.
+  if (!socketStanding) return
+  socketStanding = false
+  evidence = 'none'
   for (const [topic, channel] of channels) if (channel === 'stood') noteChannel(topic, 'fell')
   settle()
 }
 
-/** A heartbeat answer; an unanswered one (or a disconnected socket) means the link is down. */
-export function noteHeartbeat(status: string): void {
-  if (status === 'timeout' || status === 'disconnected') { socketDown = true; settle() }
+/** A request's outcome (the fetch layer, for every request): an HTTP answer of any status, or a failure in the network.
+ * It is evidence about the link only while the socket is not standing; an aborted request is not a reading. */
+export function noteRequest(outcome: 'answered' | 'failed'): void {
+  if (socketStanding || evidence === outcome) return
+  evidence = outcome
+  settle()
 }
 
-/** The owner's link fact. */
+/** A heartbeat answer; an unanswered one (or a disconnected socket) means the socket no longer stands. */
+export function noteHeartbeat(status: string): void {
+  if ((status === 'timeout' || status === 'disconnected') && socketStanding) { socketStanding = false; evidence = 'none'; settle() }
+}
+
+/** The owner's link fact: up (scheduled reads, retries and clocks run). */
 export function linkUp(): boolean {
   return link === 'up'
+}
+
+/** The owner's link state, `unknown` included (a read a person asks for goes unless it is `down`). */
+export function currentLink(): Link {
+  return link
 }
 
 /** Called with the new link state on each change. */
@@ -160,6 +184,7 @@ export function _resetConnectionOwnerForTesting(): void {
   wave = null
   waiting = []
   osOnline = true
-  socketDown = false
+  socketStanding = true
+  evidence = 'none'
   link = 'up' // the bound probe stays: the connection side binds it once per document
 }

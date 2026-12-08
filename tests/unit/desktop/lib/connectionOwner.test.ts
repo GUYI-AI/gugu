@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // @@@connection-owner: the owner is state alone. It loads with no window, no platform and no supabase client behind it
 // (this file runs in node and mocks nothing), and so does the read clock built on it.
 import {
-  _resetConnectionOwnerForTesting, afterWave, bindProbe, channelState, forgetChannel, linkUp, noteChannel, noteForeground,
-  noteHeartbeat, noteJoining, noteOs, noteSocket, onChannel, onLink,
+  _resetConnectionOwnerForTesting, afterWave, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground,
+  noteHeartbeat, noteJoining, noteOs, noteRequest, noteSocket, onChannel, onLink,
 } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { createReadClock } from '../../../../apps/desktop/src/lib/connection/readClock'
 
@@ -18,21 +18,29 @@ describe('connection owner', () => {
     expect(typeof createReadClock(() => {}).back).toBe('function')
   })
 
-  it('is down while the OS is offline or the socket is closed, and says so once per change', () => {
+  // SPEC §2.2: the socket standing and the link are two facts. A socket that fell leaves the link unknown until a request
+  // says: an HTTP answer (any status) is up, a failure in the network is down. The OS offline is down.
+  it('derives the link from the OS, the socket and what requests said since the socket fell; says each change once', () => {
     const seen: string[] = []
     onLink((link) => seen.push(link))
-    expect(linkUp()).toBe(true)
+    expect(currentLink()).toBe('up')
     noteSocket('close')
-    noteOs(false)
-    expect(linkUp()).toBe(false)
-    noteOs(true)
-    expect(linkUp()).toBe(true) // `online` says up; the probe then checks the socket
-    noteSocket('open')
+    expect(currentLink()).toBe('unknown')
+    noteRequest('answered') // realtime is down, reads answer
     expect(linkUp()).toBe(true)
-    noteHeartbeat('timeout')
-    expect(linkUp()).toBe(false)
+    noteSocket('close') // a reconnect attempt failing again keeps what requests said
+    expect(currentLink()).toBe('up')
+    noteRequest('failed')
+    expect(currentLink()).toBe('down')
+    noteOs(false)
+    noteOs(true) // what failed before the OS came back says nothing now
+    expect(currentLink()).toBe('unknown')
     noteSocket('open')
-    expect(seen).toEqual(['down', 'up', 'down', 'up'])
+    noteRequest('failed') // a request failing while the socket stands is a read failure, not link-down
+    expect(currentLink()).toBe('up')
+    noteHeartbeat('timeout')
+    expect(currentLink()).toBe('unknown')
+    expect(seen).toEqual(['unknown', 'up', 'down', 'unknown', 'up', 'unknown'])
   })
 
   it('probes on `online` and on foreground, not on the first OS reading', () => {

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { linkUp, onLink } from '../lib/connection/connectionOwner'
+import { currentLink, onLink } from '../lib/connection/connectionOwner'
 
-/** The connection owner's link fact. A local offline signal is not evidence that the remote machine is offline. */
+/** Not offline per the connection owner: only a down link is (unknown is not). A local offline signal is not evidence
+ * that the remote machine is offline. */
 export function useNetworkOnline(): boolean {
-  return useSyncExternalStore(onLink, linkUp, () => true)
+  return useSyncExternalStore(onLink, () => currentLink() !== 'down', () => true)
 }

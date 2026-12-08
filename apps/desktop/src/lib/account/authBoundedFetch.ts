@@ -4,6 +4,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
 import { noteRead } from '../readLedger'
+import { noteRequest } from '../connection/connectionOwner'
 
 // @@@clock-skew-guard-removed (#4935, owner 2026-09-04) — 这里曾有 #2755 的时钟偏移守卫:拿「响应被处理的时刻」减
 // 响应头 Date,两次一致就整屏锁死并指控用户电脑。它把页面挂起(合盖/App Nap/后台冻结)期间在路上的响应
@@ -40,9 +41,18 @@ async function fetchWithSignals(
     try { const timing = chatSendTimings.get(JSON.parse(init.body).p_message_id); if (timing) timing.http ??= performance.now() } catch { /* Diagnostics must not change request validation. */ }
   }
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
-  return next(input, { ...init, signal: anySignal(signals) }).then(response =>
-    requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response)
+  // Every outcome is the connection owner's evidence (@@@connection-owner): an HTTP answer of any status says the link
+  // is up; a failure in the network (no connection, a deadline) says it is down. A request its caller or the session
+  // boundary stopped says nothing.
+  return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
+    noteRequest('answered')
+    return requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response
+  }, (error: unknown) => {
+    if (!signals.some(signal => signal?.aborted && !isTimeout(signal.reason))) noteRequest('failed')
+    throw error
+  })
 }
+const isTimeout = (reason: unknown) => reason instanceof DOMException && reason.name === 'TimeoutError'
 
 // @@@rejected-token-recovery (#6338) — 服务端不认这张登录通行证时(换了签名章、被提前作废),数据面请求
 // 以前只会原样把 401 交回去,续期只按到期时间排程 ⇒ 在线用户要卡到通行证自然到期(最长一小时),重启也不好。
