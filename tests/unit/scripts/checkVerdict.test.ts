@@ -897,9 +897,9 @@ if (args[0] === 'pr') {
         ].map(name => [name, { decider: DECIDER, output: 'db' }])),
         'Client and community database contracts': { decider: DECIDER, output: 'contract' },
         'Tooling tests': { decider: DECIDER, output: 'tests' },
-        ...Object.fromEntries([1, 2, 3, 4].map(group => [`Session browser project (${group}/4)`, { decider: DECIDER, output: 'tests' }])),
-        'Projection native media': { decider: DECIDER, output: 'full' },
-        'Web E2E (local)': { decider: DECIDER, output: 'browser' }
+        ...Object.fromEntries([
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
+        ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
       })
     })
 
@@ -920,7 +920,7 @@ if (args[0] === 'pr') {
 
     it.each([
       ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
-      ['tests', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
+      ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
     ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
       const profiles = realCiProfiles()
       const matrixNames = profiles[0].skippedMatrixNames ?? {}

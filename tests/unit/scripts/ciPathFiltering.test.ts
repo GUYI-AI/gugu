@@ -20,7 +20,6 @@ const profiles = deriveCheckProfiles([{
   changedPaths: ['README.md'], inventoryRef: 'fixture',
   workflows: [{ path: '.github/workflows/ci.yml', source, reusableWorkflows }],
 }])
-// The session browser project follows `tests`, projection native media `full`, and only the local web specs `browser`.
 const browserJobs = ['session-browser', 'projection-media', 'web-smoke']
 const fullRunTests = ['session-db', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
@@ -60,9 +59,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(unit.steps.every((step: { if?: string }) => step.if === undefined)).toBe(true)
     // Full-run test jobs are skipped at job level, so an ordinary PR starts no runner for them.
     expect(ci.jobs['supabase-contract'].if).toBe("needs.changes.outputs.contract == 'true'")
-    expect(ci.jobs['session-browser'].if).toBe("needs.changes.outputs.tests == 'true'")
-    expect(ci.jobs['projection-media'].if).toBe("needs.changes.outputs.full == 'true'")
-    expect(ci.jobs['web-smoke'].if).toBe("needs.changes.outputs.browser == 'true'")
+    for (const id of browserJobs) expect(ci.jobs[id].if).toBe("needs.changes.outputs.browser == 'true'")
     expect(ci.jobs['web-smoke'].strategy).toBeUndefined()
   })
   it('skips each Mac callee route with the same caller input its child requires', () => {
@@ -74,7 +71,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
   })
-  it('keeps the session DB and tooling work on full PRs, the six Mac browser steps on dispatch, and the session browser project on every source PR', () => {
+  it('keeps the session DB and tooling work on full PRs and gates all six browser steps on dispatch', () => {
     const session = YAML.parse(reusableWorkflows[ci.jobs['session-db'].uses].source).jobs.session
     const workloads = session.steps.filter((step: { run?: string }) => step.run?.startsWith('pnpm exec vitest'))
     expect(workloads.filter((step: { if?: string }) => !step.if).map((step: { run: string }) => step.run)).toEqual([
@@ -83,13 +80,10 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     ])
     expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
       .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
-    // A source PR: the session browser project is due, the web specs are not, projection media follows full.
-    expect(gate('true', { 'web-smoke': 'skipped', 'projection-media': 'skipped', 'session-db': 'skipped', 'supabase-contract': 'skipped' }, 'false')).toBe(0)
-    expect(gate('true', { 'session-browser': 'skipped', 'web-smoke': 'skipped' })).toBe(1)
-    expect(gate('true', { 'projection-media': 'skipped', 'web-smoke': 'skipped' })).toBe(1)
-    expect(gate('true', { 'web-smoke': 'skipped' })).toBe(0)
+    const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
+    expect(gate('true', browserSkipped)).toBe(0)
     for (const id of browserJobs) {
-      expect(gate('true', { [id]: 'failure' }, 'true', 'false', 'true', 'true')).toBe(1)
+      expect(gate('true', { [id]: 'failure' })).toBe(1)
       expect(gate('true', { [id]: 'skipped' }, 'true', 'false', 'true', 'true')).toBe(1)
     }
   })
@@ -190,11 +184,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       conclusion: filtered[name] && !['unit-hosted', 'tests'].includes(filtered[name].output) ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
-    // session-db's route and child follow db, supabase-contract contract; projection native media alone follows full.
-    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(1)
+    // session-db's route and child follow db, supabase-contract contract; no test job follows full alone any more.
+    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(0)
     expect(Object.values(filtered).filter(filter => filter.output === 'db')).toHaveLength(2)
     expect(Object.values(filtered).filter(filter => filter.output === 'contract')).toHaveLength(1)
-    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(1)
+    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(6)
     expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })
