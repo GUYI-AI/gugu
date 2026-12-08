@@ -713,7 +713,10 @@ const {
   appActionsFor,
 })
 
-const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(() => state.mainWindow?.webContents, accountId)
+const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+  () => state.mainWindow?.webContents, accountId,
+  async (sessionId, active) => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active) ?? false,
+)
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,

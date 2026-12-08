@@ -907,3 +907,8 @@ function exposeRendererWire(): () => void {
 function runtimeWireValidationPolicy() {
   return import.meta.env.DEV ? 'full' : 'inputs';
 }
+
+export async function announceAgentVoiceCall(sessionId: string, active: boolean): Promise<boolean> {
+  const client = await getAcpRuntimeClient();
+  return (await client.announceSession({ sessionId, voiceCallActive: active })).delivered;
+}

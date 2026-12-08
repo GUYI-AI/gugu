@@ -7,7 +7,6 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
   voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
-import { getAcpRuntimeClient } from '../session/main/core/acp/runtime-process/host'
 
 const id = z.uuid()
 const requestSchema = z.discriminatedUnion('type', [
@@ -45,7 +44,9 @@ const uploadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('recognize'), id, length: z.number().int().min(1).max(voiceCallMaxWavChars) }),
 ])
 
-export function registerAgentVoiceCall(getWindow: () => WebContents | undefined, accountId: () => string | null | undefined): DeviceRpcHandlers {
+export function registerAgentVoiceCall(getWindow: () => WebContents | undefined, accountId: () => string | null | undefined,
+  announceVoiceCall: (sessionId: string, active: boolean) => Promise<boolean>,
+): DeviceRpcHandlers {
   const settings = localSpeechSettings()
   const available = credentials(settings, 'asr') !== null
   const pending = new Map<string, { owner: string; controller: AbortController }>()
@@ -58,11 +59,9 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const sameCall = call?.id === request.id && call.owner === owner && call.sessionId === request.sessionId
       if (!request.active && !sameCall) return true
       if (request.active && call && !sameCall && call.expires > Date.now()) return false
-      const client = await getAcpRuntimeClient()
-      if (!authorized()) return false
-      const delivered = await client.announceSession({ sessionId: request.sessionId, voiceCallActive: request.active })
-      call = request.active && delivered.delivered ? { id: request.id, sessionId: request.sessionId, owner, expires: Date.now() + 15_000 } : undefined
-      return delivered.delivered
+      const delivered = await announceVoiceCall(request.sessionId, request.active)
+      call = request.active && delivered ? { id: request.id, sessionId: request.sessionId, owner, expires: Date.now() + 15_000 } : undefined
+      return delivered
     })
     registration = result.then(() => {}, () => {})
     return result
