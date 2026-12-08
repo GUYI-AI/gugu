@@ -11,6 +11,7 @@ import { isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attac
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
+import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
 import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
@@ -319,7 +320,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const openExternal = () => {
     if (missing) return
     if (file.source.kind === 'hosted') { file.source.openExternal?.(); return }
-    void openAttachmentInSystemApp(file.source, savedName).catch((error: unknown) => {
+    const chat = chatId ?? message?.chat_id
+    void openAttachmentInSystemApp(file.source, savedName, chat && chatDisplayName(chat)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'system app handoff failed')
       toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))

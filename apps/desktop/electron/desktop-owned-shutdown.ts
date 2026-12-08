@@ -9,7 +9,6 @@ import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
 import { createLogger } from './lib/logger'
-import { cleanupRemoteFileDirectory } from './remoteFileOpen'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
 import { disposeAllCodexAppServerSessions } from './sessionpage/codex-app-server-delivery'
@@ -25,8 +24,6 @@ export interface DesktopOwnedShutdownDeps {
   projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   /** main.ts `const reportShutdownPhase`. */
   reportShutdownPhase: (event: ShutdownPhaseEvent) => void
-  /** main.ts `const remoteFileOpenDirectories`: the same Set, cleared here. */
-  remoteFileOpenDirectories: Set<string>
   /** main.ts `let localSessionActionDispatcher`: cleared when the gugu MCP host phase starts. */
   setLocalSessionActionDispatcher: (value: null) => void
   state: { primaryGuguMcpHost: DesktopGuguMcpHost | null; sessionpageLocalSessionSource: HostLocalSessionSource | null; readonly emdashBridge: EmdashBridgeModule | null; readonly closeTunnelMachines: (() => void) | null }
@@ -37,7 +34,7 @@ export interface DesktopOwnedShutdownDeps {
 }
 
 export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): Promise<void> {
-  const { projectionDeviceRuntime, reportShutdownPhase, remoteFileOpenDirectories, state } = deps
+  const { projectionDeviceRuntime, reportShutdownPhase, state } = deps
   const phase = (name: string, action: () => Promise<void> | void) => runShutdownPhase(name, action, reportShutdownPhase)
   const hostResults = await Promise.allSettled([
     phase('projection-device', () => projectionDeviceRuntime.dispose()),
@@ -75,11 +72,6 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
       await source?.dispose()
     }),
     phase('session-main', () => state.emdashBridge?.disposeEmdashModule() ?? Promise.resolve()),
-    phase('remote-open-files', async () => {
-      const directories = [...remoteFileOpenDirectories]
-      remoteFileOpenDirectories.clear()
-      await Promise.all(directories.map(cleanupRemoteFileDirectory))
-    }),
   ])
   // @@@4467 宿主是平台令牌唯一的续期者,宿主走了令牌也得结清 —— 只留 tmux 里仍在跑、凭据不经宿主供给的会话的票
   // (账本标 detached,下次启动接回或结清)。排在 session-main 拆除之后:tmux 快照要反映拆除之后的真相

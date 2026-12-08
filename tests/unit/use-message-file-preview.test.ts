@@ -224,7 +224,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, html.fileName)
+    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, html.fileName, undefined)
     expect(downloadMocks.downloadBlob).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     windowOpen.mockRestore()
@@ -241,7 +241,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, expectedName)
+    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, expectedName, undefined)
   })
 
   it('does not let an old request overwrite a newer request for the same file', async () => {
